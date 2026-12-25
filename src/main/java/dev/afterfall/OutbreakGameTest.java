@@ -1,13 +1,20 @@
 package dev.afterfall;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -15,6 +22,69 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 public final class OutbreakGameTest {
     private OutbreakGameTest() {}
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void civilianLossRequiresZombie(GameTestHelper helper) {
+        var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+        var sources = helper.getLevel().damageSources();
+        var loss = new LivingDeathEvent(villager, sources.mobAttack(zombie));
+        helper.assertTrue(EmergencyCare.isCivilianLoss(loss), "missed zombie attack");
+        loss.setCanceled(true);
+        helper.assertTrue(!EmergencyCare.isCivilianLoss(loss), "counted cancelled attack");
+        helper.assertTrue(!EmergencyCare.isCivilianLoss(new LivingDeathEvent(villager, sources.fall())),
+                "counted unrelated death");
+        helper.assertTrue(!EmergencyCare.isCivilianLoss(new LivingDeathEvent(zombie, sources.mobAttack(zombie))),
+                "counted non-civilian death");
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void dailyReportFollowsPlayerData(GameTestHelper helper) {
+        var original = helper.makeMockPlayer(GameType.SURVIVAL);
+        var data = new RegionalOutbreak();
+        CompoundTag other = new CompoundTag();
+        other.putInt("otherMod", 7);
+        original.getPersistentData().put(Player.PERSISTED_NBT_TAG, other);
+        helper.assertTrue(OutbreakBroadcasts.deliver(original, data, 42), "missed first report");
+        var restored = helper.makeMockPlayer(GameType.SURVIVAL);
+        var persisted = original.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).copy();
+        helper.assertTrue(persisted.getInt("otherMod") == 7, "cleared unrelated data");
+        restored.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
+        helper.assertTrue(!OutbreakBroadcasts.deliver(restored, data, 42), "duplicate after copy");
+        data.advance(7);
+        helper.assertTrue(OutbreakBroadcasts.deliver(restored, data, 42), "missed latest report");
+        helper.assertTrue(!OutbreakBroadcasts.deliver(restored, data, 42), "sent a backlog");
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void districtStorageSurvivesReopen(GameTestHelper helper) throws IOException {
+        Path dir = Files.createTempDirectory("afterfall-test-");
+        try {
+            var registries = helper.getLevel().registryAccess();
+            var storage = new DimensionDataStorage(dir.toFile(), DataFixers.getDataFixer(), registries);
+            var home = new District(-3, 4);
+            var data = RegionalOutbreak.fromStorage(storage, 2);
+            data.recordLoss(home);
+            helper.assertTrue(data.useAid(42, home), "could not spend first kit");
+            var before = data.report(42, home);
+            storage.save();
+
+            var reopened = new DimensionDataStorage(dir.toFile(), DataFixers.getDataFixer(), registries);
+            var restored = RegionalOutbreak.fromStorage(reopened, 1);
+            helper.assertTrue(restored.day() == 2, "world day rewound after reopening storage");
+            helper.assertTrue(restored.report(42, home).equals(before), "district changed after reopening storage");
+            helper.assertTrue(!restored.isDirty(), "reading unchanged data should not schedule a write");
+        } finally {
+            Files.deleteIfExists(dir.resolve(RegionalOutbreak.FILE_NAME + ".dat"));
+            Files.deleteIfExists(dir);
+        }
+        helper.succeed();
+    }
 
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty")

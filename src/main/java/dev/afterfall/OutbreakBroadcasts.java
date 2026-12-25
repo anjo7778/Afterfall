@@ -31,7 +31,7 @@ final class OutbreakBroadcasts {
                         player.sendSystemMessage(Component.translatable("message.afterfall.outbreak.unavailable"));
                         return 0;
                     }
-                    player.sendSystemMessage(report(player, data));
+                    player.sendSystemMessage(report(player, data, level.getSeed()));
                     return 1;
                 })));
     }
@@ -44,21 +44,27 @@ final class OutbreakBroadcasts {
         RegionalOutbreak data = RegionalOutbreak.get(level);
         if (!data.readable()) return;
         for (ServerPlayer player : level.players()) {
-            if (!player.isAlive()) continue;
-            CompoundTag tag = player.getPersistentData();
-            CompoundTag persisted = tag.getCompound(Player.PERSISTED_NBT_TAG);
-            if (!OutbreakCalendar.due(data.day(), persisted.getLong(LAST_DAY))) continue;
-
-            player.sendSystemMessage(report(player, data));
-            persisted.putLong(LAST_DAY, data.day());
-            tag.put(Player.PERSISTED_NBT_TAG, persisted);
+            deliver(player, data, level.getSeed());
         }
     }
 
-    private static Component report(ServerPlayer player, RegionalOutbreak data) {
+    static boolean deliver(Player player, RegionalOutbreak data, long seed) {
+        if (!player.isAlive()) return false;
+        CompoundTag tag = player.getPersistentData();
+        CompoundTag persisted = tag.getCompound(Player.PERSISTED_NBT_TAG);
+        if (!OutbreakCalendar.due(data.day(), persisted.getLong(LAST_DAY))) return false;
+
+        player.sendSystemMessage(report(player, data, seed));
+        persisted.putLong(LAST_DAY, data.day());
+        tag.put(Player.PERSISTED_NBT_TAG, persisted);
+        return true;
+    }
+
+    private static Component report(Player player, RegionalOutbreak data, long seed) {
         District district = District.at(player.getBlockX(), player.getBlockZ());
-        District.Report report = data.report(player.serverLevel().getSeed(), district);
+        District.Report report = data.report(seed, district);
         String stage = report.stage().name().toLowerCase(Locale.ROOT);
+        if (report.aid() == 0 && report.stage() != District.Stage.OFFLINE) stage = "depleted";
         return Component.translatable("message.afterfall.outbreak.header", data.day(), district.x(), district.z())
                 .append(Component.translatable("message.afterfall.outbreak." + stage))
                 .append(Component.translatable("message.afterfall.outbreak.stock", report.aid()));

@@ -16,11 +16,17 @@ final class EmergencyCare {
     private EmergencyCare() {}
 
     static void villagerDeath(LivingDeathEvent event) {
-        if (!(event.getEntity() instanceof Villager victim)
-                || !(event.getSource().getEntity() instanceof Zombie)
-                || !(victim.level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
+        if (!(event.getEntity().level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
-        RegionalOutbreak.get(level).recordLoss(District.at(victim.getBlockX(), victim.getBlockZ()));
+        if (isCivilianLoss(event)) {
+            var victim = event.getEntity();
+            RegionalOutbreak.get(level).recordLoss(District.at(victim.getBlockX(), victim.getBlockZ()));
+        }
+    }
+
+    static boolean isCivilianLoss(LivingDeathEvent event) {
+        return !event.isCanceled() && event.getEntity() instanceof Villager
+                && event.getSource().getEntity() instanceof Zombie;
     }
 
     static void interact(PlayerInteractEvent.EntityInteract event) {

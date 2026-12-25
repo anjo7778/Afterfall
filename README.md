@@ -1,8 +1,16 @@
 # Afterfall
 
-Afterfall is a Minecraft zombie-apocalypse survival project. **Current development target: Minecraft 1.21.1, NeoForge, Java 21.** The repository began as a Minecraft 1.20.1 Forge scaffold. The 1.21.1 migration builds, and its dedicated server and Windows client have launched. No gameplay is implemented. See `docs/PHASE0.md`.
+Afterfall is a Minecraft zombie-apocalypse survival project. **Current development target: Minecraft 1.21.1, NeoForge, Java 21.** The repository began as a Minecraft 1.20.1 Forge scaffold. The 1.21.1 migration builds, and its dedicated server and Windows client have launched. The Alpha 1 branch has opt-in district broadcasts and first aid. See `docs/PHASE0.md` for the baseline.
 
 The intended delivery is a curated modpack plus a custom Afterfall integration mod. Reuse compatible existing mods where practical; do not assume DeceasedCraft 1.20.1 mods can run on 1.21.1.
+
+## Try the Alpha 1 preview
+
+1. Run `.\gradlew runClient` on Windows once, close the game, then set `alpha1Outbreak = true` in `run/client/config/afterfall-common.toml`. Restart the client. On a dedicated server, use its config folder and restart the server.
+2. Start a fresh Overworld for Day 1. Read the daily bulletin or type `/afterfall status` at any time to check the local district.
+3. When injured, empty both hands, crouch and right-click an adult cleric villager. A successful visit restores up to two hearts. Normal right-click trading is unchanged. Clerics draw from a shared, limited district supply.
+
+Existing worlds start on their current day. Service closures survive time rewinds. Use a test world. This preview does not add hospitals, staff spawns or a custom injury system. See [the test plan](docs/TESTING.md) for repeatable checks.
 
 ## Development scope
 
@@ -27,7 +35,7 @@ These rules apply equally when work is done with Grok, Claude, Codex, ChatGPT, o
 
 ## Roadmap status
 
-`docs/ROADMAP.md` on this branch is the proposed **Minecraft 1.21.1 / NeoForge / Java 21** plan. It becomes the shared checklist for Grok, Claude, Codex and ChatGPT only after this pull request is reviewed and merged. Until then, do not implement gameplay from it.
+`docs/ROADMAP.md` on this branch is the proposed **Minecraft 1.21.1 / NeoForge / Java 21** plan. It becomes the shared checklist for Grok, Claude, Codex and ChatGPT only after this pull request is reviewed and merged. The owner authorized Alpha 1 prototyping on the feature branch while review is pending. Keep previews off by default.
 
 The 1.20.1 Forge roadmap on `main` is obsolete. Pull request #1 only removes SCP text from that obsolete plan; this rewrite replaces that file and keeps SCP out of 1.0 and post-1.0. Do not merge #1 after this roadmap lands.
 

@@ -1,15 +1,23 @@
 # Alpha 1 handoff
 
-Branch `codex/alpha1-outbreak-clock` builds on Claude's `alpha1/ci-gametest` at e3f0d44. Keep the Phase 0 history below. See REUSE_AUDIT.md for the four initial candidate decisions.
+Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo7778/Afterfall/pull/6) builds on Claude's `alpha1/ci-gametest` at e3f0d44 and Phase 0 in #5. Keep Alpha 1 disabled by default. No third-party gameplay mods are pinned. See REUSE_AUDIT.md for the four candidate decisions.
 
-Enable `alpha1Outbreak` in afterfall-common.toml and restart. The server checks once a second. Day 1 begins at Overworld time zero. Existing worlds use their current day. Sleep advances the calendar, disabled daylight freezes it, and rewinding suppresses repeats until the previous high-water mark is passed. A player's last broadcast day is stored in NeoForge persisted player data at save version 1. These are scripted messages only. They do not change hospitals, NPCs or services.
+## Implemented on this branch
 
-Java 21 standalone calendar check passed over 100 days including skipped and rewound day checks and all English keys. Local Gradle distribution download was unreachable. Verify build and GameTest through Actions. Client acceptance remains open:
+- 157724c introduced the calendar and daily player tag. acde209 added regional reports, saved service decline, /afterfall status and limited aid. The follow-up adds storage, casualty and report checks plus clearer depleted-stock messaging.
+- `District` assigns Overworld blocks to 512×512 areas using floor division. All start open on Day 1. The seed and coordinates give 0–3 days of additional service. Without casualties the earliest district strains on Day 2, becomes isolated on Day 4 and closes on Day 6. All close by Day 9. These are provisional values.
+- `RegionalOutbreak` stores the highest observed day and only changed districts in `data/afterfall_outbreak.dat` (version 1). Each qualifying zombie kill of a villager adds one local day of pressure, capped at eight. Advancing time never iterates across the map. Unknown versions or malformed district entries disable the regional feature and log an error.
+- `EmergencyCare` uses adult clerics as temporary providers. Sneak-interact with both hands empty. Successful healing restores up to four health points. A district begins with four treatments, loses one each day of isolation and loses access to all remaining aid on closure. The provider's position determines which district pays. Moving or creating a cleric cannot replenish that district.
+- `OutbreakBroadcasts` reads the player's current district. Daily delivery checks once per second in the Overworld and preserves the v1 player tag. Outside the Overworld reports wait until return. A status query never consumes the daily bulletin.
+- README, ROADMAP and TESTING cover setup and acceptance. No hospital buildings, custom civilian roles, infection or police/military services yet. Numeric stock represents potential aid, not a guarantee that a cleric has spawned.
 
-1. With the flag off, confirm no messages. Enable it in a fresh world. Expect one Day 1 alert within a second after joining.
-2. Save and reload, then die and respawn. Expect no duplicate on the same day.
-3. Sleep to Day 2. Advance with /time add 48000 and expect only Day 4. Check in another dimension as well.
-4. Next, test dependency candidates in isolation before adding AI or needs. Regional collapse still needs a separate model.
+## Evidence and remaining checks
+
+- GitHub Actions 51862100147 passed build and the initial mod-load GameTest for 157724c.
+- [Actions 51863355214](https://github.com/anjo7778/Afterfall/actions/runs/51863355214) passed `./gradlew build --no-daemon` and `./gradlew runGameTestServer --no-daemon` at acde209 on Java 21. All three required tests passed (load, NBT round trip and finite cleric aid). The additional checks are in the follow-up.
+- Local Java 21 source-mode simulation with assertions checked 100,000 seeded locations for boundaries, depletion, monotonic progression and closure. Districts closing on Days 6–9 without losses numbered 24,927 / 24,961 / 25,173 / 24,939. This measures behavior only, not game performance. All 15 English message keys and argument counts checked locally.
+- Local Gradle 9.2.1 distribution download is unreachable here. Check the latest PR run for build and GameTest results. See TESTING.md for outstanding client checks including live death/respawn and save reload, trading, dimension travel, actual zombie conversions and FPS/TPS/memory.
+- Next, verify the enabled client path and test audited zombie and player-needs candidates in isolation. Model further services separately from the preview's cleric supply.
 
 # Phase 0 handoff
 

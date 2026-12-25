@@ -19,7 +19,7 @@ Use these words exactly. Do not upgrade one to another without evidence.
 | Proposed | Decided direction. Not permission to start gameplay code. |
 | Unverified | Claimed locally or by a public mod page, but not confirmed in this repository. |
 
-Current repository state: the 1.21.1 NeoForge migration was pushed at `4ac9dcc` and its build, server, and client launch are recorded in [PHASE0.md](PHASE0.md). The Alpha 1 branch adds opt-in outbreak bulletins. Do not recreate the migration.
+Current repository state: the 1.21.1 NeoForge migration was pushed at `4ac9dcc` and its build, server, and client launch are recorded in [PHASE0.md](PHASE0.md). The Alpha 1 branch adds opt-in regional service decline, bulletins and finite first aid. Do not recreate the migration.
 
 ## Confirmed decisions
 
@@ -79,7 +79,7 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Alpha 1 — Outbreak and survival
 
-**State:** in progress. The calendar and scripted broadcasts are behind alpha1Outbreak. Regional simulation is still proposed.
+**State:** in progress. The `alpha1Outbreak` preview models Overworld district decline, finite cleric treatment and daily local broadcasts. Dedicated institutions, civilian AI and the complete survival loop remain open. Preview tuning is documented in [HANDOFF.md](HANDOFF.md).
 
 - [ ] Day 1 of an outbreak, then a gradual regional collapse. Early areas still have functioning civilian institutions.
 - [ ] Police, hospitals, and limited military remnants are present and finite. They are not an endless faction war.

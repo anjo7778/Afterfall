@@ -9,9 +9,11 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.DimensionDataStorage;
 
 /** Sparse Overworld ledger. Time changes are O(1) even after a large time skip. */
 final class RegionalOutbreak extends SavedData {
+    static final String FILE_NAME = "afterfall_outbreak";
     private static final Factory<RegionalOutbreak> FACTORY =
             new Factory<>(RegionalOutbreak::new, RegionalOutbreak::load);
     private record History(int losses, int used) {}
@@ -22,8 +24,12 @@ final class RegionalOutbreak extends SavedData {
     private boolean readable = true;
 
     static RegionalOutbreak get(ServerLevel overworld) {
-        RegionalOutbreak data = overworld.getDataStorage().computeIfAbsent(FACTORY, "afterfall_outbreak");
-        data.advance(OutbreakCalendar.day(overworld.getDayTime()));
+        return fromStorage(overworld.getDataStorage(), OutbreakCalendar.day(overworld.getDayTime()));
+    }
+
+    static RegionalOutbreak fromStorage(DimensionDataStorage storage, long calendarDay) {
+        RegionalOutbreak data = storage.computeIfAbsent(FACTORY, FILE_NAME);
+        data.advance(calendarDay);
         return data;
     }
 

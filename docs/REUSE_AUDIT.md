@@ -1,0 +1,91 @@
+# Cross-project reuse audit
+
+**Status:** first inspection, 2026-12-25.  
+**Rule:** a row is not reusable until the source was opened and the license allows the intended use. Public pages and metadata are not code reuse approval. No time-saved number below is a build estimate for copying code.
+
+Afterfall's committed `mods.toml` is still the 1.20.1 scaffold and says `All Rights Reserved`. GPL-3.0 code cannot be copied into that mod until the license choice is changed on purpose and recorded.
+
+## What this session could open
+
+| Source | Access | Used for |
+| --- | --- |
+| `anjo7778/Afterfall` | Yes. Public, push access. | Current scaffold, pull requests #1 and #2. |
+| `anjo7778/ColonyAutopilot-main` | Yes. Private. Root and `phase6/` listing. | Autopilot identity and license. |
+| `anjo7778/ColonyOverhaul` | Yes. Private. `gradle.properties` and `AUTOPILOT_INTEGRATION.md`. | How Overhaul talks to Autopilot. |
+| `anjo7778/Hunters-and-Gates` | Yes. Public README and `manifest.json`. | Pack target and combat/society scope. Not a line audit. |
+| `anjo7778/Hunters-and-Gates-Testing` | Yes. Private. README only. | Separate testing checkout. Not a design source. |
+| `anjo7778/sao-mod` | Yes. Public `gradle.properties`. | Proof this account already builds a 1.21.1 NeoForge mod. Gameplay was not reviewed. |
+| `Back-wards/ColonyAutopilot` | Public README only. | Upstream identity and GPL-3.0 statement. |
+| Local `feature/neoforge-1.21.1` | No. Not on GitHub. | Do not recreate it. |
+| Kingdoms & Crowns | No repository under `anjo7778`. | Not inspected. |
+| CurseForge or Modrinth binaries | Pages only, where named. | Not source, not an Afterfall test. |
+
+## Candidate record
+
+### Original Colony Autopilot
+
+- **Source:** upstream [Back-wards/ColonyAutopilot](https://github.com/Back-wards/ColonyAutopilot), GPL-3.0. Public pages describe a MineColonies addon for Minecraft 1.21.1 NeoForge: it places and upgrades huts, hires and equips citizens, runs research, and handles repairs and defense. Dependencies named upstream include MineColonies, Structurize, BlockUI, and Domum Ornamentum.
+- **Local copy:** private `anjo7778/ColonyAutopilot-main`, default-branch commit `9ff0b340bd921ec7cdbb71cd3f084e4f4d01d20c`. Root `gradle.properties` says `mod_id=colonyautopilot`, `mod_group_id=com.backwards.colonyautopilot`, `mod_version=1.3.3`, Minecraft 1.21.1, NeoForge 21.1.235, MineColonies `1.1.1368-1.21.1`. `LICENSE` and `NOTICE.md` say GPL-3.0.
+- **Later local snapshot:** `phase6/` in that same repository. ColonyOverhaul points at `../phase6` and at runtime `colonyautopilot-1.3.22-handoff-a5.jar`. The Java package cited there is still `com.backwards.colonyautopilot`. `phase6/` contains planning docs (`CONSTRUCTION.md`, `PHASE_6_ROADMAP.md`, `GROWTH_PROFILES.md`) and the same GPL `LICENSE` blob as the root.
+- **Not claimed:** this was not diffed against upstream 1.3.3, 1.4.1, or public `main`. It is not a separate original mod. Do not describe it as the user's custom Autopilot.
+- **Function worth studying:** guided placement, build order, staffing, and builder limits. Afterfall's Alpha 4 is guided, not the upstream "place a town hall and leave" design.
+- **Integration difficulty:** high. It requires MineColonies's citizen, blueprint, and research model.
+- **Reuse decision:** study the behavior. Do not copy code. Time saved by a code port is not estimated because the license blocks it.
+
+### ColonyOverhaul
+
+- **Source:** private `anjo7778/ColonyOverhaul`, commit `765615ca707b3061bcb308608048742c54cb9336`.
+- **Version:** `mod_id=colonyoverhaul`, `mod_version=0.5.34-neoforge-compat-dev`, Minecraft 1.21.1, NeoForge 21.1.259, MineColonies `1.1.1403-1.21.1`.
+- **Autopilot dependency:** `autopilot_version=1.3.22-handoff-a5`, `autopilot_sdk_version=1.5.0`. `AUTOPILOT_INTEGRATION.md` says Autopilot stays read-only and Overhaul registers an `AddonApi` provider.
+- **License:** root `LICENSE` is the GPL-3.0 text (same blob as Colony Autopilot).
+- **Inspected:** the integration document, not the worker AI or construction implementation.
+- **Reuse decision:** useful as a record of API boundaries and known planner bugs (the Residence block-id mismatch and builder-cap behavior described in that file). Not approved to copy. A generic per-citizen availability hook is documented there as still missing.
+
+### Hunters & Gates
+
+- **Source:** public `anjo7778/Hunters-and-Gates`, README at commit `65fd35aeec8200cf58aff5d9ad180e502e28e757`.
+- **Platform:** Minecraft 1.21.1, NeoForge 21.1.259, Java 21. The repository is a pack manifest, overrides, and a first-party addon. Third-party JARs are not committed.
+- **What the README actually describes:** hunter society, careers, organizations, native combat, tournaments, and a large supernatural power catalogue. `manifest.json` on that commit says pack `0.6.0-alpha.4` and lists CurseForge project ids, including 269024 and others. Those ids were not resolved to names in this pass.
+- **Reuse decision:** not a settlement planner. Combat and organization ideas need a separate pass that excludes supernatural systems. No code was marked reusable. Difficulty and time saved are unknown.
+
+### Kingdoms & Crowns
+
+- **Source:** none on the connected GitHub account. Searches also hit unrelated projects (Kingdom Two Crowns tooling, and modpacks named Kings and Crowns). Those are not this project.
+- **Reuse decision:** blocked until the developer points at the repository. Do not reconstruct it from memory.
+
+### sao-mod
+
+- **Source:** public `anjo7778/sao-mod`. `gradle.properties` pins Minecraft 1.21.1, NeoForge 21.1.268, Java-capable ModDevGradle settings, `mod_license=All Rights Reserved`, `mod_id=sao`.
+- **Reuse decision:** a build-setup reference only if the Afterfall migration has not already chosen a NeoForge version. Do not import SAO gameplay. The unpushed Afterfall migration wins over this pin when it arrives.
+
+### Third-party mods named as candidates
+
+None of these were installed or launched for Afterfall. A public file for 1.21.1 NeoForge only means "worth a Phase 0 pin," not "compatible."
+
+| Candidate | What was checked | License and fit | Decision |
+| --- | --- | --- | --- |
+| Create | Public pack reports place Create 6 on NeoForge 1.21.1. Source not opened. | License not re-read this session. Possible manufacturing and power layer for Alpha 2. | Pin and launch in Phase 0 before writing a second engineering mod. |
+| Immersive Vehicles / MTS official pack | A public 1.21.1 NeoForge content-pack file exists (pack page dated 2026). | Content-pack license not inspected. Possible Alpha 5 vehicles. | Not selected. Player-driven vehicles still need a pinned, launched build. |
+| The Lost Cities | Project page lists Minecraft 1.21.1. | License not re-read. Possible Alpha 3 city base. | Not selected. Must be tested with the chosen weapon and vehicle mods. |
+| Vic's Point Blank | Named by public 1.21.1 NeoForge weapon packs. | License and API not inspected. Possible Alpha 5 firearms. | Not selected. TaCZ was a 1.20.1 assumption and is not carried forward. |
+| MineColonies | Required by both Autopilot snapshots above, on 1.21.1. | GPL-3.0 ecosystem. Medieval colony model, not a modern outbreak. | Do not take as a hard dependency unless Alpha 4 is redesigned around it. |
+
+## Checklist for the next audit pass
+
+Copy one block per mod that Phase 0 actually pins.
+
+- [ ] Repository or CurseForge/Modrinth id, file id, and hash.
+- [ ] Minecraft version, NeoForge build, and Java version match the pushed Afterfall migration.
+- [ ] License name and whether Afterfall may depend on it, wrap it, or copy nothing.
+- [ ] Required dependencies, with the same version check.
+- [ ] Dedicated server launch and development-client launch, with the log path.
+- [ ] Which Afterfall alpha it is supposed to cover, and which Afterfall code it makes unnecessary.
+- [ ] Save/reload result, or "not gameplay-tested."
+- [ ] FPS, TPS, and memory note, or "not measured."
+
+## Access gaps
+
+- Unpushed `feature/neoforge-1.21.1`.
+- Kingdoms & Crowns.
+- Full source review of Hunters & Gates combat, ColonyOverhaul workers, and `phase6` Autopilot planning classes.
+- Any closed-source mod whose source is not in one of the repositories above.

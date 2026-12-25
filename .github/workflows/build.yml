@@ -1,4 +1,4 @@
-name: Forge build
+name: NeoForge 1.21.1 build
 on: [push, pull_request]
 jobs:
   build:
@@ -10,9 +10,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-      - name: Build
+          java-version: '21'
+      - name: Build Afterfall
         run: |
-          if [ ! -f ./gradlew ]; then echo 'Gradle wrapper missing; bootstrap required'; exit 1; fi
           chmod +x ./gradlew
           ./gradlew build --no-daemon

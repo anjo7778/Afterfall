@@ -47,7 +47,7 @@ No third-party gameplay mod is pinned. No mod JAR is committed.
 
 Create, Lost Cities, weapon mods, and vehicle mods stay unselected. A public page is not a compatibility result. The reuse audit lives on `docs/phase0-audit-initial-20261225` (pull request #3) and is not copied onto this branch.
 
-Lost Cities `lostcities-1.21-8.4.8.jar` (CurseForge file 9730707) was loaded from the gitignored mods folder. Its SHA-256 matched `b7de5c873f1b78612c862a711a3ce19c44d057bf9da4b81b5506c84fbe627b5b`. A headless server reached `Done (33.433s)!` on a new level with `selectedProfile = "default"`. The mod loaded. City generation was not verified, and the jar is not part of the pack.
+Lost Cities `lostcities-1.21-8.4.8.jar` (CurseForge file 9730707) was loaded from the gitignored mods folder. Its SHA-256 matched `b7de5c873f1b78612c862a711a3ce19c44d057bf9da4b81b5506c84fbe627b5b`. With `selectedProfile = "default"`, spawn stayed ordinary terrain. Forceloading highway hub chunk `82, -74` wrote chunks that contain quartz, terracotta, stained glass, glass panes, and iron bars. That is dedicated-server generation, not a client test, and the jar is not part of the pack.
 
 ## Still blocked
 

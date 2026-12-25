@@ -1,5 +1,17 @@
 # Handoff
 
+## Update after the migration was pushed
+
+- **When:** 2026-12-25, later the same day.
+- **Branch:** `docs/phase0-audit-initial-20261225`.
+- **Supersedes:** the "migration is not on GitHub" lines below. Those described this branch at the time they were written.
+
+The NeoForge migration is commit `4ac9dcc` on `feature/neoforge-1.21.1`. Phase 0 code and the dedicated-server record are on `phase0/foundation` at `13e95b0`. This documentation branch does not contain that code.
+
+Verified there, not on this branch: GitHub Actions run 51849069156 (`BUILD SUCCESSFUL in 3m 3s`) and a headless dedicated server log `Done (17.890s)!`. The development client, FPS, TPS, and a memory scene are still unverified.
+
+`docs/REUSE_AUDIT.md` now has a public candidate check for Create 6.0.10, Lost Cities 1.21-8.4.12, Point Blank: Jelly 2.1.0, and Immersive Vehicles 25.0.0. None is pinned. No JAR was downloaded. NeoForge 21.1.235 and the Hunters & Gates lock's 21.1.259 are not interchangeable.
+
 ## This session
 
 - **When:** 2026-12-25
@@ -36,11 +48,11 @@
 
 ## Next step
 
-Phase 0 only: the developer pushes `feature/neoforge-1.21.1`, then an assistant verifies `./gradlew build` and a development-client launch on Java 21 and records the exact command output in this file. No Alpha 1 gameplay before that.
+Phase 0 is not exited. The remaining checks are a Windows development-client launch of `phase0/foundation`, then one candidate mod at a time. Do not start Alpha 1 gameplay before the client launch is recorded. Do not copy GPL-3.0 code into Afterfall.
 
 ## Blockers
 
-- Migration commit is not on GitHub, so it cannot be verified here.
-- No pinned 1.21.1 modpack manifest exists in this repository yet.
+- No development-client log exists yet.
+- No third-party mod is pinned. The candidate table is a listing, not a test.
 - Kingdoms & Crowns has no repository on the connected account.
-- Kingdoms-style delegation and Hunters & Gates combat were not line-audited for porting.
+- Kingdoms-style delegation and Hunters & Gates combat were not approved for porting.

@@ -3,20 +3,20 @@
 **Status:** first inspection, 2026-12-25.  
 **Rule:** a row is not reusable until the source was opened and the license allows the intended use. Public pages and metadata are not code reuse approval. No time-saved number below is a build estimate for copying code.
 
-Afterfall's committed `mods.toml` is still the 1.20.1 scaffold and says `All Rights Reserved`. GPL-3.0 code cannot be copied into that mod until the license choice is changed on purpose and recorded.
+Afterfall remains All Rights Reserved. GPL-3.0 code cannot be copied into it until the license choice is changed on purpose and recorded. This documentation branch still contains the old scaffold. The NeoForge code is on `phase0/foundation` at `13e95b0`, which uses `META-INF/neoforge.mods.toml` and is still All Rights Reserved.
 
 ## What this session could open
 
 | Source | Access | Used for |
 | --- | --- |
-| `anjo7778/Afterfall` | Yes. Public, push access. | Current scaffold, pull requests #1 and #2. |
+| `anjo7778/Afterfall` | Yes. Public, push access. | Scaffold, pull requests, and `phase0/foundation`. |
+| `feature/neoforge-1.21.1` | Yes. Commit `4ac9dcc` on GitHub. | Pushed migration. Do not recreate it. |
 | `anjo7778/ColonyAutopilot-main` | Yes. Private. Root and `phase6/` listing. | Autopilot identity and license. |
 | `anjo7778/ColonyOverhaul` | Yes. Private. `gradle.properties` and `AUTOPILOT_INTEGRATION.md`. | How Overhaul talks to Autopilot. |
 | `anjo7778/Hunters-and-Gates` | Yes. Public README and `manifest.json`. | Pack target and combat/society scope. Not a line audit. |
 | `anjo7778/Hunters-and-Gates-Testing` | Yes. Private. README only. | Separate testing checkout. Not a design source. |
 | `anjo7778/sao-mod` | Yes. Public `gradle.properties`. | Proof this account already builds a 1.21.1 NeoForge mod. Gameplay was not reviewed. |
 | `Back-wards/ColonyAutopilot` | Public README only. | Upstream identity and GPL-3.0 statement. |
-| Local `feature/neoforge-1.21.1` | No. Not on GitHub. | Do not recreate it. |
 | Kingdoms & Crowns | No repository under `anjo7778`. | Not inspected. |
 | CurseForge or Modrinth binaries | Pages only, where named. | Not source, not an Afterfall test. |
 
@@ -85,8 +85,7 @@ Copy one block per mod that Phase 0 actually pins.
 
 ## Access gaps
 
-- Unpushed `feature/neoforge-1.21.1`.
-- Kingdoms & Crowns.
+- Kingdoms & Crowns. The user said it has not been coded. No repository exists under `anjo7778`.
 - Full source review of Hunters & Gates combat, ColonyOverhaul workers, and `phase6` Autopilot planning classes.
 - Any closed-source mod whose source is not in one of the repositories above.
 
@@ -137,14 +136,30 @@ The [Hunters & Gates `pack.lock.json`](https://github.com/anjo7778/Hunters-and-G
 | The Lost Cities | 269024 / 9730707 | `lostcities-1.21-8.4.8.jar` | `b7de5c873f1b78612c862a711a3ce19c44d057bf9da4b81b5506c84fbe627b5b` | **Reference candidate** for city generation; needs dependency and Afterfall integration testing |
 | GeckoLib | 388172 / 9843659 | `geckolib-neoforge-1.21.1-4.9.5.jar` | `a2d5340c5977a5fbfc74df12f6b43f9ed8f13960310b38863b87836775e3a6ca` | **Reference candidate** for animated entities/equipment; include only if actually needed |
 
-These hashes are **copied from a source-controlled manifest, not recomputed from downloaded JARs**. Neither entry is approved or pinned for Afterfall yet. The manifest also includes supernatural/gameplay mods that should **not** be imported merely because they share the Minecraft version. The Hunters & Gates lock targets NeoForge 21.1.259 while the user's local Afterfall migration was initially prepared with a 21.1.235 MDK; verify actual API compatibility and the final Afterfall NeoForge version before any pin.
+These hashes are **copied from a source-controlled manifest, not recomputed from downloaded JARs**. Neither entry is approved or pinned for Afterfall yet. The manifest also includes supernatural and food mods that should **not** be imported merely because they share the Minecraft version. Afterfall's pushed migration pins NeoForge **21.1.235**. This lock pins **21.1.259**. A file that loads on 21.1.259 is not evidence that it loads on 21.1.235.
 
 ### Practical next test sequence
 
-1. Once the user's migration is pushed, build and launch **Afterfall alone**; record exact NeoForge version and Java 21 environment.
-2. Test Lost Cities with its required dependencies in a disposable world. Record world creation, generated chunks, server launch, save/reload and log warnings.
-3. Add GeckoLib only if an approved Afterfall animation/entity dependency needs it; verify a minimal entity render and dedicated server behavior.
-4. Add further mods **one at a time**, recording the added dependency graph and failures. Do not import the full Hunters & Gates lock.
-5. Produce the first Afterfall-specific lock file **only after** each selected binary's file ID, hash, license and test status are confirmed.
+1. Afterfall alone is partly done. `phase0/foundation` at `13e95b0` builds on GitHub Actions run 51849069156 (`BUILD SUCCESSFUL in 3m 3s`, Java 21) and a headless dedicated server reached `Done (17.890s)!`. The development client has not launched.
+2. Do not install Lost Cities until one file is chosen and launched with Afterfall. The only Lost Cities file with a hash in a repository opened here is the Hunters lock's 8.4.8 file, and that lock uses a newer NeoForge build.
+3. Add GeckoLib only if an approved Afterfall animation or entity dependency needs it.
+4. Add further mods **one at a time**. Do not import the Hunters & Gates lock.
+5. Produce an Afterfall lock file only after each selected binary's file ID, hash, license, and test status are confirmed.
 
-**No new Phase 0 exit gate passed in this step.**
+**No candidate mod was pinned in this step.**
+
+## Public candidate check (2026-12-25)
+
+These rows are public listings opened on 2026-12-25. No JAR was downloaded. No hash was recomputed. None was launched with Afterfall. A listing is not a pin.
+
+| Candidate | What was opened | License actually seen | Afterfall alpha | Decision |
+| --- | --- | --- | --- | --- |
+| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved, from `gradle.properties`. | The integration mod | Required. Already in the tree. |
+| NeoForge | 21.1.235, the version that built and served. | LGPL 2.1, from the published POM, recorded on `phase0/foundation`. Not re-read this pass. | Loader | Required. Depend only. |
+| Create | Modrinth NeoForge 1.21.1 list: newest entry `6.0.10+mc1.21.1`, shown as 8 months old. CurseForge file `create-1.21.1-6.0.10.jar`, file 7963363, project 328085, uploaded 2026-04-21, release, NeoForge, Minecraft 1.21.1. | Modrinth says "Create Mod License". The license text was not opened. No NeoForge build number was stated on the versions page. | Alpha 2, if it covers power and manufacturing | Not pinned. |
+| The Lost Cities | CurseForge all-files list shows release `LostCities - 1.21-8.4.12`, 1.47 MB, Minecraft 1.21.1, dated "5 days ago" on that page. File id and hash were not on the listing. Upstream [LICENSE](https://github.com/McJtyMods/LostCities/blob/master/LICENSE) on `master` is MIT, copyright 2017. | MIT was read from the repository license page, not from a 1.21.1 jar. | Alpha 3 city generation | Not pinned. The hashed reference remains Hunters file 9730707 (`lostcities-1.21-8.4.8.jar`), which was locked for NeoForge 21.1.259. |
+| Point Blank: Jelly | CurseForge file `pointblank-neoforge-1.21.1-2.1.0.jar`, file 6949290, project 1239440, uploaded 2025-08-31, release, NeoForge, Minecraft 1.21.1. The page describes it as a continuation of Vic's Point Blank. | License text was not opened. A forum file list mentions 2.2.0, but that page was not a CurseForge file id, so it is not a candidate. | Alpha 5 firearms | Not pinned. TaCZ stays a retired 1.20.1 assumption. |
+| Immersive Vehicles | Modrinth `immersive-vehicles`: newest 1.21.1 NeoForge release shown as version `25.0.0`, "9d ago". Older CurseForge file `Immersive Vehicles-1.21.1-24.0.0.jar`, file 7926606, project 286703, uploaded 2026-04-14. Official content pack on Modrinth: version `30`, 1.21.1 NeoForge, "8d ago". CurseForge also has `MTS Official Pack-1.21.1-V29.jar`, file 7933734, uploaded 2026-04-16. | Modrinth says ARR for both the loader mod and the content pack. | Alpha 5 player-driven vehicles | Not pinned. Do not copy the content pack. |
+| GeckoLib | No new page. The Hunters lock row above is unchanged. | Not re-read. | Only if an approved model needs it | Not pinned. |
+
+Create, Lost Cities, Point Blank, and Immersive Vehicles did not publish a minimum NeoForge build on the pages opened here. Matching "1.21.1" and "NeoForge" is not the same as matching 21.1.235.

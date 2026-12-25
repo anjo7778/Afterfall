@@ -127,3 +127,24 @@ The `phase6/` snapshot has **more relevant functionality than the root 1.3.3 sna
 4. Only after choosing a construction backend, implement a single shelter blueprint with real material consumption, worker reservation and save/reload recovery.
 
 **Decision:** Recommend a *data-driven guide + small independent planner* as the first Afterfall-native architecture. Keep the option to use MineColonies as a separately evaluated integration. **No direct code port approved; no estimate of time saved is justified yet.**
+
+## Candidate lock evidence from Hunters & Gates (2026-12-25)
+
+The [Hunters & Gates `pack.lock.json`](https://github.com/anjo7778/Hunters-and-Gates/blob/main/pack.lock.json) is a concrete **reference manifest**, not an Afterfall modpack or compatibility test. It declares Minecraft 1.21.1 / NeoForge 21.1.259 and provides these historical exact file records:
+
+| Candidate | CurseForge project/file ID | File | SHA-256 in source lock | Interpretation |
+| --- | --- | --- | --- | --- |
+| The Lost Cities | 269024 / 9730707 | `lostcities-1.21-8.4.8.jar` | `b7de5c873f1b78612c862a711a3ce19c44d057bf9da4b81b5506c84fbe627b5b` | **Reference candidate** for city generation; needs dependency and Afterfall integration testing |
+| GeckoLib | 388172 / 9843659 | `geckolib-neoforge-1.21.1-4.9.5.jar` | `a2d5340c5977a5fbfc74df12f6b43f9ed8f13960310b38863b87836775e3a6ca` | **Reference candidate** for animated entities/equipment; include only if actually needed |
+
+These hashes are **copied from a source-controlled manifest, not recomputed from downloaded JARs**. Neither entry is approved or pinned for Afterfall yet. The manifest also includes supernatural/gameplay mods that should **not** be imported merely because they share the Minecraft version. The Hunters & Gates lock targets NeoForge 21.1.259 while the user's local Afterfall migration was initially prepared with a 21.1.235 MDK; verify actual API compatibility and the final Afterfall NeoForge version before any pin.
+
+### Practical next test sequence
+
+1. Once the user's migration is pushed, build and launch **Afterfall alone**; record exact NeoForge version and Java 21 environment.
+2. Test Lost Cities with its required dependencies in a disposable world. Record world creation, generated chunks, server launch, save/reload and log warnings.
+3. Add GeckoLib only if an approved Afterfall animation/entity dependency needs it; verify a minimal entity render and dedicated server behavior.
+4. Add further mods **one at a time**, recording the added dependency graph and failures. Do not import the full Hunters & Gates lock.
+5. Produce the first Afterfall-specific lock file **only after** each selected binary's file ID, hash, license and test status are confirmed.
+
+**No new Phase 0 exit gate passed in this step.**

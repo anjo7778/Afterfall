@@ -179,6 +179,7 @@ The Hunters lock file was downloaded and checked. It was not committed.
 Two headless `runServer` launches on `phase0/foundation`:
 
 1. Empty `selectedProfile`. Existing world. Mod list included `LostCities 1.21-8.4.8 (lostcities)` and `Afterfall 0.1.0-SNAPSHOT`. Server logged `Done (14.511s)!`. This only proves the mod loaded.
-2. `selectedProfile = "default"`, new level `lostcities-smoke`, sapling growth turned off for this run. Server logged `Preparing level "lostcities-smoke"` and `Done (33.433s)!`. Overworld region files were written. The save contains an empty `lostcities:lostcity` dimension directory. No `lostcities` marker was found in the region bytes, so city generation is **not** verified.
+2. `selectedProfile = "default"`, new level `lostcities-smoke`, sapling growth turned off for this run. Server logged `Preparing level "lostcities-smoke"` and `Done (33.433s)!`. The spawn area, 841 chunks, contained ordinary terrain. The default profile's `cityChance` is `0.01`, so that was not a city test.
+3. The save's `LostCityHighwayData.dat` listed 117 overworld highway hubs. The nearest was chunk `82, -74`. Forceloading the blocks `1280 -1216` through `1359 -1137` wrote `region/r.2.-3.mca` (81 chunks). Those chunks contain building blocks that are not a mineshaft or stronghold: `minecraft:iron_bars` in 342 palette entries, `minecraft:glass_pane` in 51, `minecraft:quartz_block`, `minecraft:smooth_quartz`, `minecraft:cyan_terracotta`, stained glass, and `minecraft:bookshelf`.
 
-Not pinned. The client was not launched, cities were not shown to generate, and FPS, TPS, and memory were not measured. The JAR stays out of git.
+City generation on the dedicated server is verified for that hub. It is still not pinned. The client was not launched, spawn was not a city, and FPS, TPS, and memory were not measured. The JAR stays out of git.

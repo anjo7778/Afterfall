@@ -50,8 +50,8 @@ Afterfall's committed `mods.toml` is still the 1.20.1 scaffold and says `All Rig
 
 ### Kingdoms & Crowns
 
-- **Source:** none on the connected GitHub account. Searches also hit unrelated projects (Kingdom Two Crowns tooling, and modpacks named Kings and Crowns). Those are not this project.
-- **Reuse decision:** blocked until the developer points at the repository. Do not reconstruct it from memory.
+- **Source:** user confirmed C&K has **not been coded yet**. A roadmap document may be used for design reference only.
+- **Reuse decision:** exclude from code-reuse and development-time-savings estimates; do not search for a nonexistent implementation.
 
 ### sao-mod
 
@@ -89,3 +89,22 @@ Copy one block per mod that Phase 0 actually pins.
 - Kingdoms & Crowns.
 - Full source review of Hunters & Gates combat, ColonyOverhaul workers, and `phase6` Autopilot planning classes.
 - Any closed-source mod whose source is not in one of the repositories above.
+
+## Follow-up source inspection (2026-12-25)
+
+This extends the initial metadata/documentation review; **no code has been integrated or tested**.
+
+| Inspected source file | Verified finding | Afterfall implication |
+| --- | --- | --- |
+| [Autopilot GrowthPlanLoader](https://github.com/anjo7778/ColonyAutopilot-main/blob/main/src/main/java/com/backwards/colonyautopilot/GrowthPlanLoader.java) | Reads/writes a JSON sequence of growth steps; resolves MineColonies huts | Adopt a data-driven settlement guide contract; class itself remains MineColonies-coupled |
+| [Autopilot GrowthDirector](https://github.com/anjo7778/ColonyAutopilot-main/blob/main/src/main/java/com/backwards/colonyautopilot/GrowthDirector.java) | Imports MineColonies/Structurize APIs and coordinates colony construction | Not a safe drop-in for a custom Afterfall NPC system |
+| [Autopilot SiteSelector](https://github.com/anjo7778/ColonyAutopilot-main/blob/main/src/main/java/com/backwards/colonyautopilot/SiteSelector.java) | Uses colony building state and terrain constraints for placement | Translate placement requirements into a standalone prototype rather than copying the large class |
+| [ColonyOverhaul CitizenNeeds](https://github.com/anjo7778/ColonyOverhaul/blob/main/src/main/java/dev/colonyoverhaul/civilian/CitizenNeeds.java) | Reads MineColonies citizen happiness, beds and job data | Not a standalone survivor-needs engine; useful behavioral reference |
+| [Hunters & Gates FormationCombatBudget](https://github.com/anjo7778/Hunters-and-Gates/blob/main/addon/src/main/java/com/huntersandgates/formation/FormationCombatBudget.java) | Per-entity time-based reaction/hit throttling | Small candidate for an independent combat scheduling prototype; verify lifecycle cleanup and multiplayer behavior |
+| [Hunters & Gates LostCitiesIntegration](https://github.com/anjo7778/Hunters-and-Gates/blob/main/addon/src/main/java/com/huntersandgates/worldgen/lostcities/LostCitiesIntegration.java) | Guards optional native integration with supported-runtime and readiness checks | Reuse the integration pattern, not the specific profile implementation |
+
+**Architecture recommendation:** Separate `SettlementNeeds`, `DevelopmentGuide`, `BlueprintPlacement`, `ConstructionExecutor` and `SettlementPersistence` interfaces. Prototype one data-driven shelter plan first. Decide whether MineColonies is a runtime dependency **before** porting any worker/construction code.
+
+**License gate:** The original Autopilot source headers identify Backwards as author and GPL-3.0 as the license. ColonyOverhaul also carries GPL-3.0. The Afterfall scaffold is marked All Rights Reserved. No copying of these GPL implementations is approved pending an explicit license/architecture decision. Studying their documented behavior and independently implementing functionality remains a separate option.
+
+**Completion statement:** Source review advanced, but Phase 0 remains **incomplete**. Missing: pushed local NeoForge migration, actual Java 21 build, client launch, pinned modpack manifest, integration smoke tests, and FPS/TPS/memory baseline.

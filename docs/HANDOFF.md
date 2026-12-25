@@ -6,6 +6,7 @@
 - **Assistant:** Grok
 - **Branch:** `docs/roadmap-1.21.1-rewrite`
 - **Base:** `docs/ai-handoff-guidelines-20261225` (open pull request #2, commit `268badaefade3479600e419609edb39c4113cbf8`)
+- **Documentation commits on this branch:** `97accbc`, `f3ea78d`, `1c91539`, `a24f3c9`, plus the commit that adds this list
 - **Not touched:** local `feature/neoforge-1.21.1`. That branch is not on GitHub. No Gradle, Java, or gameplay files were changed.
 
 ## Changed files

@@ -26,7 +26,11 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // Add here additional repositories if required by some of the dependencies below.
+    // Isolated trial only. Limit the additional repository to CurseMaven coordinates.
+    maven {
+        url = uri('https://www.cursemaven.com')
+        content { includeGroup 'curse.maven' }
+    }
 }
 
 base {
@@ -103,6 +107,9 @@ dependencies {
     // And its provides the option to then use net.minecraft as the group, and one of; client, server or joined as the module name, plus the game version as version.
     // For all intends and purposes: You can treat this dependency as if it is a normal library you would use.
     implementation "net.neoforged:neoforge:${neo_version}"
+
+    localRuntime 'curse.maven:zombie-awareness-237754:5731744'
+    localRuntime 'curse.maven:coroutil-237749:7796187'
 
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -181,21 +188,4 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
-}
-
-// Isolated compatibility experiment. These are not pack dependencies.
-repositories {
-    exclusiveContent {
-        forRepository {
-            maven {
-                name = 'CurseMavenTrial'
-                url = uri('https://www.cursemaven.com')
-            }
-        }
-        filter { includeGroup 'curse.maven' }
-    }
-}
-dependencies {
-    localRuntime 'curse.maven:zombie-awareness-237754:5731744'
-    localRuntime 'curse.maven:coroutil-237749:7796187'
 }

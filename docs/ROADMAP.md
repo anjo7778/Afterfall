@@ -6,7 +6,7 @@
 **Release goal:** a stable, playable apocalypse survival loop, not a complete civilization simulator.
 
 ## Non-negotiable design decisions
-- **All SCP-related content is explicitly deferred until after 1.0.** No SCP Foundation, MTF, Chaos Insurgency, SCP entities, Sites, containment, clearance, anomaly research or SCP-specific structures in the 1.0 scope. Ordinary military bases and existing-world shelters remain in scope; custom underground bunker construction is deferred.
+- **Scope:** Afterfall focuses on zombie-apocalypse survival, civilian institutions, military remnants, settlements, utilities and recovery. Ordinary military bases, hospitals, quarantine and outbreak-related medical research remain in scope. Custom underground bunker construction is deferred.
 - Construction remains **manual**. Before 1.0, fortify existing shelters and build above-ground defenses using ordinary block placement. Underground modular bunker blueprints are post-1.0. NPCs do not automatically build; installed machines can route/process resources.
 - Preserve existing DeceasedCraft systems unless a measured gap justifies replacement.
 - Reuse existing mods for physics, machinery, weapons, decoration and infrastructure wherever legally and technically feasible. Never copy proprietary code or assets.
@@ -131,8 +131,6 @@ Manual excavation, master blueprints, ghost previews, per-room resource gates, c
 ### Advanced society and simulation
 NPC invention and advanced research, complex relationships, dynamic economies, dozens of jobs, adaptive zombie evolution, structural collapse and large-scale autonomous world reconstruction.
 
-### SCP content — entire workstream deferred
-Optional SCP Foundation faction, MTF units, Chaos Insurgency, containment Sites with surface and underground residential/engineering/research floors, SCP anomalies, classified access, containment events and research. No implementation or dependency integration before 1.0; revisit only after core apocalypse gameplay is stable.
 
 ### Military operations
 Autonomous road navigation, coordinated convoys, tactical commanders, air support, regional campaigns, complex military logistics and larger vehicle fleets.

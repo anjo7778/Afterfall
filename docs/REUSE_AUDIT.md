@@ -108,3 +108,22 @@ This extends the initial metadata/documentation review; **no code has been integ
 **License gate:** The original Autopilot source headers identify Backwards as author and GPL-3.0 as the license. ColonyOverhaul also carries GPL-3.0. The Afterfall scaffold is marked All Rights Reserved. No copying of these GPL implementations is approved pending an explicit license/architecture decision. Studying their documented behavior and independently implementing functionality remains a separate option.
 
 **Completion statement:** Source review advanced, but Phase 0 remains **incomplete**. Missing: pushed local NeoForge migration, actual Java 21 build, client launch, pinned modpack manifest, integration smoke tests, and FPS/TPS/memory baseline.
+
+## Phase 6 Autopilot deeper audit (2026-12-25)
+
+The `phase6/` snapshot has **more relevant functionality than the root 1.3.3 snapshot**. Its [growth profiles specification](https://github.com/anjo7778/ColonyAutopilot-main/blob/main/phase6/GROWTH_PROFILES.md), [construction specification](https://github.com/anjo7778/ColonyAutopilot-main/blob/main/phase6/CONSTRUCTION.md), and selected Java/test files were inspected. These are **source/document claims and test definitions**, not tests executed for Afterfall.
+
+- **Configurable planning:** growth profiles support `default`, `extend`, `combine`, `customize` and `replace`; objectives have priorities, limits, exclusions and style preferences. Afterfall should use an independent versioned JSON schema for its building guide, not native hut identifiers.
+- **Compatibility and fallback:** the loader preserves intentionally empty plans and falls back to legacy plans if selected replacements become unavailable. Preserve these semantics to avoid unwanted building after reload or removing a datapack.
+- **Dependencies:** `phase6/DependencyResolver.java` uses generic node/action types, AND-of-OR requirement groups, explicit DONE/IN_PROGRESS/ACTION/WAIT/BLOCKED outcomes, and bounded traversal (depth 48, visits 512). This is the most promising *small algorithmic design* for Afterfall's planner, but the GPL-3.0 implementation is not approved for direct copying.
+- **Construction safety:** the Phase 6 construction design retains MineColonies as authoritative for work orders, builder assignments, materials, and completion. It describes exclusive site claims, overlapping footprint checks, stale claim cleanup after reload, and builder recovery. Afterfall would need its own construction executor if MineColonies is not selected.
+- **Tests exist:** `phase6/src/test/java/com/backwards/colonyautopilot/GrowthProfilesTest.java` tests plan precedence, preservation of empty plans, merge behavior and profile fallbacks. Test existence does not prove a passing run here.
+
+### Narrow Phase 0 prototype proposal (not implemented)
+
+1. Specify Afterfall-native JSON growth profiles: `id`, `stage`, `priority`, `requirements`, `blueprint`, `targetCount`, `resourceBudget`.
+2. Write a small independent dependency evaluator with bounded traversal, cycle detection, and explicit waiting/blocking reasons; add pure Java unit tests for cycles, missing resources, duplicate goals and fallback behavior.
+3. Implement a dry-run placement validator that checks claimed land, bounding boxes, entrances and terrain without placing blocks.
+4. Only after choosing a construction backend, implement a single shelter blueprint with real material consumption, worker reservation and save/reload recovery.
+
+**Decision:** Recommend a *data-driven guide + small independent planner* as the first Afterfall-native architecture. Keep the option to use MineColonies as a separately evaluated integration. **No direct code port approved; no estimate of time saved is justified yet.**

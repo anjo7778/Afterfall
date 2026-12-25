@@ -1,157 +1,178 @@
-# Afterfall — implementation roadmap
+# Afterfall — development roadmap
 
-**Status:** design and planning; features are NOT implemented merely because they appear here.  
-**Primary target:** Minecraft 1.20.1, Forge 47.4.10, Java 17, DeceasedCraft 5.11.23.  
-**Delivery model:** standalone Afterfall mod with optional compatibility modules; test against the full DeceasedCraft modpack.  
-**Release goal:** a stable, playable apocalypse survival loop, not a complete civilization simulator.
+**Status:** proposed. Nothing in this file is implemented because it is written here.  
+**Authority:** this file replaces the Minecraft 1.20.1 Forge roadmap. That plan is obsolete. Do not implement it.  
+**Target:** Minecraft 1.21.1, NeoForge, Java 21, developed in VS Code.  
+**Delivery:** a curated modpack plus a custom Afterfall integration mod. Reuse compatible mods. Do not rebuild a system that an audited dependency already provides.  
+**Release goal:** one stable zombie-apocalypse survival loop, not a complete civilization simulator.
 
-## Non-negotiable design decisions
-- **All SCP-related content is explicitly deferred until after 1.0.** No SCP Foundation, MTF, Chaos Insurgency, SCP entities, Sites, containment, clearance, anomaly research or SCP-specific structures in the 1.0 scope. Ordinary military bases and existing-world shelters remain in scope; custom underground bunker construction is deferred.
-- Construction remains **manual**. Before 1.0, fortify existing shelters and build above-ground defenses using ordinary block placement. Underground modular bunker blueprints are post-1.0. NPCs do not automatically build; installed machines can route/process resources.
-- Preserve existing DeceasedCraft systems unless a measured gap justifies replacement.
-- Reuse existing mods for physics, machinery, weapons, decoration and infrastructure wherever legally and technically feasible. Never copy proprietary code or assets.
-- Support a beginning-of-outbreak scenario with preexisting military facilities; large-scale autonomous military warfare is deferred.
-- Keep save data versioned and feature flags/configs explicit. No silent world-breaking migrations.
-- **Post-1.0:** visible limb dismemberment, prosthetics and specialized one-limb animations.
-- Separate **verified installed mods** from **confirmed working integrations**. Nothing is confirmed compatible until tested.
+This document is the shared plan for Grok, Claude, Codex and ChatGPT. If a chat, brainstorm, or older file disagrees with this document after it is merged, this document wins until a reviewed pull request changes it.
 
-## Release gates (apply to every milestone)
-- [ ] Compile on Java 17 / Forge 47.4.10, run automated tests, publish build artifacts.
-- [ ] No new fatal startup error in clean Forge, selected-mod profile, or full DeceasedCraft profile.
-- [ ] Create and reload worlds; validate player/NPC/block entity data persistence and migrations.
-- [ ] Dedicated server + Windows client smoke checks where relevant; client rendering cannot be inferred from server tests.
-- [ ] Record TPS, startup time, memory and FPS for representative scenes; investigate regressions before release.
-- [ ] Log test evidence and known limitations; do not claim tests passed without run IDs/results.
+## Status words
 
-## Phase 0 — Buildable foundation and compatibility baseline
-**Deliverables**
-- [ ] Install official Forge MDK-compatible Gradle wrapper and pin its distribution/checksums; confirm `./gradlew build`.
-- [ ] Repair/validate Gradle config, metadata, resource packaging and mod loading.
-- [ ] Configure GitHub Actions: build, Java 17 tests, dependency caching, artifacts, PR checks, branch protection recommendation.
-- [ ] Add structured logging, common/server/client boundaries, configs and feature flags.
-- [ ] Add GameTests or deterministic tests for registries, persistence and utility calculations.
-- [ ] Establish legal, reproducible installation of DeceasedCraft 5.11.23 including configs, KubeJS scripts, datapacks and resource packs. Do not commit third-party JARs.
-- [ ] Baseline standalone, selected-mod and full-pack startup with exact manifests and failure triage.
-- [ ] Investigate existing Superb Warfare 0.8.9.2 / GeckoLib 4.8.6 `GeoModelAccessor` missing `animTime` crash **in a duplicate instance**; do not attribute it to Afterfall.
-- [ ] Compatibility matrix for Create, TaCZ, Immersive Vehicles, Lost Cities, Immersive Engineering, Extreme Reactors, CustomNPCs and furniture mods.
-- [ ] Audit installed Physics Mod 3.0.20 configuration in a copied DeceasedCraft instance; benchmark debris, ragdolls and block effects independently and distinguish visual-only physics from server-authoritative destruction.
-**Exit:** clean standalone build and startup; reproducible modpack baseline with known failures isolated.
+Use these words exactly. Do not upgrade one to another without evidence.
 
-## Phase 1 — World generation and outbreak foundation
-**Deliverables**
-- [ ] Audit Lost Cities structure registration and DeceasedCraft worldgen/config overrides.
-- [ ] Prototype 3–5 verified structures (checkpoint, small base, depot, bunker entrance, survivor shelter) before expanding.
-- [ ] Generate military bases with barracks, garages, vehicle staging, fuel stores, armory, command area and defenses.
-- [ ] Respect terrain, roads, structure spacing, loot balance and spawn safety; avoid overlaps with other structures.
-- [ ] Preexisting vehicles and equipment may spawn at bases; functional status and fuel vary by scenario.
-- [ ] Scenario presets: existing apocalypse / early outbreak; early outbreak uses **bounded scripted** patrols, evacuation attempts and checkpoints.
-- [ ] Ensure worldgen changes apply to new chunks without corrupting old saves; document retro-generation limits.
-- [ ] Add data-driven structure pools and spawn probabilities so more cities/assets can be added later.
-**Tests:** seeded worldgen snapshots, no excessive overlapping structures, save/reload, server TPS, client rendering.
-**Exit:** repeatable playable world with a small curated military/civilian structure roster.
+| Word | Meaning |
+| --- | --- |
+| Implemented | Code is committed on GitHub on the branch being discussed. |
+| Tested | A named command or playtest was run and its result was recorded. |
+| Proposed | Decided direction. Not permission to start gameplay code. |
+| Unverified | Claimed locally or by a public mod page, but not confirmed in this repository. |
 
-## Phase 2 — Survivors, factions and basic combat AI
-**Deliverables**
-- [ ] Audit DeceasedCraft bandit and CustomNPCs behavior before integrating.
-- [ ] Recruit survivors, follow/stay, defend player, return to settlement, dismiss and recover after reload.
-- [ ] Roles: guard, scavenger, medic, mechanic, farmer and logistics; each has explicit prerequisites and fallback behavior.
-- [ ] NPC needs: food, rest, medical condition and safety at **coarse simulation intervals**, not expensive per-tick full simulation.
-- [ ] Settlement ownership, membership, permissions, inventory and assignment UI.
-- [ ] Basic bandit/hostile faction relations and settlement defense, with friendly-fire policy.
-- [ ] AI behavior priorities: immediate threat > safety > assigned job > idle; recover from blocked paths and missing targets.
-- [ ] NPCs use existing firearms only after verifying weapon API/animations/ammunition handling.
-**Tests:** 10–20 survivors, 30+ minute gameplay, chunk unload/reload, death/recruitment persistence, pathfinding recovery, no inventory duplication.
-**Exit:** recruit and command a small group, secure and defend a shelter.
+Current repository state: the committed tree is still a 1.20.1 Forge scaffold. The 1.21.1 migration exists only as unpushed local work on `feature/neoforge-1.21.1`. That work is unverified. Do not overwrite it and do not duplicate it.
 
-## Phase 3 — Basic settlement fortification (1.0)
-**Deliverables**
-- [ ] Claim existing houses, warehouses and military buildings as shelters.
-- [ ] Manually build barricades, gates, fences, lights, storage and defensive positions.
-- [ ] Simple room/zone tagging for sleeping, medical, workshop and storage functions, without underground blueprint placement.
-- [ ] Verify NPC access, permissions, repairs and defense against zombies.
-- [ ] Use existing Create/Pipez/Refined Storage mechanics for optional automatic item routing; never automate construction.
-**Tests:** save/reload, pathfinding, multiplayer permissions, block destruction, inventory preservation.
-**Exit:** a playable fortified settlement without a custom underground placement system.
+## Confirmed decisions
 
-## Phase 4 — Survival infrastructure
-**Deliverables**
-- [ ] Audit installed Immersive Engineering, Create, Diesel Generators, Extreme Reactors, Pipez and furniture integrations.
-- [ ] Audit Forge 1.20.1-compatible solar panel options, prioritize reuse, and verify energy compatibility with installed generators and batteries.
-- [ ] Add solar to the 1.0 energy mix: simplified daylight/sky/weather dependence and nighttime battery use where supported; test before committing to behavior.
-- [ ] Coarse power service: generation, demand, priority circuits, storage and outages; do not duplicate entire mod energy networks.
-- [ ] Basic water service: pumps, storage, clean/dirty state, filtration and connection to rooms.
-- [ ] Functional sinks/showers/toilets where supported by tested mods; otherwise minimal Afterfall interaction adapter.
-- [ ] Room-level sanitation and ventilation status; no per-block fluid/air CFD simulation.
-- [ ] Workshop/garage requirements, fuel storage, repair stations and refrigeration.
-- [ ] Automated mining through installed excavator/deposit mechanics; no autonomous bunker construction.
-- [ ] Maintenance and repair cost rules; machines fail gracefully when power, water or fuel is absent.
-**Tests:** outages, water shortage, offline/unloaded behavior, chunk boundary connections, restart persistence and server load.
-**Exit:** an existing shelter can maintain essential electricity, including solar where verified, and water with meaningful shortages and recovery.
+- Platform is Minecraft 1.21.1, NeoForge, and Java 21. Forge 1.20.1 and DeceasedCraft 5.11.23 are not the target.
+- The project is a curated pack plus an integration mod. Prefer an existing 1.21.1 NeoForge mod over new Afterfall code when the audit says it fits.
+- SCP content is out of the project. That includes SCP Foundation, MTF, Chaos Insurgency, DCP, IBCD, anomalies, and containment Sites, in 1.0 and after 1.0. Do not add them back as optional expansions.
+- Ordinary military bases, police, hospitals, quarantine facilities, and outbreak-related medical research are in scope.
+- Settlements are guided. NPCs follow development plans, building priorities, and construction stages. They adapt to shortages, threats, and supplies. They do not freely improvise a city, and they do not receive a fully automatic "place a town hall and walk away" design unless a later reviewed change says so.
+- Construction of the player's settlement is delegated and staged, not instant. Blueprint placement, resource requirements, and construction queues are the 1.0 model. This replaces the old rule that all construction before 1.0 had to be ordinary manual block placement with no blueprints.
+- Saves are versioned. Feature flags are explicit. No silent world-breaking migrations.
+- New brainstormed features are not part of this plan unless they already appear below.
+- Never push directly to `main`. Use a feature branch and a pull request.
+- Do not copy proprietary code, assets, or mod JARs into git.
 
-## Phase 5 — Firearms, armor, injuries and clothing
-**Deliverables**
-- [ ] Verify TaCZ APIs, existing ammunition types and modpack balancing; avoid patching arbitrary internal classes without tests.
-- [ ] Shared damage context: projectile, impact zone, penetration class, armor durability and resulting injury.
-- [ ] Caliber is **not** a universal penetration value; ammunition characteristics and armor rating matter.
-- [ ] Basic soft armor, hard plates, helmets, coverage zones and repair/replace behavior.
-- [ ] NPC/player localized injuries: bleeding, fractures, impaired arm/leg use, stabilization and recovery.
-- [ ] Bandages, first aid, medics and medical-room functionality.
-- [ ] Clothing condition tracked separately from armor and health; optional small set of damaged textures.
-- [ ] Add new ammunition definitions only through supported APIs/data packs or tested adapters.
-**Tests:** deterministic damage matrix, armor degradation, saves, friendly fire, multiplayer sync, performance.
-**Exit:** consistent and understandable protection/injury loop without graphic limb separation.
+## Explicitly deferred until after 1.0
 
-## Phase 6 — Vehicles and military encounters
-**Deliverables**
-- [ ] Prototype vehicle engine choice: evaluate installed Immersive Vehicles vs alternatives for legal content packs, collision, fuel, persistence and passengers.
-- [ ] One player-drivable custom military 4x4, then cargo truck and light APC if prototype passes.
-- [ ] Player-crafted vehicle parts: chassis, drivetrain, wheels/tracks, armor, electronics, fuel and spare parts.
-- [ ] **Manual** vehicle workshop assembly with blueprint, tools, resource checks, placement/inspection and repair.
-- [ ] Vehicle armor zones and component damage (engine, wheels, fuel, crew) using tested integration hooks.
-- [ ] Worldgen bases may contain operational/damaged vehicles, fuel and spare parts.
-- [ ] Limited military NPC deployments via scripted spawns and constrained movement; **do not promise general NPC driving**.
-- [ ] Validate road/collision behavior in Lost Cities and DeceasedCraft environments.
-**Tests:** spawn, driving, passengers, fuel, damage, save/reload, multiplayer and shader/render compatibility.
-**Exit:** small reliable player-usable military vehicle roster and convincing bounded military events.
+These are not Alpha or Beta tasks:
 
-## Phase 7 — Gameplay loop and 1.0 hardening
-**Playable loop:** scavenge a ruined city → recruit survivors → secure a shelter → fortify an existing shelter → supply utilities → repair/equip vehicles → defend against zombies/bandits → explore higher-risk sites.
-- [ ] Integrate tutorial/quest cues, configuration defaults and progression pacing.
-- [ ] Balance loot, resources, ammunition, fuel, food, construction costs and injury recovery.
-- [ ] Test new world, existing-world upgrade, full restart, death/respawn and multiplayer.
-- [ ] Test full DeceasedCraft 5.11.23 profile with reproducible manifest and explicit known baseline exceptions.
-- [ ] Conduct human Windows client playtests for UI, vehicles, shader rendering and controls.
-- [ ] Publish changelog, install/upgrade instructions, compatibility matrix and tested build artifact.
-**1.0 exit:** no known critical regressions in the supported profile; core survival loop can be completed repeatedly; saved worlds remain playable.
+- Living zombies that ragdoll from explosions, get back up, and keep fighting.
+- Deliberately unintelligent zombies that walk off cliffs and into hazards.
+- NPC driving and autonomous convoys.
+- Cooperative carrying of heavy objects.
+- Advanced underground modular bunkers.
+- Advanced military operations and large-scale reconstruction.
+- Complex structural destruction and deeper simulation systems.
 
-## Post-1.0 expansions (not release blockers)
-### Underground modular bunkers
-Manual excavation, master blueprints, ghost previews, per-room resource gates, corridors, multi-floor construction, room validation and underground cutaway views. No automated NPC construction.
+Player-driven vehicles, basic defensive turrets, radios, and squad communication stay in Alpha 5. NPC driving does not.
 
-### Advanced society and simulation
-NPC invention and advanced research, complex relationships, dynamic economies, dozens of jobs, adaptive zombie evolution, structural collapse and large-scale autonomous world reconstruction.
+## Release gates
 
-### SCP content — entire workstream deferred
-Optional SCP Foundation faction, MTF units, Chaos Insurgency, containment Sites with surface and underground residential/engineering/research floors, SCP anomalies, classified access, containment events and research. No implementation or dependency integration before 1.0; revisit only after core apocalypse gameplay is stable.
+Every alpha and the beta must meet these before it is called done:
 
-### Military operations
-Autonomous road navigation, coordinated convoys, tactical commanders, air support, regional campaigns, complex military logistics and larger vehicle fleets.
-### Engineering and industry
-Advanced nuclear reactor/grid operation, substations, pressure-based plumbing, wastewater propagation, detailed HVAC, refrigeration, tunnel-boring machines and extensive production chains.
-### Medical and visual realism
-Visible dismemberment, detachable limbs, prosthetics, animation adaptation, surgery, rehabilitation, location-specific clothing tears and richer trauma.
-### Living world and reconstruction
-NPC government, faction diplomacy, independent settlement expansion, construction automation **only if separately approved**, large-scale reconstruction, economic networks and hundreds of structure variants.
-### Vehicle simulation
-Advanced suspension, tracked physics, realistic component interactions, detailed deformation and optional custom vehicle engine only if existing frameworks prove insufficient.
+- [ ] The change is on a feature branch and reviewed in a pull request.
+- [ ] `./gradlew build` succeeds on Java 21 against the pinned NeoForge version, and the command output is recorded.
+- [ ] A development client launches. A dedicated server check is added when the feature is not client-only.
+- [ ] New and reloaded worlds keep player, NPC, settlement, and block-entity data. The save version is recorded.
+- [ ] FPS, TPS, and memory are recorded for a representative scene before the feature is enabled by default.
+- [ ] Known failures stay in `docs/HANDOFF.md`. A compile is not a gameplay test.
 
-## Dependencies and implementation order
-0 → (1 + 2 small vertical slice) → 3 → 4 → 5 → 6 → 7. Some integration research can run in parallel, but never promote untested subsystems into the release profile.
-**First vertical slice:** one military checkpoint + one recruitable survivor + one fortified existing shelter + one working generator or solar system + one drivable vehicle; save/reload all five in the full pack.
+## Phase 0 — Technical foundation and reuse audit
 
-## Open technical decisions (must be measured, not guessed)
-- Which vehicle framework supports custom packs and stable Forge 1.20.1 multiplayer under this modpack?
-- Which existing NPC system is best suited for recruitment and jobs without conflicting with bandits?
-- Which power/water APIs are safe to integrate, and what should remain simulated at room level?
-- What legal method can provision the exact DeceasedCraft version for CI?
-- What FPS/TPS and memory budget is acceptable for 10–20 NPCs, a small bunker and military checkpoint?
+**State:** proposed. This is the only phase that may start before gameplay.
+
+- [ ] The developer pushes `feature/neoforge-1.21.1` (or an equivalent branch). Nobody else recreates that migration from scratch while it is unpublished.
+- [ ] Verify the pushed NeoForge MDK: Gradle wrapper present, Java 21 toolchain, `./gradlew build`, and a development-client launch. Record the NeoForge build number.
+- [ ] Replace the obsolete Forge workflow in `.github/workflows/build.yml` only after that local build is confirmed. Do not claim CI is green without a run.
+- [ ] Add versioned config and feature flags. Default unfinished alphas to off.
+- [ ] Add the first automated test that does not require gameplay: the mod id loads, and the save-version constant is stable.
+- [ ] Finish the reuse audit in `docs/REUSE_AUDIT.md` for every dependency the pack will actually pin. A public CurseForge page is not a compatibility result.
+- [ ] Publish a pack manifest with exact mod names, versions, loaders, and licenses. Do not commit third-party JARs.
+- [ ] Record a baseline FPS, TPS, and memory scene with the pack and no Afterfall gameplay systems.
+- [ ] Keep common, server, and client code separated.
+
+**Exit:** a verified 1.21.1 NeoForge development client, a pinned pack list, and a written reuse decision for each pinned mod. No outbreak gameplay yet.
+
+## Alpha 1 — Outbreak and survival
+
+**State:** proposed. Blocked on Phase 0.
+
+- [ ] Day 1 of an outbreak, then a gradual regional collapse. Early areas still have functioning civilian institutions.
+- [ ] Police, hospitals, and limited military remnants are present and finite. They are not an endless faction war.
+- [ ] Zombies use basic vision, hearing, pursuit, and horde behavior. No cliff-seeking and no explosion ragdoll recovery.
+- [ ] Player needs: food, water, fatigue, infection, and injuries.
+- [ ] Scavenging, salvage, and resource depletion. Loot does not quietly respawn unless a flag says so.
+- [ ] Emergency broadcasts and basic civilian reactions.
+
+**Exit:** a new world can be survived through the first collapse using scavenging, injury care, and the broadcast/civilian layer, then saved and reloaded.
+
+## Alpha 2 — Utilities and engineering
+
+**State:** proposed. Blocked on Phase 0. Prefer Create or another audited 1.21.1 mod over a second power grid.
+
+- [ ] Generators, solar panels, batteries, and electricity.
+- [ ] Water pumping, storage, purification, and plumbing.
+- [ ] Refrigeration and food preservation.
+- [ ] Heating, air conditioning, and basic room temperature.
+- [ ] Functional hygiene and sanitation.
+- [ ] Salvage, recycling, mining, and basic manufacturing.
+- [ ] Shortages fail gracefully. Machines stop. They do not delete inventories.
+
+**Exit:** one shelter can lose and restore power and clean water without a custom simulation of every pipe on the server.
+
+## Alpha 3 — World generation and buildings
+
+**State:** proposed. Blocked on Phase 0. Lost Cities or another generator is a candidate only after the audit pins a 1.21.1 NeoForge build.
+
+- [ ] Modern cities and infrastructure, generated with a measured performance budget.
+- [ ] Residential, commercial, industrial, and emergency buildings.
+- [ ] Police stations, hospitals, fire stations, and military bases.
+- [ ] Functional interiors and loot that depends on the building type.
+- [ ] Reusable blueprints with building metadata.
+- [ ] A building registry that can gain buildings later without a save migration for old ids.
+- [ ] New chunks use the new generator. Old chunks are documented as not retro-generated.
+
+**Exit:** one seeded world reproduces the same small building set, interiors, and loot categories.
+
+## Alpha 4 — NPCs, autopilot, and settlements
+
+**State:** proposed. Blocked on Phase 0 and on the reuse audit. Do not port MineColonies or Colony Autopilot code until the license decision in `docs/REUSE_AUDIT.md` is explicit.
+
+- [ ] Recruit survivors. Roles, needs, and personalities are saved.
+- [ ] Civilian, police, and military NPCs have different skills. They are not one mob with a renamed texture.
+- [ ] Squad commands and basic combat intelligence.
+- [ ] The player can own a settlement. Independent NPC factions can found and develop their own.
+- [ ] Guided development: building priorities, construction stages, blueprint placement, resource requirements, and a construction queue.
+- [ ] Delegated officers manage jobs, construction, and supplies inside that plan.
+- [ ] Distant settlements use a simplified simulation. Loaded settlements use the full one.
+- [ ] Player settlements and NPC settlements follow the same rules.
+- [ ] The planner adapts to shortages, threats, and available resources. It does not ignore the plan and invent buildings.
+
+**Exit:** one player settlement and one distant NPC settlement can be saved, unloaded, and reloaded without duplicated citizens or lost construction progress.
+
+## Alpha 5 — Military equipment, vehicles, and logistics
+
+**State:** proposed. Blocked on Phase 0. Weapons and vehicles stay on audited mods unless a measured gap remains.
+
+- [ ] Detailed firearms and attachments, physical magazines, ammunition, and reload handling, through a supported API or data pack.
+- [ ] Modular uniforms, helmets, plate carriers, pouches, armor plates, and localized injuries.
+- [ ] NPC loadouts, equipment storage, resupply, and an automated armory.
+- [ ] Player-driven civilian and military vehicles, with fuel, repair, and cargo.
+- [ ] Basic defensive turrets.
+- [ ] Radios and squad communication.
+- [ ] No NPC drivers and no autonomous convoys.
+
+**Exit:** the player can fuel and drive one vehicle, reload one firearm with a physical magazine, and resupply one squad from storage. All three survive a save and reload.
+
+## Beta — Integration and stability
+
+**State:** proposed. Not a feature phase.
+
+Playable loop: outbreak day → scavenge and treat injuries → restore power and water → use a generated city → recruit a squad → run a guided settlement → equip and drive → defend.
+
+- [ ] That loop can be finished more than once on a new world.
+- [ ] Long-running settlement and faction tests have a written time box and a result.
+- [ ] Save and load tests cover an upgrade from the previous alpha's save version.
+- [ ] Every pinned dependency has a pass, fail, or "not included" row.
+- [ ] Performance work targets measured regressions, not guessed ones.
+- [ ] Shader and physics-mod checks are client playtests. They are not inferred from a server log.
+- [ ] Windows client playtests cover UI, vehicles, and controls.
+- [ ] Release notes, install steps, and the compatibility matrix match the commit that was tested.
+
+**Exit:** no known critical failure in the pinned profile, and an existing save from the supported version still loads.
+
+## Implementation order
+
+Phase 0, then Alpha 1, then Alpha 2 and Alpha 3 in either order, then Alpha 4, then Alpha 5, then Beta. A vertical slice may combine one building, one survivor, and one utility only after Phase 0 is tested. It does not skip the migration.
+
+## Open questions
+
+These are unanswered. Do not invent an answer in code.
+
+- Which NeoForge build will the pushed migration pin?
+- Which 1.21.1 weapon mod, vehicle mod, and city generator survive a clean client and dedicated server launch together?
+- Can settlement planning reuse behavior from Colony Autopilot without copying GPL-3.0 code into an All Rights Reserved mod?
+- Where is Kingdoms & Crowns stored? It is not a repository on the connected GitHub account.
+- What FPS, TPS, and memory numbers are acceptable for one loaded settlement and one simulated distant settlement?

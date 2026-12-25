@@ -63,6 +63,8 @@ Every alpha and the beta must meet these before it is called done:
 
 **State:** proposed. This is the only phase that may start before gameplay.
 
+**Audit progress (2026-12-25):** initial cross-project source review recorded in [REUSE_AUDIT.md](REUSE_AUDIT.md), including Autopilot, ColonyOverhaul and Hunters & Gates. Kingdoms & Crowns is unimplemented and excluded from code-reuse estimates. This is **not** a passed Phase 0 gate: no migration build, client test, pack manifest or benchmark has been verified.
+
 - [ ] The developer pushes `feature/neoforge-1.21.1` (or an equivalent branch). Nobody else recreates that migration from scratch while it is unpublished.
 - [ ] Verify the pushed NeoForge MDK: Gradle wrapper present, Java 21 toolchain, `./gradlew build`, and a development-client launch. Record the NeoForge build number.
 - [ ] Replace the obsolete Forge workflow in `.github/workflows/build.yml` only after that local build is confirmed. Do not claim CI is green without a run.

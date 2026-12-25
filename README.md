@@ -1,14 +1,40 @@
 # Afterfall
 
-Standalone Minecraft 1.20.1 Forge 47.4.10 mod, targeting compatibility with DeceasedCraft 5.11.23.
+Afterfall is a Minecraft zombie-apocalypse survival project. **Current development target: Minecraft 1.21.1, NeoForge, Java 21.** The repository began as a Minecraft 1.20.1 Forge scaffold. The 1.21.1 migration builds, and its dedicated server and Windows client have launched. No gameplay is implemented. See `docs/PHASE0.md`.
 
-Core: survivor recruitment and roles, manual modular bunker/settlement construction, military bases and vehicles, basic armor/injury systems, and functional utilities using existing mods.
+The intended delivery is a curated modpack plus a custom Afterfall integration mod. Reuse compatible existing mods where practical; do not assume DeceasedCraft 1.20.1 mods can run on 1.21.1.
+
+## Development scope
+
+Core goals for 1.0: an early-outbreak survival loop, zombies, scavenging and injuries, military/civilian presence, functional utilities, vehicles, survivor squads, and guided NPC settlement planning/construction using reusable building blueprints and delegated officers. The full scope and technical feasibility require validation through prototypes. No new brainstormed features should be treated as approved commitments without an explicit roadmap decision.
+
+**Excluded from the active roadmap:** SCP/anomaly/containment factions and related features, including optional post-1.0 work. Ordinary military, hospitals, quarantine and outbreak-related research are still eligible.
+
+Post-1.0 candidates include more advanced physics-driven living knockdowns, intentionally poor zombie hazard awareness, NPC driving and cooperative heavy-object carrying. They are not 1.0 release blockers.
+
+## AI development and handoff rules
+
+These rules apply equally when work is done with Grok, Claude, Codex, ChatGPT, or by hand.
+
+1. **GitHub is the source of truth for committed work.** Verify branch, commit and file contents before claiming a feature exists. Distinguish proposed designs, uncommitted local work, committed code, and tested behavior.
+2. **Work on feature branches, not `main`.** Use focused commits and pull requests. Never overwrite another contributor's uncommitted changes.
+3. **Finish and verify the NeoForge 1.21.1 / Java 21 migration first.** Require a successful Gradle build and development-client launch before implementing substantial gameplay features. Do not silently revert to Forge 1.20.1.
+4. **Audit before rebuilding.** Examine the developer's custom Autopilot, the original MineColonies Autopilot for documented behavior/licensing, MineColonies Overhaul, Kingdoms & Crowns, Hunters & Gates, and relevant third-party mods. Record compatibility, dependencies, licenses, tested functionality, adaptation effort, and build-vs-reuse recommendation.
+5. **Test and document evidence.** Record exact commands, environment, test outcomes, crash logs and limitations. A compiling mod is not proof of working gameplay. Verify save/reload, client/server boundaries and performance as appropriate.
+6. **Keep a handoff file** at `docs/HANDOFF.md` whenever meaningful work is completed. Include current branch/commit, changed files, implemented vs unimplemented features, tests actually run and results, known bugs, decisions, next steps and blockers. Update it before switching AI assistants.
+7. **Respect scope and licenses.** Do not add speculative features, reintroduce excluded content, copy proprietary assets/code, or bundle third-party mod JARs without appropriate permission.
+8. **Avoid performance regressions.** Profile zombie AI, NPC simulation, rendering, physics and world generation on representative scenes; track FPS, TPS and memory when feasible.
+
+## Roadmap status
+
+`docs/ROADMAP.md` on this branch is the proposed **Minecraft 1.21.1 / NeoForge / Java 21** plan. It becomes the shared checklist for Grok, Claude, Codex and ChatGPT only after this pull request is reviewed and merged. Until then, do not implement gameplay from it.
+
+The 1.20.1 Forge roadmap on `main` is obsolete. Pull request #1 only removes SCP text from that obsolete plan; this rewrite replaces that file and keeps SCP out of 1.0 and post-1.0. Do not merge #1 after this roadmap lands.
+
+`docs/REUSE_AUDIT.md` records what was actually inspected. `docs/PHASE0.md` holds the Phase 0 evidence and pack manifest. `docs/TESTING.md` has the current checks, with the legacy 1.20.1 note kept below them. `docs/HANDOFF.md` is the latest assistant handoff.
 
 ## Testing
-- Standalone Forge build and tests on each push/PR.
-- Selected mod integrations (Create, TaCZ, Immersive Vehicles, Lost Cities, etc.).
-- Full DeceasedCraft 5.11.23 with matching configs/scripts for release gates, plus Windows client tests.
 
-This is a starter scaffold, **not yet a verified build**. Do not commit third-party mod JARs or licensed modpack assets.
+Use the Gradle wrapper. Confirm the selected NeoForge mod profile and Windows client actually launch; then add targeted tests and compatibility checks for each feature. Do not report successful builds or game tests without execution evidence.
 
-See docs/ROADMAP.md and docs/TESTING.md.
+See `docs/ROADMAP.md` (proposed 1.21.1 plan, pending review), `docs/REUSE_AUDIT.md`, `docs/PHASE0.md`, `docs/HANDOFF.md`, and `docs/TESTING.md`.

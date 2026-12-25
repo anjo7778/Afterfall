@@ -6,6 +6,7 @@
 **Release goal:** a stable, playable apocalypse survival loop, not a complete civilization simulator.
 
 ## Non-negotiable design decisions
+- **All SCP-related content is explicitly deferred until after 1.0.** No SCP Foundation, MTF, Chaos Insurgency, SCP entities, Sites, containment, clearance, anomaly research or SCP-specific structures in the 1.0 scope. Ordinary military bases, zombie research and generic underground bunkers remain in scope.
 - Construction is **manual**. Blueprints guide placement, show missing materials, and validate finished rooms; NPCs do not automatically build. Machines may automatically process or mine resources after the player installs them.
 - Preserve existing DeceasedCraft systems unless a measured gap justifies replacement.
 - Reuse existing mods for physics, machinery, weapons, decoration and infrastructure wherever legally and technically feasible. Never copy proprietary code or assets.
@@ -125,6 +126,9 @@
 **1.0 exit:** no known critical regressions in the supported profile; core survival loop can be completed repeatedly; saved worlds remain playable.
 
 ## Post-1.0 expansions (not release blockers)
+### SCP content — entire workstream deferred
+Optional SCP Foundation faction, MTF units, Chaos Insurgency, containment Sites with surface and underground residential/engineering/research floors, SCP anomalies, classified access, containment events and research. No implementation or dependency integration before 1.0; revisit only after core apocalypse gameplay is stable.
+
 ### Military operations
 Autonomous road navigation, coordinated convoys, tactical commanders, air support, regional campaigns, complex military logistics and larger vehicle fleets.
 ### Engineering and industry

@@ -1,7 +1,6 @@
 package dev.afterfall;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.gametest.framework.GameTest;
@@ -66,6 +65,10 @@ public final class OutbreakGameTest {
     public static void districtStorageSurvivesReopen(GameTestHelper helper) throws IOException {
         Path dir = Files.createTempDirectory("afterfall-test-");
         Path file = dir.resolve(RegionalOutbreak.FILE_NAME + ".dat");
+        // The IO worker still scans the directory after moving the completed file.
+        // Register in reverse deletion order, including cleanup for failed assertions.
+        dir.toFile().deleteOnExit();
+        file.toFile().deleteOnExit();
         var registries = helper.getLevel().registryAccess();
         var storage = new DimensionDataStorage(dir.toFile(), DataFixers.getDataFixer(), registries);
         var home = new District(-3, 4);
@@ -84,12 +87,6 @@ public final class OutbreakGameTest {
             helper.assertTrue(restored.day() == 2, "world day rewound after reopening storage");
             helper.assertTrue(restored.report(42, home).equals(before), "district changed after reopening storage");
             helper.assertTrue(!restored.isDirty(), "reading unchanged data should not schedule a write");
-            try {
-                Files.delete(file);
-                Files.delete(dir);
-            } catch (IOException error) {
-                throw new UncheckedIOException(error);
-            }
         });
     }
 

@@ -10,7 +10,7 @@ The NeoForge migration is commit `4ac9dcc` on `feature/neoforge-1.21.1`. Phase 0
 
 Verified there, not on this branch: GitHub Actions run 51849069156 (`BUILD SUCCESSFUL in 3m 3s`) and a headless dedicated server log `Done (17.890s)!`. The development client, FPS, TPS, and a memory scene are still unverified.
 
-`docs/REUSE_AUDIT.md` now has a public candidate check for Create 6.0.10, Lost Cities 1.21-8.4.12, Point Blank: Jelly 2.1.0, and Immersive Vehicles 25.0.0. None is pinned. No JAR was downloaded. NeoForge 21.1.235 and the Hunters & Gates lock's 21.1.259 are not interchangeable.
+`docs/REUSE_AUDIT.md` now has a public candidate check for Create 6.0.10, Lost Cities 1.21-8.4.12, Point Blank: Jelly 2.1.0, and Immersive Vehicles 25.0.0. None is pinned. Lost Cities `1.21-8.4.8` was the one file downloaded. Its SHA-256 matched the Hunters lock, its jar requests NeoForge `[21.0,)`, and a headless server on NeoForge 21.1.235 reached `Done` with it loaded. City generation was not verified. The jar was not committed.
 
 ## This session
 

@@ -163,3 +163,22 @@ These rows are public listings opened on 2026-12-25. No JAR was downloaded. No h
 | GeckoLib | No new page. The Hunters lock row above is unchanged. | Not re-read. | Only if an approved model needs it | Not pinned. |
 
 Create, Lost Cities, Point Blank, and Immersive Vehicles did not publish a minimum NeoForge build on the pages opened here. Matching "1.21.1" and "NeoForge" is not the same as matching 21.1.235.
+
+## Lost Cities server load (2026-12-25)
+
+The Hunters lock file was downloaded and checked. It was not committed.
+
+| Check | Result |
+| --- | --- |
+| File | `lostcities-1.21-8.4.8.jar`, CurseForge file 9730707 |
+| SHA-256 | `b7de5c873f1b78612c862a711a3ce19c44d057bf9da4b81b5506c84fbe627b5b`, matches the Hunters lock |
+| Dependency in that jar | NeoForge `[21.0,)`. That range includes 21.1.235. |
+| License string in that jar | `MIT License https://github.com/McJtyMods/LostCities/blob/1.21_neo/LICENSE` |
+| Placed in | `run/server/mods`, which is gitignored |
+
+Two headless `runServer` launches on `phase0/foundation`:
+
+1. Empty `selectedProfile`. Existing world. Mod list included `LostCities 1.21-8.4.8 (lostcities)` and `Afterfall 0.1.0-SNAPSHOT`. Server logged `Done (14.511s)!`. This only proves the mod loaded.
+2. `selectedProfile = "default"`, new level `lostcities-smoke`, sapling growth turned off for this run. Server logged `Preparing level "lostcities-smoke"` and `Done (33.433s)!`. Overworld region files were written. The save contains an empty `lostcities:lostcity` dimension directory. No `lostcities` marker was found in the region bytes, so city generation is **not** verified.
+
+Not pinned. The client was not launched, cities were not shown to generate, and FPS, TPS, and memory were not measured. The JAR stays out of git.

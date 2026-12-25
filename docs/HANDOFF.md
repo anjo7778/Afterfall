@@ -6,7 +6,7 @@
 - **Branch:** `docs/phase0-audit-initial-20261225`.
 - **Supersedes:** the "migration is not on GitHub" lines below. Those described this branch at the time they were written.
 
-The NeoForge migration is commit `4ac9dcc` on `feature/neoforge-1.21.1`. Phase 0 code and the dedicated-server record are on `phase0/foundation` at `13e95b0`. This documentation branch does not contain that code.
+The NeoForge migration is commit `4ac9dcc` on `feature/neoforge-1.21.1`. Phase 0 code is on `phase0/foundation`. This documentation branch does not contain that code. Phase 0 is not exited.
 
 Verified there, not on this branch: GitHub Actions run 51849069156 (`BUILD SUCCESSFUL in 3m 3s`) and a headless dedicated server log `Done (17.890s)!`. The development client, FPS, TPS, and a memory scene are still unverified.
 
@@ -48,7 +48,7 @@ Verified there, not on this branch: GitHub Actions run 51849069156 (`BUILD SUCCE
 
 ## Next step
 
-Phase 0 is not exited. The remaining checks are a Windows development-client launch of `phase0/foundation`, then one candidate mod at a time. Do not start Alpha 1 gameplay before the client launch is recorded. Do not copy GPL-3.0 code into Afterfall.
+Phase 0 is not exited. `runGameTestServer` passed. An idle dedicated server held 20.06 TPS at 692732 kB RSS. `runClient` failed with `glfwInit failed`, so FPS is not recorded. Do not start Alpha 1 gameplay before a Windows client launch is recorded. Do not copy GPL-3.0 code into Afterfall. Do not pin Lost Cities until that client launch includes it.
 
 ## Blockers
 

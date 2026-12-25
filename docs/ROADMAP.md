@@ -61,21 +61,21 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Phase 0 — Technical foundation and reuse audit
 
-**State:** proposed. This is the only phase that may start before gameplay.
+**State:** not exited. The dedicated server, game test, idle TPS, and idle memory are recorded on `phase0/foundation`. `runClient` failed with `glfwInit failed`. FPS is not recorded.
 
-**Audit progress (2026-12-25):** initial cross-project source review recorded in [REUSE_AUDIT.md](REUSE_AUDIT.md), including Autopilot, ColonyOverhaul and Hunters & Gates. Kingdoms & Crowns is unimplemented and excluded from code-reuse estimates. This is **not** a passed Phase 0 gate: no migration build, client test, pack manifest or benchmark has been verified.
+**Audit progress (2026-12-25):** cross-project source review is in [REUSE_AUDIT.md](REUSE_AUDIT.md). The pack manifest on `phase0/foundation` pins Minecraft 1.21.1, NeoForge 21.1.235, and Afterfall 0.1.0-SNAPSHOT only. Create, Lost Cities, Point Blank, and Immersive Vehicles are not pinned. Lost Cities `1.21-8.4.8` generated buildings on the dedicated server and still waits for a client.
 
-- [ ] The developer pushes `feature/neoforge-1.21.1` (or an equivalent branch). Nobody else recreates that migration from scratch while it is unpublished.
-- [ ] Verify the pushed NeoForge MDK: Gradle wrapper present, Java 21 toolchain, `./gradlew build`, and a development-client launch. Record the NeoForge build number.
-- [ ] Replace the obsolete Forge workflow in `.github/workflows/build.yml` only after that local build is confirmed. Do not claim CI is green without a run.
-- [ ] Add versioned config and feature flags. Default unfinished alphas to off.
-- [ ] Add the first automated test that does not require gameplay: the mod id loads, and the save-version constant is stable.
-- [ ] Finish the reuse audit in `docs/REUSE_AUDIT.md` for every dependency the pack will actually pin. A public CurseForge page is not a compatibility result.
-- [ ] Publish a pack manifest with exact mod names, versions, loaders, and licenses. Do not commit third-party JARs.
-- [ ] Record a baseline FPS, TPS, and memory scene with the pack and no Afterfall gameplay systems.
-- [ ] Keep common, server, and client code separated.
+- [x] The developer pushes `feature/neoforge-1.21.1` (or an equivalent branch). Nobody else recreates that migration from scratch while it is unpublished. Pushed at `4ac9dcc`.
+- [ ] Verify the pushed NeoForge MDK: Gradle wrapper present, Java 21 toolchain, `./gradlew build`, and a development-client launch. Record the NeoForge build number. Build and server are verified. The client is not.
+- [x] Replace the obsolete Forge workflow in `.github/workflows/build.yml` only after that local build is confirmed. Do not claim CI is green without a run. Actions run 51849069156 passed.
+- [x] Add versioned config and feature flags. Default unfinished alphas to off.
+- [x] Add the first automated test that does not require gameplay: the mod id loads, and the save-version constant is stable. JUnit covers that, and `runGameTestServer` passed the same check inside the game.
+- [x] Finish the reuse audit in `docs/REUSE_AUDIT.md` for every dependency the pack will actually pin. A public CurseForge page is not a compatibility result. The current pack pins no third-party gameplay mod. Each reviewed candidate is explicitly not pinned.
+- [x] Publish a pack manifest with exact mod names, versions, loaders, and licenses. Do not commit third-party JARs. The manifest is in `docs/PHASE0.md` on `phase0/foundation`.
+- [ ] Record a baseline FPS, TPS, and memory scene with the pack and no Afterfall gameplay systems. Idle dedicated-server TPS and RSS are recorded. FPS is not.
+- [x] Keep common, server, and client code separated. There is no client-only or server-only class yet.
 
-**Exit:** a verified 1.21.1 NeoForge development client, a pinned pack list, and a written reuse decision for each pinned mod. No outbreak gameplay yet.
+**Exit:** a verified 1.21.1 NeoForge development client, a pinned pack list, and a written reuse decision for each pinned mod. No outbreak gameplay yet. The pack list and the decisions exist. The client does not, so this phase is not exited.
 
 ## Alpha 1 — Outbreak and survival
 

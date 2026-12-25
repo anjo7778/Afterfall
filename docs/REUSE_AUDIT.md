@@ -106,7 +106,7 @@ This extends the initial metadata/documentation review; **no code has been integ
 
 **License gate:** The original Autopilot source headers identify Backwards as author and GPL-3.0 as the license. ColonyOverhaul also carries GPL-3.0. The Afterfall scaffold is marked All Rights Reserved. No copying of these GPL implementations is approved pending an explicit license/architecture decision. Studying their documented behavior and independently implementing functionality remains a separate option.
 
-**Completion statement:** Source review advanced, but Phase 0 remains **incomplete**. Missing: pushed local NeoForge migration, actual Java 21 build, client launch, pinned modpack manifest, integration smoke tests, and FPS/TPS/memory baseline.
+**Completion statement:** The source review and the candidate decisions are written. None of those candidates is pinned. The migration is commit `4ac9dcc`. `phase0/foundation` has a clean GitHub Actions build, a passing game test, and an idle dedicated-server sample of 20.06 TPS and 692732 kB RSS. Phase 0 is still not exited: `runClient` failed with `glfwInit failed`, and FPS was not measured.
 
 ## Phase 6 Autopilot deeper audit (2026-12-25)
 

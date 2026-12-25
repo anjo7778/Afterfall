@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.gametest.framework.GameTest;
@@ -61,29 +62,35 @@ public final class OutbreakGameTest {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty")
+    @GameTest(template = "empty", timeoutTicks = 2000)
     public static void districtStorageSurvivesReopen(GameTestHelper helper) throws IOException {
         Path dir = Files.createTempDirectory("afterfall-test-");
-        try {
-            var registries = helper.getLevel().registryAccess();
-            var storage = new DimensionDataStorage(dir.toFile(), DataFixers.getDataFixer(), registries);
-            var home = new District(-3, 4);
-            var data = RegionalOutbreak.fromStorage(storage, 2);
-            data.recordLoss(home);
-            helper.assertTrue(data.useAid(42, home), "could not spend first kit");
-            var before = data.report(42, home);
-            storage.save();
+        Path file = dir.resolve(RegionalOutbreak.FILE_NAME + ".dat");
+        var registries = helper.getLevel().registryAccess();
+        var storage = new DimensionDataStorage(dir.toFile(), DataFixers.getDataFixer(), registries);
+        var home = new District(-3, 4);
+        var data = RegionalOutbreak.fromStorage(storage, 2);
+        data.recordLoss(home);
+        helper.assertTrue(data.useAid(42, home), "could not spend first kit");
+        var before = data.report(42, home);
+        storage.save();
 
+        // NeoForge writes a temporary file asynchronously and moves it into place.
+        // Poll across ticks without stalling the server or racing the IO worker.
+        helper.succeedWhen(() -> {
+            helper.assertTrue(Files.isRegularFile(file), "waiting for district save to finish");
             var reopened = new DimensionDataStorage(dir.toFile(), DataFixers.getDataFixer(), registries);
             var restored = RegionalOutbreak.fromStorage(reopened, 1);
             helper.assertTrue(restored.day() == 2, "world day rewound after reopening storage");
             helper.assertTrue(restored.report(42, home).equals(before), "district changed after reopening storage");
             helper.assertTrue(!restored.isDirty(), "reading unchanged data should not schedule a write");
-        } finally {
-            Files.deleteIfExists(dir.resolve(RegionalOutbreak.FILE_NAME + ".dat"));
-            Files.deleteIfExists(dir);
-        }
-        helper.succeed();
+            try {
+                Files.delete(file);
+                Files.delete(dir);
+            } catch (IOException error) {
+                throw new UncheckedIOException(error);
+            }
+        });
     }
 
     @PrefixGameTestTemplate(false)

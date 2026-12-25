@@ -182,3 +182,20 @@ idea {
         downloadJavadoc = true
     }
 }
+
+// Isolated compatibility experiment. These are not pack dependencies.
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'CurseMavenTrial'
+                url = uri('https://www.cursemaven.com')
+            }
+        }
+        filter { includeGroup 'curse.maven' }
+    }
+}
+dependencies {
+    localRuntime 'curse.maven:zombie-awareness-237754:5731744'
+    localRuntime 'curse.maven:coroutil-237749:7796187'
+}

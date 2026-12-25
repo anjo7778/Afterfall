@@ -6,8 +6,8 @@
 **Release goal:** a stable, playable apocalypse survival loop, not a complete civilization simulator.
 
 ## Non-negotiable design decisions
-- **All SCP-related content is explicitly deferred until after 1.0.** No SCP Foundation, MTF, Chaos Insurgency, SCP entities, Sites, containment, clearance, anomaly research or SCP-specific structures in the 1.0 scope. Ordinary military bases, zombie research and generic underground bunkers remain in scope.
-- Construction is **manual**. Blueprints guide placement, show missing materials, and validate finished rooms; NPCs do not automatically build. Machines may automatically process or mine resources after the player installs them.
+- **All SCP-related content is explicitly deferred until after 1.0.** No SCP Foundation, MTF, Chaos Insurgency, SCP entities, Sites, containment, clearance, anomaly research or SCP-specific structures in the 1.0 scope. Ordinary military bases and existing-world shelters remain in scope; custom underground bunker construction is deferred.
+- Construction remains **manual**. Before 1.0, fortify existing shelters and build above-ground defenses using ordinary block placement. Underground modular bunker blueprints are post-1.0. NPCs do not automatically build; installed machines can route/process resources.
 - Preserve existing DeceasedCraft systems unless a measured gap justifies replacement.
 - Reuse existing mods for physics, machinery, weapons, decoration and infrastructure wherever legally and technically feasible. Never copy proprietary code or assets.
 - Support a beginning-of-outbreak scenario with preexisting military facilities; large-scale autonomous military warfare is deferred.
@@ -34,6 +34,7 @@
 - [ ] Baseline standalone, selected-mod and full-pack startup with exact manifests and failure triage.
 - [ ] Investigate existing Superb Warfare 0.8.9.2 / GeckoLib 4.8.6 `GeoModelAccessor` missing `animTime` crash **in a duplicate instance**; do not attribute it to Afterfall.
 - [ ] Compatibility matrix for Create, TaCZ, Immersive Vehicles, Lost Cities, Immersive Engineering, Extreme Reactors, CustomNPCs and furniture mods.
+- [ ] Audit installed Physics Mod 3.0.20 configuration in a copied DeceasedCraft instance; benchmark debris, ragdolls and block effects independently and distinguish visual-only physics from server-authoritative destruction.
 **Exit:** clean standalone build and startup; reproducible modpack baseline with known failures isolated.
 
 ## Phase 1 — World generation and outbreak foundation
@@ -62,23 +63,21 @@
 **Tests:** 10–20 survivors, 30+ minute gameplay, chunk unload/reload, death/recruitment persistence, pathfinding recovery, no inventory duplication.
 **Exit:** recruit and command a small group, secure and defend a shelter.
 
-## Phase 3 — Manual construction and modular bunkers
+## Phase 3 — Basic settlement fortification (1.0)
 **Deliverables**
-- [ ] Master bunker blueprint composed of individually selectable modules (entry, corridor, dormitory, power, water, storage, medical, workshop, armory, ventilation, escape exit).
-- [ ] Ghost previews with rotation, collision/terrain checks, underground depth and floor selection.
-- [ ] Planned / blocked / excavation / construction / inspection / operational module states.
-- [ ] Itemized material bill per module, prerequisites, consumed material accounting and rollback/cancel policy.
-- [ ] Player manually excavates and places blocks; validate actual placed structure. **No automated worker construction.**
-- [ ] Expansion connectors for doors/corridors, safe stair/lift connections, multi-level compatibility and future module additions.
-- [ ] Simple floor-by-floor planning view first; advanced 3D cutaway deferred.
-- [ ] Room capability tags and checks for access, lighting, power and water; unconnected rooms remain nonfunctional.
-- [ ] Permission and multiplayer conflict rules; persist blueprints and partial progress.
-**Tests:** insufficient materials, obstruction, interruption, server restart, module rotation, multiplayer permissions, no duplication.
-**Exit:** player manually builds and expands a functional small bunker with at least 5 modules.
+- [ ] Claim existing houses, warehouses and military buildings as shelters.
+- [ ] Manually build barricades, gates, fences, lights, storage and defensive positions.
+- [ ] Simple room/zone tagging for sleeping, medical, workshop and storage functions, without underground blueprint placement.
+- [ ] Verify NPC access, permissions, repairs and defense against zombies.
+- [ ] Use existing Create/Pipez/Refined Storage mechanics for optional automatic item routing; never automate construction.
+**Tests:** save/reload, pathfinding, multiplayer permissions, block destruction, inventory preservation.
+**Exit:** a playable fortified settlement without a custom underground placement system.
 
 ## Phase 4 — Survival infrastructure
 **Deliverables**
 - [ ] Audit installed Immersive Engineering, Create, Diesel Generators, Extreme Reactors, Pipez and furniture integrations.
+- [ ] Audit Forge 1.20.1-compatible solar panel options, prioritize reuse, and verify energy compatibility with installed generators and batteries.
+- [ ] Add solar to the 1.0 energy mix: simplified daylight/sky/weather dependence and nighttime battery use where supported; test before committing to behavior.
 - [ ] Coarse power service: generation, demand, priority circuits, storage and outages; do not duplicate entire mod energy networks.
 - [ ] Basic water service: pumps, storage, clean/dirty state, filtration and connection to rooms.
 - [ ] Functional sinks/showers/toilets where supported by tested mods; otherwise minimal Afterfall interaction adapter.
@@ -87,7 +86,7 @@
 - [ ] Automated mining through installed excavator/deposit mechanics; no autonomous bunker construction.
 - [ ] Maintenance and repair cost rules; machines fail gracefully when power, water or fuel is absent.
 **Tests:** outages, water shortage, offline/unloaded behavior, chunk boundary connections, restart persistence and server load.
-**Exit:** bunker can maintain essential electricity and water with meaningful shortages and recovery.
+**Exit:** an existing shelter can maintain essential electricity, including solar where verified, and water with meaningful shortages and recovery.
 
 ## Phase 5 — Firearms, armor, injuries and clothing
 **Deliverables**
@@ -116,7 +115,7 @@
 **Exit:** small reliable player-usable military vehicle roster and convincing bounded military events.
 
 ## Phase 7 — Gameplay loop and 1.0 hardening
-**Playable loop:** scavenge a ruined city → recruit survivors → secure a shelter → manually expand bunker → supply utilities → repair/equip vehicles → defend against zombies/bandits → explore higher-risk sites.
+**Playable loop:** scavenge a ruined city → recruit survivors → secure a shelter → fortify an existing shelter → supply utilities → repair/equip vehicles → defend against zombies/bandits → explore higher-risk sites.
 - [ ] Integrate tutorial/quest cues, configuration defaults and progression pacing.
 - [ ] Balance loot, resources, ammunition, fuel, food, construction costs and injury recovery.
 - [ ] Test new world, existing-world upgrade, full restart, death/respawn and multiplayer.
@@ -126,6 +125,12 @@
 **1.0 exit:** no known critical regressions in the supported profile; core survival loop can be completed repeatedly; saved worlds remain playable.
 
 ## Post-1.0 expansions (not release blockers)
+### Underground modular bunkers
+Manual excavation, master blueprints, ghost previews, per-room resource gates, corridors, multi-floor construction, room validation and underground cutaway views. No automated NPC construction.
+
+### Advanced society and simulation
+NPC invention and advanced research, complex relationships, dynamic economies, dozens of jobs, adaptive zombie evolution, structural collapse and large-scale autonomous world reconstruction.
+
 ### SCP content — entire workstream deferred
 Optional SCP Foundation faction, MTF units, Chaos Insurgency, containment Sites with surface and underground residential/engineering/research floors, SCP anomalies, classified access, containment events and research. No implementation or dependency integration before 1.0; revisit only after core apocalypse gameplay is stable.
 
@@ -142,7 +147,7 @@ Advanced suspension, tracked physics, realistic component interactions, detailed
 
 ## Dependencies and implementation order
 0 → (1 + 2 small vertical slice) → 3 → 4 → 5 → 6 → 7. Some integration research can run in parallel, but never promote untested subsystems into the release profile.
-**First vertical slice:** one military checkpoint + one recruitable survivor + one manually planned room + one working generator + one drivable vehicle; save/reload all five in the full pack.
+**First vertical slice:** one military checkpoint + one recruitable survivor + one fortified existing shelter + one working generator or solar system + one drivable vehicle; save/reload all five in the full pack.
 
 ## Open technical decisions (must be measured, not guessed)
 - Which vehicle framework supports custom packs and stable Forge 1.20.1 multiplayer under this modpack?

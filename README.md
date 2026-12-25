@@ -27,10 +27,14 @@ These rules apply equally when work is done with Grok, Claude, Codex, ChatGPT, o
 
 ## Roadmap status
 
-`docs/ROADMAP.md` on `main` is a **legacy 1.20.1 Forge plan** and is **not authoritative for the current 1.21.1 scope**. It needs a separate reviewed rewrite before an AI assistant uses it as an implementation checklist. Do not implement legacy requirements that conflict with the decisions above.
+`docs/ROADMAP.md` on this branch is the proposed **Minecraft 1.21.1 / NeoForge / Java 21** plan. It becomes the shared checklist for Grok, Claude, Codex and ChatGPT only after this pull request is reviewed and merged. Until then, do not implement gameplay from it.
+
+The 1.20.1 Forge roadmap on `main` is obsolete. Pull request #1 only removes SCP text from that obsolete plan; this rewrite replaces that file and keeps SCP out of 1.0 and post-1.0. Do not merge #1 after this roadmap lands.
+
+`docs/REUSE_AUDIT.md` records what was actually inspected. `docs/TESTING.md` is still the legacy 1.20.1 note until Phase 0 replaces it. `docs/HANDOFF.md` is the latest assistant handoff.
 
 ## Testing
 
 Use the Gradle wrapper once migration is complete. Confirm the selected NeoForge mod profile and Windows client actually launch; then add targeted tests and compatibility checks for each feature. Do not report successful builds or game tests without execution evidence.
 
-See `docs/ROADMAP.md` (legacy, pending rewrite) and `docs/TESTING.md` (also subject to migration review).
+See `docs/ROADMAP.md` (proposed 1.21.1 plan, pending review), `docs/REUSE_AUDIT.md`, `docs/HANDOFF.md`, and `docs/TESTING.md` (legacy until Phase 0).

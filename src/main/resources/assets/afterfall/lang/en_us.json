@@ -1,0 +1,6 @@
+{
+  "message.afterfall.outbreak.alert": "[Emergency Radio • Day %s] Hospitals are receiving patients. Keep access roads clear for ambulances.",
+  "message.afterfall.outbreak.delays": "[Emergency Radio • Day %s] Dispatch reports long delays. Check on your neighbors if you can do so safely.",
+  "message.afterfall.outbreak.outages": "[Emergency Radio • Day %s] Several districts have lost contact. Conserve drinking water and check your supplies.",
+  "message.afterfall.outbreak.emergency": "[Emergency Radio • Day %s] Automated transmission. Local response cannot be guaranteed. Stay sheltered."
+}

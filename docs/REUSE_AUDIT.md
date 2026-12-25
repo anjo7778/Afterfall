@@ -183,3 +183,16 @@ Two headless `runServer` launches on `phase0/foundation`:
 3. The save's `LostCityHighwayData.dat` listed 117 overworld highway hubs. The nearest was chunk `82, -74`. Forceloading the blocks `1280 -1216` through `1359 -1137` wrote `region/r.2.-3.mca` (81 chunks). Those chunks contain building blocks that are not a mineshaft or stronghold: `minecraft:iron_bars` in 342 palette entries, `minecraft:glass_pane` in 51, `minecraft:quartz_block`, `minecraft:smooth_quartz`, `minecraft:cyan_terracotta`, stained glass, and `minecraft:bookshelf`.
 
 City generation on the dedicated server is verified for that hub. It is still not pinned. The client was not launched with Lost Cities, spawn was not a city, and FPS, TPS, and memory were not measured with it. The JAR stays out of git.
+
+## Alpha 1 screening — 2026-12-25
+
+These are public listings for NeoForge 1.21.1. All are **Unverified** and unpinned. No third-party files were added.
+
+| Area | Candidate and file | Decision and next test |
+| --- | --- | --- |
+| Zombies | [Zombie Awareness 1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | Trial for sound and tracking before writing AI. Compare noise pursuit and idle TPS with baseline. Check skeleton behavior and required libraries. |
+| Player needs | [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923) | Keep vanilla hunger. Compare thirst with its successor Thirst Was Reclaimed before choosing. Check drinking, HUD, saves and Create water. Fatigue and injuries remain open. |
+| Infection | [Contagion 1.4.3](https://www.curseforge.com/minecraft/mc-mods/contagion/files/5997223) | Evaluate infection, treatment options, death and reload behavior before implementing an alternative. |
+| Scavenging | [Lootr 1.11.38.126](https://www.curseforge.com/minecraft/mc-mods/lootr/files/8927571) | Skip per-player loot for shared finite supplies. Start with vanilla loot tables and test depleted containers after chunk unload and reload. Salvage remains open. |
+
+Before pinning, verify licenses, dependencies and hashes, then test each exact file on the client and dedicated server separately and together. None of these listings establishes support for Afterfall's outbreak calendar or scripted bulletins. Keep those in Afterfall and leave the other systems undecided.

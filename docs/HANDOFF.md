@@ -1,4 +1,17 @@
-# Handoff
+# Alpha 1 handoff
+
+Branch `codex/alpha1-outbreak-clock` builds on Claude's `alpha1/ci-gametest` at e3f0d44. Keep the Phase 0 history below. See REUSE_AUDIT.md for the four initial candidate decisions.
+
+Enable `alpha1Outbreak` in afterfall-common.toml and restart. The server checks once a second. Day 1 begins at Overworld time zero. Existing worlds use their current day. Sleep advances the calendar, disabled daylight freezes it, and rewinding suppresses repeats until the previous high-water mark is passed. A player's last broadcast day is stored in NeoForge persisted player data at save version 1. These are scripted messages only. They do not change hospitals, NPCs or services.
+
+Java 21 standalone calendar check passed over 100 days including skipped and rewound day checks and all English keys. Local Gradle distribution download was unreachable. Verify build and GameTest through Actions. Client acceptance remains open:
+
+1. With the flag off, confirm no messages. Enable it in a fresh world. Expect one Day 1 alert within a second after joining.
+2. Save and reload, then die and respawn. Expect no duplicate on the same day.
+3. Sleep to Day 2. Advance with /time add 48000 and expect only Day 4. Check in another dimension as well.
+4. Next, test dependency candidates in isolation before adding AI or needs. Regional collapse still needs a separate model.
+
+# Phase 0 handoff
 
 **Branch:** `phase0/close-20261225`, based on `phase0/foundation` at `02c326d` with `docs/phase0-audit-initial-20261225` at `628c83f` merged in.  
 **Updated:** 2026-12-25, by Claude  
@@ -41,7 +54,7 @@ Full results are in [PHASE0.md](PHASE0.md).
 
 This branch contains the commits from pull requests #2 and #3. It covers the metadata and Java 21 changes in #4. #1 edits the retired 1.20.1 roadmap. If this branch is merged, those four can be closed.
 
-## Next step
+## Original next step
 
 Alpha 1 is the next phase in the roadmap. Before gameplay code, audit existing 1.21.1 NeoForge mods for zombies, player needs, infection, and scavenging. The current audit has no candidates for them.
 

@@ -1,0 +1,12 @@
+.gradle/
+build/
+run/
+.idea/
+*.iml
+mods/
+modpack/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+logs/
+crash-reports/
+.env

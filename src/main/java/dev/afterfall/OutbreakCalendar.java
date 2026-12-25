@@ -8,12 +8,7 @@ public final class OutbreakCalendar {
         return 1 + Math.max(0L, overworldTime) / 24_000L;
     }
 
-    // Report the current situation only. Never replay missed days or duplicate a bulletin.
-    public static String bulletin(long currentDay, long lastReportedDay) {
-        if (currentDay <= lastReportedDay) return null;
-        if (currentDay == 1) return "message.afterfall.outbreak.alert";
-        if (currentDay == 2) return "message.afterfall.outbreak.delays";
-        if (currentDay == 3) return "message.afterfall.outbreak.outages";
-        return "message.afterfall.outbreak.emergency";
+    public static boolean due(long day, long lastReportedDay) {
+        return day > lastReportedDay;
     }
 }

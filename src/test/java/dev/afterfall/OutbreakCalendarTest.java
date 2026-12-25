@@ -16,11 +16,9 @@ class OutbreakCalendarTest {
 
     @Test
     void reloadRewindAndSkippedDays() {
-        assertEquals("message.afterfall.outbreak.alert", OutbreakCalendar.bulletin(1, 0));
-        assertNull(OutbreakCalendar.bulletin(1, 1));
-        assertNull(OutbreakCalendar.bulletin(1, 3));
-        assertEquals("message.afterfall.outbreak.delays", OutbreakCalendar.bulletin(2, 1));
-        assertEquals("message.afterfall.outbreak.outages", OutbreakCalendar.bulletin(3, 1));
-        assertEquals("message.afterfall.outbreak.emergency", OutbreakCalendar.bulletin(20, 1));
+        assertTrue(OutbreakCalendar.due(1, 0));
+        assertFalse(OutbreakCalendar.due(1, 1));
+        assertFalse(OutbreakCalendar.due(1, 3));
+        assertTrue(OutbreakCalendar.due(20, 1));
     }
 }

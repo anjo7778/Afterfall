@@ -1,6 +1,16 @@
 {
-  "message.afterfall.outbreak.alert": "[Emergency Radio • Day %s] Hospitals are receiving patients. Keep access roads clear for ambulances.",
-  "message.afterfall.outbreak.delays": "[Emergency Radio • Day %s] Dispatch reports long delays. Check on your neighbors if you can do so safely.",
-  "message.afterfall.outbreak.outages": "[Emergency Radio • Day %s] Several districts have lost contact. Conserve drinking water and check your supplies.",
-  "message.afterfall.outbreak.emergency": "[Emergency Radio • Day %s] Automated transmission. Local response cannot be guaranteed. Stay sheltered."
+  "message.afterfall.outbreak.header": "[Emergency Radio • Day %s • District %s, %s] ",
+  "message.afterfall.outbreak.open": "First aid stations are open. Crouch and interact with a cleric with both hands empty.",
+  "message.afterfall.outbreak.strained": "Emergency services are strained. Clerics are rationing supplies.",
+  "message.afterfall.outbreak.isolated": "Resupply has stopped. Local aid stocks are dwindling.",
+  "message.afterfall.outbreak.offline": "This district has gone silent. First aid stations are closed.",
+  "message.afterfall.outbreak.stock": " Treatments available here: %s.",
+  "message.afterfall.outbreak.no_signal": "No local signal. Return to the Overworld for district updates.",
+  "message.afterfall.outbreak.unavailable": "District records could not be read. Check the server log.",
+  "message.afterfall.care.unavailable": "District records are unavailable.",
+  "message.afterfall.care.closed": "We closed the aid station. Try another district.",
+  "message.afterfall.care.empty": "We've used the last of our supplies.",
+  "message.afterfall.care.healthy": "You're already at full health.",
+  "message.afterfall.care.failed": "Treatment failed. No supplies were used.",
+  "message.afterfall.care.treated": "You've received first aid. Use /afterfall status to check local supplies."
 }

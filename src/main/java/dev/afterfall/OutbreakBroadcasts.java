@@ -1,9 +1,14 @@
 package dev.afterfall;
 
+import java.util.Locale;
+import net.minecraft.commands.Commands;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 final class OutbreakBroadcasts {
@@ -11,21 +16,51 @@ final class OutbreakBroadcasts {
 
     private OutbreakBroadcasts() {}
 
+    static void register(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("afterfall")
+                .requires(source -> source.getEntity() instanceof ServerPlayer && AfterfallConfig.ALPHA1_OUTBREAK.get())
+                .then(Commands.literal("status").executes(context -> {
+                    ServerPlayer player = context.getSource().getPlayerOrException();
+                    ServerLevel level = player.serverLevel();
+                    if (level.dimension() != Level.OVERWORLD) {
+                        player.sendSystemMessage(Component.translatable("message.afterfall.outbreak.no_signal"));
+                        return 0;
+                    }
+                    RegionalOutbreak data = RegionalOutbreak.get(level);
+                    if (!data.readable()) {
+                        player.sendSystemMessage(Component.translatable("message.afterfall.outbreak.unavailable"));
+                        return 0;
+                    }
+                    player.sendSystemMessage(report(player, data));
+                    return 1;
+                })));
+    }
+
     static void tick(ServerTickEvent.Post event) {
         var server = event.getServer();
         if (server.getTickCount() % 20 != 0 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
 
-        long day = OutbreakCalendar.day(server.overworld().getDayTime());
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+        ServerLevel level = server.overworld();
+        RegionalOutbreak data = RegionalOutbreak.get(level);
+        if (!data.readable()) return;
+        for (ServerPlayer player : level.players()) {
             if (!player.isAlive()) continue;
-            CompoundTag data = player.getPersistentData();
-            CompoundTag persisted = data.getCompound(Player.PERSISTED_NBT_TAG);
-            String key = OutbreakCalendar.bulletin(day, persisted.getLong(LAST_DAY));
-            if (key == null) continue;
+            CompoundTag tag = player.getPersistentData();
+            CompoundTag persisted = tag.getCompound(Player.PERSISTED_NBT_TAG);
+            if (!OutbreakCalendar.due(data.day(), persisted.getLong(LAST_DAY))) continue;
 
-            player.sendSystemMessage(Component.translatable(key, day));
-            persisted.putLong(LAST_DAY, day);
-            data.put(Player.PERSISTED_NBT_TAG, persisted);
+            player.sendSystemMessage(report(player, data));
+            persisted.putLong(LAST_DAY, data.day());
+            tag.put(Player.PERSISTED_NBT_TAG, persisted);
         }
+    }
+
+    private static Component report(ServerPlayer player, RegionalOutbreak data) {
+        District district = District.at(player.getBlockX(), player.getBlockZ());
+        District.Report report = data.report(player.serverLevel().getSeed(), district);
+        String stage = report.stage().name().toLowerCase(Locale.ROOT);
+        return Component.translatable("message.afterfall.outbreak.header", data.day(), district.x(), district.z())
+                .append(Component.translatable("message.afterfall.outbreak." + stage))
+                .append(Component.translatable("message.afterfall.outbreak.stock", report.aid()));
     }
 }

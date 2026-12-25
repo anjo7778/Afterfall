@@ -13,5 +13,11 @@
   "message.afterfall.care.empty": "We've used the last of our supplies.",
   "message.afterfall.care.healthy": "You're already at full health.",
   "message.afterfall.care.failed": "Treatment failed. No supplies were used.",
-  "message.afterfall.care.treated": "You've received first aid. Use /afterfall status to check local supplies."
+  "message.afterfall.care.treated": "You've received first aid. Use /afterfall status to check local supplies.",
+  "item.afterfall.bandage": "Field Bandage",
+  "message.afterfall.wound.start": "You’re bleeding. Hold Use with a field bandage or ask a cleric for help. Craft a bandage with shears and white carpet.",
+  "message.afterfall.wound.stopped": "The bleeding has stopped.",
+  "message.afterfall.wound.remaining": "Bleeding for up to %s more seconds.",
+  "message.afterfall.bandage.using": "Applying bandage… Keep holding Use.",
+  "message.afterfall.bandage.applied": "Bandage applied."
 }

@@ -1,0 +1,154 @@
+package dev.afterfall;
+
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(Afterfall.MOD_ID)
+public final class SurvivalGameTest {
+    private SurvivalGameTest() {}
+
+    // Only switch the flag in the isolated GameTest process. Never edit a player's config.
+    private static void preview(GameTestHelper helper, Runnable assertions) {
+        var flag = AfterfallConfig.ALPHA1_OUTBREAK;
+        boolean previous = flag.get();
+        boolean isolated = helper.getLevel().getServer() instanceof GameTestServer;
+        helper.assertTrue(isolated || previous, "enable alpha1Outbreak to run survival tests in a world");
+        try {
+            if (isolated) flag.set(true);
+            assertions.run();
+        } finally {
+            if (isolated) flag.set(previous);
+        }
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void woundsAndBandages(GameTestHelper helper) {
+        preview(helper, () -> {
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var attack = player.damageSources().mobAttack(zombie);
+            var bandage = Afterfall.BANDAGE.get();
+            var stack = new ItemStack(bandage, 2);
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            player.setHealth(player.getMaxHealth());
+            Wounds.injure(player, attack, 1);
+            Wounds.injure(player, player.damageSources().fall(), 5);
+            helper.assertTrue(!Wounds.needsCare(player), "wrong source or damage threshold");
+            bandage.finishUsingItem(stack, player.level(), player);
+            helper.assertTrue(stack.getCount() == 2, "wasted bandage at full health");
+            Wounds.injure(player, attack, 2);
+            Wounds.second(player);
+            Wounds.injure(player, attack, 4);
+            helper.assertTrue(Wounds.remaining(player) == 59, "wound did not start or stacked");
+            player.setHealth(10);
+            bandage.use(player.level(), player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(player.isUsingItem() && stack.getCount() == 2, "charged before use finished");
+            player.stopUsingItem();
+            helper.assertTrue(Wounds.remaining(player) == 59, "interrupted treatment worked");
+            bandage.finishUsingItem(stack, player.level(), player);
+            helper.assertTrue(player.getHealth() == 12 && Wounds.remaining(player) == 0, "treatment failed");
+            helper.assertTrue(stack.getCount() == 1 && player.getCooldowns().isOnCooldown(bandage),
+                    "wrong charge or cooldown");
+        });
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void clericTreatsBleedingAndWoundsExpire(GameTestHelper helper) {
+        preview(helper, () -> {
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var attack = player.damageSources().mobAttack(zombie);
+            var data = new RegionalOutbreak();
+            var district = new District(0, 0);
+            player.setHealth(player.getMaxHealth());
+            Wounds.injure(player, attack, 3);
+            EmergencyCare.treat(player, data, 0, district);
+            helper.assertTrue(Wounds.remaining(player) == 0 && data.report(0, district).aid() == 3,
+                    "cleric did not stop bleeding at full health");
+            Wounds.injure(player, attack, 3);
+            player.setHealth(10);
+            for (int i = 0; i < 10; i++) Wounds.second(player);
+            helper.assertTrue(player.getHealth() == 9, "missing bleeding damage");
+            player.setHealth(1);
+            for (int i = 0; i < 50; i++) Wounds.second(player);
+            helper.assertTrue(player.getHealth() == 1 && Wounds.remaining(player) == 0,
+                    "bleeding killed player or failed to expire");
+        });
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void salvageConsumesClothAndWearsShears(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var shears = new ItemStack(Items.SHEARS);
+            var cloth = new ItemStack(Items.WHITE_CARPET);
+            var grid = CraftingInput.of(2, 1, List.of(cloth, shears));
+            var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level)
+                    .orElseThrow().value();
+            var output = recipe.assemble(grid, level.registryAccess());
+            helper.assertTrue(output.is(Afterfall.BANDAGE.get()) && output.getCount() == 1, "incorrect output");
+            var left = recipe.getRemainingItems(grid);
+            helper.assertTrue(left.get(0).isEmpty() && left.get(1).getDamageValue() == 1
+                    && shears.getDamageValue() == 0, "cloth or tool cost incorrect");
+            shears.setDamageValue(shears.getMaxDamage() - 1);
+            helper.assertTrue(recipe.getRemainingItems(grid).get(1).isEmpty(), "broken tool returned");
+            helper.assertTrue(!recipe.matches(CraftingInput.of(2, 1, List.of(cloth, cloth)), level),
+                    "crafting without shears");
+        });
+    }
+
+    private static ChestBlockEntity chest(GameTestHelper helper) {
+        var chest = new ChestBlockEntity(helper.absolutePos(BlockPos.ZERO), Blocks.CHEST.defaultBlockState());
+        chest.setLevel(helper.getLevel());
+        return chest;
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void depletedLootStaysEmpty(GameTestHelper helper) {
+        preview(helper, () -> {
+            var registries = helper.getLevel().registryAccess();
+            var bandage = Afterfall.BANDAGE.get();
+            int hits = 0;
+            for (long seed = 1; seed <= 32; seed++) {
+                var house = chest(helper);
+                house.setLootTable(BuiltInLootTables.VILLAGE_PLAINS_HOUSE, seed);
+                house.unpackLootTable(null);
+                int found = house.countItem(bandage);
+                helper.assertTrue(found <= 1, "duplicate supply roll");
+                if (found > 0) {
+                    hits++;
+                    house.clearContent();
+                    var reopened = chest(helper);
+                    reopened.loadWithComponents(house.saveWithoutMetadata(registries), registries);
+                    reopened.unpackLootTable(null);
+                    helper.assertTrue(reopened.isEmpty() && reopened.getLootTable() == null, "loot respawned");
+                }
+                var dungeon = chest(helper);
+                dungeon.setLootTable(BuiltInLootTables.SIMPLE_DUNGEON, seed);
+                dungeon.unpackLootTable(null);
+                helper.assertTrue(dungeon.countItem(bandage) == 0, "unrelated table changed");
+            }
+            helper.assertTrue(hits > 0 && hits < 32, "missing or guaranteed medical loot");
+        });
+    }
+}

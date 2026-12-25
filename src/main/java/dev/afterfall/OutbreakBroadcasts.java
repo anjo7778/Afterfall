@@ -32,6 +32,9 @@ final class OutbreakBroadcasts {
                         return 0;
                     }
                     player.sendSystemMessage(report(player, data, level.getSeed()));
+                    int seconds = Wounds.remaining(player);
+                    if (seconds > 0) player.sendSystemMessage(
+                            Component.translatable("message.afterfall.wound.remaining", seconds));
                     return 1;
                 })));
     }

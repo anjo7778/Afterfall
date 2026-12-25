@@ -57,10 +57,8 @@ final class EmergencyCare {
         District.Report report = data.report(seed, district);
         if (report.stage() == District.Stage.OFFLINE) return "closed";
         if (report.aid() == 0) return "empty";
-        float health = player.getHealth();
-        if (health >= player.getMaxHealth()) return "healthy";
-        player.heal(4.0F);
-        if (player.getHealth() <= health) return "failed";
+        if (!Wounds.needsCare(player)) return "healthy";
+        if (!Wounds.treat(player, 4)) return "failed";
         data.useAid(seed, district);
         return "treated";
     }

@@ -16,3 +16,6 @@ jobs:
           if [ ! -f ./gradlew ]; then echo 'Gradle wrapper missing; bootstrap required'; exit 1; fi
           chmod +x ./gradlew
           ./gradlew build --no-daemon
+      - name: In-game tests
+        timeout-minutes: 15
+        run: ./gradlew runGameTestServer --no-daemon

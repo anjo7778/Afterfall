@@ -146,6 +146,43 @@ class SettlementDataTest {
         assertEquals(1, Construction.completed(reopened.settlement(id(1))));
     }
 
+    @Test
+    void independentCampKeepsItsLeaderAndAccountsOnlyForKnownAbsences() {
+        var data = new SettlementData();
+        assertTrue(data.sponsor(id(71), 0, 0, 10));
+        assertFalse(data.sponsor(id(71), 64, 64, 10));
+        assertFalse(data.sponsor(id(72), 31, 0, 10));
+        var site = data.settlements().getFirst();
+        assertEquals(Owner.FACTION, site.kind());
+        assertEquals(id(71), site.owner());
+        assertTrue(data.found(id(73), Owner.PLAYER, id(74), 64, 64, Optional.empty()));
+        assertFalse(data.recruit(id(71), id(73)));
+        assertTrue(data.register(id(72), Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(16, 25, 37), Personality.BOLD));
+        assertTrue(data.recruit(id(72), id(73)));
+        assertFalse(data.supply(id(75), id(72), 10));
+        assertTrue(data.supply(id(74), id(72), 10));
+        assertFalse(data.simulate(id(71), 210, false, false));
+        data.presence(id(71), true);
+        assertTrue(data.simulate(id(71), 210, false, false));
+        assertTrue(data.simulate(id(72), 210, true, true));
+        var tag = data.save(new CompoundTag(), null);
+        var reopened = SettlementData.load(tag, null);
+        assertEquals(data.survivors(), reopened.survivors());
+        assertEquals(new Needs(0, 25, 37), reopened.survivors().getLast().needs());
+        assertEquals(0, reopened.ration(id(72)).bread());
+        assertFalse(reopened.simulate(id(71), 210, true, true));
+        for (int i = 2; i <= 5; i++) assertTrue(reopened.simulate(id(71), i * 200 + 10, false, false));
+        assertEquals(0, reopened.ration(id(71)).bread());
+        assertEquals(0, reopened.survivors().getFirst().needs().hunger());
+        reopened.presence(id(71), false);
+        assertFalse(reopened.simulate(id(71), 1210, false, false));
+        assertTrue(reopened.simulate(id(71), 1210, true, true));
+        assertEquals(4, reopened.survivors().getFirst().needs().hunger());
+        var stock = tag.getCompound("Rations");
+        stock.put(id(99).toString(), stock.getCompound(id(71).toString()).copy());
+        assertBlocked(tag);
+    }
+
     private static void assertBlocked(CompoundTag tag) {
         var blocked = SettlementData.load(tag, null);
         assertTrue(blocked.survivors().isEmpty());

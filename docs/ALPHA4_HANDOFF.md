@@ -231,3 +231,34 @@ The run logged a startup delay of about six seconds and two other villager suffo
 The initial manual regression timed out without finding a south-facing approach. The fixture now looks in all four directions, keeping the first manual cell within worker range. The manual rerun placed one block and canceled at (-942, 63, -445). The final delegated rerun verified another three trips from (-943, 63, -439) to (-943, 63, -446) with the same costs and no remaining assignment. Selection and timing depend on natural villager movement.
 
 Normal build passed 39/39 tests with no skips. Gameplay JAR inspection found CivilianDelivery and Depot and no client or restart fixtures. Evidence including unsuccessful attempts is in B:\Dev\Evidence\af4-npc\contention-11148230362438264319.
+
+## Snow roof investigation and distant food simulation
+
+Starting point [34a4b7e](https://github.com/anjo7778/Afterfall/actions/runs/51951958645). Rechecked roadmap, handoff, active heads, open PRs, prior CI and reuse terms. Original code only. No colony dependency or imported assets. Trials remain opt-in. No phase gate changed.
+
+### Seed 7211 suffocations
+
+Read-only inspection of the disposable Recruitment saves found solid snow roof blocks at (-919, 70, -452) and (-921, 70, -442). Earlier saves contained adult villagers with reduced health at the two later death positions. Their standing eye height of 1.62 puts their eyes in those roof blocks. The collision also occurred in a fresh normal seed-7211 dedicated world with both Alpha 4 and the outbreak disabled. No one recruited a villager or placed a barricade there. The test observed both villagers inside walls with eye Y values of 70.54 and 70.62 and falling health while the same UUIDs occupied those positions.
+
+Reproduce with `./gradlew alpha4RestartCheck -Palpha4RestartCheck -Palpha4SnowCheck --max-workers=1 --no-parallel --no-daemon --no-configuration-cache`. Loopback port 51386 passed. The fixture forces the two chunks in its own disposable world and stops after observing damage. This establishes the immediate collision cause independent of settlement play. Why the adults first occupy those heights remains open. The control still runs NeoForge with Afterfall installed. No world repair, villager relocation or invulnerability was added.
+
+### Try independent sponsorship
+
+Enable `alpha4Settlements` in a disposable Overworld and play in Survival. Look directly at an adult villager within interaction range. For gifts hold plain bread and choose a safe available civilian.
+
+| Command | Result |
+| --- | --- |
+| `/afterfall camp sponsor` | Spend one loaf to help an unregistered unemployed adult found a one-person faction camp at least 32 horizontal blocks from all settlement centers. The civilian leads it. The sponsor gets no ownership, recruitment or building rights. |
+| `/afterfall camp supply` | Give one loaf to an independent civilian or your own civilian, up to 16 per person. The first gift enrolls an existing recruit in the food simulation. Other players cannot enroll your recruits. |
+| `/afterfall camp status` | Check the targeted participant's settlement center, hunger and remaining bread. No item required. |
+
+Each accepted loaf leaves the player's hand and is tracked only as personal stock in the optional v1 Rations map keyed by survivor UUID. Keep backups. Older writers can drop this field. No automatic registration or inventory scan occurs. The server checks enrolled IDs once a second. Each interval of at least 200 game ticks adds four hunger points up to 100. At 20 or more, an eligible civilian eats one loaf to reduce hunger by 20. These are accelerated trial values. No starvation damage, thirst or fatigue effects. A long gap can make one interval due on return. Missed intervals never run in bulk.
+
+Loaded workers use current safety and availability checks. When a living villager leaves tracking for chunk unload, the simplified model assumes it can eat. A missing entity alone is insufficient. Observed death, removal and dimension transfer do not authorize distant meals. The simulation never forces chunks, spawns entities, changes blocks or advances building checkpoints. It does not simulate distant danger. Changes made while the gate is off cannot be observed until a later load.
+
+### Evidence and follow-up
+
+- Five lightweight checks passed first. The normal build passed 42/42 tests with no skips. JAR inspection found CampLife and Ration and no client, snow or restart fixtures.
+- Run `./gradlew alpha4RestartCheck -Palpha4RestartCheck -Palpha4CampCheck --max-workers=1 --no-parallel --no-daemon --no-configuration-cache` separately. Three sequential dedicated launches used ports 55191, 58439 and 62397. Simulated players used the recruitment interaction and the camp commands. The fixture supplied two real villager entities 8,000 blocks apart and seeded a one-step barricade checkpoint per site in the ledger only.
+- Both sites progressed while unloaded to hunger 8 and one loaf. The disabled middle launch preserved the ledger byte for byte. After restart both consumed exactly one loaf without loading either site. Reacquiring tickets restored one citizen per site, unchanged membership, owner kind and identity, the same project IDs and both checkpoints at 1. This tests continuity of saved work. Actual placements were tested separately in the delivery profiles.
+- Local evidence is in B:\Dev\Evidence\af4-npc\camps-2109607080135615785. Next test Survival client sponsorship, loss of a founder, extended load and remote multiplayer. Unsponsored founding, faction expansion, shared warehouses, autonomous faction construction and distant building work remain open.

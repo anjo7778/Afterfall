@@ -135,6 +135,22 @@ final class SettlementRoster {
         return people.putIfAbsent(person.id(), person) == null;
     }
 
+    // A sponsored founder is the faction leader, never a member of the sponsor's settlement.
+    boolean foundCamp(UUID id, UUID founder, int x, int z) {
+        if (people.containsKey(founder) || homes.values().stream().anyMatch(home ->
+                Math.hypot((double) x - home.x(), (double) z - home.z()) < 32)) return false;
+        var person = new Survivor(founder, Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
+                Personality.values()[Math.floorMod(founder.hashCode(), Personality.values().length)], Optional.of(id));
+        if (!found(new Settlement(id, Owner.FACTION, founder, x, z, Optional.empty()))) return false;
+        people.put(founder, person);
+        return true;
+    }
+
+    void needs(Survivor person, Needs needs) {
+        people.replace(person.id(), person, new Survivor(person.id(), person.role(), person.skills(), needs,
+                person.personality(), person.settlement()));
+    }
+
     enum Offer { FOUNDED, JOINED, MEMBER, AMBIGUOUS, UNAVAILABLE }
 
     // Resolve the destination before mutating either map. Never guess between two owned sites.

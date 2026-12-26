@@ -82,6 +82,14 @@ final class SettlementData extends SavedData {
     private static final Codec<Map<UUID, Depot>> DEPOTS = Codec.unboundedMap(ID, DEPOT);
     private final Map<UUID, Depot> depots = new LinkedHashMap<>();
 
+    private static final Codec<Ration> RATION = RecordCodecBuilder.create(b -> b.group(
+            Codec.INT.fieldOf("Bread").forGetter(Ration::bread),
+            Codec.LONG.fieldOf("LastTick").forGetter(Ration::lastTick),
+            Codec.BOOL.fieldOf("Unloaded").forGetter(Ration::unloaded)
+    ).apply(b, Ration::new));
+    private static final Codec<Map<UUID, Ration>> RATIONS = Codec.unboundedMap(ID, RATION);
+    private final Map<UUID, Ration> rations = new LinkedHashMap<>();
+
     private final SettlementRoster roster = new SettlementRoster();
     private boolean readable = true;
     private boolean placing;
@@ -166,6 +174,57 @@ final class SettlementData extends SavedData {
 
     boolean recruit(UUID id, UUID home) {
         return changed(readable && roster.recruit(id, home));
+    }
+
+    boolean sponsor(UUID founder, int x, int z, long now) {
+        if (!readable || placing || now < 0 || !roster.foundCamp(UUID.randomUUID(), founder, x, z)) return false;
+        rations.put(founder, new Ration(1, now, false));
+        return changed(true);
+    }
+
+    private Settlement civilianHome(UUID id) {
+        var person = roster.survivor(id).orElse(null);
+        if (person == null || person.role() != Role.CIVILIAN) return null;
+        return person.settlement().map(roster::settlement).orElse(null);
+    }
+
+    boolean supply(UUID donor, UUID id, long now) {
+        var home = civilianHome(id);
+        if (!readable || placing || home == null || now < 0
+                || (home.kind() == Owner.PLAYER && !home.owner().equals(donor))) return false;
+        var stock = rations.getOrDefault(id, new Ration(0, now, false));
+        var next = stock.supply();
+        if (stock == next) return false;
+        rations.put(id, next.presence(false));
+        return changed(true);
+    }
+
+    Ration ration(UUID id) {
+        return rations.get(id);
+    }
+
+    void presence(UUID id, boolean unloaded) {
+        var stock = rations.get(id);
+        if (stock != null && stock.unloaded() != unloaded) {
+            rations.put(id, stock.presence(unloaded));
+            setDirty();
+        }
+    }
+
+    List<UUID> due(long now) {
+        return rations.entrySet().stream().filter(e -> now - e.getValue().lastTick() >= Ration.INTERVAL)
+                .map(Map.Entry::getKey).toList();
+    }
+
+    boolean simulate(UUID id, long now, boolean loaded, boolean safe) {
+        var stock = rations.get(id);
+        if (!readable || placing || stock == null || (!loaded && !stock.unloaded())) return false;
+        var person = roster.survivor(id).orElseThrow();
+        var result = stock.step(person.needs(), now, !loaded || safe);
+        if (result.stock() == stock) return false;
+        rations.put(id, result.stock().presence(!loaded));
+        roster.needs(person, result.needs());
+        return changed(true);
     }
 
     boolean advance(UUID home, UUID project, int completed) {
@@ -263,6 +322,7 @@ final class SettlementData extends SavedData {
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
         tag.put("Survivors", PERSON.listOf().encodeStart(NbtOps.INSTANCE, survivors()).getOrThrow());
         if (!depots.isEmpty()) tag.put("Depots", DEPOTS.encodeStart(NbtOps.INSTANCE, depots).getOrThrow());
+        if (!rations.isEmpty()) tag.put("Rations", RATIONS.encodeStart(NbtOps.INSTANCE, rations).getOrThrow());
         return tag;
     }
 
@@ -282,6 +342,12 @@ final class SettlementData extends SavedData {
                 DEPOTS.parse(NbtOps.INSTANCE, tag.get("Depots")).getOrThrow().forEach((id, depot) -> {
                     if (!data.valid(data.settlement(id), depot)) throw new IllegalArgumentException("Invalid depot");
                     data.store(id, depot);
+                });
+            }
+            if (tag.contains("Rations")) {
+                RATIONS.parse(NbtOps.INSTANCE, tag.get("Rations")).getOrThrow().forEach((id, stock) -> {
+                    if (data.civilianHome(id) == null) throw new IllegalArgumentException("Orphan ration");
+                    data.rations.put(id, stock);
                 });
             }
             return data;

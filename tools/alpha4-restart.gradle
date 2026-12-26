@@ -17,15 +17,21 @@ tasks.register('alpha4RestartCheck') {
         config.mkdirs()
         def ledger = new File(dir, 'world/data/afterfall_settlements.dat')
         byte[] baseline
-        for (int pass : [1, 2, 3, 4]) {
-            new File(config, 'afterfall-common.toml').text = "alpha1Outbreak=true\nemergencyPersonnel=true\ninfection=true\nalpha4Settlements=${pass != 2}\n"
+        def snow = providers.gradleProperty('alpha4SnowCheck').isPresent()
+        def camps = providers.gradleProperty('alpha4CampCheck').isPresent()
+        if (snow && camps) throw new GradleException('Choose separate profiles for roofs and camps.')
+        def passes = snow ? [5] : camps ? [6, 7, 8] : [1, 2, 3, 4]
+        for (int pass : passes) {
+            new File(config, 'afterfall-common.toml').text = (snow || camps) ?
+                    "alpha4Settlements=${camps && pass != 7}\n" :
+                    "alpha1Outbreak=true\nemergencyPersonnel=true\ninfection=true\nalpha4Settlements=${pass != 2}\n"
             def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
             new File(dir, 'server.properties').text = """server-ip=127.0.0.1
 server-port=$port
-level-seed=4431
-level-type=minecraft:flat
+level-seed=${snow ? 7211 : 4431}
+level-type=${snow ? "minecraft:normal" : "minecraft:flat"}
 generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}
-generate-structures=false
+generate-structures=${snow}
 view-distance=3
 simulation-distance=3
 spawn-monsters=false
@@ -34,6 +40,10 @@ white-list=true
 enable-query=false
 enable-rcon=false
 """
+            if (snow) {
+                def props = new File(dir, 'server.properties')
+                props.text = props.text.readLines().findAll { !it.startsWith('generator-settings=') }.join('\n')
+            }
             def args = ['-Xmx1500m', '-XX:ActiveProcessorCount=2']
             args.addAll(spec.jvmArguments.get())
             spec.systemProperties.each { k, v -> args.add("-D$k=$v") }
@@ -57,8 +67,8 @@ enable-rcon=false
                 if (process.isAlive()) process.destroyForcibly().waitFor()
             }
             log.readLines().findAll { it.contains('AF4 ') }.each { println it }
-            if (pass == 1) baseline = ledger.bytes
-            if (pass == 2) {
+            if (pass == 1 || pass == 6) baseline = ledger.bytes
+            if (pass == 2 || pass == 7) {
                 if (!Arrays.equals(baseline, ledger.bytes)) throw new GradleException('Disabled pass changed settlement file')
                 println 'AF4 disabled pass preserved ledger byte for byte'
             }

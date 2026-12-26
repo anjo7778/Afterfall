@@ -21,6 +21,7 @@ final class OutbreakBroadcasts {
         event.getDispatcher().register(Commands.literal("afterfall")
                 .requires(source -> source.getEntity() instanceof ServerPlayer && (AfterfallConfig.ALPHA1_OUTBREAK.get()
                         || AfterfallConfig.ALPHA4_SETTLEMENTS.get()))
+                .then(CampLife.commands())
                 .then(ConstructionCommands.commands())
                 .then(SquadOrder.commands())
                 .then(EmergencyDispatch.commands().requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()))

@@ -41,7 +41,7 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 - Set `alpha1Outbreak = true` and `fatigueMinutes = 1` in a disposable profile. In Survival, sleep and check `/afterfall status` at wake, after 60 seconds and after 120 seconds at 20 TPS. Expect Rested, Tired and Exhausted, with one warning at each transition. Compare food cost while sprinting and walking. Test Creative, Spectator, riding and standing still.
 - Rejoin while exhausted, change dimensions and rewind world time. Check the vanilla time-since-rest statistic and the personal report. Only the district report should require Overworld reception. Compare a full sleep, an interrupted bed visit and a death. The vanilla stat determines the result.
 - Set `fatigueMinutes = 0` and restart. Recheck food, wounds and normal sprint cost. Disable the preview separately to verify the command and all additional costs are gone.
-- With no thirst provider, check the report omits water. Use the isolated PR #8 profiles separately for provider checks. Verify drinking, untreated water, HUD agreement, rejoin, death and server restart before selecting a dependency.
+- With no thirst provider, check the report omits water. Repeat without a provider on NeoForge 21.1.262 before adding Thirst Was Taken 2 from isolated PR #10. Check exactly one water reading at 0, 14 and 20, and none when disabled. PR #8 is for the two older alternatives only. Verify drinking, untreated water, HUD agreement, rejoin, death and server restart before selecting a dependency.
 
 ## Infection candidate checks before integration
 

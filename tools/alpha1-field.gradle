@@ -10,9 +10,17 @@ def bite = providers.gradleProperty('alpha1FieldBite').isPresent()
 if (bite && providers.gradleProperty('alpha1FieldWater').isPresent()) {
     throw new GradleException('Test the early bite separately from the untreated fountain.')
 }
-sourceSets.main.java.srcDir 'src/encounter/java'
-sourceSets.main.java.srcDir 'src/field/java'
-def fieldDir = layout.buildDirectory.dir('alpha1FieldCheck').get().asFile
+def roam = providers.gradleProperty('alpha1FieldRoam').isPresent()
+if (roam && (bite || providers.gradleProperty('alpha1FieldWater').isPresent())) {
+    throw new GradleException('Run the unsurveyed route separately from the village routes.')
+}
+if (roam) {
+    sourceSets.main.java.srcDir 'src/roam/java'
+} else {
+    sourceSets.main.java.srcDir 'src/encounter/java'
+    sourceSets.main.java.srcDir 'src/field/java'
+}
+def fieldDir = layout.buildDirectory.dir(roam ? "roam-${UUID.randomUUID()}" : 'alpha1FieldCheck').get().asFile
 runs.client.workingDirectory fieldDir
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
@@ -35,6 +43,14 @@ autoJump:false
     }
     doLast {
         def evidence = new File(fieldDir, 'logs/latest.log').getText('UTF-8')
+        if (roam) {
+            if (!evidence.contains('AF_ROAM pursuit NATURAL') || !evidence.contains('AF_ROAM after pursuit')
+                    || !evidence.contains('AF_ROAM reload verified')
+                    || !evidence.contains('AF_ROAM PASS')) {
+                throw new GradleException("Missing natural pursuit or supply persistence in ${fieldDir}")
+            }
+            return
+        }
         if (bite && !evidence.contains('AF_BITE restart PASS')) {
             throw new GradleException('Missing post-closure infection check.')
         }

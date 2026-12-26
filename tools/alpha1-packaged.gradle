@@ -32,7 +32,7 @@ tasks.withType(JavaExec).configureEach {
     doFirst {
         def artifact = packageJar.get().archiveFile.get().asFile
         def probes = project.fileTree('src') {
-            include 'acceptance/**/*.java', 'field/**/*.java', 'encounter/**/*.java', 'renewal/**/*.java',
+            include 'acceptance/**/*.java', 'field/**/*.java', 'roam/**/*.java', 'encounter/**/*.java', 'renewal/**/*.java',
                     'dedicated/**/*.java', 'profile/**/*.java', 'gametest/**/*.java', 'packaged/**/*.java'
         }
         new JarFile(artifact).withCloseable { jar ->

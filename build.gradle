@@ -203,6 +203,8 @@ if (workshop) {
 // Opt-in Survival route in a fresh, normally generated world.
 if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
     apply from: 'tools/alpha1-field.gradle'
+} else if (providers.gradleProperty('alpha1FieldRoam').isPresent()) {
+    throw new GradleException('Use -Palpha1FieldRoam only with -Palpha1FieldCheck.')
 } else if (providers.gradleProperty('alpha1FieldWater').isPresent()) {
     throw new GradleException('Use -Palpha1FieldWater only with -Palpha1FieldCheck.')
 } else if (providers.gradleProperty('alpha1FieldBite').isPresent()) {

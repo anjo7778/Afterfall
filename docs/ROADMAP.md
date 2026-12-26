@@ -210,7 +210,9 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 
 ## Alpha 3 — World generation and buildings
 
-**State:** proposed. Blocked on Phase 0. Lost Cities or another generator is a candidate only after the audit pins a 1.21.1 NeoForge build.
+**State:** planned, gated on Phase 0. The user selected **ZCT Cities** as the primary city generator. Use **The Lost Cities** only if ZCT Cities proves unsuitable. Keep generated buildings intact. Do not add custom furniture, power or fuel-station patches.
+
+Compatibility is unverified. Before pinning a build, check the audit, dependencies and redistribution terms, then test Minecraft 1.21.1 with NeoForge on the client and dedicated server. The earlier dedicated-server check of The Lost Cities covers that build alone. All acceptance requirements below still apply.
 
 - [ ] Modern cities and infrastructure, generated with a measured performance budget.
 - [ ] Residential, commercial, industrial, and emergency buildings.

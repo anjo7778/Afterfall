@@ -1,4 +1,5 @@
 {
+  "block.afterfall.shelter_inlet": "Shelter Inlet (Blue In, Cyan Out, Yellow FE)",
   "message.afterfall.outbreak.header": "[Emergency Radio • Day %s • District %s, %s] ",
   "message.afterfall.outbreak.across_border": "Reporting from the bell in the next district. ",
   "message.afterfall.outbreak.open": "Services open. Face a staffed bell for /afterfall status.",

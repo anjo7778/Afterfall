@@ -35,6 +35,7 @@ public final class Afterfall {
     public Afterfall(IEventBus bus, ModContainer container) {
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
+        ShelterInlet.register(bus, ITEMS);
         ITEMS.register(bus);
         Responder.register(bus);
         NeoForge.EVENT_BUS.addListener(ResponseTeam::discover);

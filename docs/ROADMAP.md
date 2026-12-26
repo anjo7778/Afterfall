@@ -79,12 +79,13 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Alpha 1 — Outbreak and survival
 
-**State:** in progress. The `alpha1Outbreak` preview models Overworld district decline, finite cleric treatment, limited bell requests for a local guard, bandages or rations, daily local broadcasts, bleeding, field bandages, cloth salvage, one-time chest supplies, local civilian alerts, vanilla hunger reporting and configurable fatigue. Hydration is read-only when compatible data exists. A water provider is still under evaluation. Dedicated institutions, wider civilian behavior and the complete survival loop remain open. Preview tuning is documented in [HANDOFF.md](HANDOFF.md).
+**State:** in progress. The `alpha1Outbreak` preview models Overworld district decline, finite cleric treatment, limited bell requests for a local guard, bandages or rations, daily local broadcasts, bleeding, field bandages, cloth salvage, one-time chest supplies, local civilian alerts, vanilla hunger reporting and configurable fatigue. Hydration is read-only when compatible data exists. [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken-2) is selected for hydration and water quality, pending validation. PR #8 tested the original Thirst Was Taken version 2.1.5 and Thirst Was Reclaimed. Neither result validates this separate project. Dedicated institutions, wider civilian behavior and the complete survival loop remain open. Preview tuning is documented in [HANDOFF.md](HANDOFF.md).
 
 - [ ] Day 1 of an outbreak, then a gradual regional collapse. Early areas still have functioning civilian institutions.
 - [ ] Police, hospitals, and limited military remnants are present and finite. They are not an endless faction war.
 - [ ] Zombies use basic vision, hearing, pursuit, and horde behavior. No cliff-seeking and no explosion ragdoll recovery.
 - [ ] Player needs: food, water, fatigue, infection, and injuries.
+- [ ] Test Thirst Was Taken 2 alone as the thirst provider. Verify its API before adapting the read-only personal report. Check drinking by grade, HUD, rejoin and world reload on client and dedicated server. Keep one thirst bar and one drain. Without the mod, omit hydration cleanly.
 - [ ] Scavenging, salvage, and resource depletion. Loot does not quietly respawn unless a flag says so.
 - [ ] Emergency broadcasts and basic civilian reactions.
 
@@ -95,12 +96,21 @@ Every alpha and the beta must meet these before it is called done:
 **State:** proposed. Blocked on Phase 0. Prefer Create or another audited 1.21.1 mod over a second power grid.
 
 - [ ] Generators, solar panels, batteries, and electricity.
-- [ ] Water pumping, storage, purification, and plumbing.
+- [ ] Use Create for pumping and storage, Thirst Was Taken 2 for filtration and purity, and Create Pipes n Physics for gravity-fed distribution. Follow the shelter test below.
 - [ ] Refrigeration and food preservation.
 - [ ] Heating, air conditioning, and basic room temperature.
 - [ ] Functional hygiene and sanitation.
 - [ ] Salvage, recycling, mining, and basic manufacturing.
 - [ ] Shortages fail gracefully. Machines stop. They do not delete inventories.
+
+### Water distribution
+
+Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.github.io/ThirstWasTaken2/docs/integrations/create) of Create 6.0.10 and Create Pipes n Physics 3.2.1. Record the exact Thirst Was Taken 2 build, dependencies, licenses and hashes before testing. These are integration targets, not pack pins.
+
+- [ ] **Intake and treatment.** Pump freshwater through a Create intake into raw storage. Route each grade separately. Each Sand Filter raises freshwater by one grade. Send only Pure output to the drinking reservoir. Reject seawater and divert unexpected grades before they block a shared pipe. Isolate a failed treatment line while keeping stored clean water available.
+- [ ] **Shelter supply.** Pump treated water into an elevated Fluid Tank. Feed lower taps by gravity through Create Pipes n Physics. Verify a Spout fills bottles with the stored grade before connecting custom taps. Withdraw real volumes for drinking, hygiene and later NPC use. Charge once per successful draw and refuse empty or unsafe drinking requests.
+- [ ] **District supply.** Track service availability, quality and finite reserves per district. Transfer municipal water through a metered shelter inlet. Debit only the amount accepted. Simulate distant networks without force-loading city pipes. A district outage stops imports. Local treatment and existing reserves remain usable.
+- [ ] **Acceptance test.** Compare Create with and without Pipes n Physics. Trace each grade from intake to bottle. Test mixed-grade rejection, blocked outlets and saltwater. Cut pump power and municipal supply. Verify lower taps drain only the elevated reserve, then stop. Restore power and confirm refill. Repeat across chunk unloads, restart and simultaneous player draws. Check volume, purity, server tick cost and client behavior before pinning.
 
 **Exit:** one shelter can lose and restore power and clean water without a custom simulation of every pipe on the server.
 

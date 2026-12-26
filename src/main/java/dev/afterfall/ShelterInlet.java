@@ -8,6 +8,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -15,6 +19,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
@@ -52,6 +57,17 @@ final class ShelterInlet extends BlockEntity implements IEnergyStorage {
         }
 
         @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+                Player player, BlockHitResult hit) {
+            if (!AfterfallConfig.ALPHA2_UTILITIES.get() || player.isSpectator() || !player.mayBuild()
+                    || !player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
+            if (level instanceof ServerLevel server && level.getBlockEntity(pos) instanceof ShelterInlet inlet) {
+                player.displayClientMessage(MunicipalWater.request(server, inlet), true);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        @Override
         public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
             return new ShelterInlet(pos, state);
         }
@@ -65,6 +81,10 @@ final class ShelterInlet extends BlockEntity implements IEnergyStorage {
 
     private ShelterInlet(BlockPos pos, BlockState state) {
         super(TYPE.get(), pos, state);
+    }
+
+    int importPure(int limit) {
+        return input.fill(pure(Math.min(limit, CAPACITY)), IFluidHandler.FluidAction.EXECUTE);
     }
 
     private boolean active() {

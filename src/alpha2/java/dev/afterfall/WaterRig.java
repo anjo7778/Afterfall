@@ -18,7 +18,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 /** Disposable vertical line. Only the source and FE supply are seeded. */
 record WaterRig(ServerLevel level, BlockPos base) {
-    private static BlockState state(String id) {
+    static BlockState state(String id) {
         var block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(id));
         if (block == Blocks.AIR) throw new IllegalStateException("Missing " + id);
         return block.defaultBlockState();

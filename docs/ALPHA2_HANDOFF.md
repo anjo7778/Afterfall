@@ -46,6 +46,7 @@ Use Java 21 on a separate disposable profile. Put the exact JARs above in an ext
 $trial = @('-Palpha1GameTestCheck', '-Pneo_version=21.1.262', '-Palpha2Trial=../trial', '--no-configuration-cache', '--no-daemon', '--max-workers=2')
 .\gradlew.bat runGameTestServer waterRestart @trial
 .\gradlew.bat runGameTestServer -Palpha2Physics @trial
+.\gradlew.bat waterRestart -Palpha2Physics -Palpha2StationaryTanks @trial
 ```
 
 This profile adds only disposable tests, uses fresh worlds below `build/alpha2-trial/water-trials` and prevents JAR packaging. The restart task launches a loopback-only dedicated server and a real client twice, sharing the trial save across passes. It requires a graphical session. No trial files are resolved on standard builds.
@@ -70,6 +71,31 @@ The dedicated control used Create and Thirst without Pipes n Physics. Both real 
 
 The initial added assertion used isCreative(), which the vanilla mock overrides to always return true. The final test checks the server game mode and invulnerability together in both modes. All 20 unit tests and 35 packaged GameTests passed on 21.1.235. The local JAR SHA-256 was `76e8037123afcf0edaed8f3d0dced2cbf76d839ed98fa60c4e6639baddcfa6a7`. Inspection found no water trial classes, guard classes or nested JARs. The control client and restart ran before this assertion-only correction. Their fixture and gameplay code are unchanged.
 
+## Metered imports and Spout verification
+
+[CI for 374576f](https://github.com/anjo7778/Afterfall/actions/runs/51932563403) passed the push build and development tests. The packaged and client steps did not run on that push.
+
+### Using the municipal inlet
+
+Enable both `alpha1Outbreak` and `alpha2Utilities` in a disposable Overworld trial. With build permission and an empty main hand, use the inlet to request up to one bucket. The server uses the inlet's 512×512 district, not the player's position. The action bar reports the transfer and remaining district reserve or explains a refusal. No passive refill, background network or chunk loading.
+
+These are provisional balance choices. Each district starts with 8,000 mB for its lifetime. Open service supplies Pure water. Strained service cannot certify purity, so the inlet rejects it. Isolated and offline districts stop imports. Quality is derived from stage. There is no separate quality simulation. Local treatment through the top port and stored draws from below do not depend on district service. The same FE, capacity and redstone checks apply to both inputs.
+
+The separate Overworld file `afterfall_municipal_water.dat` records cumulative accepted mB only for districts that imported water. No change to the Alpha 1 ledger. Unsupported versions, duplicate districts and invalid counters fail closed on decode. The code cannot guarantee atomic recovery of two different Minecraft save files after a crash.
+
+### Tests
+
+- Two inlets accepted 375, 625 and 750 mB from one district. The ledger reopened from disk at 6,250 mB. Six full draws and a final 250 mB exhausted it. The last inlet retained 750 FE. The adjacent district still had 8,000 mB. Unpowered, full, closed, uncertified and disconnected attempts did not spend water. Stored draws and a 375 mB local refill worked during import loss. Deliberately malformed and future-version fixtures produce expected error logs.
+- The physical test now moves the actual 500 mB from the treatment rig into a separate elevated Create tank using one NeoForge capability transfer. A third powered Mechanical Pump feeds a Spout above a Depot. Two glass bottles became water potions with grade 3 and no salt. Spout volume went from 500 to 250 to 0 mB. A third glass bottle stayed empty. This checks filling only. The link between the inlet and elevated tank is a test transfer, and the final Spout leg uses a motor even in the gravity profile.
+
+### Remote gravity trial
+
+Pipes n Physics 3.2.1 with the default client settings failed without Sable Companion despite its optional metadata. The first login reported a successful 375 mB transfer but uncaught Flywheel worker exceptions. The second login crashed in the render thread. Both traces reached `TiltedTankFluid.resolve` line 183 with a missing `dev.ryanhcode.sable.companion.SableCompanion`. The launcher now checks for uncaught thread exceptions and missing classes even if both processes exit normally. Retain this default-client blocker. The isolated stationary-tank comparison sets only `fluidTiltEnabled=false` and `flywheelTankVisual=false` in the trial client's `[sable.fluidPhysics]` section. No server setting changed and Sable is not installed.
+
+Both connections passed in the stationary-tank comparison with no uncaught worker or missing-class errors. A real client sent an empty-hand use packet to the second inlet on each pass. The server recorded 375 mB in the municipal inlet and 7,625 mB in the district. After restart it verified those starting values, supplied another 625 FE, and recorded 1,000 mB stored and 7,000 mB remaining. The independent local rig still admitted 237 mB by gravity at tick 240, preserved its 500 mB and 300 FE across the restart with both motors absent and delivered exactly two Pure outlet draws. This test does not establish the behavior of moving tanks or which individual visual option is necessary.
+
+Both 21.1.262 integration suites passed 37/37. The 21.1.235 baseline passed 20/20 unit tests and 35/35 packaged GameTests. The standard JAR contained the municipal ledger and no trial classes, guards or nested JARs. Local SHA-256 1b055e5c3630184bf62fe53e24a7f9e1903bf43451b31a9feca34d7d3714b73a.
+
 ## Open gates
 
-Test the elevated clean reservoir, Spout and bottle output, concurrent player draws, source depletion from a natural intake, all grade transitions, salt diversion, chunk unload and a gravity-enabled remote restart. Add finite district metering, survival access, FE supply and idle/busy measurements. Redstone models intake isolation only. No municipal integration, mod pin, license clearance or Alpha 2 exit claim.
+Keep Pipes n Physics separate pending default-client compatibility and license clarification. Compare a gravity-only Spout leg, mixed and lower grades, salt diversion, source depletion from a natural intake, actual drinking, concurrent players and chunk unload. Test district transitions in a live outbreak, balance the reserve, and verify survival FE supply and idle/busy cost. The current trial has no custom tap or survival crafting recipe. No mod pin, release approval or Alpha 2 exit claim.

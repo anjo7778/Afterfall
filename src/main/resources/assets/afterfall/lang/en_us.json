@@ -1,5 +1,12 @@
 {
   "block.afterfall.shelter_inlet": "Shelter Inlet (Blue In, Cyan Out, Yellow FE)",
+  "message.afterfall.water.no_network": "Municipal service requires an active Overworld outbreak district.",
+  "message.afterfall.water.unavailable": "Municipal records unavailable. Local treatment remains available.",
+  "message.afterfall.water.imported": "Imported %s mB of Pure water. District reserve %s mB.",
+  "message.afterfall.water.empty": "District reserve exhausted. Use local treatment.",
+  "message.afterfall.water.blocked": "No transfer. Check FE, shutoff, buffer space and Pure water support.",
+  "message.afterfall.water.unsafe": "District water quality unconfirmed. Import refused.",
+  "message.afterfall.water.offline": "District main offline. Local treatment remains available.",
   "message.afterfall.outbreak.header": "[Emergency Radio • Day %s • District %s, %s] ",
   "message.afterfall.outbreak.across_border": "Reporting from the bell in the next district. ",
   "message.afterfall.outbreak.open": "Services open. Face a staffed bell for /afterfall status.",

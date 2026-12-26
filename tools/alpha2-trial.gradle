@@ -50,7 +50,8 @@ tasks.withType(JavaExec).configureEach {
     doLast {
         def log = new File(workingDir, 'logs/latest.log').text
         if (!log.contains('AF_RIG tick=400') || !log.contains("AF_INLET PASS create=true physics=${hashes.size() == 3}")
-                || !log.contains('All 36 required tests passed')) throw new GradleException('Missing trial evidence')
+                || !log.contains('AF_SPOUT tick=820') || !log.contains('AF_METER PASS')
+                || !log.contains('All 37 required tests passed')) throw new GradleException('Missing trial evidence')
     }
 }
 
@@ -67,6 +68,16 @@ tasks.register('waterRestart') {
         def server = new File(base, 'server')
         def client = new File(base, 'client')
         [server, client].each { seed(it) }
+        // Diagnostic profile for stationary tanks only. Leave provider defaults intact for comparisons.
+        if (providers.gradleProperty('alpha2StationaryTanks').isPresent()) {
+            if (!providers.gradleProperty('alpha2Physics').isPresent()) {
+                throw new GradleException('Stationary tanks require the physics trial')
+            }
+            new File(client, 'config/pipesnphysics-client.toml').text = '''[sable.fluidPhysics]
+fluidTiltEnabled=false
+flywheelTankVisual=false
+'''
+        }
         int port
         new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { port = it.localPort }
         new File(server, 'server.properties').text = """server-ip=127.0.0.1
@@ -123,6 +134,12 @@ soundCategory_master:0.0
                 if (!c.waitFor(10, TimeUnit.SECONDS) || c.exitValue() != 0 || !cLog.text.contains("AF_WATER client PASS ${pass}")
                         || !s.waitFor(60, TimeUnit.SECONDS) || s.exitValue() != 0 || !sLog.text.contains("AF_WATER server PASS ${pass}")) {
                     throw new GradleException("Water pass ${pass} failed in ${base}")
+                }
+                // A Flywheel worker can fail even when the game exits normally.
+                [cLog, sLog].each { log ->
+                    if (log.text.contains('Exception in thread "') || log.text.contains('NoClassDefFoundError:')) {
+                        throw new GradleException("Uncaught trial failure in ${log}")
+                    }
                 }
             } finally {
                 [c, s].findAll { it != null && it.isAlive() }.each {

@@ -4,7 +4,10 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -14,6 +17,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class WaterClient {
     private static final int PASS = Integer.getInteger("afterfall.waterPass", 0);
+    private static boolean requested;
     private static boolean verified;
 
     private WaterClient() {}
@@ -25,9 +29,19 @@ public final class WaterClient {
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
-        if (PASS == 0 || !verified) return;
+        if (PASS == 0) return;
         var client = Minecraft.getInstance();
-        if (client.level == null || client.isLocalServer()) throw new IllegalStateException("Expected remote world");
+        if (client.level == null || client.player == null || client.gameMode == null) return;
+        var municipal = new BlockPos(0, -59, 2);
+        if (!requested && client.player.tickCount >= 40 && client.player.distanceToSqr(municipal.getCenter()) < 16
+                && client.level.getBlockState(municipal).is(ShelterInlet.BLOCK.get())) {
+            var hit = new BlockHitResult(municipal.getCenter().add(0, 0, 0.5), Direction.SOUTH, municipal, false);
+            client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, hit);
+            requested = true;
+            LogUtils.getLogger().info("AF_WATER requested {}", PASS);
+        }
+        if (!verified || !requested) return;
+        if (client.isLocalServer()) throw new IllegalStateException("Expected remote world");
         var base = new BlockPos(0, -59, 0);
         String[] expected = {"afterfall:shelter_inlet", "create:mechanical_pump", "thirstwastaken2:sand_filter",
                 "create:mechanical_pump", "create:fluid_tank"};

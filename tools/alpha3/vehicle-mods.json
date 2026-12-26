@@ -1,0 +1,23 @@
+[
+  {
+    "project": "create-steam-n-rails",
+    "version": "1.8.1+neoforge-mc1.21.1",
+    "release": "qOQc5cqn",
+    "url": "https://cdn.modrinth.com/data/ZzjhlDgM/versions/qOQc5cqn/Steam_Rails-1.8.1%2Bneoforge-mc1.21.1.jar",
+    "sha512": "9b344b0e7525dfef4d690441d445a7af3048f7f04b39bf492c2c542673d348363f5087dc2229b6a6e90b4ea66add9195fcbf15d0c412ea115910b78772481125"
+  },
+  {
+    "project": "create-big-cannons",
+    "version": "5.11.7",
+    "release": "bOiDu0LS",
+    "url": "https://cdn.modrinth.com/data/GWp4jCJj/versions/bOiDu0LS/createbigcannons-5.11.7%2Bmc.1.21.1.jar",
+    "sha512": "24f414dfbb973a0f4d9c9b2aa059edc7bed4d23b4f39eb1f7d23a1d6b437e3b5d64cca6e4b85ff7eb2815743fa711d54ad652bffe96d1eb1234544716006440d"
+  },
+  {
+    "project": "rpl",
+    "version": "2.1.2",
+    "release": "hZ6B2Z0x",
+    "url": "https://cdn.modrinth.com/data/B3pb093D/versions/hZ6B2Z0x/ritchiesprojectilelib-2.1.2%2Bmc.1.21.1-neoforge.jar",
+    "sha512": "6d64c84505a5a8fbb96d106603065465c5a2314ec09636900c5c1a31014c12fa68f1a41e758313cbf0d6f95d9a1f53bd67339020f7d8db0e184c23f66aee0330"
+  }
+]

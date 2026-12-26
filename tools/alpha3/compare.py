@@ -19,7 +19,7 @@ def block_name(entry, include_states):
     return name
 
 
-def sample(world, site="calvale", include_states=False, containers=None):
+def sample(world, site="calvale", include_states=False, containers=None, entities=None):
     seed, center_x, center_z = SITES[site]
     if int(nbtlib.load(world / "level.dat")["Data"]["WorldGenSettings"]["seed"]) != seed:
         raise ValueError(f"Unexpected seed in {world}, expected {seed}")
@@ -40,6 +40,8 @@ def sample(world, site="calvale", include_states=False, containers=None):
             if (chunk["xPos"], chunk["zPos"], chunk["Status"]) != (x, z, "minecraft:full"):
                 raise ValueError(f"Incomplete chunk {x},{z}")
             for entity in chunk["block_entities"]:
+                if entities is not None:
+                    entities.append(entity)
                 if containers is not None and entity["id"] in ("minecraft:barrel", "zct_cities:tier_barrel"):
                     containers[tuple(int(entity[k]) for k in "xyz")] = entity
                 if "LootTable" in entity:

@@ -2,6 +2,8 @@
 
 December 26, 2026 · Early compatibility work only. Keep Phase 0 and Alpha 1 review gates and the roadmap exit criteria open. No pack pin or changes to gameplay, structures, saves in use or default configuration. No fallback trial.
 
+For the vehicle fix and fresh trial setup see [Vehicle dependency trial](#vehicle-dependency-trial). Earlier results below document the missing-provider controls.
+
 ## Reproduce the environment
 
 - Branch `codex/alpha3-zct-trial` from [PR #6 at ebf4c2d](https://github.com/anjo7778/Afterfall/commit/ebf4c2d1d9a05ea7b8c4abbb40195a5c6b3f3c58). At checkout main was 0ee9e79 and Alpha 2 was b8253b5. Reviewed ROADMAP, HANDOFF, REUSE_AUDIT and the Alpha 2 handoff. The Create version matches that trial. No Alpha 2 code or optional providers included.
@@ -114,4 +116,44 @@ For diagnosis only, fullBaseK repeated the same seed and ticket with ZCT’s sto
 
 ### Remaining gates
 
-Keep the vehicle issue open. Check upstream template support for absent mods and compare a separately reviewed compatible dependency profile before any pin. Retain ZCT as primary. No custom patches or fallback trial. The fixed client positions and quiet-mob setting leave independent Survival travel open. Also verify more facility types, actual medical and industrial rolls, longer performance on quiet hardware, production packaging, stable building metadata, old chunk behavior and redistribution rights.
+At ec86c1c the vehicle errors were unresolved. See the vehicle dependency trial below for the subsequent fix. Retain ZCT as primary. No custom patches or fallback trial. The fixed client positions and quiet-mob setting leave independent Survival travel open. Also verify more facility types, actual medical and industrial rolls, longer performance on quiet hardware, production packaging, stable building metadata, old chunk behavior and redistribution rights.
+
+## Vehicle dependency trial
+
+[ec86c1c CI](https://github.com/anjo7778/Afterfall/actions/runs/51937847880) passed on the preceding trial code. The opt-in profile below resolves the six missing item errors during seed 7211 generation. It leaves `generateVehicles = true` and uses ZCT’s original structures and templates. No block edits, missing-item stand-ins, log filtering or default pack changes.
+
+### Install in a new trial directory
+
+Use the exact ZCT and Create files above, Java 21, Minecraft 1.21.1 and NeoForge 21.1.235. The additional releases are for both sides. [vehicle-mods.json](../tools/alpha3/vehicle-mods.json) records Modrinth release IDs, URLs and published SHA-512 values. No binaries are in Git.
+
+| Additional release | Reason | License information |
+| --- | --- | --- |
+| [Steam ’n’ Rails 1.8.1](https://modrinth.com/mod/create-steam-n-rails/version/qOQc5cqn) | Registers `railways:plated_locometal`. Requires Create ≥6.0.10 and <6.1.0 and NeoForge ≥21.1.228. | LGPL-3.0-only on Modrinth |
+| [Create Big Cannons 5.11.7](https://modrinth.com/mod/create-big-cannons/version/bOiDu0LS) | Registers `createbigcannons:big_cartridge` and `createbigcannons:power`. Requires Create ≥6.0.7 and <6.1.0 and RPL ≥2.1.2. | [Upstream terms](https://github.com/Cannoneers-of-Create/CreateBigCannons/blob/0b3e23456f38bac359112d82d6aad1b5430c04d1/LICENSE.md). JAR lists MIT and CC BY-NC-SA. |
+| [Ritchie's Projectile Library 2.1.2](https://modrinth.com/mod/rpl/version/hZ6B2Z0x) | Required by Create Big Cannons. NeoForge ≥21.1.206. | MIT |
+
+Run from the repository root with Python 3.12. SOURCE contains `zct_cities-0.58.0.jar` and `create-1.21.1-6.0.10.jar`. Use new server and client roots under an existing private work directory.
+
+```text
+python tools/alpha3/vehicle_profile.py SOURCE NEW_SERVER --download
+python tools/alpha3/vehicle_profile.py NEW_SERVER/mods NEW_CLIENT
+```
+
+The first invocation obtains only missing add-ons from Modrinth. Omit `--download` when all five files are present locally. The second reuses the verified downloads. The script checks every digest before creating a directory and refuses an existing destination. It stages only the five third-party mods. Supply Afterfall via the isolated development classpath as above. Keep the separate no-TaCZ overlay on the trial server when both gun providers are absent. These are full gameplay mods with additional content and performance implications. No redistribution approval or general pack pin is implied.
+
+### Regression test
+
+Run the military trial above on a new seed 7211 save with the staged dependencies. After stopping the server run the checks below with nbtlib 2.0.4. REFERENCE_WORLD is the unopened, vehicles-enabled fullBaseI control or an equivalent reference. Use a second independent trial for the state comparison.
+
+```text
+python tools/alpha3/verify_vehicles.py REFERENCE_WORLD NEW_SERVER
+python tools/alpha3/compare.py NEW_SERVER/world REPEAT_SERVER/world --site military --states
+```
+
+Both fullVehiclesL and fullVehiclesM passed. All 29 table positions, IDs and seeds matched the original, including all 14 vehicle entries. Each save had plated material and item data on 68 copycats, two loaded depot stacks and a smart chute filter with the cartridge component, plus six cannon mounts. Both servers saved and exited 0 with zero ERROR or FATAL entries. The validator rejected the uncorrected control, the vehicles-off control and a reloaded old sample lacking the original items. Staging rejected an existing directory, missing files and an incorrect hash.
+
+The two fresh runs agreed on all 25 chunks at Y 48–159, including block properties. Compared with fullBaseI, only 30 air positions differed, all occupied by native Create Big Cannons parts on fresh generation. The west building sample was identical. No template was edited. Loading a disposable copy of fullBaseI with the dependencies (fullVehiclesOld) preserved every sampled block state and all 29 assignments. Already absent components were not regenerated. Do not expect this profile to repair missing content in old chunks.
+
+Local evidence includes militaryIL.txt, militaryLM.txt and militaryIOld.txt plus fullVehiclesL, fullVehiclesM and fullVehiclesOld logs, scans and CSVs. Fresh samples completed in 16.394 and 18.922 seconds at 61.2% and 81.7% mean shared CPU with peak sampled JVM RSS of 1775 and 1622 MiB. Other jobs were active, so these timings do not establish a speedup.
+
+A matching loopback spectator client (fullVClient) connected to a restart of a disposable fullVehiclesL copy (fullVView). At (1835.5, 77, 6912.5) the first two 100-tick samples still lacked the target chunk. Samples 300–600 saw the Create depot at (1836, 70, 6923). The server reported the cartridge stack with its power component. Vehicle rendering was visible in view-400.png. The client and server both exited 0 with no ERROR or FATAL entries. Optional mixin warnings remain. The join logged a 2077 ms server backlog under 93.8% mean shared CPU. The post-visit comparison retained all 29 loot assignments and both sampled areas, with 54 water-to-bubble-column changes elsewhere. See militaryLView.txt. This was a render and persistence test, not a driving, balance or production performance test.

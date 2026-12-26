@@ -11,7 +11,7 @@ if (profiles.any { providers.gradleProperty(it).isPresent() }) {
 // Reuse the ordinary batch margin without putting its classes in the gameplay JAR.
 def guardClasses = tasks.register('compileAfterfallGuard', JavaCompile) {
     source 'src/gametest/java', 'src/packaged/java'
-    // The test-only crowd scenario toggles the public outbreak flag. At runtime only the installed JAR supplies it.
+    // The test-only hearing scenarios toggle the public outbreak flag. At runtime only the installed JAR supplies it.
     classpath = sourceSets.main.compileClasspath + sourceSets.main.output
     javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
     destinationDirectory = layout.buildDirectory.dir('alpha1-guard/classes')
@@ -59,13 +59,16 @@ tasks.withType(JavaExec).configureEach {
         def loaded = lines.any { it.contains('Found mod file "' + artifact.name + '"') && it.contains('mods folder locator') }
         def passed = lines.find { line ->
             def count = line =~ /All (\d+) required tests passed/
-            count.find() && count.group(1).toInteger() >= 35
+            count.find() && count.group(1).toInteger() >= 36
         }
         if (!lines.any { it.contains('AF_TEST_CHUNKS centerCount=') }) {
             throw new GradleException("Missing test guard in ${workingDir}")
         }
         if (!lines.any { it.contains('AF_CROWD listeners=25 paths=8,8,16,24,24 targets=0') }) {
             throw new GradleException("Missing standalone crowd response in ${workingDir}")
+        }
+        if (!lines.any { it.contains('AF_SEALED walk=0 sprint=partial blockedTicks=120 reopened=arrived targets=0') }) {
+            throw new GradleException("Missing sealed hearing check in ${workingDir}")
         }
         if (!loaded || !passed || !lines.any { it.contains('AF_HEARING simultaneous sources=2 paths=4') }) {
             throw new GradleException("Missing packaged mod or completed Afterfall tests in ${workingDir}")

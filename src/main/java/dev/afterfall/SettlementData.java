@@ -78,6 +78,14 @@ final class SettlementData extends SavedData {
         return liveData(villager).map(data -> data.recruit(villager.getUUID(), home)).orElse(false);
     }
 
+    static Offer offer(Villager villager, UUID player) {
+        var data = liveData(villager).orElse(null);
+        if (data == null) return Offer.UNAVAILABLE;
+        Offer result = data.roster.offer(player, villager.getUUID(), villager.getBlockX(), villager.getBlockZ());
+        if (result == Offer.FOUNDED || result == Offer.JOINED) data.setDirty();
+        return result;
+    }
+
     private static Optional<SettlementData> liveData(Villager villager) {
         if (!(villager.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || !villager.isAlive() || level.getEntity(villager.getUUID()) != villager) {

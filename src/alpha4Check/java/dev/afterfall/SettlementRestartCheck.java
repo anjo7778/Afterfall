@@ -2,25 +2,32 @@ package dev.afterfall;
 
 import static dev.afterfall.SettlementRoster.*;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.DEDICATED_SERVER)
 public final class SettlementRestartCheck {
     private static final int PASS = Integer.getInteger("afterfall.alpha4Pass", 0);
-    private static final Villager[] previous = new Villager[2];
+    private static final Villager[] previous = new Villager[3];
     private static int ticks;
     private static int released;
     private static int reloaded;
@@ -28,6 +35,7 @@ public final class SettlementRestartCheck {
     private SettlementRestartCheck() {}
 
     private static BlockPos pos(int i) {
+        if (i == 2) return pos(0).offset(5, 0, 0);
         return new BlockPos(4008 + i * 8000, -60, 4008);
     }
 
@@ -45,7 +53,7 @@ public final class SettlementRestartCheck {
     }
 
     private static Survivor profile(int i) {
-        return new Survivor(citizen(i), i == 0 ? Role.CIVILIAN : Role.MILITARY, new Skills(3, 5, 7),
+        return new Survivor(citizen(i), i == 0 ? Role.POLICE : Role.MILITARY, new Skills(3, 5, 7),
                 new Needs(5, 6, i), Personality.CAUTIOUS, Optional.of(home(i)));
     }
 
@@ -67,7 +75,7 @@ public final class SettlementRestartCheck {
             force(level, false);
             released = ticks;
         } else if (reloaded == 0) {
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < 3; i++) {
                 if (level.hasChunkAt(pos(i)) || level.getEntity(citizen(i)) != null) return;
                 require(previous[i].getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK, "wrong removal");
                 require(SettlementData.resolve(previous[i]).isEmpty(), "resolved detached villager");
@@ -78,7 +86,7 @@ public final class SettlementRestartCheck {
         } else if (ticks - reloaded >= 40 && present(level)) {
             verify(level, true);
             force(level, false);
-            LogUtils.getLogger().info("AF4 PASS {} two distinct villagers restored at tick {}", PASS, ticks);
+            LogUtils.getLogger().info("AF4 PASS {} three distinct villagers restored at tick {}", PASS, ticks);
             event.getServer().halt(false);
         }
     }
@@ -90,12 +98,13 @@ public final class SettlementRestartCheck {
     }
 
     private static boolean present(ServerLevel level) {
-        return level.getEntity(citizen(0)) != null && level.getEntity(citizen(1)) != null;
+        return level.getEntity(citizen(0)) != null && level.getEntity(citizen(1)) != null
+                && level.getEntity(citizen(2)) != null;
     }
 
     private static void seed(ServerLevel level) {
         var data = SettlementData.get(level.getServer()).orElseThrow();
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             var v = new Villager(EntityType.VILLAGER, level);
             v.setUUID(citizen(i));
             v.setNoAi(true);
@@ -105,24 +114,58 @@ public final class SettlementRestartCheck {
             require(!SettlementData.register(v, p.role(), p.skills(), p.needs(), p.personality()), "detached");
             require(level.addFreshEntity(v), "spawn");
             require(SettlementData.resolve(v).isEmpty(), "automatic registration");
+            if (i == 2) {
+                offer(level, v, i, true);
+                continue;
+            }
             var site = site(i, 0);
             require(data.found(site.id(), site.kind(), site.owner(), site.x(), site.z(), site.project()), "found");
             require(SettlementData.register(v, p.role(), p.skills(), p.needs(), p.personality()), "register");
-            require(SettlementData.recruit(v, home(i)), "recruit");
+            if (i == 0) offer(level, v, i, true);
+            else require(SettlementData.recruit(v, home(i)), "faction recruit");
             require(data.advance(home(i), new UUID(43, i), 4 + i), "initial work");
         }
     }
 
+    // Exercise Player.interactOn and the actual NeoForge listener, without claiming a client connected.
+    private static void offer(ServerLevel level, Villager v, int i, boolean first) {
+        var player = new FakePlayer(level, new GameProfile(new UUID(42, i), "Recruit" + i));
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD, 3));
+        player.moveTo(pos(i).offset(0, 0, 2), 0, 0);
+        if (first && i == 2) {
+            v.setAge(-200);
+            player.interactOn(v, InteractionHand.MAIN_HAND);
+            v.setAge(0);
+            v.setVillagerData(v.getVillagerData().setProfession(VillagerProfession.FARMER));
+            player.interactOn(v, InteractionHand.MAIN_HAND);
+            v.setVillagerData(v.getVillagerData().setProfession(VillagerProfession.NONE));
+            player.moveTo(pos(i).offset(0, 0, 9), 0, 0);
+            player.interactOn(v, InteractionHand.MAIN_HAND);
+            player.moveTo(pos(i).offset(0, 0, 2), 0, 0);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STICK));
+            require(player.interactOn(v, InteractionHand.MAIN_HAND) == InteractionResult.PASS, "offhand conflict");
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            require(player.getMainHandItem().getCount() == 3 && SettlementData.resolve(v).isEmpty(), "invalid offer");
+        }
+        var result = player.interactOn(v, InteractionHand.MAIN_HAND);
+        require(result == (PASS == 2 ? InteractionResult.PASS : InteractionResult.CONSUME), "offer result " + result);
+        player.interactOn(v, InteractionHand.MAIN_HAND);
+        require(player.getMainHandItem().getCount() == (first ? 2 : 3), "wrong emerald cost");
+        if (first) LogUtils.getLogger().info("AF4 scripted offer owner={} cost=1 retry=0", player.getUUID());
+    }
+
     private static void verify(ServerLevel level, boolean afterUnload) {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             var v = (Villager) level.getEntity(citizen(i));
-            var nearby = level.getEntitiesOfClass(Villager.class, new AABB(pos(i)).inflate(6));
+            var nearby = level.getEntitiesOfClass(Villager.class, new AABB(pos(i)).inflate(2));
             require(nearby.size() == 1 && nearby.getFirst() == v, "missing or duplicate villager");
             if (afterUnload) {
                 require(previous[i] != v && SettlementData.resolve(previous[i]).isEmpty(), "stale reference");
             } else {
                 previous[i] = v;
             }
+            offer(level, v, i, false);
             var p = profile(i);
             require(!SettlementData.register(v, p.role(), p.skills(), p.needs(), p.personality()), "duplicate");
             require(!SettlementData.recruit(v, home(1 - i)), "changed membership");
@@ -131,7 +174,14 @@ public final class SettlementRestartCheck {
                 continue;
             }
             var data = SettlementData.get(level.getServer()).orElseThrow();
-            require(data.survivors().size() == 2 && data.settlements().size() == 2, "ledger counts");
+            require(data.survivors().size() == 3 && data.settlements().size() == 3, "ledger counts");
+            if (i == 2) {
+                var fresh = SettlementData.resolve(v).orElseThrow();
+                require(fresh.role() == Role.CIVILIAN && fresh.skills().equals(Role.CIVILIAN.initial), "new role");
+                require(data.settlements().contains(new Settlement(fresh.settlement().orElseThrow(), Owner.PLAYER,
+                        new UUID(42, i), pos(i).getX(), pos(i).getZ(), Optional.empty())), "founding lost");
+                continue;
+            }
             require(SettlementData.resolve(v).orElseThrow().equals(p), "profile or membership");
             int work = 4 + i + (PASS == 3 ? 1 : 0);
             require(data.settlements().contains(site(i, work)), "project or ownership");

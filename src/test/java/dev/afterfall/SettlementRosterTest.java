@@ -8,6 +8,43 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class SettlementRosterTest {
+    @Test
+    void offerReusesOnlyPlayerSitesAndPreservesSpecialists() {
+        var roster = new SettlementRoster();
+        assertTrue(roster.found(site(1, Owner.FACTION)));
+        assertEquals(Offer.FOUNDED, roster.offer(id(11), id(2), 25, -4));
+        var home = roster.settlements().getLast();
+        assertEquals(Owner.PLAYER, home.kind());
+        assertEquals(id(11), home.owner());
+        assertEquals(25, home.x());
+        assertEquals(-4, home.z());
+        var civilian = roster.survivor(id(2)).orElseThrow();
+        assertEquals(Role.CIVILIAN, civilian.role());
+        assertEquals(Role.CIVILIAN.initial, civilian.skills());
+        assertEquals(Optional.of(home.id()), civilian.settlement());
+        for (Role role : new Role[]{Role.POLICE, Role.MILITARY}) {
+            var specialist = new Survivor(id(5 + role.ordinal()), role, new Skills(2, 4, 6),
+                    new Needs(7, 8, 9), Personality.BOLD, Optional.empty());
+            assertTrue(roster.register(specialist));
+            assertEquals(Offer.JOINED, roster.offer(id(11), specialist.id(), 30, 5));
+            assertEquals(specialist.join(home.id()), roster.survivor(specialist.id()).orElseThrow());
+        }
+        assertEquals(Offer.MEMBER, roster.offer(id(11), id(2), 0, 0));
+        assertEquals(Offer.MEMBER, roster.offer(id(90), id(2), 0, 0));
+        assertEquals(2, roster.settlements().size());
+        assertEquals(3, roster.survivors().size());
+    }
+
+    @Test
+    void ambiguousDestinationDoesNotRegisterOrMoveAnyone() {
+        var roster = new SettlementRoster();
+        roster.found(site(1, Owner.PLAYER));
+        roster.found(new Settlement(id(2), Owner.PLAYER, id(11), 5, 6, Optional.empty()));
+        assertEquals(Offer.AMBIGUOUS, roster.offer(id(11), id(3), 0, 0));
+        assertTrue(roster.survivors().isEmpty());
+        assertEquals(2, roster.settlements().size());
+    }
+
     static UUID id(int n) {
         return new UUID(0, n);
     }

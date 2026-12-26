@@ -26,7 +26,10 @@ public final class AfterfallConfig {
                 .defineInRange("fatigueMinutes", 20, 0, 1440);
         ALPHA2_UTILITIES = builder.define("alpha2Utilities", false);
         ALPHA3_WORLDGEN = builder.define("alpha3Worldgen", false);
-        ALPHA4_SETTLEMENTS = builder.define("alpha4Settlements", false);
+        ALPHA4_SETTLEMENTS = builder
+                .comment("Crouch and use an emerald with an empty offhand on a safe unemployed adult villager.",
+                        "The first hire starts your settlement. Each successful Survival hire costs one emerald.")
+                .define("alpha4Settlements", false);
         ALPHA5_LOGISTICS = builder.define("alpha5Logistics", false);
         SPEC = builder.build();
     }

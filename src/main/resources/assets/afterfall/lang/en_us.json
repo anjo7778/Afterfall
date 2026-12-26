@@ -76,5 +76,14 @@
   "entity.afterfall.rescue_worker": "Rescue Worker",
   "message.afterfall.staff.rescue_worker": "If you hear my warning, get indoors. Keep the way to shelter clear.",
   "message.afterfall.staff.unavailable": "Off duty. Check the district report at the bell.",
+  "role.afterfall.civilian": "Civilian",
+  "role.afterfall.police": "Police officer",
+  "role.afterfall.military": "Soldier",
+  "message.afterfall.recruit.ineligible": "Approach a safe, awake, unemployed adult who is free to talk.",
+  "message.afterfall.recruit.founded": "%s joined you. Your settlement starts here.",
+  "message.afterfall.recruit.joined": "%s joined your settlement.",
+  "message.afterfall.recruit.member": "I already belong to a settlement.",
+  "message.afterfall.recruit.ambiguous": "You own several settlements. Recruitment needs a single destination.",
+  "message.afterfall.recruit.unavailable": "Settlement records are unavailable.",
   "message.afterfall.warning.responder": "[%s] Zombies nearby! Get indoors!"
 }

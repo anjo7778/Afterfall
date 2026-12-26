@@ -97,6 +97,34 @@ final class SettlementRoster {
         return people.putIfAbsent(person.id(), person) == null;
     }
 
+    enum Offer { FOUNDED, JOINED, MEMBER, AMBIGUOUS, UNAVAILABLE }
+
+    // Resolve the destination before mutating either map. Never guess between two owned sites.
+    Offer offer(UUID player, UUID id, int x, int z) {
+        Objects.requireNonNull(player);
+        Objects.requireNonNull(id);
+        Survivor person = people.get(id);
+        if (person != null && person.settlement().isPresent()) return Offer.MEMBER;
+        Settlement destination = null;
+        for (Settlement site : homes.values()) {
+            if (site.kind() != Owner.PLAYER || !site.owner().equals(player)) continue;
+            if (destination != null) return Offer.AMBIGUOUS;
+            destination = site;
+        }
+        if (person == null) {
+            Personality[] traits = Personality.values();
+            person = new Survivor(id, Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
+                    traits[Math.floorMod(id.hashCode(), traits.length)], Optional.empty());
+        }
+        boolean founding = destination == null;
+        if (founding) {
+            destination = new Settlement(UUID.randomUUID(), Owner.PLAYER, player, x, z, Optional.empty());
+            if (!found(destination)) return Offer.UNAVAILABLE;
+        }
+        people.put(id, person.join(destination.id()));
+        return founding ? Offer.FOUNDED : Offer.JOINED;
+    }
+
     boolean recruit(UUID id, UUID home) {
         Survivor person = people.get(id);
         if (person == null || person.settlement().isPresent() || !homes.containsKey(home)) return false;

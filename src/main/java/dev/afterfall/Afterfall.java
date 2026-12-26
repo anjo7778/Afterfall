@@ -52,6 +52,7 @@ public final class Afterfall {
         NeoForge.EVENT_BUS.addListener(OutbreakBroadcasts::tick);
         NeoForge.EVENT_BUS.addListener(OutbreakBroadcasts::register);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EmergencyCare::villagerDeath);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Recruitment::interact);
         NeoForge.EVENT_BUS.addListener(EmergencyCare::interact);
     }
 }

@@ -222,3 +222,7 @@ tasks.named('jar') {
 if (providers.gradleProperty('alpha4RestartCheck').isPresent()) {
     apply from: 'tools/alpha4-restart.gradle'
 }
+
+if (providers.gradleProperty('alpha4ClientCheck').isPresent()) {
+    apply from: 'tools/alpha4-client.gradle'
+}

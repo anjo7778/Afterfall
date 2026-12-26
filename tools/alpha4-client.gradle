@@ -1,0 +1,29 @@
+import java.time.Duration
+
+// Isolated integrated client check. Every invocation starts in a new directory.
+sourceSets.main.java.srcDir 'src/alpha4Client/java'
+def clientDir = layout.buildDirectory.dir("alpha4-client-${UUID.randomUUID()}").get().asFile
+runs.client.workingDirectory clientDir
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(5)
+    doFirst {
+        def config = new File(clientDir, 'config')
+        config.mkdirs()
+        new File(config, 'afterfall-common.toml').text = 'alpha4Settlements=true\n'
+        new File(clientDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:5
+simulationDistance:5
+maxFps:30
+soundCategory_master:0.0
+'''
+        println "Alpha 4 disposable client: $clientDir"
+    }
+    doLast {
+        if (!new File(clientDir, 'logs/latest.log').getText('UTF-8').contains('AF4 CLIENT PASS')) {
+            throw new GradleException('Recruitment client ended without verification')
+        }
+    }
+}

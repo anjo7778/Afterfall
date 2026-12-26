@@ -340,6 +340,29 @@ Home delivered 1000 mB across three draws from 500 municipal and 500 filtered. W
 
 All three server processes passed in 2m 26s. The separate Create and Thirst control passed 46/46 in 47s. Default physics still loses 73 mB in the gravity trial and stalls uphill. Pipes n Physics remains unbundled.
 
+## Flow across a chunk boundary and recovery
+
+[CI on ce979ee](https://github.com/anjo7778/Afterfall/actions/runs/51957021461) passed. Reproduce the additional GameTest with the verified Create and Thirst trial jars. Power and physics providers stay out of this profile.
+
+```powershell
+.\gradlew.bat runGameTestServer -Palpha2Boundary -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --offline --max-workers=1
+```
+
+A Creative Motor drives a mechanical pump from a Fluid Tank through two elbows into the top of the inlet in the next chunk. The fixture initially left the east outlet open. The trace located 1 mB of the first 8 mB in its OpenEnd buffer with 7 mB at the inlet. Closing the unused connection corrected the fixture. This is separate from the unresolved 73 mB default physics discrepancy.
+
+A neighboring ticket kept an endpoint in memory at ticket level 34 even when the server could no longer access its chunk. The old inlet accepted a cached transfer in that state. Inlet operations now also check `getChunkNow` without requesting a load. Test tickets temporarily keep the opposite endpoint loaded. Each outage lasts at least 40 ticks. The FE supply pauses at exact checkpoints, then resumes without rebuilding the line.
+
+| Checkpoint | Tank mB | Inlet mB | Inlet FE |
+| --- | ---: | ---: | ---: |
+| Inlet inaccessible, cached transfers refused | 460 | 40 | 0 |
+| Source inaccessible, loaded inlet charged by 40 FE | 280 | 220 | 40 |
+| Both chunks evicted, both block entities recreated | 140 | 360 | 0 |
+| Before one exact 500 mB draw | 0 | 500 | 300 |
+
+The checks reconcile the full 500 mB at grade 3 and the full 800 FE supply. A second draw of 1 mB failed. The partial cases check inaccessible chunks with retained entities. Full removal happens in the third case. Test-only tickets and a seeded source do not establish player progression, simultaneous clients or compatibility with gravity physics.
+
+Two fresh worlds passed all 47 required GameTests in 52s and 45s. Look for `AF_BOUNDARY PASS` in each log.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, cross-chunk fluid transfer and partial unloading, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

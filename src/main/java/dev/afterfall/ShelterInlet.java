@@ -137,7 +137,9 @@ final class ShelterInlet extends BlockEntity implements IEnergyStorage {
     }
 
     private boolean active() {
-        return !isRemoved() && level != null && !level.isClientSide && AfterfallConfig.ALPHA2_UTILITIES.get();
+        // A neighbor ticket can keep this entity in memory after its chunk becomes inaccessible.
+        return !isRemoved() && level != null && !level.isClientSide && AfterfallConfig.ALPHA2_UTILITIES.get()
+                && level.getChunkSource().getChunkNow(worldPosition.getX() >> 4, worldPosition.getZ() >> 4) != null;
     }
 
     // Only the exact canonical freshwater stack is accepted. Never infer purity from unmarked water.

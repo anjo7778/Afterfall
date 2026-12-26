@@ -19,11 +19,12 @@ tasks.register('alpha4RestartCheck') {
         byte[] baseline
         def snow = providers.gradleProperty('alpha4SnowCheck').isPresent()
         def camps = providers.gradleProperty('alpha4CampCheck').isPresent()
-        if (snow && camps) throw new GradleException('Choose separate profiles for roofs and camps.')
-        def passes = snow ? [5] : camps ? [6, 7, 8, 9] : [1, 2, 3, 4]
+        def route = providers.gradleProperty('alpha4RouteCheck').isPresent()
+        if ([snow, camps, route].count(true) > 1) throw new GradleException('Choose one Alpha 4 check profile.')
+        def passes = route ? [10] : snow ? [5] : camps ? [6, 7, 8, 9] : [1, 2, 3, 4]
         for (int pass : passes) {
-            new File(config, 'afterfall-common.toml').text = (snow || camps) ?
-                    "alpha4Settlements=${camps && pass != 7}\n" :
+            new File(config, 'afterfall-common.toml').text = (snow || camps || route) ?
+                    "alpha4Settlements=${!snow && pass != 7}\n" :
                     "alpha1Outbreak=true\nemergencyPersonnel=true\ninfection=true\nalpha4Settlements=${pass != 2}\n"
             def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
             new File(dir, 'server.properties').text = """server-ip=127.0.0.1

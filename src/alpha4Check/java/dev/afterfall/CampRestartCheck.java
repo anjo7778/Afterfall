@@ -46,7 +46,7 @@ public final class CampRestartCheck {
         }
     }
 
-    private static int command(FakePlayer player, String action) {
+    static int command(FakePlayer player, String action) {
         try {
             return player.serverLevel().getServer().getCommands().getDispatcher()
                     .execute("afterfall camp " + action, player.createCommandSourceStack());

@@ -100,6 +100,15 @@ final class CivilianDelivery {
     }
 
     private static void walk(Villager worker, BlockPos pos) {
-        worker.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(pos, 0.65F, 0));
+        // Vanilla rewrites WALK_TARGET every tick while seeking a prospective workstation.
+        // Yield only that reservation during active delivery. Leave established jobs and homes intact.
+        var brain = worker.getBrain();
+        brain.getMemory(MemoryModuleType.POTENTIAL_JOB_SITE).ifPresent(job -> {
+            if (job.dimension() == worker.level().dimension() && worker.level().hasChunkAt(job.pos())) {
+                worker.releasePoi(MemoryModuleType.POTENTIAL_JOB_SITE);
+                brain.eraseMemory(MemoryModuleType.POTENTIAL_JOB_SITE);
+            }
+        });
+        brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(pos, 0.65F, 0));
     }
 }

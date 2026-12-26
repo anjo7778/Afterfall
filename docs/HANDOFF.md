@@ -2,6 +2,8 @@
 
 Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo7778/Afterfall/pull/6) builds on Claude's `alpha1/ci-gametest` at e3f0d44 and Phase 0 in #5. Keep Alpha 1 disabled by default. No third-party gameplay mods are pinned. See REUSE_AUDIT.md for candidate decisions.
 
+December 26, PR #6 against Phase 0 at `5534fae`. Aligned the license and packaging sections in `build.gradle`, `gradle.properties`, this handoff and the reuse audit. Restored the executable bit on `gradlew`. The Alpha 1 profiles and the single JAR license entry are unchanged. Verified the combined file tree with Git. No local build or gameplay test for this change.
+
 ## Current Alpha 1 work
 
 - December 26, [unsurveyed first-night travel](TESTING.md#first-night-on-an-unsurveyed-seed). Local Normal Survival on random seeds. The script moves by client controls, can search all directions for visible threats and may deliberately approach one. The server uses NeoForge's NATURAL spawn type, a continuous sight and target window for one UUID, both displacements and the player's walking statistics. Empty start, default spawn, natural enemies, no village coordinates or third-party providers. Loaded daytime ticks accelerated after gathering. Night travel and reload ran at normal speed.
@@ -241,8 +243,9 @@ Full results are in [PHASE0.md](PHASE0.md).
 ## Decisions that still hold
 
 - Do not recreate the migration. It is commit `4ac9dcc`.
-- Afterfall uses GPL-3.0-only. Follow the Colony Autopilot reuse decision in [REUSE_AUDIT.md](REUSE_AUDIT.md) for each port. ColonyOverhaul remains a separate review.
+- Afterfall uses GPL-3.0-only as recorded in LICENSE. Check source provenance and preserve attribution before reusing third-party code.
 - Do not pin a third-party mod until a dedicated server and a client have both launched with that exact file.
+- Follow the [Colony Autopilot reuse decision](REUSE_AUDIT.md#colony-autopilot-reuse-decision) for each port. ColonyOverhaul requires a separate review.
 - SCP content stays out of the project.
 - Do not commit a smaller Vineflower heap. GitHub's runner works with the default.
 

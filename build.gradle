@@ -175,13 +175,7 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }
 
-// IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
-idea {
-    module {
-        downloadSources = true
-        downloadJavadoc = true
-    }
-}
+// Alpha 1 development profiles add sources and tasks only when explicitly selected.
 
 // The optional recorder never opens a world. Only the separate CI harness does.
 if (providers.gradleProperty('alpha1Profile').isPresent() || providers.gradleProperty('alpha1ClientCheck').isPresent()) {
@@ -232,6 +226,14 @@ if (providers.gradleProperty('alpha1PackagedCheck').isPresent()) {
 // The loopback client and dedicated server share only a disposable save between passes.
 if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
     apply from: 'tools/alpha1-dedicated.gradle'
+}
+
+// IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
 }
 
 tasks.named('jar') {

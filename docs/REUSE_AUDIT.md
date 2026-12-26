@@ -3,6 +3,23 @@
 **Status:** first inspection, 2026-12-25.  
 **Rule:** a row is not reusable until the source was opened and the license allows the intended use. Public pages and metadata are not code reuse approval. No time-saved number below is a build estimate for copying code.
 
+Afterfall uses GPL-3.0-only under LICENSE and declares it in NeoForge metadata. Check each dependency separately.
+
+## What this session could open
+
+| Source | Access | Used for |
+| --- | --- | --- |
+| `anjo7778/Afterfall` | Yes. Public, push access. | Scaffold, pull requests, and `phase0/foundation`. |
+| `feature/neoforge-1.21.1` | Yes. Commit `4ac9dcc` on GitHub. | Pushed migration. Do not recreate it. |
+| `anjo7778/ColonyAutopilot-main` | Yes. Private. Root and `phase6/` listing. | Autopilot identity and license. |
+| `anjo7778/ColonyOverhaul` | Yes. Private. `gradle.properties` and `AUTOPILOT_INTEGRATION.md`. | How Overhaul talks to Autopilot. |
+| `anjo7778/Hunters-and-Gates` | Yes. Public README and `manifest.json`. | Pack target and combat/society scope. Not a line audit. |
+| `anjo7778/Hunters-and-Gates-Testing` | Yes. Private. README only. | Separate testing checkout. Not a design source. |
+| `anjo7778/sao-mod` | Yes. Public `gradle.properties`. | Proof this account already builds a 1.21.1 NeoForge mod. Gameplay was not reviewed. |
+| `Back-wards/ColonyAutopilot` | Public README only. | Upstream identity and GPL-3.0 statement. |
+| Kingdoms & Crowns | No repository under `anjo7778`. | Not inspected. |
+| CurseForge or Modrinth binaries | Pages only, where named. | Not source, not an Afterfall test. |
+
 ## Planned external integrations
 
 Afterfall will connect to four separately installed mods through supported APIs, events, configuration or data packs. These choices set the integration priorities. All four remain unpinned. This decision grants no permission to copy source, assets or JARs.
@@ -20,20 +37,7 @@ Before adding a version to the pack, record the exact project, file, hash, depen
 
 Afterfall adopts [GPL-3.0-only](../LICENSE). Direct reuse and adaptation of GPLv3-compatible Colony Autopilot code is approved. Before each import, verify the exact revision, file licenses and dependencies. Record upstream URL, commit and file paths, preserve copyright and license notices, and mark modifications with dates. Include required notices and corresponding source with distributed builds. This decision covers Colony Autopilot only. It adds no runtime dependency and imports no code.
 
-## What this session could open
-
-| Source | Access | Used for |
-| --- | --- | --- |
-| `anjo7778/Afterfall` | Yes. Public, push access. | Scaffold, pull requests, and `phase0/foundation`. |
-| `feature/neoforge-1.21.1` | Yes. Commit `4ac9dcc` on GitHub. | Pushed migration. Do not recreate it. |
-| `anjo7778/ColonyAutopilot-main` | Yes. Private. Root and `phase6/` listing. | Autopilot identity and license. |
-| `anjo7778/ColonyOverhaul` | Yes. Private. `gradle.properties` and `AUTOPILOT_INTEGRATION.md`. | How Overhaul talks to Autopilot. |
-| `anjo7778/Hunters-and-Gates` | Yes. Public README and `manifest.json`. | Pack target and combat/society scope. Not a line audit. |
-| `anjo7778/Hunters-and-Gates-Testing` | Yes. Private. README only. | Separate testing checkout. Not a design source. |
-| `anjo7778/sao-mod` | Yes. Public `gradle.properties`. | Proof this account already builds a 1.21.1 NeoForge mod. Gameplay was not reviewed. |
-| `Back-wards/ColonyAutopilot` | Public README only. | Upstream identity and GPL-3.0 statement. |
-| Kingdoms & Crowns | No repository under `anjo7778`. | Not inspected. |
-| CurseForge or Modrinth binaries | Pages only, where named. | Not source, not an Afterfall test. |
+**Attribution:** The original Autopilot headers credit Backwards. Preserve those headers when adapting code. ColonyOverhaul remains a separate review.
 
 ## Candidate record
 
@@ -119,7 +123,7 @@ This extends the initial metadata/documentation review; **no code has been integ
 
 **Architecture recommendation:** Separate `SettlementNeeds`, `DevelopmentGuide`, `BlueprintPlacement`, `ConstructionExecutor` and `SettlementPersistence` interfaces. Prototype one data-driven shelter plan first. Decide whether MineColonies is a runtime dependency **before** porting any worker/construction code.
 
-**Attribution:** The original Autopilot headers credit Backwards. Preserve those headers when adapting code. ColonyOverhaul remains a separate review.
+**License gate:** The original Autopilot source headers identify Backwards as author and GPL-3.0 as the license. ColonyOverhaul also carries GPL-3.0. The scaffold originally used All Rights Reserved. The project now uses GPL-3.0-only. Verify provenance and retain applicable notices before reuse. Studying their documented behavior and independently implementing functionality remains a separate option.
 
 **Completion statement:** The source review and the candidate decisions are written. None of those candidates is pinned. The migration is commit `4ac9dcc`. `phase0/foundation` has a clean GitHub Actions build, a passing game test, and an idle dedicated-server sample of 20.06 TPS and 692732 kB RSS. The Windows development client has since launched with Afterfall alone. See [PHASE0.md](PHASE0.md).
 
@@ -169,7 +173,7 @@ These rows are public listings opened on 2026-12-25. No JAR was downloaded. No h
 
 | Candidate | What was opened | License actually seen | Afterfall alpha | Decision |
 | --- | --- | --- | --- | --- |
-| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved at that historical revision. Current license is GPL-3.0-only. | The integration mod | Required. Already in the tree. |
+| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved at that commit. Now GPL-3.0-only. | The integration mod | Required. Already in the tree. |
 | NeoForge | 21.1.235, the version that built and served. | LGPL 2.1, from the published POM, recorded on `phase0/foundation`. Not re-read this pass. | Loader | Required. Depend only. |
 | Create | Modrinth NeoForge 1.21.1 list: newest entry `6.0.10+mc1.21.1`, shown as 8 months old. CurseForge file `create-1.21.1-6.0.10.jar`, file 7963363, project 328085, uploaded 2026-04-21, release, NeoForge, Minecraft 1.21.1. | Modrinth says "Create Mod License". The license text was not opened. No NeoForge build number was stated on the versions page. | Alpha 2, if it covers power and manufacturing | Not pinned. |
 | The Lost Cities | CurseForge all-files list shows release `LostCities - 1.21-8.4.12`, 1.47 MB, Minecraft 1.21.1, dated "5 days ago" on that page. File id and hash were not on the listing. Upstream [LICENSE](https://github.com/McJtyMods/LostCities/blob/master/LICENSE) on `master` is MIT, copyright 2017. | MIT was read from the repository license page, not from a 1.21.1 jar. | Alpha 3 city generation | Not pinned. The hashed reference remains Hunters file 9730707 (`lostcities-1.21-8.4.8.jar`), which was locked for NeoForge 21.1.259. |

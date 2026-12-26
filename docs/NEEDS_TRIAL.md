@@ -1,0 +1,12 @@
+# Isolated survival needs comparison
+
+This branch is a test fixture. Keep its extra Gradle dependencies and GameTest classes out of normal builds. Do not merge it as a pack change.
+
+Run `./gradlew runGameTestServer -PthirstProfile=taken --no-daemon` or `./gradlew runGameTestServer -PthirstProfile=reclaimed --no-daemon` on Java 21. Use separate profiles because both candidates are expected to own the thirst data. Each test directory lives under build/needsTrial. No mod files are checked in.
+
+The fixture records the mod id, version and SHA-256. It sets an isolated mock player's hydration to 8, finishes a normal water bottle, checks the empty bottle, saves the player and loads it into a fresh player. Compare AF_THIRST log lines with the original values. This does not establish HUD, real world rejoin or Create compatibility.
+
+The Reclaimed trial disables remote item settings so updates to external defaults cannot change the comparison. Keep the profile isolated from real saves. For client validation, check the same seed and mod versions with clean and untreated water, sprinting, death, dimension changes and a full rejoin.
+
+- [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923)
+- [Thirst Was Reclaimed 3.1.0](https://www.curseforge.com/minecraft/mc-mods/thirst-was-reclaimed/files/10273214)

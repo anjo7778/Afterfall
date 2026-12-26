@@ -188,3 +188,8 @@ if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/acceptance/java'
     runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
 }
+
+// The runner's chunk margin and stall guard are absent from the released mod.
+if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/gametest/java'
+}

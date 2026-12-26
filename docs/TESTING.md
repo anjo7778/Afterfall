@@ -11,6 +11,10 @@
 
 For performance readings, use F3 with VSync off, an unlimited frame limit, and a full-size window, and record the scene and settings. Results so far are in [PHASE0.md](PHASE0.md). Do not commit mod JARs.
 
+### GameTest batch placement
+
+To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. Only this development build includes TestBatchChunks. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit after ticket detection fails a stalled batch. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.
+
 ## Disposable client check
 
 The #6 and #10 PR workflows run `bash tools/alpha1-client-check.sh` in a disposable Linux checkout with Xvfb and Java 21. This enables both flags only in the test directory. Regular builds exclude the acceptance sources. The client creates a flat Survival world, seed 7211, scavenges a bandage, takes a controlled bite and treats the bleeding. A second zombie must select and approach the visible player without a forced target. A cleric issues two doses via the hospital dispatch logic. The player takes one, a resident takes the other after a witnessed attack. No bandage can be issued from the exhausted reserve.

@@ -19,7 +19,7 @@ jobs:
           ./gradlew build --no-daemon
       - name: In-game tests
         timeout-minutes: 15
-        run: ./gradlew runGameTestServer --no-daemon
+        run: ./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon
       - name: Alpha 1 client save and rejoin
         if: >-
           !cancelled() && steps.compile.outcome == 'success' &&

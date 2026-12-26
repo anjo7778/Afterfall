@@ -36,7 +36,7 @@ public final class SurvivalNeedsGameTest {
 
     @SuppressWarnings("removal")
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty", batch = "afterfall_fatigue")
+    @GameTest(template = "empty")
     public static void sprintCostFollowsVanillaRestStat(GameTestHelper helper) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer,
                 "use the isolated GameTest server for this config test");

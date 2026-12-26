@@ -39,6 +39,16 @@ public final class DedicatedWaterCheck {
                 player.removeAllEffects();
             }
         }
+        // Recheck after the medical item has been added and again after the restart and alarm.
+        if (player.tickCount == 185) {
+            var bag = player.getInventory();
+            if (bag.countItem(Items.GLASS_BOTTLE) != 1 || !bag.getItem(9).is(Items.GLASS_BOTTLE)
+                    || bag.countItem(Afterfall.BANDAGE.get()) != 1 || !player.getMainHandItem().is(Afterfall.BANDAGE.get())
+                    || ThirstApi.thirst(player) != 14 || ThirstApi.quenched(player) != 4) {
+                throw new IllegalStateException("AF_DEDICATED wrong supplies after treatment on pass " + PASS);
+            }
+            LogUtils.getLogger().info("AF_DEDICATED inventory PASS {} water=14 reserve=4 glass=1 bandage=1", PASS);
+        }
         if (player.tickCount != 90) return;
         if (PASS == 1) {
             var glass = player.getMainHandItem();

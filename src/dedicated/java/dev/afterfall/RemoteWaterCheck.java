@@ -53,10 +53,15 @@ public final class RemoteWaterCheck {
             holding = false;
         }
         if (++ticks == 180) {
+            var bag = player.getInventory();
+            if (bag.countItem(Items.GLASS_BOTTLE) != 1 || !bag.getItem(9).is(Items.GLASS_BOTTLE)
+                    || bag.countItem(Afterfall.BANDAGE.get()) != 1 || !player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
+                throw new IllegalStateException("AF_DEDICATED client inventory mismatch " + PASS);
+            }
             if (lastFrame < 160 || water != 14 || reserve != 4) {
                 throw new IllegalStateException("AF_DEDICATED HUD frame " + lastFrame + " water=" + water + " reserve=" + reserve);
             }
-            LogUtils.getLogger().info("AF_DEDICATED HUD PASS {} water={} reserve={}", PASS, water, reserve);
+            LogUtils.getLogger().info("AF_DEDICATED HUD PASS {} water={} reserve={} glass=1 bandage=1", PASS, water, reserve);
         }
     }
 }

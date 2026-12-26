@@ -220,3 +220,7 @@ tasks.named('jar') {
 }
 
 if (providers.gradleProperty('alpha5Trial').isPresent()) apply from: 'tools/alpha5.gradle'
+if (providers.gradleProperty('alpha5Connected').isPresent()) {
+    if (providers.gradleProperty('alpha5Trial').isPresent()) throw new GradleException('Select one Alpha 5 profile')
+    apply from: 'tools/alpha5-connected.gradle'
+}

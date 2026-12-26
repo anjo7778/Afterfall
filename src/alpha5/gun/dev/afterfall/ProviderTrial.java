@@ -23,12 +23,12 @@ import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 
 /** Test a single observed fire sound. Do not treat all Point Blank audio as gunfire. */
 final class ProviderTrial {
-    private static final ResourceLocation GLOCK = ResourceLocation.parse("pointblank:glock17");
-    private static final ResourceLocation AMMO = ResourceLocation.parse("pointblank:ammo9mm");
+    static final ResourceLocation GLOCK = ResourceLocation.parse("pointblank:glock17");
+    static final ResourceLocation AMMO = ResourceLocation.parse("pointblank:ammo9mm");
     private static Zombie listener;
-    private static int sounds, routes;
+    static int sounds, routes;
 
-    private static void hear(PlayLevelSoundEvent event) {
+    static void hear(PlayLevelSoundEvent event) {
         if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel level)
                 || level.dimension() != Level.OVERWORLD || !AfterfallConfig.ALPHA1_OUTBREAK.get()
                 || !AfterfallConfig.ALPHA5_LOGISTICS.get() || ModList.get().isLoaded("zombieawareness")

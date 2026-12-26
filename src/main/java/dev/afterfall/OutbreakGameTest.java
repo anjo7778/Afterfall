@@ -37,6 +37,8 @@ public final class OutbreakGameTest {
                 "counted unrelated death");
         helper.assertTrue(!EmergencyCare.isCivilianLoss(new LivingDeathEvent(zombie, sources.mobAttack(zombie))),
                 "counted non-civilian death");
+        villager.discard();
+        zombie.discard();
         helper.succeed();
     }
 
@@ -140,6 +142,7 @@ public final class OutbreakGameTest {
         data.advance(9);
         helper.assertTrue(EmergencyCare.treat(player, data, 0, new District(1, 0)).equals("closed"),
                 "offline district provided aid");
+        cleric.discard();
         helper.succeed();
     }
 }

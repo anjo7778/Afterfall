@@ -21,20 +21,21 @@ final class OutbreakBroadcasts {
                 .requires(source -> source.getEntity() instanceof ServerPlayer && AfterfallConfig.ALPHA1_OUTBREAK.get())
                 .then(Commands.literal("status").executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
+                    player.sendSystemMessage(SurvivalNeeds.report(player));
+                    int seconds = Wounds.remaining(player);
+                    if (seconds > 0) player.sendSystemMessage(
+                            Component.translatable("message.afterfall.wound.remaining", seconds));
                     ServerLevel level = player.serverLevel();
                     if (level.dimension() != Level.OVERWORLD) {
                         player.sendSystemMessage(Component.translatable("message.afterfall.outbreak.no_signal"));
-                        return 0;
+                        return 1;
                     }
                     RegionalOutbreak data = RegionalOutbreak.get(level);
                     if (!data.readable()) {
                         player.sendSystemMessage(Component.translatable("message.afterfall.outbreak.unavailable"));
-                        return 0;
+                        return 1;
                     }
                     player.sendSystemMessage(report(player, data, level.getSeed()));
-                    int seconds = Wounds.remaining(player);
-                    if (seconds > 0) player.sendSystemMessage(
-                            Component.translatable("message.afterfall.wound.remaining", seconds));
                     return 1;
                 })));
     }

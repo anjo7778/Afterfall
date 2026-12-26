@@ -8,6 +8,7 @@ import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
@@ -42,13 +43,21 @@ public final class SurvivalGameTest {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty", batch = "afterfall_shelter", timeoutTicks = 80)
+    @GameTest(template = "empty", timeoutTicks = 80)
     public static void civilianEntersVanillaShelterActivity(GameTestHelper helper) {
+        // Keep one placement batch. Give the synchronous damage fixtures time to
+        // discard their actors before testing the downstream brain response.
+        helper.runAfterDelay(5, () -> checkShelter(helper));
+    }
+
+    private static void checkShelter(GameTestHelper helper) {
         // Isolate the downstream brain behavior from the damage source. No zombie is
         // present for the listener to see, so ordinary monster detection cannot pass it.
         var caller = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
         caller.setSilent(false);
         var witness = helper.spawn(EntityType.VILLAGER, 0, 1, 0);
+        helper.assertTrue(helper.getLevel().getEntitiesOfClass(Zombie.class,
+                witness.getBoundingBox().inflate(16)).isEmpty(), "zombie nearby invalidates shelter control");
         helper.assertTrue(!witness.getBrain().isActive(Activity.HIDE), "already hiding before warning");
         CivilianAlerts.warn(helper.getLevel(), caller);
         caller.discard();
@@ -59,7 +68,7 @@ public final class SurvivalGameTest {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty", batch = "afterfall_civilians")
+    @GameTest(template = "empty")
     public static void localDistressInterruptsFirstAid(GameTestHelper helper) {
         preview(helper, () -> {
             var level = helper.getLevel();
@@ -85,11 +94,14 @@ public final class SurvivalGameTest {
             long now = level.getGameTime();
             helper.assertTrue(!CivilianAlerts.ready(victim, now + 199), "cooldown ended early");
             helper.assertTrue(CivilianAlerts.ready(victim, now + 200), "cooldown failed to expire");
+            victim.discard();
+            cleric.discard();
+            zombie.discard();
         });
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty", batch = "afterfall_civilians")
+    @GameTest(template = "empty")
     public static void quietAndDistantVillagersStayUnaffected(GameTestHelper helper) {
         preview(helper, () -> {
             var level = helper.getLevel();
@@ -107,6 +119,7 @@ public final class SurvivalGameTest {
             CivilianAlerts.warn(level, victim);
             helper.assertTrue(!listener.getBrain().hasMemoryValue(bell), "warning reached outside radius");
             victim.discard();
+            listener.discard();
         });
     }
 
@@ -140,6 +153,7 @@ public final class SurvivalGameTest {
             helper.assertTrue(player.getHealth() == 12 && Wounds.remaining(player) == 0, "treatment failed");
             helper.assertTrue(stack.getCount() == 1 && player.getCooldowns().isOnCooldown(bandage),
                     "wrong charge or cooldown");
+            zombie.discard();
         });
     }
 
@@ -165,6 +179,7 @@ public final class SurvivalGameTest {
             for (int i = 0; i < 50; i++) Wounds.second(player);
             helper.assertTrue(player.getHealth() == 1 && Wounds.remaining(player) == 0,
                     "bleeding killed player or failed to expire");
+            zombie.discard();
         });
     }
 
@@ -247,6 +262,7 @@ public final class SurvivalGameTest {
         var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
         player.hurt(player.damageSources().mobAttack(zombie), 4);
         helper.assertTrue(Wounds.remaining(player) == 0, "disabled injury still applied");
+        zombie.discard();
         var stack = new ItemStack(bandage);
         player.setHealth(10);
         bandage.finishUsingItem(stack, level, player);

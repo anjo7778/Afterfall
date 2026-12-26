@@ -10,3 +10,5 @@ The Reclaimed trial disables remote item settings so updates to external default
 
 - [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923)
 - [Thirst Was Reclaimed 3.1.0](https://www.curseforge.com/minecraft/mc-mods/thirst-was-reclaimed/files/10273214)
+
+The first two profiles at 9fa7289 and b881f71 logged successful drinking and NBT checks, then stalled while switching batches. See docs/REUSE_AUDIT.md. The follow-up incorporates PR #6 at d57794c, uses the one-batch harness and checks Afterfall's read-only hydration integration before drinking, after drinking and after loading into another player. Require all 16 tests to finish. Read the final AF_THIRST line to distinguish this check from the earlier provider-only runs.

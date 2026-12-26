@@ -219,3 +219,18 @@ The upstream [1.13.2 source snapshot](https://github.com/Corosauce/ZombieAwarene
 [Default mob list, 40d1372](https://github.com/anjo7778/Afterfall/actions/runs/51868606958) passed 12/12 required tests on the PR #7 merge build. Four zombies and a skeleton began about 16 blocks from the sound behind an opaque wall. Random stroll was disabled, the mobs were silent, a creative observer was present, and any sampled combat target would invalidate the test. No mob came within 12 blocks in the first 100 quiet ticks. After six chest-close sound pulses, all four zombies and the skeleton came within five blocks by tick 850. One marker was recorded at each pulse. This supports group investigation of repeated noise under controlled conditions. It does not establish single-noise reliability or horde performance.
 
 [Trial branch profile](https://github.com/anjo7778/Afterfall/pull/7) restricts enhanced mobs to zombies, husks and zombie villagers, and adds a skeleton exclusion check. Check PR #7 for the latest comparison. Keep this dependency unpinned pending client, dedicated-server, natural pursuit and performance checks. The dedicated-side IntegratedServer class error still appears with upstream defaults.
+
+## Alpha 1 personal needs comparison
+
+Use vanilla hunger and the vanilla time-since-rest statistic. The preview checks rest on the existing one-second wound cadence. [Sleepy Peepy 1.0.1](https://www.curseforge.com/minecraft/mc-mods/sleepy-peepy/files/8934267) is a listing-only candidate (All Rights Reserved). Its broader tiredness system would overlap these penalties. Keep it out of the base build. Disable `fatigueMinutes` for any separate comparison.
+
+[Isolated PR #8](https://github.com/anjo7778/Afterfall/pull/8) uses Java 21, NeoForge 21.1.235 and one thirst mod per clean GameTest profile. Both projects list MIT on CurseForge. Neither is pinned or bundled. Both register `thirst:player_thirst`, so never combine the profiles. The [Reclaimed source reviewed](https://github.com/mlus-asuka/Thirst-Was-Reclaimed/tree/86d44ff0a6f6e61cddfb497858a8d12931442b88) was used to identify the data format. No third-party code was ported.
+
+| 1.21.1 NeoForge artifact | SHA-256 observed on loader path | Starting water → drink → player NBT reload | Quenched after drink |
+| --- | --- | --- | --- |
+| [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923) | `f9442733b66b112ea5503caba31e321e8ca8767e2c5a9a4aea8976eea0eba87e` | 8 → 16 → 16 | 13 |
+| [Thirst Was Reclaimed 3.1.0](https://www.curseforge.com/minecraft/mc-mods/thirst-was-reclaimed/files/10273214) | `3a13e50d939a35b6fac12428e1d0483ecb5906a8d6c126b039738e3d7175ed19` | 8 → 14 → 14 | 8 |
+
+Each mock Survival player started with zero quenched. The test finishes a plain vanilla water potion, receives a glass bottle and loads the saved player tag into another mock player. [Taken run](https://github.com/anjo7778/Afterfall/actions/runs/51871445039) and [Reclaimed run](https://github.com/anjo7778/Afterfall/actions/runs/51871512355) logged identical before-save and after-load data within each profile. Both then stalled at later GameTest batch transitions. These partial observations are not full-suite passes. Optional integration class warnings appeared with other mods absent.
+
+Use read-only status reporting when a live provider supplies recognizable data. No water value is shown for an absent, disabled or unrecognized provider. Compare the HUD, real thirst decay, purity, rejoining, death, performance and Create compatibility on a client and regular server before picking one. Water gained from one drink alone does not establish suitability.

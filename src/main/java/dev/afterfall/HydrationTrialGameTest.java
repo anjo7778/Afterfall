@@ -47,12 +47,14 @@ public final class HydrationTrialGameTest {
         initial.putInt("thirst", 8);
         initial.putInt("quenched", 0);
         data.deserializeNBT(provider, initial);
+        helper.assertTrue(Hydration.read(player).orElse(-1) == 8, "initial Afterfall hydration mismatch");
         var bottle = PotionContents.createItemStack(Items.POTION, Potions.WATER);
         var result = bottle.finishUsingItem(level, player);
         var hydrated = data.serializeNBT(provider);
         LogUtils.getLogger().info("AF_THIRST water {} remainder {}", hydrated, result);
         int value = hydrated.getInt("thirst");
         helper.assertTrue(value > 8 && value <= 20, "water failed to replenish hydration");
+        helper.assertTrue(Hydration.read(player).orElse(-1) == value, "Afterfall did not report the new amount");
         helper.assertTrue(result.is(Items.GLASS_BOTTLE), "missing glass bottle");
         CompoundTag save = player.saveWithoutId(new CompoundTag());
         var restored = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -60,6 +62,10 @@ public final class HydrationTrialGameTest {
         var reloaded = ((INBTSerializable<CompoundTag>) restored.getData(type)).serializeNBT(provider);
         LogUtils.getLogger().info("AF_THIRST reload {}", reloaded);
         helper.assertTrue(hydrated.equals(reloaded), "attachment changed after loading player data");
+        var displayed = Hydration.read(restored);
+        helper.assertTrue(displayed.orElse(-1) == value, "Afterfall lost hydration on load");
+        helper.assertTrue(hydrated.equals(data.serializeNBT(provider)), "Afterfall changed the original data");
+        LogUtils.getLogger().info("AF_THIRST Afterfall {} -> {} -> {}", 8, value, displayed.getAsInt());
         helper.succeed();
     }
 }

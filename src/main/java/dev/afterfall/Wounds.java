@@ -5,7 +5,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 final class Wounds {
     // Entity data survives logout but is intentionally not copied to a new life.
@@ -30,12 +29,6 @@ final class Wounds {
 
     static int remaining(Player player) {
         return player.getPersistentData().getInt(KEY);
-    }
-
-    static void tick(PlayerTickEvent.Post event) {
-        Player player = event.getEntity();
-        if (!player.level().isClientSide && player.tickCount % 20 == 0
-                && AfterfallConfig.ALPHA1_OUTBREAK.get()) second(player);
     }
 
     static void second(Player player) {

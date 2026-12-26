@@ -67,7 +67,8 @@ tasks.withType(JavaExec).configureEach {
                 || !log.contains('AF_GRADES PASS') || !log.contains('AF_TAP PASS')
                 || !log.contains('AF_DISTRICT_RACE PASS')
                 || !log.contains('AF_INTAKE PASS')
-                || !log.contains('All 42 required tests passed')) throw new GradleException('Missing trial evidence')
+                || !log.contains('AF_CHAIN PASS')
+                || !log.contains('All 43 required tests passed')) throw new GradleException('Missing trial evidence')
     }
 }
 

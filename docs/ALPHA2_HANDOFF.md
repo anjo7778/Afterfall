@@ -177,6 +177,25 @@ A glass-lined cell holds a single Minecraft water source, with no adjacent sourc
 
 Create and Thirst alone and the zero-volume physics control each passed 42/42 on NeoForge 21.1.262. Both runs delivered two 1,000 mB batches of grade 1 freshwater. This checks a placed source block and raw storage only. The grade 2 filter fixture remains separate. Default pipe conservation is still blocked.
 
+## Connected intake, filtration and bottle draws
+
+[CI for aa37fc3](https://github.com/anjo7778/Afterfall/actions/runs/51942897578) passed. The opt-in server suite adds `TreatmentGameTest.sourceToBottle` and requires `AF_CHAIN PASS` plus all 43 GameTests.
+
+A single water source sits over an open pipe. Four motor-driven Create pumps connect the intake, raw Fluid Tank, two Sand Filters and shelter inlet in one vertical line. Only water blocks and FE are supplied. No test code moves water between machines. Both batches must show explicit grade 1 at the raw tank or first input and grade 2 between filters. Every tick checks the grade of every nonempty chamber, including grade 3 at the final output and inlet. Exact volume accounting applies at settled checkpoints because a partial bucket can still be moving through the open end.
+
+| Tick | Pure in last filter | Inlet | Charge | Already drawn | Action after sample |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 360 | 1,000 | 0 | 1,000 | 0 | Release redstone shutoff |
+| 600 | 0 | 1,000 | 0 | 0 | Refill dry source once |
+| 1,000 | 1,000 | 1,000 | 0 | 0 | Keep pumps running |
+| 1,040 | 1,000 | 1,000 | 0 | 0 | Draw four Pure bottles and try a fifth |
+| 1,100 | 1,000 | 0 | 0 | 1,000 | Restore 1,000 FE |
+| 1,340 | 0 | 1,000 | 0 | 1,000 | Repeat bottle draws |
+
+Volumes are mB and charge is FE. The source was dry at every checkpoint. The Survival mock player received eight Pure bottles at 250 mB each. Both fifth requests left the glass bottle empty. The inlet consumed 2,000 FE in total. Creative Motors supply rotation separately. This checks an isolated freshwater source and a fixed two-filter route.
+
+Both the Create + Thirst control and the zero-volume physics control passed 43/43. Default Pipes n Physics 3.2.1 passed the connected downhill test but failed two required tests. The separate uphill intake still had a source and 0 mB in the tank at tick 280 after starting its motor at tick 40. Check pump pressure, pipe contents and priming in that geometry before inferring a cause. The gravity Spout retained 677 mB after one 250 mB bottle, reproducing the 73 mB deficit. Neither check is waived. No physics redistribution or config change.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, continuous intake through treatment, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

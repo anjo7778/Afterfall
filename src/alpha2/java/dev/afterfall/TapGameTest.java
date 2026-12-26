@@ -56,7 +56,7 @@ public final class TapGameTest {
         h.succeed();
     }
 
-    private static void use(GameTestHelper h, Player player, BlockPos pos) {
+    static void use(GameTestHelper h, Player player, BlockPos pos) {
         var level = h.getLevel();
         var hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
         level.getBlockState(pos).useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit);

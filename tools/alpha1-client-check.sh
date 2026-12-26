@@ -10,6 +10,7 @@ grep -F 'AF_CLIENT PASS saved and rejoined' build/alpha1-client.log
 grep -F 'AF_PROFILE seconds=' build/alpha1-client.log
 grep -F 'AF_FIRST_AID retryTicks=' build/alpha1-client.log
 grep -F 'AF_CRAFT furnace empty,' build/alpha1-client.log
+grep -F 'AF_RENEW day=9 crafted=1 left=0' build/alpha1-client.log
 grep -F 'AF_RESPAWN healthy, day=9' build/alpha1-client.log
 
 if [[ ${GITHUB_ACTIONS:-false} == true ]]; then

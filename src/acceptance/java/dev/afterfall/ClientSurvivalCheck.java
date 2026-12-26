@@ -39,11 +39,15 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, AID, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, CRITICAL, RESPAWNING, RECOVERED, PASSED }
+    private enum Stage { TITLE, GENERATING, AID, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, PASSED }
     private static volatile Stage stage = Stage.TITLE;
     private static ClientFirstAid firstAid;
     private static ClientFieldSupply supply;
     private static UUID originalPlayer;
+    private static int renewalStart;
+    private static int renewedAt;
+    private static int renewedLeft;
+    private static boolean sentDose;
     private static int respawnDeadline;
     private static UUID resident;
     private static Zombie pursuer;
@@ -68,6 +72,12 @@ public final class ClientSurvivalCheck {
         }
         if (stage == Stage.CRAFT) {
             supply.input(client);
+            return;
+        }
+        if (stage == Stage.RENEW && !sentDose && client.player != null && client.gameMode != null
+                && client.screen == null && client.player.getMainHandItem().is(Afterfall.SUPPRESSANT.get())) {
+            sentDose = true;
+            client.gameMode.useItem(client.player, InteractionHand.MAIN_HAND);
             return;
         }
         if (stage == Stage.CRITICAL && client.screen instanceof DeathScreen && client.player != null) {
@@ -173,6 +183,36 @@ public final class ClientSurvivalCheck {
             verify(player);
             supply.verify(player);
             originalPlayer = player.getUUID();
+            // Advance medical time only. Spend one active second before requesting a fresh pause.
+            int reserve = Infection.reserve(player);
+            require(reserve <= Infection.DOSE, "invalid saved reserve");
+            for (int i = 0; i <= reserve; i++) Infection.second(player);
+            require(Infection.reserve(player) == 0 && Infection.remaining(player) == pausedAt - 1,
+                    "first dose did not expire and resume");
+            renewalStart = player.tickCount;
+            stage = Stage.RENEW;
+        } else if (stage == Stage.RENEW) {
+            require(player.isAlive() && player.tickCount - renewalStart < 300, "field renewal timed out");
+            if (Infection.reserve(player) == 0) return;
+            renewedAt = player.tickCount;
+            renewedLeft = Infection.remaining(player);
+            int elapsed = renewedAt / 20 - renewalStart / 20;
+            require(player.getInventory().countItem(Afterfall.SUPPRESSANT.get()) == 0
+                    && player.getMainHandItem().isEmpty(), "field dose not consumed");
+            // The use packet may precede or follow the periodic medical update.
+            require(Infection.reserve(player) <= Infection.DOSE && Infection.reserve(player) >= Infection.DOSE - 1
+                    && renewedLeft > 0 && renewedLeft < pausedAt
+                    && renewedLeft + Infection.reserve(player) == pausedAt - 1 + Infection.DOSE - elapsed,
+                    "renewal changed the infection clock");
+            stage = Stage.OBSERVE;
+        } else if (stage == Stage.OBSERVE) {
+            if (player.tickCount - renewedAt < 40) return;
+            require(Infection.remaining(player) == renewedLeft
+                    && Infection.reserve(player) == pausedAt - 1 + Infection.DOSE - renewedLeft
+                            - (player.tickCount / 20 - renewalStart / 20),
+                    "renewed treatment failed to pause progression");
+            LogUtils.getLogger().info("AF_RENEW day=9 crafted=1 left=0 infection={} reserve={}",
+                    renewedLeft, Infection.reserve(player));
             ClientFirstAid.bite(player);
             int remaining = Infection.reserve(player) + Infection.remaining(player);
             require(remaining > 1 && remaining <= Infection.DOSE + Infection.ONSET, "invalid saved countdown");

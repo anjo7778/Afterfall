@@ -27,10 +27,13 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.VanillaGameEvent;
+import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -39,11 +42,13 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, AID, EVADE, STOP, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, COMBAT, PASSED }
+    private enum Stage { TITLE, GENERATING, AID, EVADE, COVER, STOP, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, COMBAT, PRESSURE, PASSED }
     private static volatile Stage stage = Stage.TITLE;
     private static ClientFirstAid firstAid;
     private static ClientFieldSupply supply;
     private static ClientCombat combat;
+    private static ClientCover cover;
+    private static ClientPressure pressure;
     private static UUID originalPlayer;
     private static int renewalStart;
     private static int renewedAt;
@@ -75,6 +80,15 @@ public final class ClientSurvivalCheck {
         var client = Minecraft.getInstance();
         fps = client.getFps();
         if (client.getOverlay() != null) return;
+        if (stage == Stage.PRESSURE) {
+            pressure.input(client);
+            return;
+        }
+        if (stage == Stage.COVER) {
+            var current = cover;
+            if (current != null) current.input(client);
+            return;
+        }
         if (stage == Stage.COMBAT) {
             combat.input(client);
             return;
@@ -204,8 +218,10 @@ public final class ClientSurvivalCheck {
             LogUtils.getLogger().info("AF_PURSUIT targets=2 turns=2 tracked={} west={} north={} first=({}, {}) second=({}, {})",
                     trackingTicks, west, northward, originX + 8 - north.getX(), originZ - 2 - north.getZ(),
                     originX + 8 - south.getX(), originZ + 2 - south.getZ());
-            north.discard();
-            south.discard();
+            cover = new ClientCover(player, north, south);
+            stage = Stage.COVER;
+        } else if (stage == Stage.COVER && cover.check(player)) {
+            cover = null;
             north = south = null;
             retreatStart = player.tickCount;
             stage = Stage.STOP;
@@ -315,8 +331,22 @@ public final class ClientSurvivalCheck {
             combat = new ClientCombat(player);
             stage = Stage.COMBAT;
         } else if (stage == Stage.COMBAT && combat.check(player)) {
+            pressure = new ClientPressure(player);
+            stage = Stage.PRESSURE;
+        } else if (stage == Stage.PRESSURE && pressure.check(player)) {
             stage = Stage.PASSED;
         }
+    }
+
+    // Sample navigation before the standalone listener processes the chest at LOWEST.
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void noise(VanillaGameEvent event) {
+        if (stage == Stage.COVER && event.getCause() instanceof ServerPlayer) cover.sound(event);
+    }
+
+    @SubscribeEvent
+    public static void shield(LivingShieldBlockEvent event) {
+        if (stage == Stage.PRESSURE) pressure.block(event);
     }
 
     @SubscribeEvent

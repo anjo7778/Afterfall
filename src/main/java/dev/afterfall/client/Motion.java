@@ -104,6 +104,8 @@ final class Motion {
         float yaw=e.yBodyRot*DEG_TO_RAD;
         boolean ground=e.onGround() || e.isInWaterOrBubble() || e.onClimbable()
                 || e instanceof Player p && p.getAbilities().flying;
+        // A hovering body drifts. It should not run on the air.
+        if(e instanceof Player p && p.getAbilities().flying){dx*=.12;dz*=.12;}
         var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         m.distance=(float)Math.sqrt(e.distanceToSqr(camera.x,camera.y,camera.z));
         if(e instanceof Player p)m.tired.ease(p.getFoodData().getFoodLevel()<=6 || p.getHealth()<p.getMaxHealth()*.3f?1:0,.05f);

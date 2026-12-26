@@ -1,0 +1,169 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** Compiled exclusively for the opt-in runClient check in a disposable directory. */
+@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
+public final class ClientSurvivalCheck {
+    private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
+    private enum Stage { TITLE, GENERATING, PLAYING, LEAVE, REOPEN, LOADING, PASSED }
+    private static volatile Stage stage = Stage.TITLE;
+    private static UUID resident;
+    private static BlockPos cache;
+    private static int start;
+    private static long startedAt;
+    private static volatile int fps;
+
+    private ClientSurvivalCheck() {}
+
+    @SubscribeEvent
+    public static void client(ClientTickEvent.Post event) {
+        var client = Minecraft.getInstance();
+        fps = client.getFps();
+        if (client.getOverlay() != null) return;
+        if (stage == Stage.TITLE && client.screen instanceof TitleScreen title) {
+            stage = Stage.GENERATING;
+            LogUtils.getLogger().info("AF_CLIENT creating disposable survival world");
+            var settings = new LevelSettings(WORLD, GameType.SURVIVAL, false, Difficulty.NORMAL, true,
+                    new GameRules(), WorldDataConfiguration.DEFAULT);
+            client.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(7211L, false, false),
+                    registries -> registries.registryOrThrow(Registries.WORLD_PRESET)
+                            .getOrThrow(WorldPresets.FLAT).createWorldDimensions(), title);
+        } else if (stage == Stage.LEAVE || stage == Stage.PASSED) {
+            boolean done = stage == Stage.PASSED;
+            stage = Stage.REOPEN;
+            client.level.disconnect();
+            client.disconnect(new TitleScreen());
+            if (done) {
+                LogUtils.getLogger().info("AF_CLIENT PASS saved and rejoined");
+                client.stop();
+            } else {
+                client.setScreen(new TitleScreen());
+            }
+        } else if (stage == Stage.REOPEN && client.screen instanceof TitleScreen && client.getSingleplayerServer() == null) {
+            stage = Stage.LOADING;
+            LogUtils.getLogger().info("AF_CLIENT reopening survival world");
+            client.createWorldOpenFlows().openWorld(WORLD, () -> { throw new IllegalStateException("reopen cancelled"); });
+        }
+    }
+
+    @SubscribeEvent
+    public static void server(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
+        if (server.isDedicatedServer() || server.getPlayerList().getPlayers().isEmpty()) return;
+        var player = server.getPlayerList().getPlayers().getFirst();
+        if (player.tickCount < 100) return;
+        if (stage == Stage.GENERATING) {
+            prepare(player);
+            start = server.getTickCount();
+            startedAt = System.nanoTime();
+            stage = Stage.PLAYING;
+        } else if (stage == Stage.PLAYING && server.getTickCount() - start >= 160) {
+            var level = player.serverLevel();
+            level.setDayTime(8L * 24000L + 100);
+            var data = RegionalOutbreak.get(level);
+            require(data.day() == 9 && player.isAlive(), "survival through calendar jump");
+            OutbreakBroadcasts.deliver(player, data, level.getSeed());
+            var runtime = Runtime.getRuntime();
+            double rate = (server.getTickCount() - start) * 1e9 / (System.nanoTime() - startedAt);
+            LogUtils.getLogger().info("AF_CLIENT day={} fps={} ticksPerSecond={} heapUsedMiB={} water={}",
+                    data.day(), fps, rate, (runtime.totalMemory() - runtime.freeMemory()) / 1048576, Hydration.read(player));
+            stage = Stage.LEAVE;
+        } else if (stage == Stage.LOADING) {
+            verify(player);
+            stage = Stage.PASSED;
+        }
+    }
+
+    private static void prepare(ServerPlayer player) {
+        var level = player.serverLevel();
+        require(Infection.enabled() && RegionalOutbreak.get(level).day() == 1, "Day 1 profile");
+        require(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival mode");
+        level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, level.getServer());
+        var person = EntityType.VILLAGER.create(level);
+        person.moveTo(player.getX() + 2, player.getY(), player.getZ());
+        person.setNoAi(true);
+        person.setPersistenceRequired();
+        require(level.addFreshEntity(person), "resident");
+        resident = person.getUUID();
+        cache = player.blockPosition().offset(0, 0, 2);
+        level.setBlockAndUpdate(cache, Blocks.CHEST.defaultBlockState());
+        var chest = (ChestBlockEntity) level.getBlockEntity(cache);
+        for (long seed = 1; seed <= 32; seed++) {
+            chest.clearContent();
+            chest.setLootTable(BuiltInLootTables.VILLAGE_PLAINS_HOUSE, seed);
+            chest.unpackLootTable(player);
+            if (chest.countItem(Afterfall.BANDAGE.get()) > 0) break;
+        }
+        for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+            if (chest.getItem(slot).is(Afterfall.BANDAGE.get())) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, chest.removeItem(slot, 1));
+                break;
+            }
+        }
+        chest.clearContent();
+        chest.setChanged();
+        require(player.getMainHandItem().is(Afterfall.BANDAGE.get()), "scavenging");
+        var zombie = EntityType.ZOMBIE.create(level);
+        zombie.moveTo(player.getX(), player.getY(), player.getZ() + 1);
+        zombie.setNoAi(true);
+        require(level.addFreshEntity(zombie), "zombie spawn");
+        Infection.grab(player, zombie, level.getGameTime());
+        player.hurt(level.damageSources().mobAttack(zombie), 4);
+        zombie.discard();
+        require(Wounds.remaining(player) > 0 && Infection.remaining(player) > 0, "exposure");
+        Afterfall.BANDAGE.get().finishUsingItem(player.getMainHandItem(), level, player);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Afterfall.SUPPRESSANT.get(), 2));
+        player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND);
+        require(Wounds.remaining(player) == 0 && Infection.reserve(player) > 0, "medical care");
+        LogUtils.getLogger().info("AF_CLIENT scavenging, bite, care and suppression verified");
+    }
+
+    private static void verify(ServerPlayer player) {
+        var level = player.serverLevel();
+        var data = RegionalOutbreak.get(level);
+        require(data.readable() && data.day() == 9 && !OutbreakBroadcasts.deliver(player, data, level.getSeed()),
+                "saved district and bulletin");
+        require(level.getEntity(resident) instanceof Villager, "missing resident");
+        require(level.getBlockEntity(cache) instanceof ChestBlockEntity chest && chest.isEmpty()
+                && chest.getLootTable() == null, "depleted chest");
+        require(Wounds.remaining(player) == 0 && Infection.reserve(player) > 0
+                && Infection.remaining(player) == Infection.ONSET, "saved medical state");
+        require(player.getMainHandItem().is(Afterfall.SUPPRESSANT.get())
+                && player.getMainHandItem().getCount() == 1, "inventory");
+        require(Hydration.read(player).isPresent() == ModList.get().isLoaded("thirstwastaken2"), "water status");
+        LogUtils.getLogger().info("AF_CLIENT restored day, resident, supplies, wounds, infection, water={}",
+                Hydration.read(player));
+    }
+
+    private static void require(boolean result, String check) {
+        if (!result) throw new IllegalStateException("AF_CLIENT failed " + check);
+    }
+}

@@ -89,7 +89,7 @@ public final class InfectionGameTest {
         });
     }
 
-    @GameTest(template = "empty")
+    @GameTest(template = "dispatch")
     @PrefixGameTestTemplate(false)
     public static void grabbedVictimAndArmor(GameTestHelper helper) {
         preview(helper, () -> {
@@ -97,10 +97,13 @@ public final class InfectionGameTest {
             player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
             helper.assertTrue(!Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 50), "helmet ignored");
             player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
-            player.moveTo(zombie.getX(), zombie.getY(), zombie.getZ());
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 1, 4);
+            player.moveTo(zombie.getX() + 1.25, zombie.getY(), zombie.getZ());
+            helper.assertTrue(zombie.hasLineOfSight(player), "bite fixture is obstructed");
             Infection.grab(player, zombie, helper.getLevel().getGameTime());
-            player.hurt(helper.getLevel().damageSources().mobAttack(zombie), 4);
+            helper.assertTrue(player.hurt(helper.getLevel().damageSources().mobAttack(zombie), 4),
+                    "grabbed player received no damage");
+            helper.assertTrue(Wounds.remaining(player) > 0, "missing direct hit event");
             helper.assertTrue(Infection.remaining(player) == Infection.ONSET, "second damaging hit failed to bite");
             zombie.discard();
             AfterfallConfig.ALPHA1_OUTBREAK.set(false);

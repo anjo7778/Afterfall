@@ -182,3 +182,9 @@ idea {
         downloadJavadoc = true
     }
 }
+
+// Explicit development-only check. Ordinary builds exclude all acceptance sources.
+if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/acceptance/java'
+    runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
+}

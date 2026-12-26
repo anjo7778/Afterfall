@@ -4,6 +4,8 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 ## Current Alpha 1 work
 
+- [be0bbce](https://github.com/anjo7778/Afterfall/actions/runs/51880073442) compiled. 22/23 server GameTests passed. The grab fixture placed both actors in the same position inside the tiny empty template. The follow-up uses the larger dispatch room and asserts sight and actual damage before the bite check. Check the next CI run for confirmation.
+
 - ZombieHearing uses loaded entities, one lookup per five ticks at most, up to eight idle zombies, and one navigation request per mob per 60 ticks. NoiseGameTest uses our PR #7 arena with a wall and a vanilla observer. Verify investigation separately from visual targeting. The preview skips Zombie Awareness installs. Check PR #6 for build evidence and test path costs in a crowded world.
 - The Java 21 exposure sweep passed 2,103,296 armor durability cases. The infection commit follows roadmap 61e9cef and keeps all wastewater updates.
 

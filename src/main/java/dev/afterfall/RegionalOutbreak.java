@@ -19,6 +19,7 @@ final class RegionalOutbreak extends SavedData {
     private static final Factory<RegionalOutbreak> FACTORY =
             new Factory<>(RegionalOutbreak::new, RegionalOutbreak::load);
     private static final class History {
+        boolean posted;
         int losses;
         int used;
         final EnumMap<DistrictService, Integer> spent = new EnumMap<>(DistrictService.class);
@@ -31,6 +32,7 @@ final class RegionalOutbreak extends SavedData {
 
     private static final History NONE = new History(0, 0);
     private boolean dispatching;
+    private boolean posting;
 
     private final Map<District, History> history = new HashMap<>();
     private long day = 1;
@@ -65,6 +67,23 @@ final class RegionalOutbreak extends SavedData {
         if (!readable) throw new IllegalStateException("Unsupported outbreak data");
         History h = history.getOrDefault(district, NONE);
         return district.report(seed, day, h.losses, h.used);
+    }
+
+    boolean posted(District district) {
+        return history.getOrDefault(district, NONE).posted;
+    }
+
+    boolean postTeam(District district, BooleanSupplier deploy) {
+        if (!readable || posting || posted(district)) return false;
+        posting = true;
+        try {
+            if (!deploy.getAsBoolean()) return false;
+            history.computeIfAbsent(district, key -> new History(0, 0)).posted = true;
+            setDirty();
+            return true;
+        } finally {
+            posting = false;
+        }
     }
 
     void recordLoss(District district) {
@@ -114,6 +133,7 @@ final class RegionalOutbreak extends SavedData {
             entry.putInt("Z", district.z());
             entry.putInt("Losses", h.losses);
             entry.putInt("Used", h.used);
+            if (h.posted) entry.putBoolean("TeamPostedV1", true);
             if (!h.spent.isEmpty()) {
                 CompoundTag calls = new CompoundTag();
                 for (DistrictService service : DistrictService.values()) {
@@ -141,6 +161,10 @@ final class RegionalOutbreak extends SavedData {
             int losses = entry.getInt("Losses");
             int used = entry.getInt("Used");
             History h = new History(losses, used);
+            if (entry.contains("TeamPostedV1")) {
+                if (!entry.contains("TeamPostedV1", Tag.TAG_BYTE) || entry.getByte("TeamPostedV1") != 1) return unsupported();
+                h.posted = true;
+            }
             // Legacy v1 entries predate dispatch. A present record must be complete.
             if (entry.contains("DispatchV1")) {
                 if (!(entry.get("DispatchV1") instanceof CompoundTag calls)

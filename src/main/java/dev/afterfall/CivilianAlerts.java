@@ -27,14 +27,15 @@ final class CivilianAlerts {
     private CivilianAlerts() {}
 
     static void onDamage(LivingDamageEvent.Post event) {
-        if (!(event.getEntity() instanceof Villager victim) || event.getNewDamage() <= 0
+        var victim = event.getEntity();
+        if (!Infection.civilian(victim) || event.getNewDamage() <= 0
                 || !(event.getSource().getDirectEntity() instanceof Zombie)
                 || !(victim.level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         warn(level, victim);
     }
 
-    static void warn(ServerLevel level, Villager victim) {
+    static void warn(ServerLevel level, LivingEntity victim) {
         long now = level.getGameTime();
         if (!victim.isAlive() || victim.isSilent() || !ready(victim, now)) return;
 
@@ -45,6 +46,12 @@ final class CivilianAlerts {
         for (Villager neighbor : neighbors) {
             // Use vanilla shelter selection. Never assign a route or override an active panic.
             neighbor.getBrain().setMemoryWithExpiry(MemoryModuleType.HEARD_BELL_TIME, now, SHELTER_TICKS);
+        }
+        if (Responder.enabled()) {
+            for (var staff : level.getEntitiesOfClass(Responder.class, victim.getBoundingBox().inflate(RANGE),
+                    r -> r.isAlive() && r.distanceToSqr(victim) <= RANGE * RANGE)) {
+                staff.alert(now + SHELTER_TICKS);
+            }
         }
         for (Player player : level.players()) {
             if (player.isAlive() && !player.isSpectator() && player.distanceToSqr(victim) <= RANGE * RANGE
@@ -70,7 +77,10 @@ final class CivilianAlerts {
                 || brain.hasMemoryValue(MemoryModuleType.HURT_BY_ENTITY);
     }
 
-    private static Component warning(Villager victim) {
+    private static Component warning(LivingEntity entity) {
+        if (!(entity instanceof Villager victim)) {
+            return Component.translatable("message.afterfall.warning.responder", entity.getDisplayName());
+        }
         String key = victim.isBaby() ? "child"
                 : victim.getVillagerData().getProfession() == VillagerProfession.CLERIC ? "cleric" : "adult";
         return Component.translatable("message.afterfall.warning." + key, victim.getDisplayName());

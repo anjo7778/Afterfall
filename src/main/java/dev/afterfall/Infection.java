@@ -37,7 +37,11 @@ final class Infection {
                 && !ModList.get().isLoaded("contagion");
     }
 
-    static boolean offDuty(Villager villager) {
+    static boolean civilian(LivingEntity person) {
+        return person instanceof Villager || (person instanceof Responder && Responder.enabled());
+    }
+
+    static boolean offDuty(LivingEntity villager) {
         return enabled() && remaining(villager) > 0 && reserve(villager) <= 0;
     }
 
@@ -65,7 +69,7 @@ final class Infection {
 
     static void onDamage(LivingDamageEvent.Post event) {
         var victim = event.getEntity();
-        if (!(victim instanceof Player || victim instanceof Villager)
+        if (!(victim instanceof Player || civilian(victim))
                 || !(victim.level() instanceof ServerLevel level) || event.getNewDamage() <= 0
                 || !(event.getSource().getDirectEntity() instanceof Zombie attacker)
                 || !eligible(victim) || !enabled()) return;
@@ -148,8 +152,8 @@ final class Infection {
     }
 
     static void tickVillager(EntityTickEvent.Post event) {
-        if (event.getEntity() instanceof Villager villager && villager.tickCount % 20 == 0
-                && villager.level() instanceof ServerLevel && enabled()) second(villager);
+        if (event.getEntity() instanceof LivingEntity person && person.tickCount % 20 == 0
+                && civilian(person) && person.level() instanceof ServerLevel && enabled()) second(person);
     }
 
     static void second(LivingEntity patient) {
@@ -173,6 +177,10 @@ final class Infection {
         }
         if (patient instanceof Villager villager) {
             turn(villager);
+        } else if (patient instanceof Responder staff && staff.level() instanceof ServerLevel level) {
+            if (staff.convertTo(EntityType.ZOMBIE, false) != null && level.dimension() == Level.OVERWORLD) {
+                RegionalOutbreak.get(level).recordLoss(staff.district());
+            }
         } else if (patient instanceof Player player) {
             player.hurt(player.damageSources().magic(), player.getMaxHealth() + player.getAbsorptionAmount());
         }

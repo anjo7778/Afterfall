@@ -5,7 +5,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -30,7 +29,8 @@ final class SuppressantItem extends Item {
     static void interact(PlayerInteractEvent.EntityInteract event) {
         var player = event.getEntity();
         if (player.level().isClientSide || !player.isShiftKeyDown() || player.isSpectator()
-                || !(event.getTarget() instanceof Villager villager) || !villager.isAlive()
+                || !(event.getTarget() instanceof LivingEntity villager) || !Infection.civilian(villager)
+                || !villager.isAlive()
                 || !Infection.enabled()) return;
         var held = event.getItemStack();
         if (!held.is(Items.PAPER) && !held.is(Afterfall.SUPPRESSANT.get())) return;

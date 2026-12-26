@@ -1,0 +1,93 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(Afterfall.MOD_ID)
+public final class PersonnelGameTest {
+    private PersonnelGameTest() {}
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "dispatch")
+    public static void finiteRespondersAtBell(GameTestHelper helper) {
+        var level = helper.getLevel();
+        helper.assertTrue(level.getServer() instanceof GameTestServer, "disposable server only");
+        var preview = AfterfallConfig.ALPHA1_OUTBREAK;
+        var personnel = AfterfallConfig.PERSONNEL;
+        var infection = AfterfallConfig.INFECTION;
+        boolean oldPreview = preview.get(), oldPersonnel = personnel.get(), oldInfection = infection.get();
+        var local = new BlockPos(4, 1, 4);
+        var bell = helper.absolutePos(local);
+        var district = District.at(bell.getX(), bell.getZ());
+        var data = new RegionalOutbreak();
+        var area = new AABB(bell).inflate(4);
+        var visitor = helper.makeMockPlayer(GameType.SURVIVAL);
+        try {
+            preview.set(true);
+            personnel.set(false);
+            infection.set(true);
+            for (int x = 1; x <= 7; x++) for (int z = 1; z <= 7; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            helper.setBlock(local, Blocks.BELL);
+            helper.assertTrue(!ResponseTeam.deploy(level, bell, data) && !data.isDirty(), "switch off");
+            personnel.set(true);
+            helper.assertTrue(ResponseTeam.deploy(level, bell, data), "no team");
+            var team = level.getEntitiesOfClass(Responder.class, area);
+            helper.assertTrue(team.size() == 4 && team.stream().map(r -> r.role).distinct().count() == 4,
+                    "one of each role");
+            for (var staff : team) {
+                var copy = staff.role.type.get().create(level);
+                copy.load(staff.saveWithoutId(new CompoundTag()));
+                helper.assertTrue(copy.assignedTo(bell) && !copy.getMainHandItem().isEmpty()
+                        && copy.getUUID().equals(staff.getUUID()), "lost staff post or equipment");
+            }
+            var medic = team.stream().filter(s -> s.role == Responder.Role.MEDIC).findFirst().orElseThrow();
+            helper.assertTrue(LocalResponders.staff(level, bell, true) == medic, "wrong medic");
+            helper.assertTrue(EmergencyDispatch.request(visitor, level, bell, data, DistrictService.MILITARY)
+                    .equals("military") && visitor.getInventory().countItem(Items.COOKED_BEEF) == 1, "ration");
+            helper.assertTrue(Infection.expose(medic, Exposure.BITE, EquipmentSlot.HEAD, 0)
+                    && LocalResponders.staff(level, bell, true) == null, "infected medic stayed on duty");
+            helper.assertTrue(Infection.suppress(medic) && EmergencyDispatch.request(visitor, level, bell, data,
+                    DistrictService.HOSPITAL).equals("hospital"), "treated medic failed to return");
+            medic.discard();
+            var substitute = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 3, 1, 3);
+            substitute.setVillagerData(substitute.getVillagerData().setProfession(VillagerProfession.CLERIC));
+            helper.assertTrue(LocalResponders.staff(level, bell, true) == null, "cleric replaced medic");
+            substitute.discard();
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 4, 1, 7);
+            var patrol = LocalResponders.patrol(level, bell);
+            helper.assertTrue(patrol != null && patrol.guard() instanceof Responder officer
+                    && officer.role == Responder.Role.POLICE && officer.getTarget() == null, "preview issued orders");
+            helper.assertTrue(EmergencyDispatch.request(visitor, level, bell, data, DistrictService.POLICE)
+                    .equals("police") && patrol.guard().getTarget() == zombie, "police did not intercept");
+            zombie.discard();
+            var restored = RegionalOutbreak.load(data.save(new CompoundTag(), level.registryAccess()), level.registryAccess());
+            helper.assertTrue(restored.readable() && restored.posted(district)
+                    && !ResponseTeam.deploy(level, bell, restored)
+                    && restored.remaining(level.getSeed(), district, DistrictService.HOSPITAL) == 1,
+                    "district reset personnel or supplies");
+            var closed = new RegionalOutbreak();
+            closed.advance(9);
+            helper.assertTrue(!ResponseTeam.deploy(level, bell, closed), "fresh team after collapse");
+            LogUtils.getLogger().info("AF_PERSONNEL four roles, medic suspended and restored, police intercept, ration, no replacement");
+        } finally {
+            level.getEntitiesOfClass(Responder.class, area).forEach(Responder::discard);
+            infection.set(oldInfection);
+            personnel.set(oldPersonnel);
+            preview.set(oldPreview);
+        }
+        helper.succeed();
+    }
+}

@@ -7,6 +7,7 @@ import com.thirstwastaken2.neoforge.WaterFluids;
 import com.thirstwastaken2.platform.ThirstComponents;
 import com.thirstwastaken2.purity.WaterPurity;
 import com.thirstwastaken2.purity.WaterQuality;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -44,6 +45,12 @@ public final class IntakeGameTest {
         world.setBlockAndUpdate(pool.above(), dry ? WaterRig.verticalPipe() : pump);
         if (!dry) world.setBlockAndUpdate(pool.above().east(), cog);
         LogUtils.getLogger().info("AF_INTAKE layout={}", dry ? "dry" : "tandem");
+        verifyDraws(h, pool, "AF_INTAKE", on ->
+                world.setBlockAndUpdate(motor, on ? drive : Blocks.AIR.defaultBlockState()));
+    }
+
+    static void verifyDraws(GameTestHelper h, BlockPos pool, String marker, Consumer<Boolean> drive) {
+        var world = h.getLevel();
         var tank = world.getCapability(Capabilities.FluidHandler.BLOCK, pool.above(3), Direction.DOWN);
         var source = Blocks.WATER.defaultBlockState();
         world.setBlockAndUpdate(pool, source);
@@ -55,17 +62,17 @@ public final class IntakeGameTest {
                 // quality() alone falls back to the configured grade for unmarked water.
                 var actual = fluid.has(ThirstComponents.WATER_PURITY) ? WaterFluids.quality(fluid) : null;
                 boolean wet = world.getFluidState(pool).isSource();
-                LogUtils.getLogger().info("AF_INTAKE tick={} source={} expected={} tank={} quality={}",
+                LogUtils.getLogger().info("{} tick={} source={} expected={} tank={} quality={}", marker,
                         tick, wet, quality, fluid.getAmount(), actual);
                 if (tick == 40 || tick == 580) {
                     h.assertTrue(wet && fluid.isEmpty(), "uphill transfer without power");
-                    world.setBlockAndUpdate(motor, drive);
+                    drive.accept(true);
                     return;
                 }
                 h.assertTrue(world.getFluidState(pool).isEmpty() && fluid.getAmount() == 1000
                         && WaterFluids.isWater(fluid) && quality.equals(actual), "source depletion or grade mismatch");
                 if (tick == 420 || tick == 940) {
-                    world.setBlockAndUpdate(motor, Blocks.AIR.defaultBlockState());
+                    drive.accept(false);
                     var drawn = tank.drain(1000, EXECUTE);
                     h.assertTrue(drawn.getAmount() == 1000 && WaterFluids.isWater(drawn)
                             && drawn.has(ThirstComponents.WATER_PURITY) && quality.equals(WaterFluids.quality(drawn))
@@ -76,7 +83,7 @@ public final class IntakeGameTest {
                     h.assertTrue(quality.equals(WaterPurity.sampleAt(world, pool)), "source quality changed");
                 }
                 if (tick == 940) {
-                    LogUtils.getLogger().info("AF_INTAKE PASS two finite sources, 2000 mB total");
+                    LogUtils.getLogger().info("{} PASS two finite sources, 2000 mB total", marker);
                     h.succeed();
                 }
             });

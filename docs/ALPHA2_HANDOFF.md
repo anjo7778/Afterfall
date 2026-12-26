@@ -396,7 +396,7 @@ The default run passed the geometry check and 46/47 required tests overall. Only
 .\gradlew.bat runGameTestServer -Palpha2Balance -Palpha2Physics -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --offline --max-workers=1
 ```
 
-Keep the tank three blocks above the finite source. Place upward Mechanical Pumps one and two blocks above the source. Drive both using a vertical stack of two cogwheels beside them, with a downward-facing Creative Motor above the top cog. Both pumps run at 16 RPM. The lower pump reaches the surface directly and there is no intervening storage pipe. This costs an additional pump and cogwheel. Survival stress capacity and cost still need verification.
+Keep the tank three blocks above the finite source. Place upward Mechanical Pumps one and two blocks above the source. Drive both using a vertical stack of two cogwheels beside them, with a downward-facing Creative Motor above the top cog. Both pumps run at 16 RPM. The lower pump reaches the surface directly and there is no intervening storage pipe. This costs an additional pump and cogwheel. The wheel trial below checks stress capacity and recipe cost.
 
 An isolated layout comparison at 16, 32, 64 and 128 RPM found that the tandem pumps and the shorter two-block direct lift delivered two complete draws at every speed. Putting a vertical pipe above a single surface pump left 250 mB in that pipe and 750 mB in the tank. A four-block layout with an intermediate tank retained all 1000 mB in the lower tank. Only the three-block tandem design is used in the acceptance run.
 
@@ -404,6 +404,22 @@ The Create and Thirst control passed 46/46. Default Pipes n Physics plus the geo
 
 Add `-Palpha2DryIntake` to reproduce the original one-pump setup with the same acceptance criteria. This comparison still failed only `finiteSurfaceIntake` at tick 280 with the source present and 0 mB in the tank. The geometry check also retains the dry line in the normal balance profile. The alternate build solves this shelter lift without changing the upstream dry suction behavior, provider defaults or deployment gates.
 
+## Survival wheel drive for the tandem lift
+
+[Baseline CI](https://github.com/anjo7778/Afterfall/actions/runs/51969948626) passed on c3d4f7c. The wheel test runs alongside the motor reference and shares its grade, depletion, outage and exact draw assertions.
+
+```powershell
+.\gradlew.bat runGameTestServer -Palpha2Wheel -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --offline --max-workers=1
+```
+
+Add `-Palpha2Physics -Palpha2Balance` for default physics with the separate dry-suction diagnostics. Create's nested Ponder jar is a compile-only dependency of the wheel test. No FE generator, external power mod or Creative Motor drives the wheel rig.
+
+- Use the two upward pumps and small cogs from the previous layout. Put a vertical-axis large cog one block east and one block south of the upper small cog at the same height. Place a horizontal Water Wheel two blocks above the large cog. A separate glass trough carries water east along the south edge of the wheel. Connect the wheel to the large cog with a vertical shaft.
+- The loaded recipes consume four andesite, four iron nuggets, fourteen oak planks, four copper sheets, one copper ingot and a barrel. Eight shafts supply the wheel, four small cogs, one large cog and two drive connections. Two small cogs and two of the four pipes make the pumps. Two pipes remain.
+- The GameTest supplies those ingredients, glass, water and the terrain. It assembles the recipes and places the fixed machinery. A mock Survival player places each connecting shaft from the crafted supply. The test breaks the first shaft at tick 420 and uses the spare at tick 580. Mining, sheet production, real-player placement of the whole build and recovery of the broken shaft are outside this check.
+
+Create and Thirst passed 47/47 in 41s. Default physics with the geometry diagnostic passed 48/48 in 55s. Both runs recorded one source at 8 RPM and 256 SU capacity. At ticks 80, 400, 620 and 900 both pumps ran at 16 RPM with 128 SU total load. At ticks 35 and 520 both stopped with zero load while the wheel kept running. The fresh source remained intact until reconnection. Each cycle emptied its source, delivered exactly 1000 mB at the sampled grade 1 and rejected one more mB. The earlier dry suction layout still fails at 16 RPM.
+
 ## Open gates
 
-Resolve the default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, dry suction and open-end persistence, survival power for the tandem lift, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, dry suction and open-end persistence, fresh-world construction of the wheel drive, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

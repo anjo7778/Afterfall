@@ -153,7 +153,7 @@ Full results are in [PHASE0.md](PHASE0.md).
 ## Decisions that still hold
 
 - Do not recreate the migration. It is commit `4ac9dcc`.
-- Do not copy GPL-3.0 code from Colony Autopilot or ColonyOverhaul while Afterfall is All Rights Reserved.
+- Afterfall uses GPL-3.0-only. Follow the Colony Autopilot reuse decision in [REUSE_AUDIT.md](REUSE_AUDIT.md) for each port. ColonyOverhaul remains a separate review.
 - Do not pin a third-party mod until a dedicated server and a client have both launched with that exact file.
 - SCP content stays out of the project.
 - Do not commit a smaller Vineflower heap. GitHub's runner works with the default.

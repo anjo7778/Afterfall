@@ -3,7 +3,9 @@
 **Status:** first inspection, 2026-12-25.  
 **Rule:** a row is not reusable until the source was opened and the license allows the intended use. Public pages and metadata are not code reuse approval. No time-saved number below is a build estimate for copying code.
 
-Afterfall remains All Rights Reserved. GPL-3.0 code cannot be copied into it until the license choice is changed on purpose and recorded. The NeoForge code uses `META-INF/neoforge.mods.toml` and is still All Rights Reserved.
+## Colony Autopilot reuse decision
+
+Afterfall adopts [GPL-3.0-only](../LICENSE). Direct reuse and adaptation of GPLv3-compatible Colony Autopilot code is approved. Before each import, verify the exact revision, file licenses and dependencies. Record upstream URL, commit and file paths, preserve copyright and license notices, and mark modifications with dates. Include required notices and corresponding source with distributed builds. This decision covers Colony Autopilot only. It adds no runtime dependency and imports no code.
 
 ## What this session could open
 
@@ -30,7 +32,7 @@ Afterfall remains All Rights Reserved. GPL-3.0 code cannot be copied into it unt
 - **Not claimed:** this was not diffed against upstream 1.3.3, 1.4.1, or public `main`. It is not a separate original mod. Do not describe it as the user's custom Autopilot.
 - **Function worth studying:** guided placement, build order, staffing, and builder limits. Afterfall's Alpha 4 is guided, not the upstream "place a town hall and leave" design.
 - **Integration difficulty:** high. It requires MineColonies's citizen, blueprint, and research model.
-- **Reuse decision:** study the behavior. Do not copy code. Time saved by a code port is not estimated because the license blocks it.
+- **Reuse decision:** Apply the Colony Autopilot reuse decision above.
 
 ### ColonyOverhaul
 
@@ -104,7 +106,7 @@ This extends the initial metadata/documentation review; **no code has been integ
 
 **Architecture recommendation:** Separate `SettlementNeeds`, `DevelopmentGuide`, `BlueprintPlacement`, `ConstructionExecutor` and `SettlementPersistence` interfaces. Prototype one data-driven shelter plan first. Decide whether MineColonies is a runtime dependency **before** porting any worker/construction code.
 
-**License gate:** The original Autopilot source headers identify Backwards as author and GPL-3.0 as the license. ColonyOverhaul also carries GPL-3.0. The Afterfall scaffold is marked All Rights Reserved. No copying of these GPL implementations is approved pending an explicit license/architecture decision. Studying their documented behavior and independently implementing functionality remains a separate option.
+**Attribution:** The original Autopilot headers credit Backwards. Preserve those headers when adapting code. ColonyOverhaul remains a separate review.
 
 **Completion statement:** The source review and the candidate decisions are written. None of those candidates is pinned. The migration is commit `4ac9dcc`. `phase0/foundation` has a clean GitHub Actions build, a passing game test, and an idle dedicated-server sample of 20.06 TPS and 692732 kB RSS. The Windows development client has since launched with Afterfall alone. See [PHASE0.md](PHASE0.md).
 
@@ -114,7 +116,7 @@ The `phase6/` snapshot has **more relevant functionality than the root 1.3.3 sna
 
 - **Configurable planning:** growth profiles support `default`, `extend`, `combine`, `customize` and `replace`; objectives have priorities, limits, exclusions and style preferences. Afterfall should use an independent versioned JSON schema for its building guide, not native hut identifiers.
 - **Compatibility and fallback:** the loader preserves intentionally empty plans and falls back to legacy plans if selected replacements become unavailable. Preserve these semantics to avoid unwanted building after reload or removing a datapack.
-- **Dependencies:** `phase6/DependencyResolver.java` uses generic node/action types, AND-of-OR requirement groups, explicit DONE/IN_PROGRESS/ACTION/WAIT/BLOCKED outcomes, and bounded traversal (depth 48, visits 512). This is the most promising *small algorithmic design* for Afterfall's planner, but the GPL-3.0 implementation is not approved for direct copying.
+- **Dependencies:** `phase6/DependencyResolver.java` uses generic node/action types, AND-of-OR requirement groups, explicit DONE/IN_PROGRESS/ACTION/WAIT/BLOCKED outcomes, and bounded traversal (depth 48, visits 512). This is a candidate for a small, isolated port under the reuse decision above.
 - **Construction safety:** the Phase 6 construction design retains MineColonies as authoritative for work orders, builder assignments, materials, and completion. It describes exclusive site claims, overlapping footprint checks, stale claim cleanup after reload, and builder recovery. Afterfall would need its own construction executor if MineColonies is not selected.
 - **Tests exist:** `phase6/src/test/java/com/backwards/colonyautopilot/GrowthProfilesTest.java` tests plan precedence, preservation of empty plans, merge behavior and profile fallbacks. Test existence does not prove a passing run here.
 
@@ -125,7 +127,7 @@ The `phase6/` snapshot has **more relevant functionality than the root 1.3.3 sna
 3. Implement a dry-run placement validator that checks claimed land, bounding boxes, entrances and terrain without placing blocks.
 4. Only after choosing a construction backend, implement a single shelter blueprint with real material consumption, worker reservation and save/reload recovery.
 
-**Decision:** Recommend a *data-driven guide + small independent planner* as the first Afterfall-native architecture. Keep the option to use MineColonies as a separately evaluated integration. **No direct code port approved; no estimate of time saved is justified yet.**
+**Decision:** Recommend a *data-driven guide + small independent planner* as the first Afterfall-native architecture. Keep the option to use MineColonies as a separately evaluated integration. Measure the first port before estimating time saved.
 
 ## Candidate lock evidence from Hunters & Gates (2026-12-25)
 
@@ -154,7 +156,7 @@ These rows are public listings opened on 2026-12-25. No JAR was downloaded. No h
 
 | Candidate | What was opened | License actually seen | Afterfall alpha | Decision |
 | --- | --- | --- | --- | --- |
-| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved, from `gradle.properties`. | The integration mod | Required. Already in the tree. |
+| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved at that historical revision. Current license is GPL-3.0-only. | The integration mod | Required. Already in the tree. |
 | NeoForge | 21.1.235, the version that built and served. | LGPL 2.1, from the published POM, recorded on `phase0/foundation`. Not re-read this pass. | Loader | Required. Depend only. |
 | Create | Modrinth NeoForge 1.21.1 list: newest entry `6.0.10+mc1.21.1`, shown as 8 months old. CurseForge file `create-1.21.1-6.0.10.jar`, file 7963363, project 328085, uploaded 2026-04-21, release, NeoForge, Minecraft 1.21.1. | Modrinth says "Create Mod License". The license text was not opened. No NeoForge build number was stated on the versions page. | Alpha 2, if it covers power and manufacturing | Not pinned. |
 | The Lost Cities | CurseForge all-files list shows release `LostCities - 1.21-8.4.12`, 1.47 MB, Minecraft 1.21.1, dated "5 days ago" on that page. File id and hash were not on the listing. Upstream [LICENSE](https://github.com/McJtyMods/LostCities/blob/master/LICENSE) on `master` is MIT, copyright 2017. | MIT was read from the repository license page, not from a 1.21.1 jar. | Alpha 3 city generation | Not pinned. The hashed reference remains Hunters file 9730707 (`lostcities-1.21-8.4.8.jar`), which was locked for NeoForge 21.1.259. |

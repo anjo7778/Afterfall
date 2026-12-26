@@ -203,3 +203,7 @@ if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
 if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
     apply from: 'tools/alpha1-dedicated.gradle'
 }
+
+tasks.named('jar') {
+    from('LICENSE') { into 'META-INF' }
+}

@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.world.item.Items;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -24,6 +25,7 @@ public final class RemoteSurvivalCheck {
     private static final EnumSet<Responder.Role> DRAWN = EnumSet.noneOf(Responder.Role.class);
     private static int ticks;
     private static int bulletins;
+    private static int alarms;
     private static boolean requested;
     private static boolean suppressed;
     private static boolean bleeding;
@@ -36,6 +38,7 @@ public final class RemoteSurvivalCheck {
         if (PASS == 0 || event.isOverlay()
                 || !(event.getMessage().getContents() instanceof TranslatableContents text)) return;
         if (text.getKey().equals("message.afterfall.outbreak.header")) bulletins++;
+        if (text.getKey().equals("message.afterfall.warning.responder")) alarms++;
         if (!requested) return;
         switch (text.getKey()) {
             case "message.afterfall.infection.paused" -> suppressed = true;
@@ -50,7 +53,18 @@ public final class RemoteSurvivalCheck {
                 || !(event.getRenderer() instanceof ResponderRenderer renderer) || DRAWN.contains(staff.role)
                 || staff.getMainHandItem().isEmpty()) return;
         var texture = renderer.getTextureLocation(staff);
-        if (Minecraft.getInstance().getResourceManager().getResource(texture).isEmpty()) {
+        var expected = switch (staff.role) {
+            case POLICE -> Items.WOODEN_SWORD;
+            case SOLDIER -> Items.IRON_SWORD;
+            case MEDIC -> Afterfall.BANDAGE.get();
+            case RESCUE -> Items.LANTERN;
+        };
+        if (!staff.getMainHandItem().is(expected)) {
+            throw new IllegalStateException("AF_DEDICATED wrong equipment for " + staff.role);
+        }
+        if (!texture.getNamespace().equals(Afterfall.MOD_ID)
+                || !texture.getPath().equals("textures/entity/" + staff.role.id + ".png")
+                || Minecraft.getInstance().getResourceManager().getResource(texture).isEmpty()) {
             throw new IllegalStateException("AF_DEDICATED missing uniform " + texture);
         }
         DRAWN.add(staff.role);
@@ -84,6 +98,9 @@ public final class RemoteSurvivalCheck {
         }
         if (PASS == 2 && ticks == 192) capture(client, "afterfall-hud.png");
         if (ticks != 200) return;
+        if (alarms != (PASS == 2 ? 1 : 0)) {
+            throw new IllegalStateException("AF_DEDICATED expected one local chat warning only on restart, got " + alarms);
+        }
         if (DRAWN.size() != 4) throw new IllegalStateException("AF_DEDICATED only rendered " + DRAWN);
         LogUtils.getLogger().info("AF_DEDICATED rendered roles and equipment {}", DRAWN);
         boolean water = ModList.get().isLoaded("thirstwastaken2");
@@ -93,7 +110,7 @@ public final class RemoteSurvivalCheck {
             throw new IllegalStateException("AF_DEDICATED report mismatch " + needs + " bulletins=" + bulletins
                     + " suppressed=" + suppressed + " bleeding=" + bleeding);
         }
-        LogUtils.getLogger().info("AF_DEDICATED client PASS {} reports={} {}", PASS, bulletins, needs);
+        LogUtils.getLogger().info("AF_DEDICATED client PASS {} reports={} warnings={} {}", PASS, bulletins, alarms, needs);
         client.level.disconnect();
         client.disconnect(new TitleScreen());
         client.stop();

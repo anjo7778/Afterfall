@@ -3,6 +3,7 @@ package dev.afterfall;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -57,7 +58,9 @@ final class CivilianAlerts {
         for (Player player : level.players()) {
             if (player.isAlive() && !player.isSpectator() && player.distanceToSqr(victim) <= RANGE * RANGE
                     && ready(player, now)) {
-                player.displayClientMessage(warning(victim), true);
+                // The status report covers the left half of the action bar on narrow HUDs.
+                // Keep the warning in the local message list and leave bandage progress visible.
+                player.sendSystemMessage(warning(victim).copy().withStyle(ChatFormatting.GOLD));
             }
         }
     }

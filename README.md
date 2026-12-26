@@ -1,6 +1,6 @@
 # Afterfall
 
-Afterfall is a Minecraft zombie-apocalypse survival project. **Current development target: Minecraft 1.21.1, NeoForge, Java 21.** The repository began as a Minecraft 1.20.1 Forge scaffold. The 1.21.1 migration builds, and its dedicated server and Windows client have launched. The Alpha 1 branch has opt-in district broadcasts and first aid. See `docs/PHASE0.md` for the baseline.
+Afterfall is a Minecraft zombie-apocalypse survival project. **Current development target: Minecraft 1.21.1, NeoForge, Java 21.** The repository began as a Minecraft 1.20.1 Forge scaffold. The 1.21.1 migration builds, and its dedicated server and Windows client have launched. The Alpha 1 branch has opt-in district broadcasts, first aid and scavenging. See `docs/PHASE0.md` for the baseline.
 
 The intended delivery is a curated modpack plus a custom Afterfall integration mod. Reuse compatible existing mods where practical; do not assume DeceasedCraft 1.20.1 mods can run on 1.21.1.
 
@@ -10,7 +10,10 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 2. Start a fresh Overworld for Day 1. Read the daily bulletin or type `/afterfall status` at any time to check the local district.
 3. When injured, empty both hands, crouch and right-click an adult cleric villager. A successful visit restores up to two hearts. Normal right-click trading is unchanged. Clerics draw from a shared, limited district supply.
 
-Existing worlds start on their current day. Service closures survive time rewinds. Use a test world. This preview does not add hospitals, staff spawns or a custom injury system. See [the test plan](docs/TESTING.md) for repeatable checks.
+4. A direct zombie hit dealing at least one heart of damage can start a bleeding wound. Check `/afterfall status` for the remaining time. A cleric can stop the bleeding even at full health.
+5. Find field bandages in village house, abandoned mineshaft and shipwreck supply chests. You can also combine one white carpet and shears in the crafting grid. Hold Use for two seconds to stop bleeding and restore up to one heart. A successful bandage has a five-second cooldown.
+
+Existing worlds start on their current day. Service closures survive time rewinds. Use a test world. This preview covers bleeding only. Hospitals, dedicated staff and infection are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 
 ## Development scope
 

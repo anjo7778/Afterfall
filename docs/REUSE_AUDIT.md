@@ -186,13 +186,28 @@ City generation on the dedicated server is verified for that hub. It is still no
 
 ## Alpha 1 screening — 2026-12-25
 
-These are public listings for NeoForge 1.21.1. All are **Unverified** and unpinned. No third-party files were added.
+These are candidates for NeoForge 1.21.1. All remain unpinned. The isolated server trial below supersedes the initial public listing for Zombie Awareness. No third-party JARs were added to git.
 
 | Area | Candidate and file | Decision and next test |
 | --- | --- | --- |
-| Zombies | [Zombie Awareness 1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | Trial for sound and tracking before writing AI. Compare noise pursuit and idle TPS with baseline. Check skeleton behavior and required libraries. |
+| Zombies | [Zombie Awareness 1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | Isolated load trial passed with a distribution warning. Verify actual sound and tracking before writing AI. Compare noise pursuit and idle TPS with baseline. Check skeleton behavior and required libraries. |
 | Player needs | [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923) | Keep vanilla hunger. Compare thirst with its successor Thirst Was Reclaimed before choosing. Check drinking, HUD, saves and Create water. Fatigue and injuries remain open. |
 | Infection | [Contagion 1.4.3](https://www.curseforge.com/minecraft/mc-mods/contagion/files/5997223) | Evaluate infection, treatment options, death and reload behavior before implementing an alternative. |
 | Scavenging | [Lootr 1.11.38.126](https://www.curseforge.com/minecraft/mc-mods/lootr/files/8927571) | Skip per-player loot for shared finite supplies. Start with vanilla loot tables and test depleted containers after chunk unload and reload. Salvage remains open. |
 
 Before pinning, verify licenses, dependencies and hashes, then test each exact file on the client and dedicated server separately and together. None of these listings establishes support for Afterfall's outbreak calendar or scripted bulletins. Keep those in Afterfall and leave the other systems undecided.
+
+## Alpha 1 isolated Zombie Awareness trial
+
+[Draft PR #7](https://github.com/anjo7778/Afterfall/pull/7) tests the 6f75693 district baseline, separate from the wound and loot changes. [Actions 51867195649](https://github.com/anjo7778/Afterfall/actions/runs/51867195649) at ae00daa on NeoForge 21.1.235 and Java 21 passed the build and all seven required server GameTests. The first run 51867058335 failed during Gradle configuration. Limiting the CurseMaven repository to its own group avoided changing NeoGradle's already active repository.
+
+| Candidate | CurseForge project / file | SHA-256 of the loaded runtime file |
+| --- | --- | --- |
+| [Zombie Awareness 1.21.0-1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | 237754 / 5731744 | `8152f9fa4c0c3cdb6541ac46d852902617e80ccd121cfa43412c0b56045b40ae` |
+| [CoroUtil 1.21.0-1.3.9](https://www.curseforge.com/minecraft/mc-mods/coroutil/files/7796187) | 237749 / 7796187 | `097434e256a428335cc4e9b718ad7bb9c6804c2c775aa3dd7149a6904adca2bc` |
+
+Both projects list All Rights Reserved. [Zombie Awareness](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness) requires CoroUtil. Reference dependencies only. Do not copy code or bundle files.
+
+**Hold for gameplay validation.** Both mod ids loaded and a zombie and skeleton survived 20 ticks. Only vanilla classes appeared in their sampled goal lists. That does not determine whether other hooks modify pursuit. Zombie Awareness attempted to target the client class IntegratedServer on the dedicated server. The process continued after the error. Check an enabled client, regular dedicated server, block-breaking sound behind cover, group convergence, skeleton effects and save/reload before any pack decision. FPS, TPS and memory were not measured.
+
+**Scavenging decision.** Use vanilla chest generation and its persisted inventory for shared finite supplies. Afterfall adds a table-filtered loot modifier, a field dressing item and a cloth salvage recipe. These link to the district's existing care system. They do not take ownership of third-party infection or thirst mechanics.

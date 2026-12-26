@@ -79,7 +79,7 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Alpha 1 — Outbreak and survival
 
-**State:** in progress. The `alpha1Outbreak` preview models Overworld district decline, finite cleric treatment and daily local broadcasts. Dedicated institutions, civilian AI and the complete survival loop remain open. Preview tuning is documented in [HANDOFF.md](HANDOFF.md).
+**State:** in progress. The `alpha1Outbreak` preview models Overworld district decline, finite cleric treatment, daily local broadcasts, bleeding, field bandages, cloth salvage and one-time chest supplies. Dedicated institutions, civilian AI and the complete survival loop remain open. Preview tuning is documented in [HANDOFF.md](HANDOFF.md).
 
 - [ ] Day 1 of an outbreak, then a gradual regional collapse. Early areas still have functioning civilian institutions.
 - [ ] Police, hospitals, and limited military remnants are present and finite. They are not an endless faction war.

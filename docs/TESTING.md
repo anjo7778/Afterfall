@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 6 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 10 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -24,6 +24,17 @@ Use a disposable Overworld with commands enabled. Keep both hands empty for aid.
 5. In a fresh district on Day 1, let zombies kill villagers on Easy to avoid conversions. Each recorded zombie kill advances local pressure by one day. After eight losses the district must be offline. Check that another district is unaffected. Observe conversions separately on Hard.
 6. Sleep through a night, then use `/time add 48000`. Expect one latest report per change. No district should offer care by Day 9. Rewind with `/time set 0` and confirm closed districts stay closed. Travel to the Nether, advance a day, and verify local reports resume on return.
 7. Record FPS, TPS, tick time and memory in the same scene with the flag off and on. Repeat with the intended shaders and 64× resources when available.
+
+## Alpha 1 wounds and scavenging
+
+The survival GameTests temporarily toggle the preview inside the dedicated GameTest process, restoring the previous flag before returning. The disabled case reuses a chest seed that produced a bandage while enabled. For in-world GameTests, enable it manually on a disposable world.
+
+- With the flag off, check an unopened village chest, the white carpet + shears recipe and zombie damage. No Afterfall supplies, crafted bandage or new wound should appear.
+- Enable the preview. Let a zombie inflict at least two points of damage. Check the warning and `/afterfall status`. Relog during the wound and verify the remaining seconds. Confirm the wound ends on respawn.
+- With natural regeneration off, observe the ten-second damage cadence and the one-minute expiry. Check near half a heart. Try a shield, armor, more hits, a cleric, and an interrupted bandage. Record actual health and stack counts.
+- On a fresh stack, hold Use for 40 ticks. Verify the cooldown, item display, sound/visual feedback, offhand use and no charge at full health without bleeding. Try both Survival and Creative.
+- Combine shears and one white carpet. Confirm one bandage and one point of tool wear. Test nearly broken shears and shift crafting.
+- Check village house, mineshaft and shipwreck supply chests. Empty a chest, unload its chunk, return, then save, quit and reopen. Verify that the inventory remains empty. The automated test exercises chest serialization separately from this live chunk lifecycle.
 
 ## Legacy: Minecraft 1.20.1 Forge
 

@@ -53,7 +53,8 @@ public final class SurvivalGameTest {
             helper.assertTrue(!Wounds.needsCare(player), "wrong source or damage threshold");
             bandage.finishUsingItem(stack, player.level(), player);
             helper.assertTrue(stack.getCount() == 2, "wasted bandage at full health");
-            Wounds.injure(player, attack, 2);
+            player.hurt(attack, 4);
+            helper.assertTrue(Wounds.remaining(player) == 60, "damage event did not start bleeding");
             Wounds.second(player);
             Wounds.injure(player, attack, 4);
             helper.assertTrue(Wounds.remaining(player) == 59, "wound did not start or stacked");
@@ -129,6 +130,7 @@ public final class SurvivalGameTest {
             var registries = helper.getLevel().registryAccess();
             var bandage = Afterfall.BANDAGE.get();
             int hits = 0;
+            long successfulSeed = 0;
             for (long seed = 1; seed <= 32; seed++) {
                 var house = chest(helper);
                 house.setLootTable(BuiltInLootTables.VILLAGE_PLAINS_HOUSE, seed);
@@ -137,6 +139,7 @@ public final class SurvivalGameTest {
                 helper.assertTrue(found <= 1, "duplicate supply roll");
                 if (found > 0) {
                     hits++;
+                    successfulSeed = seed;
                     house.clearContent();
                     var reopened = chest(helper);
                     reopened.loadWithComponents(house.saveWithoutMetadata(registries), registries);
@@ -149,6 +152,31 @@ public final class SurvivalGameTest {
                 helper.assertTrue(dungeon.countItem(bandage) == 0, "unrelated table changed");
             }
             helper.assertTrue(hits > 0 && hits < 32, "missing or guaranteed medical loot");
+            if (helper.getLevel().getServer() instanceof GameTestServer) {
+                checkDisabled(helper, successfulSeed);
+            }
         });
+    }
+
+    // preview() restores the previous flag in its finally block.
+    private static void checkDisabled(GameTestHelper helper, long seed) {
+        AfterfallConfig.ALPHA1_OUTBREAK.set(false);
+        var level = helper.getLevel();
+        var bandage = Afterfall.BANDAGE.get();
+        var house = chest(helper);
+        house.setLootTable(BuiltInLootTables.VILLAGE_PLAINS_HOUSE, seed);
+        house.unpackLootTable(null);
+        helper.assertTrue(house.countItem(bandage) == 0, "disabled loot still generated");
+        var grid = CraftingInput.of(2, 1, List.of(new ItemStack(Items.SHEARS), new ItemStack(Items.WHITE_CARPET)));
+        helper.assertTrue(level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level).isEmpty(),
+                "disabled salvage still matched");
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+        player.hurt(player.damageSources().mobAttack(zombie), 4);
+        helper.assertTrue(Wounds.remaining(player) == 0, "disabled injury still applied");
+        var stack = new ItemStack(bandage);
+        player.setHealth(10);
+        bandage.finishUsingItem(stack, level, player);
+        helper.assertTrue(player.getHealth() == 10 && stack.getCount() == 1, "disabled item healed player");
     }
 }

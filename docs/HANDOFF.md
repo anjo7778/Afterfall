@@ -2,6 +2,14 @@
 
 Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo7778/Afterfall/pull/6) builds on Claude's `alpha1/ci-gametest` at e3f0d44 and Phase 0 in #5. Keep Alpha 1 disabled by default. No third-party gameplay mods are pinned. See REUSE_AUDIT.md for the four candidate decisions.
 
+## Current Alpha 1 work
+
+- Roadmap reviewed at blob `6b03652ae742f852fe01160de68d395bf9599b05`. Continue from PR #6. Do not integrate trial PR #7. See the evidence in REUSE_AUDIT.md for candidate file hashes, dedicated-side warning and remaining tests.
+- 595b637 adds Wounds, BandageItem, MedicalLoot, ClothSalvage, registration, cleric care integration, /afterfall status wound reporting, item resources and SurvivalGameTest. The feature is behind `alpha1Outbreak`. Registry ids stay present for saves even when disabled.
+- Direct zombie hits of at least two post-mitigation points start one non-stacking 60-second wound. The in-game timer is per character, pauses while the flag is off and does not use the persistent-on-death tag. Every ten seconds it requests up to one point of damage while leaving at least one point before other mods' modifiers. No infection is simulated.
+- A field bandage stops bleeding and heals up to two points after 40 ticks of uninterrupted use. A successful use incurs a 100-tick cooldown. The preview adds a 35% roll for one bandage in village house, shipwreck supply and abandoned mineshaft chest tables. Loot is generated once by vanilla. White carpet with shears is the renewable fallback. Shears cost one durability per craft, independent of Unbreaking.
+- Verify in-game item presentation, client input, respawn, real chunk unloading and performance per TESTING.md. Additional needs, infection, civilian behavior and services remain open.
+
 ## Implemented on this branch
 
 - 157724c introduced the calendar and daily player tag. acde209 added regional reports, saved service decline, /afterfall status and limited aid. The follow-up adds storage, casualty and report checks plus clearer depleted-stock messaging.
@@ -18,8 +26,10 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 - Local Java 21 source-mode simulation with assertions checked 100,000 seeded locations for boundaries, depletion, monotonic progression and closure. Districts closing on Days 6–9 without losses numbered 24,927 / 24,961 / 25,173 / 24,939. This measures behavior only, not game performance. All 15 English message keys and argument counts checked locally.
 - [Actions 51863770737](https://github.com/anjo7778/Afterfall/actions/runs/51863770737) on 0d64d48 passed the build but failed the storage check. The test reopened and deleted its temporary directory before NeoForge's asynchronous write completed. The revised check waits for the final .dat across ticks, then reopens the directory and asserts the original day and district state. No gameplay save logic changed in this fix.
 - [Actions 51864287715](https://github.com/anjo7778/Afterfall/actions/runs/51864287715) at 4145ebf passed the build and all six required GameTests. The IO worker still logged a missing temporary directory in cleanup after moving the completed file. The follow-up defers removal of the temporary test file and directory to JVM exit.
+- [Actions 51864844422](https://github.com/anjo7778/Afterfall/actions/runs/51864844422) at 6f75693 passed all six district tests with no further district I/O errors.
+- [Actions 51867495029](https://github.com/anjo7778/Afterfall/actions/runs/51867495029) at 595b637 passed the Java 21 build and all ten required GameTests, including four new survival checks. A follow-up tests real damage dispatch and disables the flag to recheck the same successful chest seed, crafting input, damage and treatment. The bandage model JSON passed local geometry and texture reference checks. The client has not rendered it here.
 - Local Gradle 9.2.1 distribution download is unreachable here. Check the latest PR run for build and GameTest results. See TESTING.md for outstanding client checks including live death/respawn and save reload, trading, dimension travel, actual zombie conversions and FPS/TPS/memory.
-- Next, verify the enabled client path and test audited zombie and player-needs candidates in isolation. Model further services separately from the preview's cleric supply.
+- Next, verify the enabled client path, compare Zombie Awareness behavior and test player-needs candidates in isolation. Model further services separately from the preview's cleric supply.
 
 # Phase 0 handoff
 

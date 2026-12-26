@@ -1,5 +1,7 @@
 package dev.afterfall;
 
+import com.mojang.authlib.GameProfile;
+import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -7,6 +9,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.level.GameType;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -34,13 +37,14 @@ public final class SurvivalNeedsGameTest {
         helper.succeed();
     }
 
-    @SuppressWarnings("removal")
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty")
     public static void sprintCostFollowsVanillaRestStat(GameTestHelper helper) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer,
                 "use the isolated GameTest server for this config test");
-        var player = helper.makeMockServerPlayerInLevel();
+        // The vanilla GameTest login has no client to negotiate third-party payloads.
+        // Use a fresh server-side player with no login for this isolated comparison.
+        var player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "AF_Rest"));
         var flag = AfterfallConfig.ALPHA1_OUTBREAK;
         var minutes = AfterfallConfig.FATIGUE_MINUTES;
         boolean previous = flag.get();

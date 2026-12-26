@@ -65,7 +65,7 @@ final class FieldWatch {
                 && rules.getBoolean(GameRules.RULE_DOMOBSPAWNING) && Infection.enabled(), "invalid Survival state");
         if (id == null) {
             require(level.getDifficulty() == Difficulty.NORMAL && day == 1 && data.posted(district)
-                    && data.remaining(level.getSeed(), district, DistrictService.HOSPITAL) == 1, "hospital history");
+                    && data.remaining(level.getSeed(), district, DistrictService.HOSPITAL) == (FieldBite.ENABLED ? 0 : 1), "hospital history");
             id = player.getUUID();
             cargo = player.getInventory().save(new ListTag());
             require(!cargo.isEmpty(), "no supplies");
@@ -142,8 +142,10 @@ final class FieldWatch {
         require(stats.getValue(Stats.CUSTOM.get(Stats.SLEEP_IN_BED)) == 8
                 && Fatigue.at(awake, AfterfallConfig.FATIGUE_MINUTES.get()) == Fatigue.RESTED,
                 "failed to rest");
-        require(stats.getValue(Stats.BLOCK_MINED.get(Blocks.GRASS_BLOCK)) == 9
-                && stats.getValue(Stats.ITEM_USED.get(Items.DIRT)) == 9, "gathering or building mismatch");
+        if (!FieldBite.ENABLED) {
+            require(stats.getValue(Stats.BLOCK_MINED.get(Blocks.GRASS_BLOCK)) == 9
+                    && stats.getValue(Stats.ITEM_USED.get(Items.DIRT)) == 9, "gathering or building mismatch");
+        }
         rations.forEach((item, start) -> {
             int eaten = consumed.getOrDefault(item, 0);
             int left = player.getInventory().countItem(item);

@@ -194,11 +194,27 @@ if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
 }
 
+// Continue a closed copy of the bite save without touching the field world.
+if (providers.gradleProperty('alpha1Renewal').isPresent()) {
+    apply from: 'tools/alpha1-renewal.gradle'
+}
+
 // Opt-in Survival route in a fresh, normally generated world.
 if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
     apply from: 'tools/alpha1-field.gradle'
 } else if (providers.gradleProperty('alpha1FieldWater').isPresent()) {
     throw new GradleException('Use -Palpha1FieldWater only with -Palpha1FieldCheck.')
+} else if (providers.gradleProperty('alpha1FieldBite').isPresent()) {
+    throw new GradleException('Use -Palpha1FieldBite only with -Palpha1FieldCheck.')
+}
+
+// These drivers act on the connected player's controls. Keep them out of packaged mods.
+if (providers.gradleProperty('alpha1FieldCheck').isPresent() || providers.gradleProperty('alpha1Renewal').isPresent()) {
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.hasTask(tasks.named('jar').get())) {
+            throw new GradleException('Run the field route separately from packaging.')
+        }
+    }
 }
 
 // The runner's chunk margin and stall guard are absent from the released mod.

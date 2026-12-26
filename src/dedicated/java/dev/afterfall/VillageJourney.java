@@ -8,7 +8,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ClipContext;
@@ -91,7 +90,7 @@ final class VillageJourney {
             if (day == 9) require(active < pausedAt, "infection did not resume");
         }
         if (day == 5) {
-            attacker = threat(player);
+            attacker = ScriptedBite.begin(player);
             deadline = player.tickCount + 60;
             step = Step.ATTACK;
         } else if (day == 7) {
@@ -99,24 +98,6 @@ final class VillageJourney {
             step = Step.DOSE;
         }
         LogUtils.getLogger().info("AF_COURSE day={} infection={} reserve={} next={}", day, active, reserve, step);
-    }
-
-    // Script the initial grab for a reproducible bite. Leave the actual damaging hit to melee AI.
-    private Husk threat(ServerPlayer player) {
-        var level = player.serverLevel();
-        var mob = EntityType.HUSK.create(level);
-        for (var pos : BlockPos.withinManhattan(player.blockPosition(), 1, 0, 1)) {
-            if (pos.equals(player.blockPosition())) continue;
-            mob.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
-            if (!level.noCollision(mob) || !mob.hasLineOfSight(player)
-                    || level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()) continue;
-            require(level.addFreshEntity(mob), "husk spawn failed");
-            mob.setTarget(player);
-            Infection.grab(player, mob, level.getGameTime());
-            LogUtils.getLogger().info("AF_COURSE live husk={} player={}", pos, player.blockPosition());
-            return mob;
-        }
-        throw new IllegalStateException("AF_COURSE no room for a visible attacker at " + player.blockPosition());
     }
 
     void awaitAction(ServerPlayer player, long now, Properties snapshot) {

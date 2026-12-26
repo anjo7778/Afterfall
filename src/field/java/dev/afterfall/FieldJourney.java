@@ -40,8 +40,9 @@ public final class FieldJourney {
     private static final BlockPos BELL = new BlockPos(52, 75, 34);
     private static final BlockPos DOOR = new BlockPos(49, 74, 44);
     private static final BlockPos CHEST = new BlockPos(46, 74, 43);
-    private enum Stage { TITLE, START, CLIMB, ROAD, BELL, ORDER, RIDGE, LOOKOUT, WEST, WELL, LANE, PORCH, OPEN, ENTER, LOOT, CLOSE, MEAL, SHELTER, LEAVE, REOPEN, LOADING, DONE }
+    private enum Stage { TITLE, START, BITE, CLIMB, ROAD, BELL, ORDER, DOSE, DRESS, TREAT, RIDGE, LOOKOUT, WEST, WELL, LANE, PORCH, OPEN, ENTER, LOOT, CLOSE, MEAL, SHELTER, LEAVE, REOPEN, LOADING, DONE }
     private static final FieldWatch watch = new FieldWatch();
+    private static final FieldBite bite = new FieldBite();
     private static volatile Stage stage = Stage.TITLE;
     private static int since;
     private static int day;
@@ -117,16 +118,47 @@ public final class FieldJourney {
             case START -> {
                 if (ticks < 100 || mc.screen != null) return;
                 require(player.getInventory().isEmpty() && day == 1, "fresh start");
-                next(player, Stage.CLIMB);
+                next(player, FieldBite.ENABLED ? Stage.BITE : Stage.CLIMB);
+            }
+            case BITE -> {
+                if (bite.hit) next(player, Stage.CLIMB);
             }
             case CLIMB -> walk(mc, player, 48.5, 19.5, Stage.ROAD);
             case ROAD -> walk(mc, player, 52.5, 20.5, Stage.BELL);
             case BELL -> walk(mc, player, 52.5, 32, Stage.ORDER);
             case ORDER -> {
                 if (player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
-                    next(player, Stage.RIDGE);
+                    next(player, FieldBite.ENABLED ? Stage.DOSE : Stage.RIDGE);
                 } else if (aim(player, BELL) != null && ticks % 30 == 0) {
                     player.connection.sendCommand("afterfall request hospital");
+                }
+            }
+            case DOSE -> {
+                if (player.getInventory().countItem(Afterfall.SUPPRESSANT.get()) == 1) {
+                    next(player, Stage.DRESS);
+                } else if (aim(player, BELL) != null && ticks >= 30 && ticks % 30 == 0) {
+                    player.connection.sendCommand("afterfall request suppressant");
+                }
+            }
+            case DRESS -> {
+                if (player.getCooldowns().isOnCooldown(Afterfall.BANDAGE.get()) && player.getMainHandItem().isEmpty()) {
+                    next(player, Stage.TREAT);
+                } else {
+                    player.setXRot(-80);
+                    mc.options.keyUse.setDown(true);
+                }
+            }
+            case TREAT -> {
+                if (bite.treated && player.getInventory().countItem(Afterfall.SUPPRESSANT.get()) == 0) {
+                    next(player, Stage.WEST);
+                } else {
+                    for (int i = 0; i < 9; i++) {
+                        if (player.getInventory().getItem(i).is(Afterfall.SUPPRESSANT.get())) {
+                            player.getInventory().selected = i;
+                            player.setXRot(-80);
+                            mc.options.keyUse.setDown(true);
+                        }
+                    }
                 }
             }
             case RIDGE -> walk(mc, player, 39.5, 30.5, Stage.LOOKOUT);
@@ -210,8 +242,14 @@ public final class FieldJourney {
         var server = event.getServer();
         if (server.isDedicatedServer() || server.getPlayerList().getPlayers().isEmpty()) return;
         var player = server.getPlayerList().getPlayers().getFirst();
-        if (stage == Stage.SHELTER && watch.tick(player, meals)) stage = Stage.LEAVE;
-        else if (stage == Stage.LOADING && player.tickCount >= 100) {
+        if (FieldBite.ENABLED && stage.ordinal() >= Stage.BITE.ordinal() && stage.ordinal() <= Stage.SHELTER.ordinal()) {
+            bite.tick(player);
+        }
+        if (stage == Stage.SHELTER && watch.tick(player, meals)) {
+            if (FieldBite.ENABLED) bite.closure(player);
+            stage = Stage.LEAVE;
+        } else if (stage == Stage.LOADING && player.tickCount >= 100) {
+            if (FieldBite.ENABLED) bite.reload(player);
             watch.verify(player);
             stage = Stage.DONE;
         }

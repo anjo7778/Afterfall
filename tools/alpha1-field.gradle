@@ -6,12 +6,18 @@ if (['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1GameTestCheck', 'alpha1
 }) {
     throw new GradleException('Run -Palpha1FieldCheck without other test profiles.')
 }
+def bite = providers.gradleProperty('alpha1FieldBite').isPresent()
+if (bite && providers.gradleProperty('alpha1FieldWater').isPresent()) {
+    throw new GradleException('Test the early bite separately from the untreated fountain.')
+}
+sourceSets.main.java.srcDir 'src/encounter/java'
 sourceSets.main.java.srcDir 'src/field/java'
 def fieldDir = layout.buildDirectory.dir('alpha1FieldCheck').get().asFile
 runs.client.workingDirectory fieldDir
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     timeout = Duration.ofMinutes(35)
+    systemProperty 'afterfall.fieldBite', bite
     systemProperty 'afterfall.fieldWater', providers.gradleProperty('alpha1FieldWater').isPresent()
     doFirst {
         def config = new File(fieldDir, 'config')
@@ -28,7 +34,11 @@ autoJump:false
 '''
     }
     doLast {
-        if (!new File(fieldDir, 'logs/latest.log').getText('UTF-8').contains('AF_FIELD PASS saved and rejoined, bulletins=9')) {
+        def evidence = new File(fieldDir, 'logs/latest.log').getText('UTF-8')
+        if (bite && !evidence.contains('AF_BITE restart PASS')) {
+            throw new GradleException('Missing post-closure infection check.')
+        }
+        if (!evidence.contains('AF_FIELD PASS saved and rejoined, bulletins=9')) {
             throw new GradleException('Survival route ended without the reload check')
         }
     }

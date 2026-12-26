@@ -5,6 +5,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.Level;
@@ -15,14 +16,15 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 /** Discover only meeting points known to a loaded adult villager. Never search or generate chunks. */
 final class ResponseTeam {
     private static final int[][] OFFSETS = {
-            {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-2, -2}, {2, 2}, {-2, 2}, {2, -2},
+            {-3, 0}, {-1, -1}, {1, -1}, {3, 0}, {-2, -2}, {2, 2}, {-2, 2}, {2, -2},
             {3, 1}, {-3, 1}, {-1, 3}, {-1, -3}, {1, 3}, {1, -3}, {3, -1}, {-3, -1}
     };
 
     private ResponseTeam() {}
 
     static void discover(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof Villager local) || (local.tickCount + local.getId()) % 200 != 0
+        if (!(event.getEntity() instanceof Villager local)
+                || (local.tickCount != 1 && (local.tickCount + local.getId()) % 200 != 0)
                 || !(local.level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
                 || !Responder.enabled() || local.isBaby() || !local.isAlive()) return;
         var meeting = local.getBrain().getMemory(MemoryModuleType.MEETING_POINT).orElse(null);
@@ -48,7 +50,7 @@ final class ResponseTeam {
                 var person = roles[i].type.get().create(level);
                 if (person == null) continue;
                 var site = sites.get(i);
-                person.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 0, 0);
+                person.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 180, 0);
                 person.station(bell);
                 added |= level.addFreshEntity(person);
             }
@@ -69,7 +71,7 @@ final class ResponseTeam {
                         || ground.is(Blocks.MAGMA_BLOCK) || ground.is(Blocks.CAMPFIRE) || ground.is(Blocks.SOUL_CAMPFIRE)
                         || !level.isEmptyBlock(foot) || !level.isEmptyBlock(foot.above())) continue;
                 var box = new AABB(foot).expandTowards(0, 1, 0);
-                if (!level.getEntities((net.minecraft.world.entity.Entity) null, box, entity -> entity.isAlive()).isEmpty()) continue;
+                if (!level.getEntities((Entity) null, box, Entity::isAlive).isEmpty()) continue;
                 sites.add(foot);
                 break;
             }

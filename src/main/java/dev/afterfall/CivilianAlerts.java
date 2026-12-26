@@ -13,6 +13,7 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
@@ -48,10 +49,10 @@ final class CivilianAlerts {
             neighbor.getBrain().setMemoryWithExpiry(MemoryModuleType.HEARD_BELL_TIME, now, SHELTER_TICKS);
         }
         if (Responder.enabled()) {
-            for (var staff : level.getEntitiesOfClass(Responder.class, victim.getBoundingBox().inflate(RANGE),
-                    r -> r.isAlive() && r.distanceToSqr(victim) <= RANGE * RANGE)) {
-                staff.alert(now + SHELTER_TICKS);
-            }
+            var staff = new ArrayList<Responder>(4);
+            level.getEntities(EntityTypeTest.forClass(Responder.class), victim.getBoundingBox().inflate(RANGE),
+                    r -> r.isAlive() && r.distanceToSqr(victim) <= RANGE * RANGE, staff, MAX_LISTENERS);
+            for (var responder : staff) responder.alert(now + SHELTER_TICKS);
         }
         for (Player player : level.players()) {
             if (player.isAlive() && !player.isSpectator() && player.distanceToSqr(victim) <= RANGE * RANGE

@@ -28,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -123,7 +124,8 @@ public final class Responder extends AbstractVillager {
     boolean onDuty() {
         if (!enabled() || !isAlive() || isBaby() || isSleeping() || isNoAi() || post == null
                 || !(level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
-                || !level.hasChunkAt(post) || !level.getBlockState(post).is(net.minecraft.world.level.block.Blocks.BELL)
+                || !post.closerToCenterThan(position(), 16) || !level.hasChunkAt(post)
+                || !level.getBlockState(post).is(Blocks.BELL)
                 || Infection.offDuty(this)) return false;
         var data = RegionalOutbreak.get(level);
         return data.readable() && data.report(level.getSeed(), district()).stage() != District.Stage.OFFLINE;
@@ -143,7 +145,7 @@ public final class Responder extends AbstractVillager {
         super.customServerAiStep();
         // Limit the search to one small local query a second, staggered by entity id.
         if ((tickCount + getId()) % 20 != 0 || !(level() instanceof ServerLevel level)) return;
-        if (!onDuty() || !post.closerToCenterThan(position(), 16)) {
+        if (!onDuty()) {
             standDown();
             return;
         }

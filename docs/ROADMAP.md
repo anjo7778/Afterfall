@@ -79,7 +79,7 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Alpha 1 — Outbreak and survival
 
-**State:** in progress on [PR #6](https://github.com/anjo7778/Afterfall/pull/6). The opt-in preview covers district decline, broadcasts, civilian alerts, bell dispatch, bleeding, food, fatigue, single-use loot, cloth salvage and group response to noise. Villagers and golems stand in for emergency personnel. A separate infection switch adds exposure, suppression, staff screening and villager conversion. See [HANDOFF.md](HANDOFF.md) for evidence and unresolved checks. Neither flag is enabled by default.
+**State:** in progress on [PR #6](https://github.com/anjo7778/Afterfall/pull/6). The opt-in preview covers district decline, broadcasts, civilian alerts, bell dispatch, bleeding, food, fatigue, single-use loot, cloth salvage and group response to noise. The separate `emergencyPersonnel` switch adds one finite team at an inhabited village bell per district. Its four roles are police officer, field medic, relief soldier and rescue worker. The earlier villager and golem preview remains available with this switch off. A separate infection switch adds exposure, suppression, staff screening and villager conversion. See [HANDOFF.md](HANDOFF.md) for evidence and unresolved checks. All preview flags default to off.
 
 [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken-2) is selected for hydration and water quality, pending validation. The report reads its API when present. [PR #10](https://github.com/anjo7778/Afterfall/pull/10) isolates this provider and the newer loader. PR #8 tested the original Thirst Was Taken version 2.1.5 and Thirst Was Reclaimed. Neither result validates this separate project.
 

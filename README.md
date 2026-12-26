@@ -25,23 +25,38 @@ Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagi
 
 Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. Crouch and interact with paper to examine a villager for free. An infected villager steps away from clinic and supply duties until suppressed. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
 
+### Meet the emergency team
+
+In a test world, set both `alpha1Outbreak = true` and `emergencyPersonnel = true` on the server, then restart. Both settings default to false. Look for an inhabited village early in the outbreak. An adult villager needs to remember a nearby meeting bell with room for a team. Discovery checks loaded residents about every ten seconds. A bell by itself cannot summon help.
+
+The first suitable bell in an open or strained 512×512 district receives one team. The district records this assignment even if the team later dies or the bell breaks. There are no replacement spawns. Right-click a responder with an empty hand for instructions. Use the assigned bell for supply and police calls.
+
+| Uniform | Duty |
+| --- | --- |
+| Navy, gold shield | The police officer defends at close range and takes dispatch calls for visible zombies. |
+| Teal, white vest and mask | Crouch and interact with both hands empty for care from the field medic. The medic also runs hospital dispatch. |
+| Olive camouflage | The relief soldier guards the post and issues rations when safe. |
+| Orange reflective jacket | The rescue worker alerts nearby villagers and players to visible zombies. |
+
+Medics and rescue workers try to evade zombies. Danger can interrupt service. When infection is enabled, active infection takes a responder off duty. Suppression can return them to service. Losing the bell or reaching district closure stops service. The uniform and held gear identify a role and do not refill supplies. Police and soldiers use temporary melee equipment. Leave `emergencyPersonnel` off to use the original cleric, villager and golem preview.
+
 ### Request district support
 
 In Survival or Adventure, point at an Overworld bell within four blocks and run `/afterfall status`. Open chat again without looking away and click a blue service. You can also type the command below. No operator permissions are required.
 
 | Request | What happens | Calls available before any use, open / strained / isolated |
 | --- | --- | --- |
-| `/afterfall request police` | An idle village iron golem targets a visible zombie. Player-built golems keep their own orders. | 2 / 1 / 0 |
-| `/afterfall request hospital` | A free adult cleric issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
-| `/afterfall request military` | An available adult villager other than a cleric issues one cooked beef ration. | 2 / 2 / 1 |
+| `/afterfall request police` | An idle officer targets a visible zombie. With personnel off, an idle village golem responds. | 2 / 1 / 0 |
+| `/afterfall request hospital` | A free medic or fallback cleric issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
+| `/afterfall request military` | A relief soldier or fallback non-cleric adult issues one cooked beef ration. | 2 / 2 / 1 |
 
-With infection enabled, use `/afterfall request suppressant` at the same bell to request a dose from a cleric. This spends one hospital call from the bandage reserve.
+With infection enabled, use `/afterfall request suppressant` at the same bell to request a dose from medical staff. This spends one hospital call from the bandage reserve.
 
 A blue option has a responder available now. A gray option can still show supply remaining while its responder is unavailable. The server checks again when you click. Opening the menu never directs a patrol.
 
-Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. A visible active zombie within eight blocks can interrupt direct aid and deliveries even before the next AI update. At eight nearby zombies the desk suspends service regardless of cover. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
+Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. A visible active zombie within eight blocks can interrupt direct aid and deliveries even before the next AI update. At eight nearby zombies the desk suspends service regardless of cover. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. With personnel enabled, a missing team member cannot be replaced by a vanilla villager or golem.
 
-Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Dedicated facilities and staff are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
+Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Dedicated buildings are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 
 ### Measure performance on your PC
 

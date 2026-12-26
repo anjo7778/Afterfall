@@ -18,7 +18,7 @@ tasks.register('alpha1DedicatedCheck') {
         def clientDir = new File(base, 'client')
         [serverDir, clientDir].each { dir ->
             new File(dir, 'config').mkdirs()
-            new File(dir, 'config/afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\n'
+            new File(dir, 'config/afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
         }
         def socket = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
         int port = socket.localPort

@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
@@ -79,7 +80,7 @@ final class LocalResponders {
                     officers, CANDIDATES);
             guards.addAll(officers);
         } else {
-            var golems = new ArrayList<net.minecraft.world.entity.animal.IronGolem>(CANDIDATES);
+            var golems = new ArrayList<IronGolem>(CANDIDATES);
             level.getEntities(EntityType.IRON_GOLEM, area, guard -> guard.isAlive() && !guard.isNoAi()
                     && !guard.isPlayerCreated() && guard.getTarget() == null && guard.distanceToSqr(center) <= 256,
                     golems, CANDIDATES);

@@ -2,10 +2,11 @@ package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -17,7 +18,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.DEDICATED_SERVER)
 public final class DedicatedSurvivalCheck {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
-    private static final String STAFF = "afterfall:test_cleric";
+    private static final String STAFF = "afterfall:test_medic";
     private static final String BELL = "afterfall:test_bell";
     private static boolean verified;
 
@@ -26,7 +27,7 @@ public final class DedicatedSurvivalCheck {
     @SubscribeEvent
     public static void ready(ServerStartedEvent event) {
         if (PASS == 0) return;
-        require(event.getServer().isDedicatedServer() && Infection.enabled(), "server flags");
+        require(event.getServer().isDedicatedServer() && Infection.enabled() && Responder.enabled(), "server flags");
         LogUtils.getLogger().info("AF_DEDICATED ready pass={}", PASS);
     }
 
@@ -40,6 +41,7 @@ public final class DedicatedSurvivalCheck {
             return;
         }
         var player = players.getFirst();
+        if (PASS == 1 && player.tickCount == 20) inhabitedBell(player);
         if (PASS == 1 && player.tickCount == 100) seed(player);
         if (player.tickCount != 140) return;
 
@@ -50,8 +52,14 @@ public final class DedicatedSurvivalCheck {
         var bell = BlockPos.of(tag.getLong(BELL));
         var district = District.at(bell.getX(), bell.getZ());
         require(level.getBlockState(bell).is(Blocks.BELL)
-                && level.getEntity(tag.getUUID(STAFF)) instanceof Villager staff
-                && staff.getVillagerData().getProfession() == VillagerProfession.CLERIC, "lost clinic");
+                && level.getEntity(tag.getUUID(STAFF)) instanceof Responder staff
+                && staff.role == Responder.Role.MEDIC && staff.assignedTo(bell), "lost clinic");
+        var team = level.getEntitiesOfClass(Responder.class, new AABB(bell).inflate(12));
+        require(team.size() == 4 && data.posted(district) && !ResponseTeam.deploy(level, bell, data), "team count");
+        for (var member : team) {
+            require(member.assignedTo(bell) && member.onDuty() && !member.getMainHandItem().isEmpty()
+                    && tag.getUUID("staff_" + member.role.id).equals(member.getUUID()), "lost " + member.role.id);
+        }
         require(data.readable() && data.day() == 2, "district");
         var stage = data.report(level.getSeed(), district).stage();
         require(data.remaining(level.getSeed(), district, DistrictService.HOSPITAL)
@@ -61,25 +69,35 @@ public final class DedicatedSurvivalCheck {
         require(player.getMainHandItem().is(Afterfall.BANDAGE.get())
                 && player.getMainHandItem().getCount() == 1, "missing bandage");
         verified = true;
-        LogUtils.getLogger().info("AF_DEDICATED server PASS {} player={} day={} cleric={} bleeding={} pause={} water={}",
+        LogUtils.getLogger().info("AF_DEDICATED server PASS {} player={} day={} team=4 medic={} bleeding={} pause={} water={}",
                 PASS, player.getUUID(), data.day(), tag.getUUID(STAFF), Wounds.remaining(player),
                 Infection.reserve(player), Hydration.read(player));
+    }
+
+    private static void inhabitedBell(ServerPlayer player) {
+        var level = player.serverLevel();
+        var bell = player.blockPosition().offset(0, 0, 6);
+        level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+        player.getPersistentData().putLong(BELL, bell.asLong());
+        // Supply an adult's meeting memory, then leave discovery and staffing to the live handler.
+        var local = EntityType.VILLAGER.create(level);
+        local.setNoAi(true);
+        local.moveTo(player.getX() + 8, player.getY(), player.getZ());
+        local.getBrain().setMemory(MemoryModuleType.MEETING_POINT, GlobalPos.of(level.dimension(), bell));
+        require(level.addFreshEntity(local), "resident");
     }
 
     private static void seed(ServerPlayer player) {
         var level = player.serverLevel();
         var data = RegionalOutbreak.get(level);
         require(data.day() == 1 && !player.getPersistentData().contains(STAFF), "expected fresh save");
-        var bell = player.blockPosition().offset(2, 0, 0);
-        level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
-        var staff = EntityType.VILLAGER.create(level);
-        staff.setNoAi(true);
-        staff.setPersistenceRequired();
-        staff.moveTo(player.getX(), player.getY(), player.getZ() + 2);
-        staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
-        require(level.addFreshEntity(staff), "cleric");
-        player.getPersistentData().putUUID(STAFF, staff.getUUID());
-        player.getPersistentData().putLong(BELL, bell.asLong());
+        var bell = BlockPos.of(player.getPersistentData().getLong(BELL));
+        var team = level.getEntitiesOfClass(Responder.class, new AABB(bell).inflate(12));
+        require(team.size() == 4 && team.stream().map(s -> s.role).distinct().count() == 4, "team discovery");
+        for (var member : team) {
+            player.getPersistentData().putUUID("staff_" + member.role.id, member.getUUID());
+            if (member.role == Responder.Role.MEDIC) player.getPersistentData().putUUID(STAFF, member.getUUID());
+        }
         require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL)
                 .equals("hospital"), "bandage");
         var zombie = EntityType.ZOMBIE.create(level);

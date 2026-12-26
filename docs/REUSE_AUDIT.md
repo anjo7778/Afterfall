@@ -243,7 +243,7 @@ Use read-only status reporting when a live provider supplies recognizable data. 
 
 ## Alpha 1 emergency services
 
-Keep the existing vanilla alert, home memory and bed pathfinding for the shelter check. Inspect loaded staff and immediate danger only on demand. Reuse vanilla bells as contact points, existing villagers as providers, vanilla inventory insertion for a single item, and local iron golems for defense. No added pathfinder, entity, building generator or dependency. Afterfall handles request limits and validates local responders on demand. This tests service behavior separately from Alpha 3 buildings and Alpha 4 NPC roles.
+The initial fallback keeps the existing vanilla alert, home memory and bed pathfinding for the shelter check. Inspect loaded staff and immediate danger only on demand. Reuse vanilla bells as contact points, existing villagers as providers, vanilla inventory insertion for a single item, and local iron golems for defense. No added pathfinder, entity, building generator or dependency. Afterfall handles request limits and validates local responders on demand. This tests service behavior separately from Alpha 3 buildings and Alpha 4 NPC roles.
 
 The comparison runs [Taken](https://github.com/anjo7778/Afterfall/actions/runs/51872646518), [Reclaimed](https://github.com/anjo7778/Afterfall/actions/runs/51873105052) and [Contagion](https://github.com/anjo7778/Afterfall/actions/runs/51872886798) each passed 16 tests on their own branches. Reclaimed used a FakePlayer in the fatigue check after a mock-login packet failure. Contagion used an accelerated timer and logged a config correction. None establishes real client compatibility. No dependency was added to the preview.
 
@@ -263,6 +263,10 @@ The [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was
 ## Alpha 1 exposure decision
 
 [Contagion 1.4.3](https://github.com/anjo7778/Afterfall/actions/runs/51877826655) passed the separate accelerated trial. Its attack hook rolls against total armor, its stabilizer resets infection, and its brewing hook can charge fuel before a refusal. The approved design needs distinct wounds, regional protection, a grab window and a clock that resumes from the saved time. Use original Afterfall code with vanilla entity persistence, potion effects and villager conversion for these rules. Disable the integration when Contagion is present to avoid running two clocks.
+
+## Opt-in emergency personnel
+
+The original cleric, golem and villager preview remains available. A separate flag reuses the vanilla AbstractVillager class, humanoid renderer, movement and melee goals, held items, villager meeting memory and bell interaction. Afterfall owns the four entity registrations, original uniform sheets, limited dispatch policy and one-time district record. No third-party assets or dependencies. Check the actual client and server before promoting the switch. Alpha 3 facilities and Alpha 4 recruitable NPCs remain separate.
 
 ## Local noise preview
 

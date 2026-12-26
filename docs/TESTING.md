@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 29 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 30 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -32,7 +32,7 @@ The test advances one dawn every 20 ticks and checks the automatic bulletin for 
 
 Run `xvfb-run -a ./gradlew alpha1DedicatedCheck -Palpha1DedicatedCheck --no-daemon --no-configuration-cache` on a disposable Linux checkout. The Actions client script runs this after the integrated check. This profile reuses NeoGradle's Java 21 launch settings and makes a new directory under build for every pair of passes. Only its temporary server binds an offline test player to loopback on a random port. Keep this separate from production worlds. Normal builds exclude both test classes.
 
-Require the AF_DEDICATED client and server PASS lines for **each** process pair. First, a non-operator Survival character receives one bandage from a cleric, takes a controlled bite and gets temporary treatment. The calendar advances to Day 2. The client sends `/afterfall status` and checks the actual replies. After disconnect the server stops normally. The second pair uses the same save without reseeding. Compare character and cleric UUIDs, bell, remaining hospital calls, carried bandage, bleeding, suppression, original disease clock and absence of a duplicate automatic bulletin. Require the water line to be absent on the base profile. Compare the separate trial on #10. This is a development server check on loopback. Keep long sessions, latency, production packaging and manual HUD review separate.
+Require the AF_DEDICATED client and server PASS lines for **each** process pair. First, an adult villager with a controlled meeting memory triggers team discovery. A non-operator Survival character receives one bandage from the field medic, takes a controlled bite and gets temporary treatment. The calendar advances to Day 2. The client sends `/afterfall status` and checks the actual replies. After disconnect the server stops normally. The second pair uses the same save without reseeding. Compare character and all four responder UUIDs, bell, remaining hospital calls, carried bandage, bleeding, suppression, original disease clock and absence of a duplicate automatic bulletin. Require the water line to be absent on the base profile. Compare the separate trial on #10. This is a development server check on loopback. Keep long sessions, latency, production packaging and manual HUD review separate.
 
 ## Alpha 1 district acceptance
 
@@ -48,7 +48,17 @@ Use a disposable Overworld with commands enabled. Keep both hands empty for aid.
 6. Sleep through a night, then use `/time add 48000`. Expect one latest report per change. No district should offer care by Day 9. Rewind with `/time set 0` and confirm closed districts stay closed. Travel to the Nether, advance a day, and verify local reports resume on return.
 7. Record FPS, TPS, tick time and memory in the same scene with the flag off and on. Repeat with the intended shaders and 64× resources when available.
 
+## Alpha 1 emergency personnel
+
+The integrated scenario leaves `emergencyPersonnel` off to cover compatibility with the earlier preview. The dedicated server and remote client enable it. Require a server roster of four with their original UUIDs, uniforms, equipment and assigned bell after a full restart. Require the client to render all four roles on both launches. Inspect the first connection’s `afterfall-responders.png` artifact on #6 for misaligned faces or kit. The test sets the meeting memory in a flat world. It does not verify natural distribution or occupied village geometry.
+
+1. Try an inhabited village with both flags enabled during the open stage. Check that an empty player-placed bell does nothing. Block space around the meeting bell, then clear it. No new chunks or blocks should be required. Watch for the four distinct roles.
+2. Use the original bell for patrol, ration and medical calls. Check that a second bell, a nearby cleric and a player-built golem cannot replace missing personnel. Check a direct medic visit near a district border against the assigned district's stock. Compare danger, infection, suppression and disabled flags.
+3. Compare a zombie in sight and behind a solid wall. Observe the officer's short-range defense and dispatched pursuit, the soldier's longer defense range, the rescue alarm and the civilians' ability to reach real occupied shelter. Check cooldown and frame times. Remove a responder, break and replace the bell and reload. A district must never generate another team. Check a different district and late-stage refusal.
+
 ## Alpha 1 emergency dispatch
+
+Run the checks below with `emergencyPersonnel` off to cover the original providers.
 
 GameTests cover district history, bell targeting with the preview off and on, inventory and staffing refusals, and assigning an existing golem. The file reopen test also checks a ration debit. The invalid counter case deliberately sends a malformed in-memory tag to the loader. Expect one logged invalid outbreak data error in the test process.
 

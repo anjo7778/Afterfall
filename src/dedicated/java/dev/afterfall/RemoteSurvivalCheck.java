@@ -1,7 +1,12 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import dev.afterfall.client.ResponderRenderer;
+import java.io.File;
+import java.io.IOException;
+import java.util.EnumSet;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.api.distmarker.Dist;
@@ -10,11 +15,13 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderLivingEvent;
 
 /** Verify the actual reply to a non-operator client rather than inspecting server memory. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class RemoteSurvivalCheck {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
+    private static final EnumSet<Responder.Role> DRAWN = EnumSet.noneOf(Responder.Role.class);
     private static int ticks;
     private static int bulletins;
     private static boolean requested;
@@ -38,10 +45,36 @@ public final class RemoteSurvivalCheck {
     }
 
     @SubscribeEvent
-    public static void client(ClientTickEvent.Post event) {
+    public static void rendered(RenderLivingEvent.Post<?, ?> event) {
+        if (PASS == 0 || !(event.getEntity() instanceof Responder staff)
+                || !(event.getRenderer() instanceof ResponderRenderer renderer) || DRAWN.contains(staff.role)
+                || staff.getMainHandItem().isEmpty()) return;
+        var texture = renderer.getTextureLocation(staff);
+        if (Minecraft.getInstance().getResourceManager().getResource(texture).isEmpty()) {
+            throw new IllegalStateException("AF_DEDICATED missing uniform " + texture);
+        }
+        DRAWN.add(staff.role);
+    }
+
+    @SubscribeEvent
+    public static void client(ClientTickEvent.Post event) throws IOException {
         var client = Minecraft.getInstance();
         if (PASS == 0 || client.player == null || client.level == null) return;
-        if (++ticks == 160) {
+        ticks++;
+        if (ticks == 105) {
+            client.player.setYRot(0);
+            client.player.setXRot(7);
+            client.options.hideGui = true;
+        }
+        if (ticks == 135) {
+            if (PASS == 1) {
+                try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+                    image.writeToFile(new File("afterfall-responders.png"));
+                }
+            }
+            client.options.hideGui = false;
+        }
+        if (ticks == 160) {
             if (client.getSingleplayerServer() != null || (PASS == 2 && bulletins != 0)) {
                 throw new IllegalStateException("AF_DEDICATED wrong server or repeated bulletin");
             }
@@ -49,6 +82,8 @@ public final class RemoteSurvivalCheck {
             client.player.connection.sendCommand("afterfall status");
         }
         if (ticks != 200) return;
+        if (DRAWN.size() != 4) throw new IllegalStateException("AF_DEDICATED only rendered " + DRAWN);
+        LogUtils.getLogger().info("AF_DEDICATED rendered roles and equipment {}", DRAWN);
         boolean water = ModList.get().isLoaded("thirstwastaken2");
         if (!suppressed || !bleeding || needs == null || !client.player.getMainHandItem().is(Afterfall.BANDAGE.get())
                 || (water ? !needs.contains("Water 14/20") : needs.contains("Water "))

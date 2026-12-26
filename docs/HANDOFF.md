@@ -4,6 +4,8 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 ## Current Alpha 1 work
 
+- Two independent Java 21 integrated Survival runs on December 26 passed a 20-block retreat after first aid. Without forced targets, both husks followed 9.57 and 9.45 blocks in 105 ticks, then 9.11 and 9.00 in 101 ticks. Both runs completed Day 9, renewal, respawn and reload. An earlier run failed when a slime killed the player on Day 6. The flat test world now disables natural spawning at creation instead of after joining. No gameplay rules changed. The client uses Forward on a clear route and the fixture removes the pursuers at the checkpoint. Sustained combat, actual escape and unaided travel with natural spawns remain open.
+
 - On December 26 the isolated Java 21 integrated Survival client passed post-collapse renewal on NeoForge 21.1.235. After reload the first treatment expired under accelerated medical time. The client spent the one crafted dose with the hospital closed. After 40 normal ticks `AF_RENEW` showed infection frozen at 3,591 seconds and protection at 1,798. Both respawn checks and save/rejoin passed. CI now requires that renewal marker. This verifies use of the field recipe after an earlier hospital dose. Gathering all ingredients unaided and sustaining multiple renewals during normal travel remain open.
 - Local eight-second flat-world sample at 854×480 and distance 4 gave 118.4 average FPS, 10.24 ms p95, 20.00 integrated TPS and 604 MiB peak sampled heap. This small scene does not establish shader or populated-world performance.
 

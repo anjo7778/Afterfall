@@ -39,7 +39,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, AID, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, PASSED }
+    private enum Stage { TITLE, GENERATING, AID, EVADE, STOP, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, PASSED }
     private static volatile Stage stage = Stage.TITLE;
     private static ClientFirstAid firstAid;
     private static ClientFieldSupply supply;
@@ -51,6 +51,11 @@ public final class ClientSurvivalCheck {
     private static int respawnDeadline;
     private static UUID resident;
     private static Zombie pursuer;
+    private static Zombie north;
+    private static Zombie south;
+    private static double originX;
+    private static int retreatStart;
+    private static volatile boolean moving;
     private static BlockPos cache;
     private static BlockPos bell;
     private static int pausedAt;
@@ -68,6 +73,18 @@ public final class ClientSurvivalCheck {
         if (client.getOverlay() != null) return;
         if (stage == Stage.AID) {
             firstAid.input(client);
+            return;
+        }
+        if (stage == Stage.EVADE && client.player != null) {
+            client.options.keyUse.setDown(false);
+            client.player.setYRot(90);
+            client.player.setXRot(0);
+            client.options.keyUp.setDown(moving);
+            return;
+        }
+        if (stage == Stage.STOP) {
+            client.options.keyUp.setDown(false);
+            moving = false;
             return;
         }
         if (stage == Stage.CRAFT) {
@@ -95,8 +112,11 @@ public final class ClientSurvivalCheck {
         if (stage == Stage.TITLE && client.screen instanceof TitleScreen title) {
             stage = Stage.GENERATING;
             LogUtils.getLogger().info("AF_CLIENT creating disposable survival world");
+            // Flat worlds can spawn slimes before the player joins the scripted encounter.
+            var rules = new GameRules();
+            rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
             var settings = new LevelSettings(WORLD, GameType.SURVIVAL, false, Difficulty.NORMAL, true,
-                    new GameRules(), WorldDataConfiguration.DEFAULT);
+                    rules, WorldDataConfiguration.DEFAULT);
             client.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(7211L, false, false),
                     registries -> registries.registryOrThrow(Registries.WORLD_PRESET)
                             .getOrThrow(WorldPresets.FLAT).createWorldDimensions(), title);
@@ -131,11 +151,39 @@ public final class ClientSurvivalCheck {
             var level = player.serverLevel();
             require(Infection.enabled() && RegionalOutbreak.get(level).day() == 1, "Day 1 profile");
             require(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival mode");
-            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
+            require(!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING), "unexpected natural spawns");
             cache = player.blockPosition().offset(0, 0, 2);
             firstAid = new ClientFirstAid(player, cache);
             stage = Stage.AID;
         } else if (stage == Stage.AID && firstAid.check(player)) {
+            originX = player.getX();
+            north = spawnHusk(player, -2);
+            south = spawnHusk(player, 2);
+            retreatStart = player.tickCount;
+            stage = Stage.EVADE;
+        } else if (stage == Stage.EVADE) {
+            require(player.tickCount - retreatStart < 240 && player.isAlive() && Wounds.remaining(player) == 0,
+                    "retreat timeout or new wound");
+            if (!moving) {
+                if (north.getTarget() != player || south.getTarget() != player) return;
+                moving = true;
+            }
+            if (originX - player.getX() < 20) return;
+            for (var mob : java.util.List.of(north, south)) {
+                require(mob.isAlive() && mob.getTarget() == player && mob.hasLineOfSight(player)
+                        && originX + 8 - mob.getX() >= 6, "lost pursuit during retreat");
+            }
+            LogUtils.getLogger().info("AF_RETREAT targets=2 west={} northTravel={} southTravel={} ticks={}",
+                    originX - player.getX(), originX + 8 - north.getX(), originX + 8 - south.getX(),
+                    player.tickCount - retreatStart);
+            north.discard();
+            south.discard();
+            north = south = null;
+            retreatStart = player.tickCount;
+            stage = Stage.STOP;
+        } else if (stage == Stage.STOP) {
+            require(player.tickCount - retreatStart < 100, "failed to release movement");
+            if (moving || player.tickCount - retreatStart < 15) return;
             supply = new ClientFieldSupply(player);
             pursuit(player);
             start = server.getTickCount();
@@ -158,7 +206,8 @@ public final class ClientSurvivalCheck {
             }
             int day = 1 + (elapsed - 120) / 20;
             var data = RegionalOutbreak.get(level);
-            require(player.isAlive() && data.day() == day, "calendar day " + day);
+            require(player.isAlive(), "player died before day " + day);
+            require(data.day() == day, "calendar day " + day);
             require(!OutbreakBroadcasts.deliver(player, data, level.getSeed()), "missing automatic bulletin " + day);
             if (day < 9) {
                 // Allow a full broadcast interval at each dawn. This accelerates the calendar only.
@@ -251,6 +300,14 @@ public final class ClientSurvivalCheck {
                 "respawn copied per-life medical data");
         LogUtils.getLogger().info("AF_RESPAWN terminal infection, new life, no duplicate bulletin");
         stage = Stage.RECOVERED;
+    }
+
+    private static Zombie spawnHusk(ServerPlayer player, int offset) {
+        var level = player.serverLevel();
+        var mob = EntityType.HUSK.create(level);
+        mob.moveTo(originX + 8, player.getY(), player.getZ() + offset);
+        require(level.addFreshEntity(mob), "retreat pursuer");
+        return mob;
     }
 
     private static void pursuit(ServerPlayer player) {

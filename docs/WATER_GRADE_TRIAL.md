@@ -47,3 +47,9 @@ On the first dedicated connection the test finishes grades 0–2 on the server. 
 The dedicated GameTest process supplies a forced zero roll to the provider's sickness handler at Normal difficulty. Grades 0 and 1 should apply both stomach illness and poison and block food healing. Grades 2 and 3 should do none of these. Verify the field bandage restores two health points and stops bleeding without removing either water effect. This deterministic check is separate from the real bottle hooks. It does not measure natural illness frequency or the duration of cramps.
 
 [Base 71abf53](https://github.com/anjo7778/Afterfall/actions/runs/51889452488) passed all 29 GameTests on 21.1.235 and the dedicated two-launch control without a provider. The same player and cleric reloaded on Day 2, the healing reserve stayed spent, the bleeding and suppression timers continued, and the command omitted water on both connections.
+
+## Restart evidence and crafting follow-up
+
+[6a1528c on 71abf53](https://github.com/anjo7778/Afterfall/actions/runs/51890187984) passed the Java 21 build, 31/31 server tests and all four forced illness cases. The integrated player rejoined at 13/20 and respawned at 20/20 with five reserve points. The remote player's glass bottle, 14/20 water and four reserve points survived a full restart. The client layer and real server command agreed on both connections. The [matched loader control](https://github.com/anjo7778/Afterfall/actions/runs/51890188044) passed 29/29 with no water in either reply.
+
+[4d29e57](https://github.com/anjo7778/Afterfall/actions/runs/51890489416) passed 29/29 on the pinned loader with the added furnace and inventory sequence. For this comparison require one empty glass bottle on both sides after crafting and reopening the world. Check AF_WATER rejoined after crafting and AF_CRAFT. These test supplies are provided. Natural gathering, long-term drain, visible HUD layout, upgrades and performance remain open.

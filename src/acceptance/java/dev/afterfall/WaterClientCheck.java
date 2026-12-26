@@ -21,6 +21,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class WaterClientCheck {
     private static volatile int displayed = -1;
+    private static volatile int visibleBottles;
     private static volatile int sessions;
     private static volatile int observedSession;
     private static volatile boolean respawned;
@@ -41,6 +42,7 @@ public final class WaterClientCheck {
         if (player == null || !event.getName().toString().equals("thirstwastaken2:thirst_bar")) return;
         if (++waterLayers != 1) throw new IllegalStateException("AF_WATER duplicate provider layer in one frame");
         displayed = ThirstApi.thirst(player);
+        visibleBottles = player.getInventory().countItem(Items.GLASS_BOTTLE);
         observedSession = sessions;
         observedRespawn = respawned;
     }
@@ -113,6 +115,14 @@ public final class WaterClientCheck {
                     || observedRespawn != respawned
                     || (respawned && ThirstManager.get(player).quenched() != ThirstData.full().quenched())) {
                 throw new IllegalStateException("AF_WATER client layer and server hydration differ");
+            }
+            if (!respawned) {
+                var inventory = player.getInventory();
+                if (!inventory.getItem(9).is(Items.GLASS_BOTTLE) || inventory.countItem(Items.GLASS_BOTTLE) != 1
+                        || visibleBottles != 1) {
+                    throw new IllegalStateException("AF_WATER lost, moved or duplicated the stowed bottle");
+                }
+                if (sessions == 2) LogUtils.getLogger().info("AF_WATER rejoined after crafting, glass=1 slot=9");
             }
             if (sessions == 1 && player.tickCount == 340) verifiedDrainOnHud = true;
         }

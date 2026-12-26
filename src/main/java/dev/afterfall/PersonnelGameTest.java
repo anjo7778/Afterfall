@@ -50,7 +50,10 @@ public final class PersonnelGameTest {
                     && level.getEntitiesOfClass(Responder.class, area).isEmpty(), "blocked site reserved a roster");
             for (int x = 1; x <= 7; x++) for (int z = 1; z <= 7; z++)
                 helper.setBlock(new BlockPos(x, 2, z), Blocks.AIR);
-            helper.assertTrue(ResponseTeam.deploy(level, bell, data), "no team");
+            for (int x = 1; x <= 7; x++) for (int z = 1; z <= 7; z++) {
+                if (x != 4 || z != 4) helper.setBlock(new BlockPos(x, 0, z), Blocks.DIRT_PATH);
+            }
+            helper.assertTrue(ResponseTeam.deploy(level, bell, data), "no team on village path");
             var team = level.getEntitiesOfClass(Responder.class, area);
             helper.assertTrue(team.size() == 4 && team.stream().map(r -> r.role).distinct().count() == 4,
                     "one of each role");
@@ -68,6 +71,12 @@ public final class PersonnelGameTest {
                     && LocalResponders.staff(level, bell, true) == null, "infected medic stayed on duty");
             helper.assertTrue(Infection.suppress(medic) && EmergencyDispatch.request(visitor, level, bell, data,
                     DistrictService.HOSPITAL).equals("hospital"), "treated medic failed to return");
+            medic.alert(level.getGameTime() + CivilianAlerts.SHELTER_TICKS);
+            var interrupted = Responder.Role.MEDIC.type.get().create(level);
+            interrupted.load(medic.saveWithoutId(new CompoundTag()));
+            helper.assertTrue(interrupted.onDuty() && interrupted.alerted() && !LocalResponders.available(interrupted)
+                    && !EmergencyDispatch.request(visitor, level, bell, data, DistrictService.HOSPITAL).equals("hospital"),
+                    "reload bypassed the medic's safety hold");
             medic.discard();
             var substitute = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 3, 1, 3);
             substitute.setVillagerData(substitute.getVillagerData().setProfession(VillagerProfession.CLERIC));

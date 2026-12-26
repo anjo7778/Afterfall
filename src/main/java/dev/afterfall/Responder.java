@@ -38,6 +38,8 @@ public final class Responder extends AbstractVillager {
     private static final DeferredRegister<EntityType<?>> TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, Afterfall.MOD_ID);
     private static final String POST = "AfterfallPostV1";
+    private static final String ALERT = "AfterfallAlertUntilV1";
+    private static final String ALARM = "AfterfallNextAlarmV1";
 
     public enum Role {
         POLICE("police_officer", 4), MEDIC("field_medic", 0), SOLDIER("relief_soldier", 9), RESCUE("rescue_worker", 0);
@@ -100,7 +102,7 @@ public final class Responder extends AbstractVillager {
             goalSelector.addGoal(1, new AvoidEntityGoal<>(this, Zombie.class, 8, 1.0, 1.2));
         }
         goalSelector.addGoal(3, new MoveTowardsRestrictionGoal(this, 0.9));
-        goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 6));
+        goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8, 0.08F));
         goalSelector.addGoal(5, new RandomLookAroundGoal(this));
     }
 
@@ -157,7 +159,7 @@ public final class Responder extends AbstractVillager {
         var target = LocalResponders.threat(level, this, rescue ? 12 : role.defenseRange);
         if (target == null || !post.closerToCenterThan(target.position(), 16)) return;
         if (rescue) {
-            nextAlarm = level.getGameTime() + 200;
+            nextAlarm = level.getGameTime() + CivilianAlerts.WARNING_INTERVAL;
             CivilianAlerts.warn(level, this);
         } else {
             setTarget(target);
@@ -184,11 +186,18 @@ public final class Responder extends AbstractVillager {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         if (post != null) tag.putLong(POST, post.asLong());
+        // Persist absolute server ticks. Reopening the save must not clear or extend an alarm.
+        long now = level().getGameTime();
+        if (alertUntil > now) tag.putLong(ALERT, alertUntil);
+        if (nextAlarm > now) tag.putLong(ALARM, nextAlarm);
     }
 
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        long now = level().getGameTime();
+        alertUntil = Math.min(tag.getLong(ALERT), now + CivilianAlerts.SHELTER_TICKS);
+        nextAlarm = Math.min(tag.getLong(ALARM), now + CivilianAlerts.WARNING_INTERVAL);
         if (tag.contains(POST, Tag.TAG_LONG)) {
             post = BlockPos.of(tag.getLong(POST));
             restrictTo(post, 5);

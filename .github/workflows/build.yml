@@ -26,12 +26,15 @@ jobs:
           github.event_name == 'pull_request' && (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')
         timeout-minutes: 12
         run: bash tools/alpha1-client-check.sh
-      - name: Save the disposable responder scene
+      - name: Save the disposable responder and HUD scenes
         if: >-
-          success() && github.event_name == 'pull_request' && github.head_ref == 'codex/alpha1-outbreak-clock'
+          success() && github.event_name == 'pull_request' &&
+          (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')
         uses: actions/upload-artifact@v4
         with:
           name: afterfall-responders
-          path: build/alpha1-server-*/client/afterfall-responders.png
+          path: |
+            build/alpha1-server-*/client/afterfall-responders.png
+            build/alpha1-server-*/client/afterfall-hud.png
           if-no-files-found: error
           retention-days: 7

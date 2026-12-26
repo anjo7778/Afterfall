@@ -61,17 +61,18 @@ public final class RemoteSurvivalCheck {
         var client = Minecraft.getInstance();
         if (PASS == 0 || client.player == null || client.level == null) return;
         ticks++;
-        if (ticks == 105) {
+        // Frame the post after any bottle use and before the scripted injury.
+        if (ticks == 60 || ticks == 105) {
             client.player.setYRot(0);
             client.player.setXRot(7);
-            client.options.hideGui = true;
         }
-        if (ticks == 135) {
-            if (PASS == 1) {
-                try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
-                    image.writeToFile(new File("afterfall-responders.png"));
-                }
-            }
+        if (PASS == 1 && ticks == 60) {
+            client.options.hideGui = true;
+            client.options.fov().set(48);
+        }
+        if (PASS == 1 && ticks == 79) {
+            capture(client, "afterfall-responders.png");
+            client.options.fov().set(70);
             client.options.hideGui = false;
         }
         if (ticks == 160) {
@@ -81,6 +82,7 @@ public final class RemoteSurvivalCheck {
             requested = true;
             client.player.connection.sendCommand("afterfall status");
         }
+        if (PASS == 2 && ticks == 192) capture(client, "afterfall-hud.png");
         if (ticks != 200) return;
         if (DRAWN.size() != 4) throw new IllegalStateException("AF_DEDICATED only rendered " + DRAWN);
         LogUtils.getLogger().info("AF_DEDICATED rendered roles and equipment {}", DRAWN);
@@ -95,5 +97,11 @@ public final class RemoteSurvivalCheck {
         client.level.disconnect();
         client.disconnect(new TitleScreen());
         client.stop();
+    }
+
+    private static void capture(Minecraft client, String name) throws IOException {
+        try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+            image.writeToFile(new File(name));
+        }
     }
 }

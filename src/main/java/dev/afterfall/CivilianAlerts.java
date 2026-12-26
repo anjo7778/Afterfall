@@ -20,8 +20,8 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 final class CivilianAlerts {
     static final int RANGE = 16;
     static final int MAX_LISTENERS = 12;
-    private static final int WARNING_INTERVAL = 200;
-    private static final int SHELTER_TICKS = 300;
+    static final int WARNING_INTERVAL = 200;
+    static final int SHELTER_TICKS = 300;
     // Server thread only. A burst of damage cannot queue repeated warnings for one listener.
     private static final Map<LivingEntity, Long> lastWarning = new WeakHashMap<>();
 

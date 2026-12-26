@@ -51,6 +51,11 @@ public final class VillageCheck {
             memories++;
             var bell = meeting.pos();
             var district = District.at(bell.getX(), bell.getZ());
+            if (ticks % 200 == 0 && memories == 1 && level.hasChunkAt(bell)) {
+                LogUtils.getLogger().info("AF_VILLAGE bell={} state={} villager={} distance={} slots={} posted={} flags={}",
+                        bell, level.getBlockState(bell), resident.blockPosition(), resident.distanceToSqr(bell.getCenter()),
+                        ResponseTeam.sites(level, bell, 4).size(), RegionalOutbreak.get(level).posted(district), Responder.enabled());
+            }
             if (!level.hasChunkAt(bell) || !level.getBlockState(bell).is(Blocks.BELL)
                     || !RegionalOutbreak.get(level).posted(district)) continue;
             var posted = team.stream().filter(person -> person.assignedTo(bell)).toList();

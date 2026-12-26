@@ -41,6 +41,7 @@ max-players=1
         new File(clientDir, 'options.txt').text = '''onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false
+guiScale:2
 renderDistance:4
 simulationDistance:5
 enableVsync:false
@@ -77,7 +78,7 @@ enableVsync:false
                 }
                 if (!server.isAlive() || polls >= 240) throw new GradleException("Server startup failed on pass ${pass}")
                 client = launch(tasks.getByName('runClient'), clientDir, clientLog, pass,
-                        ['--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                        ['--width', '1280', '--height', '720', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
                 if (!client.waitFor(120, TimeUnit.SECONDS) || client.exitValue() != 0
                         || !clientLog.text.contains("AF_DEDICATED client PASS ${pass}")) {
                     throw new GradleException("Connection failed on pass ${pass}")
@@ -87,6 +88,8 @@ enableVsync:false
                         || (pass == 2 && !serverLog.text.contains("AF_DEDICATED alarm PASS"))) {
                     throw new GradleException("Server verification failed on pass ${pass}")
                 }
+                def scene = new File(clientDir, pass == 1 ? 'afterfall-responders.png' : 'afterfall-hud.png')
+                if (scene.length() == 0) throw new GradleException("Missing screenshot on pass ${pass}")
                 passed = true
             } finally {
                 finish(client)

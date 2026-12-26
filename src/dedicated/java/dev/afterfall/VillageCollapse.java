@@ -1,0 +1,153 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Properties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.AABB;
+
+/** Server-only longevity check. Observe a real village and remove actual loot without rerolling it. */
+final class VillageCollapse {
+    private static final Path CHECKPOINT = Path.of("afterfall-village.properties");
+    private final EnumSet<District.Stage> seen = EnumSet.noneOf(District.Stage.class);
+    private final Properties snapshot = new Properties();
+    private BlockPos bell;
+    private BlockPos chest;
+    private District district;
+    private RegionalOutbreak data;
+    private long lastTime;
+    private long lastDay;
+    private long firstTime;
+
+    void start(ServerLevel level, BlockPos meeting, List<Responder> team) {
+        bell = meeting;
+        district = District.at(bell.getX(), bell.getZ());
+        data = RegionalOutbreak.get(level);
+        lastTime = firstTime = level.getDayTime();
+        for (var person : team) snapshot.setProperty(person.role.id, person.getStringUUID());
+        chest = scavenge(level);
+        inspectDay(level);
+        // Vanilla tick sprint removes wall-clock sleeps. It still executes every tick of each day.
+        level.getServer().tickRateManager().requestGameToSprint(193_000);
+    }
+
+    private BlockPos scavenge(ServerLevel level) {
+        var center = new ChunkPos(bell);
+        var positions = new ArrayList<BlockPos>();
+        for (int x = center.x - 3; x <= center.x + 3; x++) {
+            for (int z = center.z - 3; z <= center.z + 3; z++) {
+                var chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk != null) positions.addAll(chunk.getBlockEntitiesPos());
+            }
+        }
+        positions.sort(Comparator.comparingDouble(bell::distSqr));
+        for (var pos : positions) {
+            if (!(level.getBlockEntity(pos) instanceof ChestBlockEntity box)) continue;
+            var table = box.getLootTable();
+            if (table == null || !table.location().getPath().startsWith("chests/village/")) continue;
+            box.unpackLootTable(null);
+            int count = 0;
+            int bandages = 0;
+            for (int slot = 0; slot < box.getContainerSize(); slot++) {
+                var stack = box.removeItemNoUpdate(slot);
+                count += stack.getCount();
+                if (stack.is(Afterfall.BANDAGE.get())) bandages += stack.getCount();
+            }
+            box.setChanged();
+            require(box.getLootTable() == null && box.isEmpty(), "container did not empty");
+            if (count == 0) continue;
+            LogUtils.getLogger().info("AF_COLLAPSE scavenged={} bandages={} chest={} table={}",
+                    count, bandages, pos, table.location());
+            return pos.immutable();
+        }
+        throw new IllegalStateException("AF_COLLAPSE no generated village loot near " + bell);
+    }
+
+    boolean tick(ServerLevel level) throws IOException {
+        long now = level.getDayTime();
+        require(now == lastTime + 1, "clock jumped from " + lastTime + " to " + now);
+        lastTime = now;
+        require(now <= 193_000L, "district never closed");
+        // The actual broadcaster samples the calendar every 20 ticks. Do not advance its ledger here.
+        if (now < 24_000L || now % 24_000L != 40) return false;
+        inspectDay(level);
+        if (data.report(level.getSeed(), district).stage() != District.Stage.OFFLINE) return false;
+        require(seen.size() == District.Stage.values().length, "missing stages " + seen);
+        checkClosed(level);
+        snapshot.setProperty("bell", Long.toString(bell.asLong()));
+        snapshot.setProperty("chest", Long.toString(chest.asLong()));
+        snapshot.setProperty("day", Long.toString(lastDay));
+        snapshot.setProperty("time", Long.toString(now));
+        try (var output = Files.newOutputStream(CHECKPOINT)) {
+            snapshot.store(output, "Expected values only. Never write these into the world.");
+        }
+        LogUtils.getLogger().info("AF_COLLAPSE PASS day={} continuousTicks={} stages={} empty={}",
+                lastDay, now - firstTime, seen, chest);
+        return true;
+    }
+
+    private void inspectDay(ServerLevel level) {
+        require(data.readable() && data.day() == lastDay + 1 && data.day() == OutbreakCalendar.day(lastTime),
+                "calendar mismatch at " + lastTime + ", ledger day " + data.day());
+        lastDay = data.day();
+        var report = data.report(level.getSeed(), district);
+        seen.add(report.stage());
+        require(level.getBlockEntity(chest) instanceof ChestBlockEntity box && box.getLootTable() == null
+                && box.isEmpty(), "chest replenished on day " + lastDay);
+        LogUtils.getLogger().info("AF_COLLAPSE day={} tick={} stage={} kits={} hospital={} rations={}",
+                lastDay, lastTime, report.stage(), report.aid(),
+                data.remaining(level.getSeed(), district, DistrictService.HOSPITAL),
+                data.remaining(level.getSeed(), district, DistrictService.MILITARY));
+    }
+
+    BlockPos open() throws IOException {
+        try (var input = Files.newInputStream(CHECKPOINT)) {
+            snapshot.load(input);
+        }
+        bell = BlockPos.of(Long.parseLong(snapshot.getProperty("bell")));
+        chest = BlockPos.of(Long.parseLong(snapshot.getProperty("chest")));
+        district = District.at(bell.getX(), bell.getZ());
+        lastDay = Long.parseLong(snapshot.getProperty("day"));
+        return bell;
+    }
+
+    void verifyReload(ServerLevel level) {
+        require(level.getDayTime() >= Long.parseLong(snapshot.getProperty("time")), "world rewound");
+        data = RegionalOutbreak.get(level);
+        require(data.readable() && data.day() == lastDay && data.posted(district), "lost district history");
+        require(level.getBlockEntity(chest) instanceof ChestBlockEntity box && box.getLootTable() == null
+                && box.isEmpty(), "chest regenerated on restart");
+        checkClosed(level);
+        LogUtils.getLogger().info("AF_REOPEN PASS day={} bell={} chest={} empty=true services=closed", lastDay, bell, chest);
+    }
+
+    private void checkClosed(ServerLevel level) {
+        long seed = level.getSeed();
+        require(level.getBlockState(bell).is(Blocks.BELL) && data.posted(district)
+                && data.report(seed, district).equals(new District.Report(District.Stage.OFFLINE, 0)),
+                "lost post or closure");
+        for (var service : DistrictService.values()) {
+            require(data.remaining(seed, district, service) == 0, "stock available after closure " + service);
+        }
+        var team = level.getEntitiesOfClass(Responder.class, new AABB(bell).inflate(32), person -> person.assignedTo(bell));
+        require(team.size() == 4 && team.stream().map(person -> person.role).distinct().count() == 4, "roster changed " + team.size());
+        for (var person : team) {
+            require(person.getStringUUID().equals(snapshot.getProperty(person.role.id)) && !person.onDuty(),
+                    "unexpected replacement or active duty " + person.role.id);
+        }
+    }
+
+    private static void require(boolean condition, String why) {
+        if (!condition) throw new IllegalStateException("AF_COLLAPSE " + why);
+    }
+}

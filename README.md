@@ -7,7 +7,7 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 ## Try the Alpha 1 preview
 
 1. Run `.\gradlew runClient` on Windows once, close the game, then set `alpha1Outbreak = true` in `run/client/config/afterfall-common.toml`. Restart the client. On a dedicated server, use its config folder and restart the server.
-2. Start a fresh Overworld for Day 1. Read the daily bulletin or type `/afterfall status` at any time to check the local district.
+2. Start a fresh Overworld for Day 1. Read the daily bulletin or type `/afterfall status` to check your district. Treatment kits and take-home hospital supplies run out separately. The report keeps the local collapse stage visible when either runs out. If you're bleeding or infected, it points you to remaining supplies or a field recipe when needed.
 3. When injured, empty both hands, crouch and right-click an adult cleric villager. A successful visit restores up to two hearts. Normal right-click trading is unchanged. Clerics draw from a shared, limited district supply. They pause care when alerted or in danger.
 4. A direct zombie hit dealing at least one heart of damage can start a bleeding wound. Check `/afterfall status` for the remaining time. A cleric can stop the bleeding even at full health.
 5. Find field bandages in village house, abandoned mineshaft and shipwreck supply chests. You can also combine one wool carpet of any color and shears in the crafting grid. Hold Use for two seconds to stop bleeding and restore up to one heart. Watch the progress above the hotbar. Release early to keep the bandage and restart later. A soft cloth sound confirms treatment and starts a five-second cooldown.

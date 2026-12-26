@@ -124,20 +124,24 @@ simulation-distance=5
 spawn-monsters=false
 max-players=1
 """
-        def villageLog = new File(base, 'village.log')
-        Process probe = null
-        boolean complete = false
-        try {
-            probe = launch(tasks.getByName('runServer'), village, villageLog, 3, [])
-            complete = probe.waitFor(180, TimeUnit.SECONDS) && probe.exitValue() == 0
-                    && villageLog.text.contains('AF_VILLAGE PASS')
-            if (!complete) throw new GradleException('Generated village verification failed')
-        } finally {
-            finish(probe)
-            if (villageLog.isFile()) {
-                def lines = villageLog.readLines()
-                lines.findAll { it.contains('AF_VILLAGE') }.each { println it }
-                if (!complete) lines.takeRight(70).each { println it }
+        for (int pass : [3, 4]) {
+            def villageLog = new File(base, "village-${pass}.log")
+            Process probe = null
+            boolean complete = false
+            try {
+                probe = launch(tasks.getByName('runServer'), village, villageLog, pass, [])
+                complete = probe.waitFor(pass == 3 ? 480 : 150, TimeUnit.SECONDS) && probe.exitValue() == 0
+                        && (pass == 3 ? villageLog.text.contains('AF_VILLAGE PASS') && villageLog.text.contains('AF_COLLAPSE PASS')
+                                      : villageLog.text.contains('AF_REOPEN PASS'))
+                if (!complete) throw new GradleException("Generated village verification failed on pass ${pass}")
+            } finally {
+                finish(probe)
+                if (villageLog.isFile()) {
+                    def lines = villageLog.readLines()
+                    lines.findAll { it.contains('AF_VILLAGE') || it.contains('AF_COLLAPSE') || it.contains('AF_REOPEN') }
+                            .each { println it }
+                    if (!complete) lines.takeRight(70).each { println it }
+                }
             }
         }
     }

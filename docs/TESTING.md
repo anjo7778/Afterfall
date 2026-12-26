@@ -40,6 +40,12 @@ On the second connection, after checking the roster, require `AF_DEDICATED alarm
 
 The third launch uses a separate normal Overworld with structures on, seed 7211. Only this test locates a village and temporarily forces a five-by-five chunk square to simulate a visitor. No clock changes, artificial residents, placed bells, injected memories or direct deployment calls. Require `AF_VILLAGE PASS` with a Day 1 adult's actual meeting point and four different on-duty roles assigned there within 1,200 ticks. Set aside production performance and village coverage across seeds for separate checks.
 
+### Continuous village and loot check
+
+After team discovery, the third process unpacks an actual village chest, removes its generated contents and logs the table, item count and bandage count. A bandage is not guaranteed. Minecraft tick sprint runs the same server through the first offline dawn. The test checks every elapsed calendar tick, samples the normal district ledger after each dawn, and verifies all four stages, the original four staff off duty, zero treatment and dispatch, and a depleted chest. Require `AF_COLLAPSE PASS`.
+
+A fourth JVM opens that exact world. The separate properties file holds **expectations only**. It never restores game state. Require `AF_REOPEN PASS` for the same post, UUIDs, depleted chest, day and closed services. These checks exercise normal terrain with monsters disabled and no player. They cannot establish unassisted Survival, water balance, or frame rate. Do not measure ordinary TPS during a tick sprint.
+
 ## Alpha 1 district acceptance
 
 The automated suite covers district timing and boundaries, mod load, a saved-data round trip, reopening isolated Minecraft storage, copied player report tags, zombie casualty filtering and mock-player treatment. A combined fixture scavenges from a village table on Day 1, jumps the calendar to Day 9, takes a real zombie hit, reloads district and player data, confirms the emptied cache stays empty and treats the wound from carried stock. This uses a mock player and an accelerated calendar. These checks supplement the following live checks.
@@ -47,7 +53,7 @@ The automated suite covers district timing and boundaries, mod load, a saved-dat
 Use a disposable Overworld with commands enabled. Keep both hands empty for aid. Record client and server logs, world seed, day and district ids. Run the enabled checks on an integrated client first, then a dedicated server.
 
 1. Leave `alpha1Outbreak` off. Confirm no broadcasts or status command, and no treatment when crouching. Enable it and restart with a fresh world.
-2. Confirm the Day 1 bulletin arrives once. Check `/afterfall status` without operator privileges. Cross x = 0, 512 or -512 and repeat. A status query should not spend supplies or trigger another daily message.
+2. Confirm the Day 1 bulletin arrives once. Exhaust treatment before hospital calls, then exhaust both. The stage should remain visible throughout. When bleeding with no treatments, check the bell hint while calls remain and the carpet recipe when none remain. Active infection with no calls should show the field suppressant recipe. Check that disabled infection produces no advice. Check `/afterfall status` without operator privileges. Cross x = 0, 512 or -512 and repeat. A status query should not spend supplies or trigger another daily message.
 3. Place an adult cleric well inside the district, for example with `/summon minecraft:villager ~ ~ ~ {VillagerData:{profession:"minecraft:cleric",level:2,type:"minecraft:plains"}}`. Check normal trading. Try an empty-handed crouch interaction at full health and again after taking damage. Confirm that only successful healing consumes a treatment and that another cleric in this district shares the balance.
 4. Save, quit and reopen. Check the remaining balance and absence of duplicate messages. Die and respawn. Recheck the same district. Exhaust aid and verify that another district retains its own stock.
 5. In a fresh district on Day 1, let zombies kill villagers on Easy to avoid conversions. Each recorded zombie kill advances local pressure by one day. After eight losses the district must be offline. Check that another district is unaffected. Observe conversions separately on Hard.

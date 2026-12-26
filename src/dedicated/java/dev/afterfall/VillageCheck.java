@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -20,17 +21,20 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.DEDICATED_SERVER)
 public final class VillageCheck {
     private static final List<ChunkPos> tickets = new ArrayList<>();
+    private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
+    private static final VillageCollapse history = new VillageCollapse();
+    private static boolean staffed;
     private static BlockPos village;
     private static int ticks;
 
     private VillageCheck() {}
 
     @SubscribeEvent
-    public static void observe(ServerTickEvent.Post event) {
-        if (Integer.getInteger("afterfall.restartPass", 0) != 3) return;
+    public static void observe(ServerTickEvent.Post event) throws IOException {
+        if (PASS != 3 && PASS != 4) return;
         var level = event.getServer().overworld();
         if (++ticks == 1) {
-            village = level.findNearestMapStructure(StructureTags.VILLAGE, level.getSharedSpawnPos(), 32, false);
+            village = PASS == 4 ? history.open() : level.findNearestMapStructure(StructureTags.VILLAGE, level.getSharedSpawnPos(), 32, false);
             if (village == null) throw new IllegalStateException("AF_VILLAGE missing structure");
             var center = new ChunkPos(village);
             LogUtils.getLogger().info("AF_VILLAGE seed={} village={}", level.getSeed(), village);
@@ -39,6 +43,20 @@ public final class VillageCheck {
                     if (level.setChunkForced(x, z, true)) tickets.add(new ChunkPos(x, z));
                 }
             }
+        }
+        if (PASS == 4) {
+            if (ticks < 60) return;
+            history.verifyReload(level);
+            release(level);
+            event.getServer().halt(false);
+            return;
+        }
+        if (staffed) {
+            if (history.tick(level)) {
+                release(level);
+                event.getServer().halt(false);
+            }
+            return;
         }
         if (ticks % 20 != 0) return;
         var box = new AABB(village).inflate(64, 320, 64);
@@ -62,9 +80,9 @@ public final class VillageCheck {
             if (posted.size() != 4 || posted.stream().map(person -> person.role).distinct().count() != 4
                     || !posted.stream().allMatch(Responder::onDuty)) continue;
             if (RegionalOutbreak.get(level).day() != 1) throw new IllegalStateException("AF_VILLAGE wrong day");
-            release(level);
             LogUtils.getLogger().info("AF_VILLAGE PASS day=1 ticks={} adults={} bell={} team=4", ticks, residents.size(), bell);
-            event.getServer().halt(false);
+            history.start(level, bell, posted);
+            staffed = true;
             return;
         }
         if (ticks % 200 == 0) LogUtils.getLogger().info("AF_VILLAGE ticks={} adults={} meeting={} team={}",

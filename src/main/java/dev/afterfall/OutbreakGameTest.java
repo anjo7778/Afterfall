@@ -5,11 +5,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -59,6 +62,53 @@ public final class OutbreakGameTest {
         data.advance(7);
         helper.assertTrue(OutbreakBroadcasts.deliver(restored, data, 42), "missed latest report");
         helper.assertTrue(!OutbreakBroadcasts.deliver(restored, data, 42), "sent a backlog");
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void exhaustedClinicKeepsItsStageAndSeparateSupplyAdvice(GameTestHelper helper) {
+        helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer,
+                "disposable server only");
+        var preview = AfterfallConfig.ALPHA1_OUTBREAK;
+        var infection = AfterfallConfig.INFECTION;
+        boolean oldPreview = preview.get(), oldInfection = infection.get();
+        try {
+            preview.set(true);
+            infection.set(true);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var district = District.at(player.getBlockX(), player.getBlockZ());
+            var data = new RegionalOutbreak();
+            long seed = 42;
+            for (int i = 0; i < District.MAX_AID; i++) helper.assertTrue(data.useAid(seed, district), "missing kit");
+            var zombie = EntityType.ZOMBIE.create(helper.getLevel());
+            Wounds.injure(player, player.damageSources().mobAttack(zombie), 3);
+            helper.assertTrue(Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 0),
+                    "infection setup");
+            String key = "message.afterfall.outbreak.";
+            var first = OutbreakBroadcasts.report(player, data, seed).getSiblings();
+            helper.assertTrue(first.size() == 3 && first.get(0).equals(Component.translatable(key + "open"))
+                    && first.get(1).equals(Component.translatable(key + "stock", 0, 2))
+                    && first.get(2).equals(Component.translatable(key + "dispatch_bandage")), "incorrect fallback at open clinic");
+            for (int i = 0; i < 2; i++) helper.assertTrue(data.dispatch(seed, district, DistrictService.HOSPITAL, () -> true),
+                    "the report consumed a hospital call");
+            var empty = OutbreakBroadcasts.report(player, data, seed).getSiblings();
+            helper.assertTrue(empty.get(1).equals(Component.translatable(key + "stock", 0, 0))
+                    && empty.contains(Component.translatable(key + "field_dose"))
+                    && empty.contains(Component.translatable(key + "salvage_bandage")), "missing field alternatives");
+            data.advance(9);
+            var closed = OutbreakBroadcasts.report(player, data, seed).getSiblings();
+            helper.assertTrue(closed.size() == 3 && closed.get(0).equals(Component.translatable(key + "offline"))
+                    && closed.contains(Component.translatable(key + "salvage_bandage"))
+                    && closed.contains(Component.translatable(key + "field_dose")), "closed clinic offered service");
+            infection.set(false);
+            Wounds.treat(player, 2);
+            helper.assertTrue(OutbreakBroadcasts.report(player, data, seed).getSiblings().size() == 1,
+                    "unneeded or disabled advice after treatment");
+        } finally {
+            infection.set(oldInfection);
+            preview.set(oldPreview);
+        }
         helper.succeed();
     }
 

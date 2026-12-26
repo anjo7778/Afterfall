@@ -67,13 +67,23 @@ final class OutbreakBroadcasts {
         return true;
     }
 
-    private static Component report(Player player, RegionalOutbreak data, long seed) {
+    static Component report(Player player, RegionalOutbreak data, long seed) {
         District district = District.at(player.getBlockX(), player.getBlockZ());
-        District.Report report = data.report(seed, district);
-        String stage = report.stage().name().toLowerCase(Locale.ROOT);
-        if (report.aid() == 0 && report.stage() != District.Stage.OFFLINE) stage = "depleted";
-        return Component.translatable("message.afterfall.outbreak.header", data.day(), district.x(), district.z())
-                .append(Component.translatable("message.afterfall.outbreak." + stage))
-                .append(Component.translatable("message.afterfall.outbreak.stock", report.aid()));
+        var report = data.report(seed, district);
+        int calls = data.remaining(seed, district, DistrictService.HOSPITAL);
+        // Running out of direct treatment does not close dispatch or change a district's stage.
+        String key = "message.afterfall.outbreak.";
+        var bulletin = Component.translatable(key + "header", data.day(), district.x(), district.z())
+                .append(Component.translatable(key + report.stage().name().toLowerCase(Locale.ROOT)));
+        if (report.stage() != District.Stage.OFFLINE) {
+            bulletin.append(Component.translatable(key + "stock", report.aid(), calls));
+        }
+        if (report.aid() == 0 && Wounds.remaining(player) > 0) {
+            bulletin.append(Component.translatable(key + (calls > 0 ? "dispatch_bandage" : "salvage_bandage")));
+        }
+        if (calls == 0 && Infection.enabled() && Infection.remaining(player) > 0) {
+            bulletin.append(Component.translatable(key + "field_dose"));
+        }
+        return bulletin;
     }
 }

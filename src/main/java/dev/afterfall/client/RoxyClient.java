@@ -35,6 +35,9 @@ public final class RoxyClient {
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,new FirstPersonHands()::render);
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,this::beforePlayer);
         NeoForge.EVENT_BUS.addListener(this::afterPlayer);
+        // The recorder is not packaged. Development runs opt in through the property.
+        if(System.getProperty("afterfall.showcase")!=null)
+            bus.addListener(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent.class,e->e.enqueueWork(Showcase::install));
     }
 
     private void reload(EntityRenderersEvent.AddLayers event) {

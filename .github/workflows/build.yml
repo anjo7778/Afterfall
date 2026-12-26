@@ -19,3 +19,7 @@ jobs:
       - name: In-game tests
         timeout-minutes: 15
         run: ./gradlew runGameTestServer --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: afterfall-jar
+          path: build/libs/*.jar

@@ -1,0 +1,52 @@
+name: Animation showcase
+on:
+  push:
+    branches: [claude/roxy-animation-overhaul]
+concurrency:
+  group: showcase-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Software display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb ffmpeg libgl1-mesa-dri libglx-mesa0 libopenal1 > /dev/null
+      - name: Client options
+        run: |
+          mkdir -p run/client/config
+          printf 'onboardAccessibility:false\ntutorialStep:none\nskipMultiplayerWarning:true\npauseOnLostFocus:false\nrenderDistance:3\nsimulationDistance:5\nguiScale:2\noverrideWidth:960\noverrideHeight:540\nfov:0.0\nenableVsync:false\nmaxFps:60\nao:true\nnarrator:0\n' > run/client/options.txt
+          printf 'earlyWindowControl = false\n' > run/client/config/fml.toml
+      - name: Record
+        timeout-minutes: 35
+        env:
+          AFTERFALL_SHOWCASE: all
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          chmod +x ./gradlew
+          xvfb-run -a -s "-screen 0 960x540x24" ./gradlew runClient --no-daemon --no-configuration-cache
+      - name: Encode
+        if: always()
+        run: |
+          mkdir -p out/video out/sheet
+          cd run/client/showcase
+          for d in */; do
+            d=${d%/}
+            ffmpeg -loglevel error -y -framerate 20 -i $d/%04d.png -pix_fmt yuv420p -crf 18 ../../../out/video/$d.mp4
+            ffmpeg -loglevel error -y -framerate 20 -i $d/%04d.png -vf "select='not(mod(n,5))',crop=540:540,scale=300:-1,tile=5x2" -frames:v 1 -q:v 3 ../../../out/sheet/$d.jpg
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: showcase
+          path: out
+          if-no-files-found: warn

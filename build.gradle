@@ -33,6 +33,9 @@ base {
     archivesName = mod_id
 }
 
+// The scene recorder is a development tool.
+tasks.named('jar', Jar).configure { exclude 'dev/afterfall/client/Showcase*' }
+
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
@@ -62,6 +65,9 @@ runs {
     }
 
     client {
+        // Scripted recording, see docs/TESTING.md. Unset for ordinary runs.
+        def showcase=providers.environmentVariable('AFTERFALL_SHOWCASE').getOrElse('')
+        if(!showcase.isEmpty())systemProperty 'afterfall.showcase', showcase
         // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
     }

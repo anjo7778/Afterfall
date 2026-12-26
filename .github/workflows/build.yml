@@ -20,6 +20,10 @@ jobs:
       - name: In-game tests
         timeout-minutes: 15
         run: ./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon
+      - name: Alpha 1 packaged JAR on the GameTest server
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/alpha1-outbreak-clock'
+        timeout-minutes: 10
+        run: ./gradlew runGameTestServer -Palpha1PackagedCheck --no-daemon --no-configuration-cache
       - name: Alpha 1 client save and rejoin
         if: >-
           !cancelled() && steps.compile.outcome == 'success' &&

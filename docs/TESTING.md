@@ -26,7 +26,13 @@ After integrated respawn the fixture equips an iron sword and shield. Two husks 
 
 ### GameTest batch placement
 
-To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. Only this development build includes TestBatchChunks. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit from the first server tick fails a stalled batch even if no tickets appear. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.
+To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. This development build includes TestBatchChunks in the loose mod classes. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit from the first server tick fails a stalled batch even if no tickets appear. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.
+
+### Packaged JAR on the GameTest server
+
+Run `./gradlew runGameTestServer -Palpha1PackagedCheck --no-daemon --no-configuration-cache` by itself. The Alpha 1 outbreak PR runs it after the ordinary server suite. It builds the gameplay JAR without the client, dedicated, profiling or chunk guard sources and rejects mixed profiles. The task removes loose project output from the launch classpath, clears MOD_CLASSES and puts the JAR in a fresh `build/alpha1-packaged-*/mods` directory. A separate `afterfall-test-guard.jar` supplies the same test-only chunk margin and deadline. Keep this helper out of packs.
+
+Require the mods-folder discovery line for the gameplay JAR, `AF_TEST_CHUNKS`, the two-source hearing regression, all 34 or more required tests passing and `AF_PACKAGE PASS`. The packaged test uses NeoGradle's GameTest runtime. A production NeoForge installation with a remote client and a retained save needs separate validation.
 
 ## Disposable client check
 

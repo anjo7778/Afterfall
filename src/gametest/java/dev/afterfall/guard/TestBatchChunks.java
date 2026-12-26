@@ -1,4 +1,4 @@
-package dev.afterfall;
+package dev.afterfall.guard;
 
 import com.mojang.logging.LogUtils;
 import java.util.HashSet;
@@ -15,7 +15,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * leave edge fixtures waiting to start while the rest of the batch finishes.
  * Hold a one-chunk margin around the test runner's own tickets for this run.
  */
-@EventBusSubscriber(modid = Afterfall.MOD_ID)
+// Each test profile has a single owning mod for this class.
+@EventBusSubscriber
 public final class TestBatchChunks {
     private static final Set<ChunkPos> added = new HashSet<>();
     private static int started = -1;

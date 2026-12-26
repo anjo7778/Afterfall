@@ -199,6 +199,10 @@ if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/gametest/java'
 }
 
+if (providers.gradleProperty('alpha1PackagedCheck').isPresent()) {
+    apply from: 'tools/alpha1-packaged.gradle'
+}
+
 // The loopback client and dedicated server share only a disposable save between passes.
 if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
     apply from: 'tools/alpha1-dedicated.gradle'

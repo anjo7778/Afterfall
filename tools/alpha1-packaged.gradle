@@ -1,0 +1,70 @@
+import java.nio.file.Files
+import java.time.Duration
+import java.util.jar.JarFile
+
+// Exercise the ordinary mod JAR in a fresh GameTest server, without loose Afterfall classes or resources.
+def profiles = ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1GameTestCheck', 'alpha1Profile']
+if (profiles.any { providers.gradleProperty(it).isPresent() }) {
+    throw new GradleException('Run -Palpha1PackagedCheck alone. Extra source profiles change the mod JAR.')
+}
+
+// Reuse the ordinary batch margin without putting its classes in the gameplay JAR.
+def guardClasses = tasks.register('compileAfterfallGuard', JavaCompile) {
+    source 'src/gametest/java', 'src/packaged/java'
+    classpath = sourceSets.main.compileClasspath
+    javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+    destinationDirectory = layout.buildDirectory.dir('alpha1-guard/classes')
+}
+
+def guardJar = tasks.register('afterfallGuardJar', Jar) {
+    from guardClasses
+    from 'src/packaged/resources'
+    archiveFileName = 'afterfall-test-guard.jar'
+    destinationDirectory = layout.buildDirectory.dir('alpha1-guard')
+}
+
+def packageJar = tasks.named('jar')
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    dependsOn packageJar, guardJar
+    timeout = Duration.ofMinutes(5)
+    doFirst {
+        def artifact = packageJar.get().archiveFile.get().asFile
+        def probes = project.fileTree('src') {
+            include 'acceptance/**/*.java', 'dedicated/**/*.java', 'profile/**/*.java', 'gametest/**/*.java', 'packaged/**/*.java'
+        }
+        new JarFile(artifact).withCloseable { jar ->
+            probes.visit { source ->
+                if (source.directory) return
+                def path = source.relativePath.pathString.split('/java/', 2)[1].replace('.java', '.class')
+                if (jar.getEntry(path) != null) throw new GradleException("Development class in JAR: ${path}")
+            }
+        }
+        def base = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'alpha1-packaged-').toFile()
+        def mods = new File(base, 'mods')
+        mods.mkdirs()
+        Files.copy(artifact.toPath(), new File(mods, artifact.name).toPath())
+        def guard = guardJar.get().archiveFile.get().asFile
+        Files.copy(guard.toPath(), new File(mods, guard.name).toPath())
+        workingDir base
+        classpath = classpath.minus(sourceSets.main.output)
+        environment 'MOD_CLASSES', ''
+        println "AF_PACKAGE testing ${artifact.name} in ${base}"
+    }
+    doLast {
+        def artifact = packageJar.get().archiveFile.get().asFile
+        def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
+        def loaded = lines.any { it.contains('Found mod file "' + artifact.name + '"') && it.contains('mods folder locator') }
+        def passed = lines.find { line ->
+            def count = line =~ /All (\d+) required tests passed/
+            count.find() && count.group(1).toInteger() >= 34
+        }
+        if (!lines.any { it.contains('AF_TEST_CHUNKS centerCount=') }) {
+            throw new GradleException("Missing test guard in ${workingDir}")
+        }
+        if (!loaded || !passed || !lines.any { it.contains('AF_HEARING simultaneous sources=2 paths=4') }) {
+            throw new GradleException("Missing packaged mod or completed Afterfall tests in ${workingDir}")
+        }
+        println "AF_PACKAGE PASS ${artifact.name} ${passed}"
+    }
+}

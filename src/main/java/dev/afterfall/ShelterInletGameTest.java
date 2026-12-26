@@ -3,6 +3,7 @@ package dev.afterfall;
 import static net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
 import static net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE;
 
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentType;
@@ -11,6 +12,10 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.fml.ModList;
@@ -39,9 +44,33 @@ public final class ShelterInletGameTest {
             var out = world.getCapability(Capabilities.FluidHandler.BLOCK, pos, Direction.DOWN);
             h.assertTrue(world.getCapability(Capabilities.FluidHandler.BLOCK, pos, Direction.NORTH) == null
                     && world.getCapability(Capabilities.EnergyStorage.BLOCK, pos, Direction.DOWN) == null, "wrong side");
+            var slots = List.of(Items.IRON_INGOT, Items.COPPER_INGOT, Items.IRON_INGOT,
+                    Items.REDSTONE, Items.GLASS, Items.REDSTONE,
+                    Items.IRON_INGOT, Items.COPPER_INGOT, Items.IRON_INGOT).stream().map(ItemStack::new).toList();
+            var grid = CraftingInput.of(3, 3, slots);
+            var recipes = world.getRecipeManager();
             flag.set(false);
+            h.assertTrue(recipes.getRecipeFor(RecipeType.CRAFTING, grid, world).isEmpty(), "disabled recipe");
             h.assertTrue(energy.receiveEnergy(500, false) == 0, "disabled inlet accepted FE");
             flag.set(true);
+            var craft = recipes.getRecipeFor(RecipeType.CRAFTING, grid, world);
+            if (ModList.get().isLoaded("thirstwastaken2")) {
+                var recipe = craft.orElseThrow().value();
+                var result = recipe.assemble(grid, world.registryAccess());
+                h.assertTrue(result.is(ShelterInlet.BLOCK.get().asItem()) && result.getCount() == 1
+                        && recipe.getRemainingItems(grid).stream().allMatch(ItemStack::isEmpty)
+                        && !recipe.canCraftInDimensions(2, 2), "inlet recipe output");
+                for (int i = 0; i < slots.size(); i++) {
+                    var missing = new java.util.ArrayList<>(slots);
+                    missing.set(i, ItemStack.EMPTY);
+                    h.assertTrue(!recipe.matches(CraftingInput.of(3, 3, missing), world), "missing ingredient " + i);
+                }
+                flag.set(false);
+                h.assertTrue(recipe.assemble(grid, world.registryAccess()).isEmpty(), "stale craft");
+                flag.set(true);
+            } else {
+                h.assertTrue(craft.isEmpty(), "inlet recipe without purity support");
+            }
             h.assertTrue(energy.receiveEnergy(500, true) == 500 && energy.getEnergyStored() == 0
                     && energy.receiveEnergy(500, false) == 500, "FE simulation");
             h.assertTrue(in.fill(new FluidStack(Fluids.WATER, 500), EXECUTE) == 0

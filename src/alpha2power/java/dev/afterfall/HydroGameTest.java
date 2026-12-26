@@ -8,6 +8,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.capabilities.Capabilities;
@@ -27,6 +28,7 @@ public final class HydroGameTest {
                 "createaddition:mechanical_crafting/alternator"}) {
             h.assertTrue(level.getRecipeManager().byKey(ResourceLocation.parse(recipe)).isPresent(), recipe);
         }
+        var alternator = new PowerCrafting(h).alternator();
         var generator = h.absolutePos(new BlockPos(1, 16, 1));
         var base = generator.west();
         var shaft = WaterRig.state("create:shaft").setValue(BlockStateProperties.AXIS, Direction.Axis.Z);
@@ -47,7 +49,7 @@ public final class HydroGameTest {
             level.setBlockAndUpdate(generator.offset(-1, 1, z), Blocks.WATER.defaultBlockState());
         }
         level.setBlockAndUpdate(base, ShelterInlet.BLOCK.get().defaultBlockState());
-        level.setBlockAndUpdate(generator, WaterRig.state("createaddition:alternator")
+        level.setBlockAndUpdate(generator, Block.byItem(alternator.getItem()).defaultBlockState()
                 .setValue(BlockStateProperties.FACING, Direction.SOUTH));
         var inlet = (ShelterInlet) level.getBlockEntity(base);
         var power = level.getCapability(Capabilities.EnergyStorage.BLOCK, base, Direction.EAST);

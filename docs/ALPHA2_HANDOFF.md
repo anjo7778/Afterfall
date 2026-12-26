@@ -4,7 +4,7 @@ Branch `codex/alpha2-shelter-utilities` starts at [PR #6](https://github.com/anj
 
 ## First playable interface
 
-In a disposable test world enable `alpha2Utilities=true` in afterfall-common.toml, restart and use `/give @s afterfall:shelter_inlet`. No survival recipe yet. Leave it off in existing worlds. With the flag off, stored contents remain and transfers stop. The item and block stay registered for existing saves.
+In a disposable test world enable `alpha2Utilities=true` in afterfall-common.toml, restart and follow the [inlet crafting grid](#survival-crafting-checks) or use `/give @s afterfall:shelter_inlet` for diagnostics. Leave it off in existing worlds. With the flag off, stored contents remain and transfers stop. The item and block stay registered for existing saves.
 
 - Supply NeoForge FE on a yellow side. Capacity is 1,000 FE. A redstone signal closes the inlet even with charge remaining. This models an independent service cutoff. Removing the signal reopens it. Disconnecting FE allows remaining charge to run down.
 - Push explicitly Pure freshwater into blue (top). Each accepted mB costs 1 FE. A full 1,000 mB buffer stalls the upstream sender. Simulations are free. Unmarked water, salt, lower grades and extra components fail closed. Without the Thirst component there is no fluid transfer.
@@ -238,12 +238,37 @@ Put the separate 1,772,844-byte `createaddition-1.7.2.jar` alongside the other t
 .\gradlew.bat runGameTestServer -Palpha2Power -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --max-workers=1
 ```
 
-Three coaxial Create Water Wheels sit below a shallow channel flowing west to east. Connect the north end to the alternator with one shaft. Place the inlet west of the alternator so its east FE port receives power directly. The server checks that wheel, shaft and mechanical alternator recipes are loaded. The alternator recipe uses andesite alloy, iron plates, an iron rod and copper spools. The test places the blocks. It does not play through crafting progression or provide a survival recipe for the inlet.
+Three coaxial Create Water Wheels sit below a shallow channel flowing west to east. Connect the north end to the alternator with one shaft. Place the inlet west of the alternator so its east FE port receives power directly. The server checks that wheel, shaft and mechanical alternator recipes are loaded. The alternator recipe uses andesite alloy, iron plates, an iron rod and copper spools. The test places the blocks. See [survival crafting checks](#survival-crafting-checks) for the recipe path.
 
 The test uses an isolated municipal ledger with open service. No FE is injected. In each of two cycles, 20 ticks after connecting the shaft, 209 FE paid for 209 mB. The following 20 ticks supplied 220 FE (11 FE/t). Removing the shaft left the charge unchanged for 20 ticks. The stored charge then paid for another 220 mB. Empty retries failed. Reconnecting repeated the cycle with the prior water intact. The inlet delivered exactly 858 mB of Pure water and refused an extra mB. The alternator buffer read zero at each checkpoint.
 
 Both the power-only and power plus zero-volume physics trials passed 46/46 with `AF_HYDRO PASS`. With the power flag absent the original 45/45 passed and the add-on was absent. This checks direct adjacency only. Cables, generator and battery persistence, whole-shelter loads, client behavior and tick cost remain open. Neither default physics failure is cleared.
 
+## Survival crafting checks
+
+[CI for c93036f](https://github.com/anjo7778/Afterfall/actions/runs/51949394942) passed. The inlet now has a provisional crafting table recipe. Enable `alpha2Utilities` and install the supported water-purity provider. The recipe uses vanilla materials and requires neither Create nor the power add-on. It follows the mod's special recipe pattern, so enter this grid manually.
+
+| Left | Middle | Right |
+| --- | --- | --- |
+| Iron ingot | Copper ingot | Iron ingot |
+| Redstone dust | Glass block | Redstone dust |
+| Iron ingot | Copper ingot | Iron ingot |
+
+The result is one empty inlet with no charge. The server checks output count, no returned ingredients, each missing slot, disabled crafting, a cached recipe after disable and absent purity support.
+
+### Alternator resource path
+
+The separate `-Palpha2Power` trial checks the actual loaded recipes for the pinned provider. Start with **9 iron ingots, 8 copper ingots, 4 iron nuggets and 4 andesite blocks** for one alternator, excluding the machines themselves.
+
+1. Press eight iron and eight copper ingots into sheets. Roll the last iron ingot into two rods and roll the copper sheets into 16 wires.
+2. Use two iron sheets and one rod for 24 blank spools. Wrap four blanks with four wires apiece. Keep 20 blank spools.
+3. Craft two andesite alloys using the nuggets and andesite. Arrange the two alloys, six remaining iron sheets, four copper spools and final rod in the provider's 5×5 mechanical recipe.
+4. Feed the assembled alternator into the hydro trial. Both an ordinary grid and a mechanical grid missing the center rod must fail.
+
+The trial calls the recipe match and assembly methods for pressing, rolling and workbench steps. It builds Create's grouped input and uses its mechanical crafting lookup for the final step. This checks recipe outputs and resource counts. Mining, machine construction, driving the press and rolling mill, and operating a physical array of mechanical crafters remain untested.
+
+NeoForge 21.1.262 passed 46/46 with the power trial and 45/45 without it. The alternator generated 858 FE for 858 mB across two cycles. The first baseline packaging attempt correctly rejected a stale TestBatchChunks class from an earlier development build. A fresh build directory with the unchanged guard passed 20/20 unit tests and 35/35 packaged tests on 21.1.235. The checked JAR contains the inlet recipe and excludes trial classes, the guard and nested JARs. SHA-256 `4e930f66769ffc2ac7ee303bf688006e075fbaf8ff4209beacbba76bdb92c3d2`.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, survival crafting and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, physical crafting progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

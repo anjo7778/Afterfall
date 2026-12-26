@@ -24,6 +24,11 @@ def powerTrial = providers.gradleProperty('alpha2Power').isPresent()
 def physicsTrial = providers.gradleProperty('alpha2Physics').isPresent()
 if (powerTrial) {
     hashes['createaddition-1.7.2.jar'] = '71e9c3ac39089e72c1e47a129a44e41eb55efc9534eecfdead8da8fb64313414'
+    def create = new File(external, 'create-1.21.1-6.0.10.jar')
+    if (MessageDigest.getInstance('SHA-256').digest(create.bytes).encodeHex().toString() != hashes[create.name]) {
+        throw new GradleException('Unexpected mechanical crafting dependency')
+    }
+    dependencies { compileOnly files(create) }
     sourceSets.main.java.srcDir 'src/alpha2power/java'
 }
 // The test seeds thirst only in a disposable mock player. Runtime still uses the verified mods folder.
@@ -76,7 +81,7 @@ tasks.withType(JavaExec).configureEach {
                 || !log.contains('AF_CHAIN PASS')
                 || !log.contains('AF_UNLOAD PASS')
                 || !log.contains('AF_TREATMENT_UNLOAD PASS')
-                || (powerTrial && !log.contains('AF_HYDRO PASS'))
+                || (powerTrial && (!log.contains('AF_HYDRO PASS') || !log.contains('AF_CRAFT PASS')))
                 || !log.contains("All ${powerTrial ? 46 : 45} required tests passed")) throw new GradleException('Missing trial evidence')
     }
 }

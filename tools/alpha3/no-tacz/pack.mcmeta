@@ -1,0 +1,14 @@
+{
+  "pack": {
+    "pack_format": 48,
+    "description": "Afterfall trial - exclude ZCT Lights integration without TaCZ or ZCT Lights"
+  },
+  "filter": {
+    "block": [
+      {
+        "namespace": "^zct$",
+        "path": "^loot_table/mods/zct_lights/(rare|epic|legendary)[.]json$"
+      }
+    ]
+  }
+}

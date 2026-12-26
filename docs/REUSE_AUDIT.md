@@ -3,6 +3,19 @@
 **Status:** first inspection, 2026-12-25.  
 **Rule:** a row is not reusable until the source was opened and the license allows the intended use. Public pages and metadata are not code reuse approval. No time-saved number below is a build estimate for copying code.
 
+## Planned external integrations
+
+Afterfall will connect to four separately installed mods through supported APIs, events, configuration or data packs. These choices set the integration priorities. All four remain unpinned. This decision grants no permission to copy source, assets or JARs.
+
+| Phase and mod | Evidence so far | Next integration check |
+| --- | --- | --- |
+| Alpha 1 · Zombie Awareness | The isolated CoroUtil trial loaded both mods. A dedicated-server class error remains open in [PR #7](https://github.com/anjo7778/Afterfall/pull/7). | Resolve the server error. Compare pursuit and horde response with the standalone fallback. Confirm a single noise triggers one response and check skeleton behavior and tick cost. |
+| Alpha 2 · Create | The roadmap targets Create 6.0.10 for testing. The shelter pipeline still needs validation. | Test a pump, tank and production line. Interrupt power, block an output and reload. Verify stock, fluid volume and purity across transfers. |
+| Alpha 5 · Point Blank | The audit lists Vic’s Point Blank and the Jelly continuation. The exact project and build remain open. | Confirm the provider and supported hooks. Test attachments, animations, magazine state, NPC resupply and a single gunshot near zombies. Check that only one hearing system responds. |
+| Alpha 5 · Immersive Vehicles | The vehicle mod and official content pack have separate listings. Neither has passed an Afterfall driving test. | Verify the loader and content pack separately. Drive a civilian and a military vehicle, refuel and repair them, then check fuel and cargo after a dedicated restart. |
+
+Before adding a version to the pack, record the exact project, file, hash, dependencies and distribution terms for each mod and content pack. Test each integration alone and then together on the target NeoForge client and dedicated server. Record startup, save and reload behavior, performance and any unsupported features. Keep the [roadmap](ROADMAP.md) and pack manifest aligned with the results.
+
 ## Colony Autopilot reuse decision
 
 Afterfall adopts [GPL-3.0-only](../LICENSE). Direct reuse and adaptation of GPLv3-compatible Colony Autopilot code is approved. Before each import, verify the exact revision, file licenses and dependencies. Record upstream URL, commit and file paths, preserve copyright and license notices, and mark modifications with dates. Include required notices and corresponding source with distributed builds. This decision covers Colony Autopilot only. It adds no runtime dependency and imports no code.
@@ -66,10 +79,10 @@ None of these were installed or launched for Afterfall. A public file for 1.21.1
 
 | Candidate | What was checked | License and fit | Decision |
 | --- | --- | --- | --- |
-| Create | Public pack reports place Create 6 on NeoForge 1.21.1. Source not opened. | License not re-read this session. Possible manufacturing and power layer for Alpha 2. | Pin and launch in Phase 0 before writing a second engineering mod. |
-| Immersive Vehicles / MTS official pack | A public 1.21.1 NeoForge content-pack file exists (pack page dated 2026). | Content-pack license not inspected. Possible Alpha 5 vehicles. | Not selected. Player-driven vehicles still need a pinned, launched build. |
+| Create | Public pack reports place Create 6 on NeoForge 1.21.1. Source not opened. | License not re-read this session. Possible manufacturing and power layer for Alpha 2. | Planned for Alpha 2. Validate the shelter pipeline before pinning. |
+| Immersive Vehicles / MTS official pack | A public 1.21.1 NeoForge content-pack file exists (pack page dated 2026). | Content-pack license not inspected. Possible Alpha 5 vehicles. | Planned for Alpha 5. Verify the content pack separately. |
 | The Lost Cities | Project page lists Minecraft 1.21.1. | License not re-read. Possible Alpha 3 city base. | Not selected. Must be tested with the chosen weapon and vehicle mods. |
-| Vic's Point Blank | Named by public 1.21.1 NeoForge weapon packs. | License and API not inspected. Possible Alpha 5 firearms. | Not selected. TaCZ was a 1.20.1 assumption and is not carried forward. |
+| Vic's Point Blank | Named by public 1.21.1 NeoForge weapon packs. | License and API not inspected. Possible Alpha 5 firearms. | Point Blank is planned for Alpha 5. The exact distribution remains open. TaCZ was a 1.20.1 assumption and is not carried forward. |
 | MineColonies | Required by both Autopilot snapshots above, on 1.21.1. | GPL-3.0 ecosystem. Medieval colony model, not a modern outbreak. | Do not take as a hard dependency unless Alpha 4 is redesigned around it. |
 
 ## Checklist for the next audit pass
@@ -208,7 +221,7 @@ Before pinning, verify licenses, dependencies and hashes, then test each exact f
 | [Zombie Awareness 1.21.0-1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | 237754 / 5731744 | `8152f9fa4c0c3cdb6541ac46d852902617e80ccd121cfa43412c0b56045b40ae` |
 | [CoroUtil 1.21.0-1.3.9](https://www.curseforge.com/minecraft/mc-mods/coroutil/files/7796187) | 237749 / 7796187 | `097434e256a428335cc4e9b718ad7bb9c6804c2c775aa3dd7149a6904adca2bc` |
 
-Both projects list All Rights Reserved. [Zombie Awareness](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness) requires CoroUtil. Reference dependencies only. Do not copy code or bundle files.
+Both projects list All Rights Reserved. [Zombie Awareness](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness) requires CoroUtil. Use as external dependencies only. Do not copy code or bundle files.
 
 **Hold for gameplay validation.** Both mod ids loaded and a zombie and skeleton survived 20 ticks. Only vanilla classes appeared in their sampled goal lists. That does not determine whether other hooks modify pursuit. Zombie Awareness attempted to target the client class IntegratedServer on the dedicated server. The process continued after the error. Check an enabled client, regular dedicated server, block-breaking sound behind cover, group convergence, skeleton effects and save/reload before any pack decision. FPS, TPS and memory were not measured.
 

@@ -127,8 +127,13 @@ public final class DispatchGameTest {
             inventory.clearContent();
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, HOSPITAL).equals("hospital")
                     && inventory.countItem(Afterfall.BANDAGE.get()) == 1, "missing bandage");
-            helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, MILITARY).equals("military")
-                    && inventory.countItem(Items.COOKED_BEEF) == 1, "missing ration");
+            var relief = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            try {
+                helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, MILITARY).equals("military")
+                        && inventory.countItem(Items.COOKED_BEEF) == 1, "missing ration");
+            } finally {
+                relief.discard();
+            }
             helper.assertTrue(data.remaining(level.getSeed(), district, HOSPITAL) == 1
                     && data.remaining(level.getSeed(), district, MILITARY) == 1
                     && data.report(level.getSeed(), district).aid() == 4, "wrong service charged");
@@ -155,6 +160,8 @@ public final class DispatchGameTest {
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, POLICE).equals("no_patrol")
                     && guard.getTarget() == null && !data.isDirty(), "commandeered player golem");
             guard.setPlayerCreated(false);
+            helper.assertTrue(EmergencyDispatch.unavailable(level, bell, POLICE) == null
+                    && guard.getTarget() == null && !data.isDirty(), "looking at menu dispatched patrol");
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, POLICE).equals("police")
                     && guard.getTarget() == zombie, "no dispatch target");
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, POLICE).equals("no_patrol")

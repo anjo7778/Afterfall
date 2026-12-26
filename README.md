@@ -33,11 +33,13 @@ In Survival or Adventure, point at an Overworld bell within four blocks and run 
 | --- | --- | --- |
 | `/afterfall request police` | An idle village iron golem targets a visible zombie. Player-built golems keep their own orders. | 2 / 1 / 0 |
 | `/afterfall request hospital` | A free adult cleric issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
-| `/afterfall request military` | A free adult villager issues a cooked beef ration. | 2 / 2 / 1 |
+| `/afterfall request military` | An available adult villager other than a cleric issues one cooked beef ration. | 2 / 2 / 1 |
 
 With infection enabled, use `/afterfall request suppressant` at the same bell to request a dose from a cleric. This spends one hospital call from the bandage reserve.
 
-Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
+A blue option has a responder available now. A gray option can still show supply remaining while its responder is unavailable. The server checks again when you click. Opening the menu never directs a patrol.
+
+Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. A visible active zombie within eight blocks can interrupt direct aid and deliveries even before the next AI update. At eight nearby zombies the desk suspends service regardless of cover. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
 
 Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Dedicated facilities and staff are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 

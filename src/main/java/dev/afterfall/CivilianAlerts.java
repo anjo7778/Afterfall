@@ -64,6 +64,7 @@ final class CivilianAlerts {
     static boolean inDanger(Villager villager) {
         var brain = villager.getBrain();
         return brain.isActive(Activity.PANIC) || brain.isActive(Activity.HIDE)
+                || brain.isActive(Activity.PRE_RAID) || brain.isActive(Activity.RAID)
                 || brain.hasMemoryValue(MemoryModuleType.HEARD_BELL_TIME)
                 || brain.hasMemoryValue(MemoryModuleType.NEAREST_HOSTILE)
                 || brain.hasMemoryValue(MemoryModuleType.HURT_BY_ENTITY);

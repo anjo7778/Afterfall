@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 25 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 27 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -37,10 +37,10 @@ Use a disposable Overworld with commands enabled. Keep both hands empty for aid.
 
 ## Alpha 1 emergency dispatch
 
-Four GameTests cover district history, bell targeting with the preview off and on, inventory and staffing refusals, and assigning an existing golem. The file reopen test also checks a ration debit. The invalid counter case deliberately sends a malformed in-memory tag to the loader. Expect one logged invalid outbreak data error in the test process.
+GameTests cover district history, bell targeting with the preview off and on, inventory and staffing refusals, and assigning an existing golem. The file reopen test also checks a ration debit. The invalid counter case deliberately sends a malformed in-memory tag to the loader. Expect one logged invalid outbreak data error in the test process.
 
 1. In a fresh Survival village, point at a bell and use `/afterfall status`. Test the clickable entries as a non-operator. Compare looking away, an obstructed bell, five blocks away, Creative, Spectator, Nether and the preview off. A call should require fresh sight of a bell. Normal ringing should still work.
-2. Check missing or frightened staff and a full inventory. Confirm no stock spent. With an idle awake cleric nearby, collect a bandage, then a ration from an available adult. Each successful request should give one item. Check the separate cleric treatment balance. Wait at least one second between calls.
+2. Check missing or frightened staff and a full inventory. Confirm no stock spent. With an idle awake cleric nearby, collect a bandage, then a ration from a separate available adult who is not a cleric. Confirm a lone cleric cannot staff the ration desk. Check that the menu shows unavailable options in gray and never makes a guard target a zombie on its own. Introduce a zombie within eight blocks before clicking an old link and confirm stock stays unchanged. Each successful request should give one item. Check the separate cleric treatment balance. Wait at least one second between calls.
 3. Check a player-built golem, no zombies, a zombie behind a wall, and an idle village golem with a visible zombie. Only a confirmed target assignment should cost a call. Observe whether the guard can reach it and how vanilla AI retargets.
 4. Move the bell or use another in the same district. Save and reopen. Confirm charges persist. Compare another district and test each stage against the README. Record tick time in a crowded village.
 
@@ -81,7 +81,7 @@ In Survival, compare walking and sprinting past a wall. Close a chest behind it,
 
 ## Alpha 1 local civilian response
 
-The server tests check that direct damage signals nearby villagers, pauses cleric care, and respects cooldown, distance and silence. A separate test checks that a witness enters the vanilla hide activity with no zombie in sight. Reaching shelter in real buildings still needs a playtest.
+The server tests check that direct damage signals nearby villagers, pauses cleric care, and respects cooldown, distance and silence. A separate test checks that a witness enters the vanilla hide activity with no zombie in sight. The shelter fixture checks an AI-enabled cleric in a roofed room with a real bed, a wall and an offset opening. Listen for AF_SHELTER arrival and recovery. The fixture assigns the vanilla home memory but leaves navigation to the villager. Verify generated village layouts, other occupants, blocked access and raids separately.
 
 - In a disposable Overworld village with the preview enabled, stand within 16 blocks of a villager attacked by a zombie. Verify a local action-bar warning and distinguish a child, an adult and a cleric. Confirm a second attack within 10 seconds does not spam warnings.
 - Verify idle witnesses with a reachable shelter react. Compare a blocked path, a village without a bed, a trading cleric and an active raid. A warning should not interrupt an existing trade or overwrite panic.

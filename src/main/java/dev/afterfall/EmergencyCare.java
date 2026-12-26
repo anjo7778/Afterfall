@@ -40,7 +40,7 @@ final class EmergencyCare {
             player.sendSystemMessage(Component.translatable("message.afterfall.care.off_duty"));
             return;
         }
-        if (event.getTarget() instanceof Villager cleric && CivilianAlerts.inDanger(cleric)) {
+        if (event.getTarget() instanceof Villager cleric && !LocalResponders.safe(level, cleric)) {
             player.sendSystemMessage(Component.translatable("message.afterfall.care.danger"));
             return;
         }

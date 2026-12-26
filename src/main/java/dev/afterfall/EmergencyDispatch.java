@@ -1,7 +1,6 @@
 package dev.afterfall;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.ChatFormatting;
@@ -11,21 +10,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.IronGolem;
-import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.entity.EntityTypeTest;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
 
 /** Temporary district contact point until purpose-built facilities are available. */
 final class EmergencyDispatch {
@@ -80,22 +71,35 @@ final class EmergencyDispatch {
 
     static void menu(Player player, RegionalOutbreak data, long seed) {
         BlockPos pos = contact(player);
-        if (pos == null) return;
+        if (pos == null || !(player.level() instanceof ServerLevel level)) return;
         District district = District.at(pos.getX(), pos.getZ());
         player.sendSystemMessage(Component.translatable(KEY + "menu", district.x(), district.z()));
         for (DistrictService service : DistrictService.values()) {
             int left = data.remaining(seed, district, service);
-            sendOption(player, service.id, left);
-            if (service == DistrictService.HOSPITAL && Infection.enabled()) sendOption(player, "suppressant", left);
+            // Stock can remain even when nobody can answer. Recheck on every request.
+            String unavailable = left == 0 ? "empty" : unavailable(level, pos, service);
+            sendOption(player, service.id, left, unavailable);
+            if (service == DistrictService.HOSPITAL && Infection.enabled()) {
+                sendOption(player, "suppressant", left, unavailable);
+            }
         }
     }
 
-    private static void sendOption(Player player, String id, int left) {
+    static String unavailable(ServerLevel level, BlockPos pos, DistrictService service) {
+        return switch (service) {
+            case POLICE -> LocalResponders.patrol(level, pos) == null ? "no_patrol" : null;
+            case HOSPITAL -> LocalResponders.staff(level, pos, true) == null ? "no_cleric" : null;
+            case MILITARY -> LocalResponders.staff(level, pos, false) == null ? "no_staff" : null;
+        };
+    }
+
+    private static void sendOption(Player player, String id, int left, String unavailable) {
         var option = Component.translatable(KEY + "option." + id, left);
-        if (left > 0) {
+        if (unavailable == null) {
             option.withStyle(style -> style.withColor(ChatFormatting.AQUA).withUnderlined(true)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/afterfall request " + id)));
         } else {
+            if (left > 0) option.append(" ").append(Component.translatable(KEY + unavailable));
             option.withStyle(ChatFormatting.GRAY);
         }
         player.sendSystemMessage(option);
@@ -112,54 +116,18 @@ final class EmergencyDispatch {
         var district = District.at(bell.getX(), bell.getZ());
         long seed = level.getSeed();
         if (data.remaining(seed, district, service) == 0) return "empty";
-        var center = Vec3.atCenterOf(bell);
-        var area = new AABB(bell).inflate(16);
         if (service == DistrictService.POLICE) {
-            return data.dispatch(seed, district, service, () -> intercept(level, area, center))
+            var patrol = LocalResponders.patrol(level, bell);
+            return patrol != null && data.dispatch(seed, district, service, patrol::intercept)
                     ? service.id : "no_patrol";
         }
 
         boolean medical = service == DistrictService.HOSPITAL;
-        var staff = new ArrayList<Villager>(1);
-        level.getEntities(EntityType.VILLAGER, area, villager -> villager.isAlive() && !villager.isBaby()
-                && villager.distanceToSqr(center) <= 256 && !villager.isSleeping() && !villager.isTrading()
-                && (!medical || villager.getVillagerData().getProfession() == VillagerProfession.CLERIC)
-                && !CivilianAlerts.inDanger(villager) && !Infection.offDuty(villager), staff, 1);
-        if (staff.isEmpty()) return medical ? "no_cleric" : "no_staff";
+        String failure = unavailable(level, bell, service);
+        if (failure != null) return failure;
         var supply = medical ? Afterfall.BANDAGE.get() : Items.COOKED_BEEF;
         var item = new ItemStack(suppressant ? Afterfall.SUPPRESSANT.get() : supply);
         if (!data.dispatch(seed, district, service, () -> player.getInventory().add(item))) return "full";
         return suppressant ? "suppressant" : service.id;
-    }
-
-    // Bound candidate lists and visibility checks even in large villages.
-    private static boolean intercept(ServerLevel level, AABB area, Vec3 center) {
-        var guards = new ArrayList<IronGolem>(4);
-        level.getEntities(EntityType.IRON_GOLEM, area, guard -> guard.isAlive() && !guard.isNoAi()
-                && !guard.isPlayerCreated() && guard.getTarget() == null && guard.distanceToSqr(center) <= 256,
-                guards, 4);
-        if (guards.isEmpty()) return false;
-        var infected = new ArrayList<Zombie>(8);
-        level.getEntities(EntityTypeTest.forClass(Zombie.class), area,
-                mob -> mob.isAlive() && mob.distanceToSqr(center) <= 256
-                        && (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.HUSK
-                        || mob.getType() == EntityType.DROWNED || mob.getType() == EntityType.ZOMBIE_VILLAGER),
-                infected, 8);
-        for (IronGolem guard : guards) {
-            Zombie nearest = null;
-            double best = 256;
-            for (Zombie mob : infected) {
-                double distance = guard.distanceToSqr(mob);
-                if (distance <= best && guard.canAttack(mob) && guard.hasLineOfSight(mob)) {
-                    nearest = mob;
-                    best = distance;
-                }
-            }
-            if (nearest != null) {
-                guard.setTarget(nearest);
-                return guard.getTarget() == nearest;
-            }
-        }
-        return false;
     }
 }

@@ -8,9 +8,14 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -57,6 +62,19 @@ final class ShelterInlet extends BlockEntity implements IEnergyStorage {
         }
 
         @Override
+        protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
+                Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!stack.is(Items.GLASS_BOTTLE) || !AfterfallConfig.ALPHA2_UTILITIES.get()
+                    || player.isSpectator() || !player.mayBuild()) {
+                return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            }
+            if (!level.isClientSide && level.getBlockEntity(pos) instanceof ShelterInlet inlet) {
+                inlet.bottle(player, hand);
+            }
+            return ItemInteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        @Override
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                 Player player, BlockHitResult hit) {
             if (!AfterfallConfig.ALPHA2_UTILITIES.get() || player.isSpectator() || !player.mayBuild()
@@ -74,6 +92,7 @@ final class ShelterInlet extends BlockEntity implements IEnergyStorage {
     }
 
     private static final int CAPACITY = 1000;
+    private static final int BOTTLE_MB = 250;
     private final Port input = new Port(true);
     private final Port output = new Port(false);
     private int charge;
@@ -81,6 +100,36 @@ final class ShelterInlet extends BlockEntity implements IEnergyStorage {
 
     private ShelterInlet(BlockPos pos, BlockState state) {
         super(TYPE.get(), pos, state);
+    }
+
+    private void bottle(Player player, InteractionHand hand) {
+        if (!active()) return;
+        ItemStack glass = player.getItemInHand(hand);
+        if (!glass.is(Items.GLASS_BOTTLE)) return;
+        if (pureMb < BOTTLE_MB) {
+            player.displayClientMessage(Component.translatable("message.afterfall.water.low", pureMb), true);
+            return;
+        }
+        int slot = player.getInventory().getFreeSlot();
+        if (glass.getCount() > 1 && slot < 0) {
+            player.displayClientMessage(Component.translatable("message.afterfall.water.full_inventory"), true);
+            return;
+        }
+        var filled = ThirstWasTaken2.pureBottle();
+        if (filled.isEmpty()) {
+            player.displayClientMessage(Component.translatable("message.afterfall.water.no_bottle"), true);
+            return;
+        }
+        // No callbacks between checking space and committing a single, exact-volume draw.
+        pureMb -= BOTTLE_MB;
+        setChanged();
+        if (glass.getCount() == 1) {
+            player.setItemInHand(hand, filled);
+        } else {
+            glass.shrink(1);
+            player.getInventory().setItem(slot, filled);
+        }
+        player.displayClientMessage(Component.translatable("message.afterfall.water.bottled", pureMb), true);
     }
 
     int importPure(int limit) {

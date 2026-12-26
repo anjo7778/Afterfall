@@ -3,7 +3,12 @@ package dev.afterfall;
 import com.mojang.logging.LogUtils;
 import java.lang.reflect.Method;
 import java.util.OptionalInt;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 
 /** Lazy, read-only access to the optional provider. No mod classes in Afterfall's signatures. */
 final class ThirstWasTaken2 {
@@ -26,6 +31,23 @@ final class ThirstWasTaken2 {
             LogUtils.getLogger().warn("Cannot access Thirst Was Taken 2 API, omitting water from status", failure);
         }
         return null;
+    }
+
+    static ItemStack pureBottle() {
+        if (API == null) return ItemStack.EMPTY;
+        try {
+            var api = API.thirst().getDeclaringClass();
+            if (api.getMethod("waterBottle", int.class).invoke(null, 3) instanceof ItemStack bottle
+                    && bottle.is(Items.POTION) && bottle.getCount() == 1
+                    && bottle.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY).is(Potions.WATER)
+                    && Integer.valueOf(3).equals(api.getMethod("purity", ItemStack.class).invoke(null, bottle))
+                    && Boolean.FALSE.equals(api.getMethod("isSalt", ItemStack.class).invoke(null, bottle))) {
+                return bottle;
+            }
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+            LogUtils.getLogger().debug("Water bottle provider unavailable", failure);
+        }
+        return ItemStack.EMPTY;
     }
 
     static OptionalInt read(Player player) {

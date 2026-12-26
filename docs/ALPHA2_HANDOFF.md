@@ -45,7 +45,7 @@ Use Java 21 on a separate disposable profile. Put the exact JARs above in an ext
 ```powershell
 $trial = @('-Palpha1GameTestCheck', '-Pneo_version=21.1.262', '-Palpha2Trial=../trial', '--no-configuration-cache', '--no-daemon', '--max-workers=2')
 .\gradlew.bat runGameTestServer waterRestart @trial
-.\gradlew.bat runGameTestServer -Palpha2Physics @trial
+.\gradlew.bat runGameTestServer -Palpha2Physics -Palpha2ZeroPipeVolume @trial
 .\gradlew.bat waterRestart -Palpha2Physics -Palpha2StationaryTanks @trial
 ```
 
@@ -96,6 +96,38 @@ Both connections passed in the stationary-tank comparison with no uncaught worke
 
 Both 21.1.262 integration suites passed 37/37. The 21.1.235 baseline passed 20/20 unit tests and 35/35 packaged GameTests. The standard JAR contained the municipal ledger and no trial classes, guards or nested JARs. Local SHA-256 1b055e5c3630184bf62fe53e24a7f9e1903bf43451b31a9feca34d7d3714b73a.
 
+## Bottle tap, grades and gravity
+
+[CI for f49e3f8](https://github.com/anjo7778/Afterfall/actions/runs/51934624939) passed. These checks extend the opt-in profile. The thirst JAR is hash checked before it is added to the test compile classpath. It is still installed as a separate mod at runtime. The normal build has no new dependency.
+
+### Drawing water
+
+Use a glass bottle on a charged or unpowered shelter inlet with at least 250 mB in storage. A successful draw takes 250 mB and returns one Pure bottle using the optional Thirst Was Taken 2 API. There is no extra FE charge or district debit. A single bottle is replaced in hand. A stack requires a free inventory slot. An unavailable provider, insufficient water or a full inventory with stacked bottles leaves the water and glass untouched. The service shutoff still allows local draws. Empty-hand use continues to request municipal imports.
+
+Two Survival test players used the same block in one tick. The full-inventory attempt preserved both bottles and all 600 mB. After freeing a slot, one stacked draw and one single draw succeeded. A further attempt preserved 100 mB, which remained available to the outlet.
+
+### Water quality
+
+The filter fixture now sends a 250 mB grade-0 sample through three real Sand Filter passes. Lower grades remain upstream without spending power. A separate 250 mB salt sample could not mix into an occupied input. It waited behind grade 1 at a blocked output, stayed salty after filtration and was rejected by the inlet. The test routes it to a separate tank and transfers the freshwater through grades 1 and 2 to Pure. The final Spout produced one Pure bottle for 250 FE. Transfers between machines in this fixture use NeoForge capabilities. It does not implement an automatic sorting valve.
+
+In the original powered test, a simulated Survival player now consumes the first filled Spout bottle. With initial hydration at 8/20 the provider reached 14/20 with four reserve points and returned one glass bottle. The values survived player serialization. The test seeds the deficit only in its disposable world.
+
+### Gravity comparison
+
+Use the commands above. For the default-volume failure, omit `-Palpha2ZeroPipeVolume` from the second command. The flag changes only `engine.flowScaling.pipeVolumePerCell` in a fresh trial config. The normal 250 mB setting remains an open compatibility failure. Keep the strict conservation assertion when reproducing it.
+
+The new fixture connects one elevated tank to a Spout above a Depot through a single vertical Create Fluid Pipe. There is no pump, motor, FE or automatic refill. Measurements use the trial version's pipe store for read-only diagnostics, outside gameplay code.
+
+- With the default Pipes n Physics 3.2.1 storage setting, tick 20 held 184 mB in the tank, 198 in the pipe and 618 in the Spout. At tick 50 only 927 mB remained visible in the Spout and both other readings were zero. This was before offering any bottles. Three draws left 177 mB, and a fourth bottle remained empty. The 73 mB discrepancy is unresolved. Do not infer a cause from these readings.
+- With zero in-pipe storage, 1,000 mB yielded four Pure bottles, then the next glass bottle stayed empty. Replenishing 250 mB yielded exactly one more Pure bottle. This is a diagnostic configuration, not a pack recommendation.
+- Without Pipes n Physics the unpowered comparison retained 1,000 mB in the tank, kept the Spout empty and returned six glass bottles unchanged. All 40 GameTests passed in that control and in the zero-volume gravity trial. The control ran with the updated remote test classes, added after the zero-volume run. Those classes are inactive on the GameTest server.
+
+### Dedicated draw and drink after restart
+
+With Create and Thirst only, the remote trial repeated both municipal imports across a process restart. After confirming 1,000 mB in the municipal inlet and 7,000 mB in the district, the fixture set the Survival player's hydration to 8 and supplied one empty glass bottle. The client used the inlet, checked a Pure non-salty water potion, then held Use to drink it. Client and server agreed on hydration 14 and reserve 4. One glass bottle remained, the inlet held 750 mB, and the district still held 7,000 mB. This checks a single real connection. The two-user draw above is a server fixture.
+
+The standard NeoForge 21.1.235 build passed 20/20 unit tests and 35/35 packaged GameTests. The JAR contained no trial classes, guards or nested JARs. SHA-256 6d1bdeb4146a44bf41535f8af2cec0fbd391a3bacb0e1508a5b06ca135b71cd8.
+
 ## Open gates
 
-Keep Pipes n Physics separate pending default-client compatibility and license clarification. Compare a gravity-only Spout leg, mixed and lower grades, salt diversion, source depletion from a natural intake, actual drinking, concurrent players and chunk unload. Test district transitions in a live outbreak, balance the reserve, and verify survival FE supply and idle/busy cost. The current trial has no custom tap or survival crafting recipe. No mod pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test natural intake, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

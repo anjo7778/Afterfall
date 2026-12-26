@@ -20,6 +20,12 @@ def hashes = [
 if (providers.gradleProperty('alpha2Physics').isPresent()) {
     hashes['pipesnphysics-3.2.1.jar'] = '931daa5e3a1defd1fa8ade2e42f081fc84c01d3f2378d9e835ea6667443255df'
 }
+// The test seeds thirst only in a disposable mock player. Runtime still uses the verified mods folder.
+def thirstJar = new File(external, hashes.keySet().find { it.startsWith('ThirstWasTaken2-') })
+if (MessageDigest.getInstance('SHA-256').digest(thirstJar.bytes).encodeHex().toString() != hashes[thirstJar.name]) {
+    throw new GradleException('Unexpected trial compile dependency')
+}
+dependencies { compileOnly files(thirstJar) }
 def fresh = {
     def parent = layout.buildDirectory.dir('water-trials').get().asFile
     parent.mkdirs()
@@ -38,6 +44,12 @@ def seed = { dir ->
     def config = new File(dir, 'config')
     config.mkdirs()
     new File(config, 'afterfall-common.toml').text = 'alpha2Utilities=true\n'
+    if (providers.gradleProperty('alpha2ZeroPipeVolume').isPresent()) {
+        if (!providers.gradleProperty('alpha2Physics').isPresent()) {
+            throw new GradleException('Pipe capacity comparison requires the physics trial')
+        }
+        new File(config, 'pipesnphysics-server.toml').text = '[engine.flowScaling]\npipeVolumePerCell=0\n'
+    }
 }
 
 tasks.withType(JavaExec).configureEach {
@@ -51,7 +63,9 @@ tasks.withType(JavaExec).configureEach {
         def log = new File(workingDir, 'logs/latest.log').text
         if (!log.contains('AF_RIG tick=400') || !log.contains("AF_INLET PASS create=true physics=${hashes.size() == 3}")
                 || !log.contains('AF_SPOUT tick=820') || !log.contains('AF_METER PASS')
-                || !log.contains('All 37 required tests passed')) throw new GradleException('Missing trial evidence')
+                || !log.contains('AF_DRINK PASS') || !log.contains("AF_GRAVITY enabled=${hashes.size() == 3} tick=1160")
+                || !log.contains('AF_GRADES PASS') || !log.contains('AF_TAP PASS')
+                || !log.contains('All 40 required tests passed')) throw new GradleException('Missing trial evidence')
     }
 }
 

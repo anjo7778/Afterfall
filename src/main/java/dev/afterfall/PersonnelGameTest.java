@@ -43,6 +43,13 @@ public final class PersonnelGameTest {
             helper.setBlock(local, Blocks.BELL);
             helper.assertTrue(!ResponseTeam.deploy(level, bell, data) && !data.isDirty(), "switch off");
             personnel.set(true);
+            // No two-block clearance. Trying again once the square opens must still work.
+            for (int x = 1; x <= 7; x++) for (int z = 1; z <= 7; z++)
+                helper.setBlock(new BlockPos(x, 2, z), Blocks.STONE);
+            helper.assertTrue(!ResponseTeam.deploy(level, bell, data) && !data.isDirty()
+                    && level.getEntitiesOfClass(Responder.class, area).isEmpty(), "blocked site reserved a roster");
+            for (int x = 1; x <= 7; x++) for (int z = 1; z <= 7; z++)
+                helper.setBlock(new BlockPos(x, 2, z), Blocks.AIR);
             helper.assertTrue(ResponseTeam.deploy(level, bell, data), "no team");
             var team = level.getEntitiesOfClass(Responder.class, area);
             helper.assertTrue(team.size() == 4 && team.stream().map(r -> r.role).distinct().count() == 4,

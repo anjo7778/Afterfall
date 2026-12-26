@@ -1,0 +1,77 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.StructureTags;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** Observe vanilla generation and meeting memories. No test villagers, placed blocks or time changes. */
+@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.DEDICATED_SERVER)
+public final class VillageCheck {
+    private static final List<ChunkPos> tickets = new ArrayList<>();
+    private static BlockPos village;
+    private static int ticks;
+
+    private VillageCheck() {}
+
+    @SubscribeEvent
+    public static void observe(ServerTickEvent.Post event) {
+        if (Integer.getInteger("afterfall.restartPass", 0) != 3) return;
+        var level = event.getServer().overworld();
+        if (++ticks == 1) {
+            village = level.findNearestMapStructure(StructureTags.VILLAGE, level.getSharedSpawnPos(), 32, false);
+            if (village == null) throw new IllegalStateException("AF_VILLAGE missing structure");
+            var center = new ChunkPos(village);
+            LogUtils.getLogger().info("AF_VILLAGE seed={} village={}", level.getSeed(), village);
+            for (int x = center.x - 2; x <= center.x + 2; x++) {
+                for (int z = center.z - 2; z <= center.z + 2; z++) {
+                    if (level.setChunkForced(x, z, true)) tickets.add(new ChunkPos(x, z));
+                }
+            }
+        }
+        if (ticks % 20 != 0) return;
+        var box = new AABB(village).inflate(64, 320, 64);
+        var residents = level.getEntitiesOfClass(Villager.class, box, v -> v.isAlive() && !v.isBaby());
+        var team = level.getEntitiesOfClass(Responder.class, box);
+        int memories = 0;
+        for (var resident : residents) {
+            var meeting = resident.getBrain().getMemory(MemoryModuleType.MEETING_POINT).orElse(null);
+            if (meeting == null || !level.dimension().equals(meeting.dimension())) continue;
+            memories++;
+            var bell = meeting.pos();
+            var district = District.at(bell.getX(), bell.getZ());
+            if (!level.hasChunkAt(bell) || !level.getBlockState(bell).is(Blocks.BELL)
+                    || !RegionalOutbreak.get(level).posted(district)) continue;
+            var posted = team.stream().filter(person -> person.assignedTo(bell)).toList();
+            if (posted.size() != 4 || posted.stream().map(person -> person.role).distinct().count() != 4
+                    || !posted.stream().allMatch(Responder::onDuty)) continue;
+            if (RegionalOutbreak.get(level).day() != 1) throw new IllegalStateException("AF_VILLAGE wrong day");
+            release(level);
+            LogUtils.getLogger().info("AF_VILLAGE PASS day=1 ticks={} adults={} bell={} team=4", ticks, residents.size(), bell);
+            event.getServer().halt(false);
+            return;
+        }
+        if (ticks % 200 == 0) LogUtils.getLogger().info("AF_VILLAGE ticks={} adults={} meeting={} team={}",
+                ticks, residents.size(), memories, team.size());
+        if (ticks >= 1200) {
+            release(level);
+            throw new IllegalStateException("AF_VILLAGE no complete staffed meeting point");
+        }
+    }
+
+    private static void release(ServerLevel level) {
+        for (var chunk : tickets) level.setChunkForced(chunk.x, chunk.z, false);
+        tickets.clear();
+    }
+}

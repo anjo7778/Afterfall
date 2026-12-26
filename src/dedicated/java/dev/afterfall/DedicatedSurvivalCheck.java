@@ -6,8 +6,11 @@ import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -21,19 +24,23 @@ public final class DedicatedSurvivalCheck {
     private static final String STAFF = "afterfall:test_medic";
     private static final String BELL = "afterfall:test_bell";
     private static boolean verified;
+    private static Husk intruder;
+    private static boolean intercepted;
+    private static boolean warned;
 
     private DedicatedSurvivalCheck() {}
 
     @SubscribeEvent
     public static void ready(ServerStartedEvent event) {
-        if (PASS == 0) return;
+        if (PASS != 1 && PASS != 2) return;
         require(event.getServer().isDedicatedServer() && Infection.enabled() && Responder.enabled(), "server flags");
+        event.getServer().getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, event.getServer());
         LogUtils.getLogger().info("AF_DEDICATED ready pass={}", PASS);
     }
 
     @SubscribeEvent
     public static void server(ServerTickEvent.Post event) {
-        if (PASS == 0) return;
+        if (PASS != 1 && PASS != 2) return;
         var server = event.getServer();
         var players = server.getPlayerList().getPlayers();
         if (players.isEmpty()) {
@@ -43,6 +50,7 @@ public final class DedicatedSurvivalCheck {
         var player = players.getFirst();
         if (PASS == 1 && player.tickCount == 20) inhabitedBell(player);
         if (PASS == 1 && player.tickCount == 100) seed(player);
+        if (PASS == 2 && player.tickCount > 140 && !verified) checkAlarm(player);
         if (player.tickCount != 140) return;
 
         var level = player.serverLevel();
@@ -68,10 +76,37 @@ public final class DedicatedSurvivalCheck {
                 && Infection.remaining(player) == Infection.ONSET, "patient or disease clock");
         require(player.getMainHandItem().is(Afterfall.BANDAGE.get())
                 && player.getMainHandItem().getCount() == 1, "missing bandage");
-        verified = true;
+        verified = PASS == 1;
         LogUtils.getLogger().info("AF_DEDICATED server PASS {} player={} day={} team=4 medic={} bleeding={} pause={} water={}",
                 PASS, player.getUUID(), data.day(), tag.getUUID(STAFF), Wounds.remaining(player),
                 Infection.reserve(player), Hydration.read(player));
+    }
+
+    // Introduce a stationary threat only after verifying the unmodified second roster.
+    private static void checkAlarm(ServerPlayer player) {
+        var level = player.serverLevel();
+        var bell = BlockPos.of(player.getPersistentData().getLong(BELL));
+        var area = new AABB(bell).inflate(16);
+        if (intruder == null) {
+            intruder = EntityType.HUSK.create(level);
+            intruder.setNoAi(true);
+            intruder.moveTo(bell.getX() + 3.5, bell.getY(), bell.getZ() + 4.5);
+            require(level.addFreshEntity(intruder), "alarm target");
+        }
+        var team = level.getEntitiesOfClass(Responder.class, area);
+        intercepted |= team.stream().anyMatch(r -> r.role == Responder.Role.SOLDIER && r.getTarget() == intruder);
+        warned |= team.stream().anyMatch(r -> r.role == Responder.Role.MEDIC && r.alerted())
+                && level.getEntitiesOfClass(Villager.class, area).stream()
+                        .anyMatch(v -> v.getBrain().hasMemoryValue(MemoryModuleType.HEARD_BELL_TIME));
+        if (intercepted && warned) {
+            require(LocalResponders.staff(level, bell, true) == null, "medic ignored alarm");
+            intruder.discard();
+            verified = true;
+            LogUtils.getLogger().info("AF_DEDICATED alarm PASS soldier intercepted, civilian warned, clinic suspended");
+        } else if (player.tickCount >= 184) {
+            throw new IllegalStateException("AF_DEDICATED alarm target=" + intruder.isAlive()
+                    + " intercepted=" + intercepted + " warned=" + warned);
+        }
     }
 
     private static void inhabitedBell(ServerPlayer player) {

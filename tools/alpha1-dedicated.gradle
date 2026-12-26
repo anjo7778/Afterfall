@@ -34,7 +34,7 @@ level-type=minecraft:flat
 generate-structures=false
 view-distance=4
 simulation-distance=5
-spawn-monsters=false
+spawn-monsters=true
 spawn-animals=false
 max-players=1
 """
@@ -83,7 +83,8 @@ enableVsync:false
                     throw new GradleException("Connection failed on pass ${pass}")
                 }
                 if (!server.waitFor(60, TimeUnit.SECONDS) || server.exitValue() != 0
-                        || !serverLog.text.contains("AF_DEDICATED server PASS ${pass}")) {
+                        || !serverLog.text.contains("AF_DEDICATED server PASS ${pass}")
+                        || (pass == 2 && !serverLog.text.contains("AF_DEDICATED alarm PASS"))) {
                     throw new GradleException("Server verification failed on pass ${pass}")
                 }
                 passed = true
@@ -95,6 +96,40 @@ enableVsync:false
                     lines.findAll { it.contains('AF_DEDICATED') }.each { println it }
                     if (!passed) lines.takeRight(70).each { println it }
                 }
+            }
+        }
+        // A third process observes an untouched village in its own normal world.
+        def village = new File(base, 'village')
+        new File(village, 'config').mkdirs()
+        new File(village, 'config/afterfall-common.toml').text = new File(serverDir, 'config/afterfall-common.toml').text
+        new File(village, 'server.properties').text = """server-ip=127.0.0.1
+server-port=${port}
+online-mode=false
+enforce-secure-profile=false
+enable-query=false
+enable-rcon=false
+level-seed=7211
+level-type=minecraft:normal
+generate-structures=true
+view-distance=4
+simulation-distance=5
+spawn-monsters=false
+max-players=1
+"""
+        def villageLog = new File(base, 'village.log')
+        Process probe = null
+        boolean complete = false
+        try {
+            probe = launch(tasks.getByName('runServer'), village, villageLog, 3, [])
+            complete = probe.waitFor(180, TimeUnit.SECONDS) && probe.exitValue() == 0
+                    && villageLog.text.contains('AF_VILLAGE PASS')
+            if (!complete) throw new GradleException('Generated village verification failed')
+        } finally {
+            finish(probe)
+            if (villageLog.isFile()) {
+                def lines = villageLog.readLines()
+                lines.findAll { it.contains('AF_VILLAGE') }.each { println it }
+                if (!complete) lines.takeRight(70).each { println it }
             }
         }
     }

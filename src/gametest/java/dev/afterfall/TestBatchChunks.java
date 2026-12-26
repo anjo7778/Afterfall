@@ -28,7 +28,7 @@ public final class TestBatchChunks {
         if (!(event.getServer() instanceof GameTestServer server)) return;
         int tick = server.getTickCount();
         if (started == -1) started = tick;
-        // Allow twice the longest current fixture budget, even if no tickets ever appear.
+        // Bound the whole batch, including the initial wait for tickets.
         if (tick - started > 4000) {
             throw new IllegalStateException("AF_TEST_CHUNKS still incomplete after 4000 ticks, margin=" + added.size());
         }

@@ -29,16 +29,23 @@ public final class ShelterGameTest {
     public static void shelterAndResumeDuty(GameTestHelper helper) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated shelter test only");
         // Use the same batch but wait for the hearing arena and its zombies to clear.
-        helper.runAfterDelay(500, () -> prepare(helper));
+        helper.runAfterDelay(500, () -> prepare(helper, false));
     }
 
-    private static void prepare(GameTestHelper helper) {
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "hearing", timeoutTicks = 2100)
+    public static void sealedShelterDoesNotTrapClinicInPanic(GameTestHelper helper) {
+        helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated shelter test only");
+        helper.runAfterDelay(1300, () -> prepare(helper, true));
+    }
+
+    private static void prepare(GameTestHelper helper, boolean sealed) {
         // A roof, an offset entrance and a real bed. No teleport or navigation commands.
         for (int x = 0; x <= 22; x++) {
             for (int z = 0; z <= 12; z++) {
                 helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
                 helper.setBlock(new BlockPos(x, 4, z), Blocks.STONE);
-                boolean wall = x == 0 || x == 22 || z == 0 || z == 12 || x == 10 && (z < 3 || z > 4);
+                boolean wall = x == 0 || x == 22 || z == 0 || z == 12 || x == 10 && (sealed || z < 3 || z > 4);
                 if (wall) {
                     for (int y = 1; y <= 3; y++) helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
                 }
@@ -53,15 +60,15 @@ public final class ShelterGameTest {
         clerk.setVillagerData(clerk.getVillagerData().setProfession(VillagerProfession.CLERIC));
         clerk.setVillagerXp(7);
         clerk.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), head));
-        helper.runAfterDelay(5, () -> alarm(helper, clerk, head));
+        helper.runAfterDelay(5, () -> alarm(helper, clerk, head, sealed));
     }
 
-    private static void alarm(GameTestHelper helper, Villager clerk, BlockPos home) {
+    private static void alarm(GameTestHelper helper, Villager clerk, BlockPos home, boolean sealed) {
         var level = helper.getLevel();
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var ledger = new RegionalOutbreak();
         var hospital = DistrictService.HOSPITAL;
-        var bell = helper.absolutePos(new BlockPos(10, 1, 3));
+        var bell = helper.absolutePos(new BlockPos(8, 1, 3));
         helper.assertTrue(LocalResponders.staff(level, bell, true) == clerk, "clinic did not open");
         helper.assertTrue(LocalResponders.staff(level, bell, false) == null, "one clerk staffed two desks");
         var caller = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 2, 1, 6);
@@ -72,18 +79,30 @@ public final class ShelterGameTest {
                 && !ledger.isDirty(), "alarm spent supplies");
         long start = level.getGameTime();
         boolean[] sheltered = {false};
+        boolean[] triedToHide = {false};
+        boolean[] crossed = {false};
+        int wallX = helper.absolutePos(new BlockPos(10, 1, 3)).getX();
         helper.succeedWhen(() -> {
             var brain = clerk.getBrain();
             long elapsed = level.getGameTime() - start;
+            if (brain.isActive(Activity.HIDE)) triedToHide[0] = true;
+            if (clerk.getBlockX() >= wallX) crossed[0] = true;
             if (!sheltered[0] && brain.isActive(Activity.HIDE) && clerk.position().distanceToSqr(home.getCenter()) < 16) {
                 sheltered[0] = true;
                 LogUtils.getLogger().info("AF_SHELTER arrived at home after {} ticks", elapsed);
             }
-            helper.assertTrue(sheltered[0], "did not reach home in hide activity, position=" + clerk.position());
+            if (sealed) {
+                helper.assertTrue(triedToHide[0] && !crossed[0], "missed alarm or crossed a sealed wall");
+                helper.assertTrue(elapsed >= 300, "waiting for recovery after alarm");
+                helper.assertTrue(level.getBlockState(helper.absolutePos(new BlockPos(10, 1, 3))).is(Blocks.STONE),
+                        "shelter wall damaged");
+            } else {
+                helper.assertTrue(sheltered[0], "did not reach home in hide activity, position=" + clerk.position());
+            }
             helper.assertTrue(LocalResponders.safe(level, clerk), "cleric never resumed duty");
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, ledger, hospital).equals("hospital")
                     && player.getInventory().countItem(Afterfall.BANDAGE.get()) == 1, "restored desk failed");
-            LogUtils.getLogger().info("AF_SHELTER care restored after {} ticks", elapsed);
+            LogUtils.getLogger().info("AF_SHELTER sealed={} care restored after {} ticks", sealed, elapsed);
             clerk.discard();
         });
     }

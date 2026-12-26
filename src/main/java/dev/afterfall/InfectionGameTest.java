@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import com.mojang.logging.LogUtils;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -87,6 +88,66 @@ public final class InfectionGameTest {
             Infection.second(restored);
             helper.assertTrue(Infection.remaining(restored) == left - 1 && Infection.suppress(restored),
                     "failed to resume or renew");
+        });
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void fieldTreatmentThroughCollapse(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var ledger = new RegionalOutbreak();
+            var district = new District(0, 0);
+            helper.assertTrue(Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 99), "initial bite");
+            player.getInventory().setItem(9, new ItemStack(Items.PAPER, 4));
+            player.getInventory().setItem(10, new ItemStack(Items.SUGAR, 4));
+            player.getInventory().setItem(11, new ItemStack(Items.CHARCOAL, 4));
+
+            // Advance every medical second for eight vanilla days. No illness time is skipped.
+            // Start treatment with ten minutes left and use a new dose only when the old one expires.
+            int doses = 0;
+            int afterClosure = 0;
+            for (int second = 0; second < 8 * 1200; second++) {
+                ledger.advance(OutbreakCalendar.day(second * 20L));
+                if (second == 6000) {
+                    helper.assertTrue(ledger.report(0, district).stage() == District.Stage.OFFLINE, "clinic still open");
+                    var saved = player.saveWithoutId(new CompoundTag());
+                    player = helper.makeMockPlayer(GameType.SURVIVAL);
+                    player.load(saved);
+                    ledger = RegionalOutbreak.load(ledger.save(new CompoundTag(), level.registryAccess()), level.registryAccess());
+                    helper.assertTrue(ledger.readable() && ledger.report(0, district).aid() == 0
+                            && Infection.remaining(player) == 600 && Infection.reserve(player) == 600,
+                            "reload changed care or timers");
+                }
+                if (Infection.remaining(player) <= 600 && Infection.reserve(player) == 0) {
+                    var inventory = player.getInventory();
+                    var input = CraftingInput.of(2, 2, List.of(inventory.getItem(9), inventory.getItem(10),
+                            inventory.getItem(11), ItemStack.EMPTY));
+                    var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level)
+                            .orElseThrow().value();
+                    var dose = recipe.assemble(input, level.registryAccess());
+                    helper.assertTrue(dose.is(Afterfall.SUPPRESSANT.get()) && dose.getCount() == 1,
+                            "field recipe unavailable");
+                    // The recipe manager returns the result. Model the three input debits explicitly.
+                    for (int slot = 9; slot <= 11; slot++) inventory.removeItem(slot, 1);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, dose);
+                    dose.use(level, player, InteractionHand.MAIN_HAND);
+                    helper.assertTrue(dose.isEmpty() && Infection.reserve(player) == Infection.DOSE, "renewal failed");
+                    doses++;
+                    if (ledger.report(0, district).stage() == District.Stage.OFFLINE) afterClosure++;
+                }
+                Infection.second(player);
+            }
+            ledger.advance(OutbreakCalendar.day(8L * 24000));
+            helper.assertTrue(player.isAlive() && ledger.day() == 9 && doses == 4 && afterClosure == 2
+                    && Infection.remaining(player) == 600 && Infection.reserve(player) == 600,
+                    "wrong Day 9 outcome");
+            for (int slot = 9; slot <= 11; slot++) {
+                helper.assertTrue(player.getInventory().getItem(slot).isEmpty(), "unspent ingredient");
+            }
+            LogUtils.getLogger().info("AF_COURSE seconds=9600 doses={} afterClosure={} remaining={} reserve={}",
+                    doses, afterClosure, Infection.remaining(player), Infection.reserve(player));
         });
     }
 

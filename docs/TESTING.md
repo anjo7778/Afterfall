@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 27 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 29 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -64,6 +64,8 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 
 With both preview switches on, check a shield block, a single swipe, escaping a grab and a follow-up hit from the same zombie. Compare armor at full and low durability. Test bleeding during close and ranged kills. Check `/afterfall status` after a bandage, a dose, a repeat dose, a real quit and rejoin, and suppression expiry. Crouch and interact with paper to check a villager. Verify the paper stays in hand. A clinician with an active unsuppressed infection should refuse aid and resume when treated and safe. At a fresh Day 1 bell collect one suppressant and one bandage, then confirm both options are exhausted. Test villager treatment and conversion, a fresh life after death, and obtaining supplies after district closure. Verify both switches separately and test the Contagion trial in its own profile.
 
+The field treatment test steps the infection clock through all 9,600 seconds of eight vanilla days, consuming four ingredient sets. At ten minutes left, start treatment and renew on expiry. Save and reload the player and district tags at the Day 6 closure. Check that the last two doses still work and the patient reaches Day 9 with ten minutes of suppression and ten minutes left on the original infection clock. This fixture supplies materials, debits the crafting inputs explicitly and steps the medical clock. It cannot measure practical scavenging time or replace a continuous Survival session.
+
 ## Infection candidate checks before integration
 
 - Use PR #9 separately. Before discovery, test ordinary and extended brewing, loot, trading, direct drinking, splash and lingering effects, carried-in items, milk and death prevention. Refuse a premature use before consuming a dose. A blocked effect alone is insufficient.
@@ -88,7 +90,7 @@ In Survival, compare walking and sprinting past a wall. Close a chest behind it,
 
 ## Alpha 1 local civilian response
 
-The server tests check that direct damage signals nearby villagers, pauses cleric care, and respects cooldown, distance and silence. A separate test checks that a witness enters the vanilla hide activity with no zombie in sight. The shelter fixture checks an AI-enabled cleric in a roofed room with a real bed, a wall and an offset opening. Listen for AF_SHELTER arrival and recovery. The fixture assigns the vanilla home memory but leaves navigation to the villager. Verify generated village layouts, other occupants, blocked access and raids separately.
+The server tests check that direct damage signals nearby villagers, pauses cleric care, and respects cooldown, distance and silence. A separate test checks that a witness enters the vanilla hide activity with no zombie in sight. The shelter fixture checks an AI-enabled cleric in a roofed room with a real bed, a wall and an offset opening. Listen for AF_SHELTER arrival and recovery. The fixture assigns the vanilla home memory but leaves navigation to the villager. The sealed variation closes the opening and requires the cleric to stay on the original side, leave the wall intact and resume duty after the alarm. Verify generated village layouts, other occupants and raids separately.
 
 - In a disposable Overworld village with the preview enabled, stand within 16 blocks of a villager attacked by a zombie. Verify a local action-bar warning and distinguish a child, an adult and a cleric. Confirm a second attack within 10 seconds does not spam warnings.
 - Verify idle witnesses with a reachable shelter react. Compare a blocked path, a village without a bed, a trading cleric and an active raid. A warning should not interrupt an existing trade or overwrite panic.

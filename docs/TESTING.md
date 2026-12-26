@@ -13,7 +13,7 @@ For performance readings, use F3 with VSync off, an unlimited frame limit, and a
 
 ### GameTest batch placement
 
-To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. Only this development build includes TestBatchChunks. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit after ticket detection fails a stalled batch. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.
+To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. Only this development build includes TestBatchChunks. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit from the first server tick fails a stalled batch even if no tickets appear. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.
 
 ## Disposable client check
 

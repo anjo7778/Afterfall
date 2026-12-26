@@ -19,6 +19,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class TestBatchChunks {
     private static final Set<ChunkPos> added = new HashSet<>();
     private static int started = -1;
+    private static boolean padded;
 
     private TestBatchChunks() {}
 
@@ -26,18 +27,17 @@ public final class TestBatchChunks {
     public static void tick(ServerTickEvent.Post event) {
         if (!(event.getServer() instanceof GameTestServer server)) return;
         int tick = server.getTickCount();
-        if (started != -1) {
-            // The longest fixture has a 480 tick limit. Never spin a stuck batch indefinitely.
-            if (tick - started > 4000) {
-                throw new IllegalStateException("AF_TEST_CHUNKS batch still incomplete after 4000 ticks");
-            }
-            return;
+        if (started == -1) started = tick;
+        // Allow twice the longest current fixture budget, even if no tickets ever appear.
+        if (tick - started > 4000) {
+            throw new IllegalStateException("AF_TEST_CHUNKS still incomplete after 4000 ticks, margin=" + added.size());
         }
+        if (padded) return;
         var level = server.overworld();
         var centers = level.getForcedChunks().toLongArray();
         if (centers.length == 0) return;
         if (centers.length > 100) throw new IllegalStateException("Unexpected test region size");
-        started = tick;
+        padded = true;
         Set<ChunkPos> margin = new HashSet<>();
         for (long packed : centers) {
             ChunkPos center = new ChunkPos(packed);
@@ -59,6 +59,7 @@ public final class TestBatchChunks {
         if (!(event.getServer() instanceof GameTestServer server)) return;
         for (var chunk : added) server.overworld().setChunkForced(chunk.x, chunk.z, false);
         added.clear();
+        padded = false;
         started = -1;
     }
 }

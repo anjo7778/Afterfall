@@ -98,9 +98,14 @@ if (balance) {
     sourceSets.main.java.srcDir 'src/balance/java'
 }
 
-tasks.register(balance ? 'waterBalance' : 'waterRestart') {
+def survival = providers.gradleProperty('alpha2Survival').isPresent()
+if (survival) {
+    if (balance || physicsTrial || powerTrial) throw new GradleException('Run the inlet survival check separately')
+    sourceSets.main.java.srcDir 'src/alpha2survival/java'
+}
+tasks.register(survival ? 'waterSurvival' : balance ? 'waterBalance' : 'waterRestart') {
     dependsOn {
-        ['runServer', 'runClient'].collect { name ->
+        (survival ? ['runServer'] : ['runServer', 'runClient']).collect { name ->
             def run = tasks.getByName(name)
             run.taskDependencies.getDependencies(run)
         }
@@ -110,7 +115,9 @@ tasks.register(balance ? 'waterBalance' : 'waterRestart') {
         println "AF_WATER profile ${base}"
         def server = new File(base, 'server')
         def client = new File(base, 'client')
-        [server, client].each { seed(it) }
+        seed(server)
+        if (!survival) seed(client)
+        else client.mkdirs()
         // Diagnostic profile for stationary tanks only. Leave provider defaults intact for comparisons.
         if (providers.gradleProperty('alpha2StationaryTanks').isPresent()) {
             if (!providers.gradleProperty('alpha2Physics').isPresent()) {
@@ -128,7 +135,7 @@ server-port=${port}
 online-mode=false
 enforce-secure-profile=false
 level-seed=7211
-level-type=minecraft:flat
+level-type=minecraft:${survival ? 'normal' : 'flat'}
 generate-structures=false
 view-distance=4
 simulation-distance=5
@@ -147,7 +154,7 @@ soundCategory_master:0.0
             def args = ['-Xmx2G']
             args.addAll(spec.jvmArguments.get())
             spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
-            args.addAll(["-Dafterfall.${balance ? 'balancePass' : 'waterPass'}=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(["-Dafterfall.${survival ? 'survivalPass' : balance ? 'balancePass' : 'waterPass'}=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
             args.addAll(spec.args)
             args.addAll(extra)
             def argFile = new File(dir, 'java.args')
@@ -156,6 +163,20 @@ soundCategory_master:0.0
                     .directory(dir).redirectErrorStream(true).redirectOutput(log)
             spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
             process.start()
+        }
+        if (survival) {
+            def log = new File(base, 'survival.log')
+            def process = launch('runServer', server, 1, log, [])
+            try {
+                if (!process.waitFor(300, TimeUnit.SECONDS) || process.exitValue() != 0 ||
+                        !log.text.contains('AF_SURVIVAL_INLET PASS')) {
+                    throw new GradleException("Survival inlet failed: ${log}")
+                }
+                log.readLines().findAll { it.contains('AF_SURVIVAL_INLET') }.each { println it }
+            } finally {
+                if (process.isAlive()) process.destroyForcibly()
+            }
+            return
         }
         if (balance) {
             // Keep the first failure visible, but always run the second pass to measure persistence.

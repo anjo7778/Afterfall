@@ -285,6 +285,24 @@ The fixture supplies raw materials and prebuilt machines, transfers items throug
 
 The power trial and its zero-volume physics control each passed 46/46. With the power provider disabled, 45/45 passed. Default gravity conservation and uphill priming remain blocked. No dependencies are bundled.
 
+## Empty-inventory inlet route
+
+[CI for 20a26f7](https://github.com/anjo7778/Afterfall/actions/runs/51953018960) passed. Run this optional dedicated-server check with the verified Create and Thirst trial files only. It uses a fresh world, an ephemeral loopback port, a 300-second process limit and no client. The alternator and physics options are excluded.
+
+```powershell
+.\gradlew.bat waterSurvival -Palpha2Survival -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --max-workers=1
+```
+
+Seed 7211, normal terrain, structures disabled. A Survival FakePlayer starts empty. The fixture locates four dry, supported work positions in the spawn chunk. A first attempt requiring four flat positions in a row failed on this terrain. The revised route accepts separate sites. The table was placed at (-62, 81, 258).
+
+- The player harvested six logs, crafted planks, a crafting table, sticks and a wooden pickaxe. Nineteen cobblestone supplied a stone pickaxe and two furnaces.
+- A stone pickaxe obtained two coal, seven raw iron and enough raw copper for two ingots. Sand came from an adjacent chunk. All other resources in the successful run came from the spawn chunk.
+- One furnace smelted the iron. The other smelted copper and then glass using the same fuel. Three iron ingots made the pickaxe used to obtain four redstone dust. The table consumed four iron ingots, two copper ingots, one glass and two dust. The player placed one inlet with zero charge and had two dust left.
+
+No inventory, machines or resource blocks are supplied. The check searches up to three chunks from spawn in each direction, moves the simulated player directly to resources and skips mining delays. It uses Survival block destruction, correct-tool checks, dropped items, menu result clicks and normal furnace ticks. The harness moves items between inventories. This is a resource and crafting check on one surveyed seed. It does not establish walking time, cave access, hazard survival or an empty-start power network.
+
+The dedicated trial logged `AF_SURVIVAL_INLET PASS` and stopped normally. The separate control with the route disabled passed 45/45 GameTests. The physics failures remain open.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, player-led crafting progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

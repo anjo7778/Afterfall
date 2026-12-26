@@ -5,6 +5,38 @@ on:
 permissions:
   contents: read
 jobs:
+  startup:
+    name: Dedicated settings without Afterfall (${{ matrix.loader }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        loader: ['21.1.235', '21.1.262']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the diagnostic
+        run: python3 -B -m unittest discover -s trial/startup -v
+      - name: Compare the loader, library and unmodified pair
+        env:
+          LOADER: ${{ matrix.loader }}
+        run: python3 -B trial/startup/diagnose.py "$LOADER" "$RUNNER_TEMP/init-$LOADER"
+      - name: Show loader evidence
+        if: always()
+        env:
+          LOADER: ${{ matrix.loader }}
+        run: |
+          shopt -s nullglob
+          for log in "$RUNNER_TEMP/init-$LOADER"/*/console.log; do
+            echo "--- ${log%/console.log} ---"
+            grep -E 'NeoForge |CoroUtil |Zombie Awareness |Launching target|IntegratedServer|Initialized |/ERROR\]|/FATAL\]' "$log" || true
+          done
   sound:
     runs-on: ubuntu-latest
     timeout-minutes: 28
@@ -19,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 5c0620777b7371ead601c2fa478a4bddc2d5e3be
+          ref: 9dc460fe5215fbb6057a8a348dc295c2aa027c48
           path: core
           persist-credentials: false
       - uses: actions/setup-java@v4

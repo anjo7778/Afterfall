@@ -1,7 +1,6 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
-import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DeathScreen;
@@ -19,8 +18,6 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.CraftingInput;
-import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -42,9 +39,10 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, AID, PLAYING, LEAVE, REOPEN, LOADING, CRITICAL, RESPAWNING, RECOVERED, PASSED }
+    private enum Stage { TITLE, GENERATING, AID, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, CRITICAL, RESPAWNING, RECOVERED, PASSED }
     private static volatile Stage stage = Stage.TITLE;
     private static ClientFirstAid firstAid;
+    private static ClientFieldSupply supply;
     private static UUID originalPlayer;
     private static int respawnDeadline;
     private static UUID resident;
@@ -66,6 +64,10 @@ public final class ClientSurvivalCheck {
         if (client.getOverlay() != null) return;
         if (stage == Stage.AID) {
             firstAid.input(client);
+            return;
+        }
+        if (stage == Stage.CRAFT) {
+            supply.input(client);
             return;
         }
         if (stage == Stage.CRITICAL && client.screen instanceof DeathScreen && client.player != null) {
@@ -124,6 +126,7 @@ public final class ClientSurvivalCheck {
             firstAid = new ClientFirstAid(player, cache);
             stage = Stage.AID;
         } else if (stage == Stage.AID && firstAid.check(player)) {
+            supply = new ClientFieldSupply(player);
             pursuit(player);
             start = server.getTickCount();
             startedAt = System.nanoTime();
@@ -154,7 +157,13 @@ public final class ClientSurvivalCheck {
             }
             require(data.report(level.getSeed(), District.at(bell.getX(), bell.getZ())).stage()
                     == District.Stage.OFFLINE, "district stayed open");
-            fieldSupply(player);
+            require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL, true)
+                    .equals("empty"), "hospital restocked");
+            supply.start(player);
+            stage = Stage.CRAFT;
+        } else if (stage == Stage.CRAFT && supply.completed(player)) {
+            var data = RegionalOutbreak.get(player.serverLevel());
+            LogUtils.getLogger().info("AF_CLIENT nine bulletins, district offline, field reserve crafted");
             var runtime = Runtime.getRuntime();
             double rate = (server.getTickCount() - start) * 1e9 / (System.nanoTime() - startedAt);
             LogUtils.getLogger().info("AF_CLIENT day={} fps={} ticksPerSecond={} heapUsedMiB={} water={}",
@@ -162,6 +171,7 @@ public final class ClientSurvivalCheck {
             stage = Stage.LEAVE;
         } else if (stage == Stage.LOADING) {
             verify(player);
+            supply.verify(player);
             originalPlayer = player.getUUID();
             ClientFirstAid.bite(player);
             int remaining = Infection.reserve(player) + Infection.remaining(player);
@@ -258,19 +268,6 @@ public final class ClientSurvivalCheck {
         player.setShiftKeyDown(false);
         require(doses.isEmpty() && Infection.reserve(patient) == Infection.DOSE, "resident treatment");
         LogUtils.getLogger().info("AF_CLIENT clinic exhausted, witness alerted and both patients treated");
-    }
-
-    private static void fieldSupply(ServerPlayer player) {
-        var level = player.serverLevel();
-        require(EmergencyDispatch.request(player, level, bell, RegionalOutbreak.get(level),
-                DistrictService.HOSPITAL, true).equals("empty"), "hospital restocked");
-        var input = CraftingInput.of(2, 2, List.of(new ItemStack(Items.SUGAR), new ItemStack(Items.CHARCOAL),
-                ItemStack.EMPTY, new ItemStack(Items.PAPER)));
-        var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow().value();
-        var reserve = recipe.assemble(input, level.registryAccess());
-        require(reserve.is(Afterfall.SUPPRESSANT.get()) && reserve.getCount() == 1, "field dose after closure");
-        player.setItemInHand(InteractionHand.MAIN_HAND, reserve);
-        LogUtils.getLogger().info("AF_CLIENT nine bulletins, district offline, field reserve crafted");
     }
 
     private static void verify(ServerPlayer player) {

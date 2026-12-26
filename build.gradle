@@ -218,3 +218,5 @@ if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
 tasks.named('jar') {
     from('LICENSE') { into 'META-INF' }
 }
+
+if (providers.gradleProperty('alpha5Trial').isPresent()) apply from: 'tools/alpha5.gradle'

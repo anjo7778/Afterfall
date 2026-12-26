@@ -1,0 +1,56 @@
+// Development only. Each run ID owns a new loopback world under build/.
+def profile = providers.gradleProperty('alpha5Trial').get()
+def pass = providers.gradleProperty('alpha5Pass').get()
+def id = providers.gradleProperty('alpha5Run').get()
+def filesByProfile = [
+    gun: ['pointblank-neoforge-1.21-2.2.0.jar', 'geckolib-neoforge-1.21.1-4.9.6.jar'],
+    vehicle: ['Immersive-Vehicles-1.21.1-25.0.0.jar', 'MTS Official Pack-1.21.1-V30.jar'],
+    storage: []
+]
+if (!filesByProfile.containsKey(profile) || !(pass in ['1', '2']) || !(id ==~ /[a-zA-Z0-9_-]{1,32}/))
+    throw new GradleException('Invalid Alpha 5 profile, pass or run ID')
+def root = layout.buildDirectory.dir("alpha5/${profile}-${id}").get().asFile
+def jars = filesByProfile[profile].collect { name ->
+    def jarFile = new File(file(providers.gradleProperty('alpha5Dir').get()), name)
+    if (!jarFile.isFile()) throw new GradleException("Missing ${name}")
+    jarFile
+}
+dependencies { compileOnly files(jars) }
+sourceSets.main.java.srcDir 'src/alpha5/java'
+sourceSets.main.java.srcDir "src/alpha5/${profile}"
+runs.server.workingDirectory root
+runs.server.systemProperty 'afterfall.trial', profile
+runs.server.systemProperty 'afterfall.pass', pass
+tasks.named('jar') { enabled = false }
+
+tasks.matching { it.name == 'runServer' }.configureEach {
+    doFirst {
+        def mods = new File(root, 'mods')
+        if (pass == '1') {
+            if (new File(root, 'world').exists() || new File(root, 'pass1').exists())
+                throw new GradleException('Use a fresh alpha5Run')
+            project.copy { from jars; into mods }
+            def config = new File(root, 'config')
+            config.mkdirs()
+            new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak=true\nalpha5Logistics=true\n'
+            new File(root, 'server.properties').text = '''server-ip=127.0.0.1
+server-port=0
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}
+generate-structures=false
+view-distance=3
+simulation-distance=3
+spawn-monsters=false
+spawn-animals=false
+'''
+        } else if (!new File(root, 'pass1').isFile() || !new File(root, 'world/level.dat').isFile()) {
+            throw new GradleException('Missing first pass')
+        }
+        if (new File(root, "pass${pass}").exists()) throw new GradleException('Already completed')
+        if ((mods.listFiles() ?: []).findAll { it.name.endsWith('.jar') }*.name.sort() != jars*.name.sort())
+            throw new GradleException('Unexpected trial mods')
+    }
+    doLast {
+        if (!new File(root, "pass${pass}").isFile()) throw new GradleException('Missing Alpha 5 completion marker')
+    }
+}

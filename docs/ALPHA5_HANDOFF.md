@@ -1,40 +1,45 @@
-# Alpha 5 handoff · 2026-12-26
+# Alpha 5 · local logistics trials
 
-Work stopped for transfer to Claude Code after separate development server smoke tests. No gameplay changes, dependency pins, roadmap gates or defaults changed. Branch `codex/alpha5-logistics` starts at [PR #6](https://github.com/anjo7778/Afterfall/pull/6) commit `ebf4c2d1d9a05ea7b8c4abbb40195a5c6b3f3c58`. Both upstream [build](https://github.com/anjo7778/Afterfall/actions/runs/51931477784) and [PR](https://github.com/anjo7778/Afterfall/actions/runs/51931483690) checks showed success at transfer. Use the branch tip for the handoff commit.
+Resumed on `codex/alpha5-logistics` after [the initial handoff](https://github.com/anjo7778/Afterfall/commit/bb54484). Base [PR #6](https://github.com/anjo7778/Afterfall/pull/6) at `ebf4c2d1`. Its two checks and [the handoff build](https://github.com/anjo7778/Afterfall/actions/runs/51933358930) passed before resumption. Alpha 5 remains experimental. The normal build excludes all trial classes, magazine registration and provider dependencies. No pack or save version changes.
 
-## Local state
+## Reproduce locally
 
-- Checkout `B:\Dev\Workers\af5-logi\repo`. Dot-source `. 'B:\Dev\Migration\Use-DevDrive.ps1' -Worker af5-logi` after taking ownership. Logs in `B:\Dev\Logs\af5-logi` are the evidence. Both servers halted cleanly and saved all dimensions. No active trial processes.
-- Local draft only, outside this commit. Modified `build.gradle` applies untracked `tools/alpha5.gradle` on request. Untracked `src/alpha5/java/dev/afterfall/LogisticsTrial.java` prints a marker and stops at tick 50. Only startup was exercised. Review before reuse, especially the unconditional stop in the trial source set and disabled trial jar task. The storage profile and pass argument have no test logic. Keep this harness out of normal artifacts.
-- Sibling directories `gun` and `vehicle` contain independent disposable saves, configs and mods. `storage` is unused. Local downloads in sibling `mods`. No binaries in Git. Do not point the harness at live worlds.
+Use Java 21, Minecraft 1.21.1, NeoForge 21.1.235 and disposable worlds. From the checkout on this machine, dot-source `. 'B:\Dev\Migration\Use-DevDrive.ps1' -Worker af5-logi` only while this worker is free. Checkout `B:\Dev\Workers\af5-logi\repo`, external files in sibling `mods`, logs under `B:\Dev\Logs\af5-logi`. Use these exact file names. Obtain files separately from their authors. Local downloads matched the release SHA-512 values. Gradle selects by filename only.
 
-## Release checks
+| Profile | Modrinth release | File and requirements |
+| --- | --- | --- |
+| gun | [Vic's Point Blank 2.2.0](https://modrinth.com/mod/vics-point-blank/version/7jPye7PA) | `pointblank-neoforge-1.21-2.2.0.jar`, project og4KPYmA, mod pointblank. Distinct from Jelly. Minecraft [1.21,1.21.2), NeoForge [21.0,21.3), GeckoLib >=4.9.2 per JAR despite empty release dependencies. |
+| gun | [GeckoLib 4.9.6](https://modrinth.com/mod/geckolib/version/k7D9pAsm) | `geckolib-neoforge-1.21.1-4.9.6.jar`, NeoForge >=21.1.150, Minecraft >=1.21. |
+| vehicle | [Immersive Vehicles 25.0.0](https://modrinth.com/mod/immersive-vehicles/version/pape86EI) | `Immersive-Vehicles-1.21.1-25.0.0.jar`, mod mts, NeoForge >=21.1. |
+| vehicle | [Official Content Pack 30](https://modrinth.com/mod/immersive-vehicles-official-content-pack/version/oICV4F34) | `MTS Official Pack-1.21.1-V30.jar`, mod mtsofficialpack, mts >=22.6.0, NeoForge >=21.1. |
 
-Downloaded each from Modrinth and matched the listed SHA-512. The following are trial selections only. Vic's, IV and OCP declare all rights reserved. No redistribution permission established. Obtain separately, keep out of Git and published artifacts. GeckoLib declares MIT.
+Vic's, IV and OCP declare all rights reserved. No redistribution permission established. GeckoLib declares MIT. Keep binaries out of Git and published artifacts.
 
-| Release | JAR metadata and findings |
-| --- | --- |
-| [Vic's Point Blank 2.2.0](https://modrinth.com/mod/vics-point-blank/version/7jPye7PA) | Project og4KPYmA, file pointblank-neoforge-1.21-2.2.0.jar, mod pointblank, distinct from Jelly. Minecraft [1.21,1.21.2), NeoForge [21.0,21.3), GeckoLib >=4.9.2 despite empty release dependency list. |
-| [GeckoLib 4.9.6](https://modrinth.com/mod/geckolib/version/k7D9pAsm) | NeoForge >=21.1.150, Minecraft >=1.21. |
-| [Immersive Vehicles 25.0.0](https://modrinth.com/mod/immersive-vehicles/version/pape86EI) | Mod mts, NeoForge >=21.1. |
-| [Official Content Pack 30](https://modrinth.com/mod/immersive-vehicles-official-content-pack/version/oICV4F34) | Mod mtsofficialpack, requires mts >=22.6.0 and NeoForge >=21.1. |
-
-## Evidence and limits
-
-Java 21.0.12, Minecraft 1.21.1, NeoForge 21.1.235. Baseline Gradle build succeeded with cached tasks (`base.txt`). Sequential NeoGradle runServer checks used two active processors, two Gradle workers, loopback port 0, flat worlds, alpha1Outbreak and alpha5Logistics enabled locally. PowerShell needs the relative directory argument quoted. An initial unquoted invocation failed during Gradle evaluation and the successful retry reused that log name.
+Choose one profile at a time. Use a new run ID for a new pair. The loopback server uses an ephemeral port, a flat world and both alpha1Outbreak and alpha5Logistics enabled only under `build/alpha5/<profile>-<id>`. A clean build can remove these disposable saves. Preserve logs separately.
 
 ```powershell
-.\gradlew.bat --max-workers=2 --no-configuration-cache --console=plain -Palpha5Trial=gun '-Palpha5Dir=../gun' -Palpha5Pass=0 runServer
-.\gradlew.bat --max-workers=2 --no-configuration-cache --console=plain -Palpha5Trial=vehicle '-Palpha5Dir=../vehicle' -Palpha5Pass=0 runServer
+$env:JAVA_TOOL_OPTIONS = '-XX:ActiveProcessorCount=2'
+$profile = 'storage'  # or gun or vehicle
+$id = [guid]::NewGuid().ToString('N')
+foreach ($pass in 1,2) {
+    .\gradlew.bat --max-workers=2 --no-configuration-cache --console=plain "-Palpha5Trial=$profile" "-Palpha5Run=$id" "-Palpha5Pass=$pass" '-Palpha5Dir=../mods' runServer
+    if ($LASTEXITCODE) { throw "Failed $profile pass $pass" }
+}
 ```
 
-- `gun0.txt` reached AF5 ready gun at 05:14:07 with Vic's and GeckoLib. `vehicle0.txt` reached AF5 ready vehicle at 05:14:51 with IV and OCP. Each build succeeded in 33 seconds. Both reported missing flat generator layers. Supply explicit flat settings on fresh runs.
-- IV logged a legacy model conversion failure for mtsofficialpack:engineamci4 parsing roller2, potentially missing lights and treads. Check visually before selection. Also saw first-run config creation and a missing TaCZ HitboxHelper mixin warning. No TaCZ installed.
-- Only public signatures inspected. GunItem exposes getAmmo, setAmmo and getFireModeInstance. No supported physical magazine or authoritative shot event confirmed. IV exposes WrapperWorld, EntityVehicleF_Physics, fuelTank and PartInteractable.inventory. Scout has a default glovebox. Verify supported contracts before integrating. Public visibility alone gives no compatibility guarantee.
+Check both AF5 PASS markers and clean shutdown. Gradle checks a new completion file per pass because an early server assertion once crashed Minecraft while Gradle reported success. Pass 1 observes the chunk absent before requesting it again. Pass 2 runs a new JVM against the saved world.
 
-## Next work
+## Results · 2026-12-26
 
-1. Implement gated equipment and ammo storage, conserving stack components and counts through refusal, partial fills, reload and dedicated restart. Verify physical magazine support independently from a gun ammo counter.
-2. Test actual reload and one shot with a connected player. Measure one hearing response, preserve Alpha 1 gates and suppress duplicate fallback with Zombie Awareness. No shot, reload, storage or hearing test ran here.
-3. Test IV alone and with OCP on client and server. Verify driving, repair, fuel and cargo through reload and fresh JVM restart on civilian and military vehicles. No driving, persistence, client, packaged server or combined provider run yet.
-4. Keep profiles separate until each passes. Defer dependent settlement and squad integrations. No NPC driving or autonomous convoys. See ROADMAP.md, REUSE_AUDIT.md and HANDOFF.md.
+All six server logs contain the pass marker, dimension save and build success. Local summary in B:\Dev\Evidence\af5-logi\phase5-trials-20261226.txt. The ordinary Gradle build passed with cache reuse (finalBuild.txt). Inspection of afterfall-0.1.0-SNAPSHOT.jar found no trial classes.
+
+- **Storage** (`storagef1.txt`, `storagef2.txt`). The server barrel retained a helmet with 17 damage, five named arrows in a single trial magazine and ten in reserve after block entity serialization, chunk reload and restart. After restart a request for 20 moved seven, leaving twelve loaded and three loose. Full, incompatible, mixed-lot and occupied-equipment requests preserved stock. Arrows are provider-free test rounds.
+- **Gun** (`gune1.txt`, `gune2.txt`). A FakePlayer's Glock 17 started empty. An Afterfall trial magazine accepted eleven of fifteen Point Blank 9 mm rounds. The test unpacked eight into inventory for the provider's server reload handler. Its hitscan handler spent one. The chunk reload and restart preserved seven in the gun, three in the magazine and four loose. Count the inventory slot after reload because the provider can replace the original stack. The trial magazine is a separate item with a vanilla container component. No native detachable magazine swap was established.
+- **Hearing**. With only Alpha 1 listening, the observed Glock sound left the husk idle (`gB.txt`). The opt-in NeoForge PlayLevelSoundEvent adapter filters the exact server sound `pointblank:glock17`. Reload produced zero matches. One shot produced one match and one navigation path, without a combat target. The listener was a stationary husk with roaming goals removed. The test checks the Zombie Awareness exclusion in code only. A matching sound played by another source can also trigger the adapter.
+- **Vehicle** (`vehiclef1.txt`, `vehiclef2.txt`). IV and OCP loaded together without the gun profile. A script spawned a blue Scout (f972b104-bed5-4571-aba3-64b8d7e9ef12), filled its tank with 2,500 units of lava and put seven iron ingots in its default cargo inventory. Earlier untouched active Scouts kept their chunks loaded for up to 400 ticks after releasing the ticket, including away from spawn. The fixture now calls IV's `remove()` on the live simulation instance immediately before dropping the chunk ticket. It requires exactly one valid, distinct instance with the original UUID, fluid, amount and cargo on reload and the same state on restart. There is no replacement spawn or manual restore. This is a forced lifecycle check. Ordinary player travel still needs testing. An earlier restart with the original Scout left active passed independently (`v1.txt`, `v2.txt`).
+
+## Known issues and next checks
+
+IV logged a model conversion error on `mtsofficialpack:engineamci4`. The V30 OBJ uses names such as `roller2` without underscores. [Upstream legacy conversion](https://github.com/DonBruce64/MinecraftTransportSimulator/blob/86ffc8b8283179e58a3ade3a9d962079a7239f1a/mccore/src/main/java/minecrafttransportsimulator/packloading/LegacyCompatSystem.java#L2865-L2880) matches names containing roller and parses the suffix after the last underscore as an integer. This explains the reported input. Check with the pack author and inspect rendering before selection. No asset edits. A missing TaCZ HitboxHelper mixin warning also appeared. TaCZ was absent.
+
+These are NeoGradle dedicated server fixtures. Public provider methods used here may change. Verify supported contracts before shipping. No connected input, animations, HUD, real player magazine swap, IV-only control, player driving, repair, military vehicle, performance, combined profile, Zombie Awareness comparison or packaged-server claim. Repeat the single-shot control with the selected hearing provider before combining. Keep dependent squad, settlement and Create work deferred. No NPC drivers or autonomous convoys. The [roadmap](ROADMAP.md) exit criteria remain open.

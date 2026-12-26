@@ -76,14 +76,14 @@ tasks.withType(JavaExec).configureEach {
                 || !log.contains('AF_SPOUT tick=820') || !log.contains('AF_METER PASS')
                 || !log.contains('AF_DRINK PASS') || !log.contains("AF_GRAVITY enabled=${physicsTrial} tick=1160")
                 || !log.contains('AF_GRADES PASS') || !log.contains('AF_TAP PASS')
-                || !log.contains('AF_DISTRICT_RACE PASS')
+                || !log.contains('AF_DISTRICT_RACE PASS') || !log.contains('AF_OUTAGE PASS')
                 || !log.contains('AF_INTAKE PASS')
                 || !log.contains('AF_CHAIN PASS')
                 || !log.contains('AF_UNLOAD PASS')
                 || !log.contains('AF_TREATMENT_UNLOAD PASS')
                 || (powerTrial && (!log.contains('AF_HYDRO PASS') || !log.contains('AF_CRAFT PASS')
                     || !log.contains('AF_METAL PASS') || !log.contains('AF_ASSEMBLY PASS')))
-                || !log.contains("All ${powerTrial ? 46 : 45} required tests passed")) throw new GradleException('Missing trial evidence')
+                || !log.contains("All ${powerTrial ? 47 : 46} required tests passed")) throw new GradleException('Missing trial evidence')
     }
 }
 

@@ -303,6 +303,23 @@ No inventory, machines or resource blocks are supplied. The check searches up to
 
 The dedicated trial logged `AF_SURVIVAL_INLET PASS` and stopped normally. The separate control with the route disabled passed 45/45 GameTests. The physics failures remain open.
 
+## District closure with local treatment
+
+[CI for 5442ccc](https://github.com/anjo7778/Afterfall/actions/runs/51954618003) passed. The trial now requires `AF_OUTAGE PASS`. Two inlets sit five blocks apart on opposite sides of a 512-block district boundary. In a fresh GameTest world the fixture posts synthetic villager death events with zombie damage to the registered outbreak listener. No mobs are spawned. It checks the live regional report after each loss and uses the municipal request path without supplying a stage override. The loss thresholds vary with the seed and district.
+
+| Home stage | Home request | Home reserve left | Neighbor imported so far |
+| --- | --- | ---: | ---: |
+| Open | 500 mB Pure | 7,500 mB | 100 mB |
+| Strained | Unsafe, refused | 7,500 mB | 200 mB |
+| Isolated | Offline, refused | 7,500 mB | 300 mB |
+| Offline | Offline, refused | 7,500 mB | 400 mB |
+
+The closed inlet retained its 500 mB and 500 FE through all three refusals. A Survival mock player drew one 250 mB Pure bottle while the main was offline. The nearby Create pumps and Sand Filter supplied another 500 mB from grade 2 raw water. With 750 mB now stored, the test offered 250 FE and retried the municipal request. It still reported offline, kept all 250 FE and left the district ledger unchanged. Three more Pure bottles drained the inlet. The next request returned empty glass.
+
+This tests the district response to reported losses. Natural combat, calendar-driven closure and networked clients are separate checks. The local treatment leg uses Creative Motors. The outbreak flag is enabled during the service checks and restored immediately after them.
+
+Create and Thirst passed 46/46. The combined power and zero-volume physics control passed 47/47. The default physics gates remain open.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, calendar-driven water closure, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

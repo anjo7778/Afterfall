@@ -13,7 +13,7 @@ public final class TrialMagazine {
 
     @SubscribeEvent
     public static void register(RegisterEvent event) {
-        if ("vehicle".equals(System.getProperty("afterfall.trial"))) return;
+        if ("vehicle".equals(System.getProperty("afterfall.trial", System.getProperty("afterfall.provider")))) return;
         event.register(Registries.ITEM, ResourceLocation.parse("afterfall:trial_magazine"),
                 () -> item = new Item(new Item.Properties().stacksTo(1)));
     }

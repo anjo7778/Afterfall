@@ -53,7 +53,7 @@ final class ProviderTrial {
         }
     }
 
-    private static PartInteractable cargo(EntityVehicleF_Physics car) {
+    static PartInteractable cargo(EntityVehicleF_Physics car) {
         return car.allParts.stream().filter(p -> p instanceof PartInteractable c && c.inventory != null)
                 .map(PartInteractable.class::cast).findFirst().orElseThrow();
     }

@@ -3,13 +3,18 @@ import java.util.concurrent.TimeUnit
 
 // Separate JVMs and an offline loopback world. The trial never joins an existing server.
 def providerDir = file(providers.gradleProperty('alpha5Dir').get())
-def jars = ['pointblank-neoforge-1.21-2.2.0.jar', 'geckolib-neoforge-1.21.1-4.9.6.jar'].collect {
+def profile = providers.gradleProperty('alpha5Connected').get()
+if (profile == '') profile = 'gun'
+if (!(profile in ['gun', 'vehicle'])) throw new GradleException('Unknown connected profile')
+def names = profile == 'vehicle' ? ['Immersive-Vehicles-1.21.1-25.0.0.jar', 'MTS Official Pack-1.21.1-V30.jar'] :
+        ['pointblank-neoforge-1.21-2.2.0.jar', 'geckolib-neoforge-1.21.1-4.9.6.jar']
+def jars = names.collect {
     def jarFile = new File(providerDir, it)
     if (!jarFile.isFile()) throw new GradleException("Missing ${it}")
     jarFile
 }
 dependencies { compileOnly files(jars) }
-['java', 'gun', 'connected'].each { sourceSets.main.java.srcDir "src/alpha5/${it}" }
+['java', profile, profile == 'gun' ? 'connected' : 'drive'].each { sourceSets.main.java.srcDir "src/alpha5/${it}" }
 tasks.named('jar') { enabled = false }
 
 tasks.register('alpha5ConnectedCheck') {
@@ -57,7 +62,7 @@ enableVsync:false
             def args = ['-Xmx3G']
             args.addAll(spec.jvmArguments.get())
             spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
-            args.addAll(["-Dafterfall.link=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(["-Dafterfall.link=${pass}", "-Dafterfall.provider=${profile}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
             args.addAll(spec.args)
             args.addAll(extra)
             // Avoid the Windows command length limit on the NeoGradle classpath.

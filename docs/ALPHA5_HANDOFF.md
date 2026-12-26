@@ -52,8 +52,28 @@ The fixture supplies a Glock 17, a trial magazine filled from eleven Point Blank
 On the first connection both sides saw seven rounds in the gun, three in the magazine and none loose. Fresh client and dedicated server JVMs rejoined with the same counts. The server matched player UUID and Point Blank stack ID with zero repeated sounds or paths. Local evidence in `B:\Dev\Logs\af5-logi\link2.txt` and `B:\Dev\Evidence\af5-logi\connected-gun-20261226.txt`. An earlier loose-ammo control also passed both connections (`link1.txt`). That control logged an out-of-range client simulation distance, corrected to five in the magazine run.
 
 
+## Connected Scout check · 2026-12-26
+
+Use the connected task with `vehicle` to load only Immersive Vehicles 25 and Official Content Pack 30. Leaving the value empty selects the existing gun check. The two profiles use separate source directories and fresh server and client folders.
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = '-XX:ActiveProcessorCount=2'
+.\gradlew.bat --max-workers=2 --no-configuration-cache --console=plain '-Palpha5Connected=vehicle' '-Palpha5Dir=../mods' alpha5ConnectedCheck
+```
+
+The server provides a blue Scout with four large wheels, a black driver seat, 2,500 units of lava and seven iron ingots in the glovebox. After the non-operator Survival client reports seeing the vehicle, the fixture flattens one tire, checks it, repairs it through IV's part API and seats the player. The client uses IV's driver controls for ignition, shifting, throttle and braking. It sends control requests only while the local player occupies the controller seat. No position or velocity changes are applied to the moving vehicle by the test.
+
+The server checks a powered drive, parking brake and low ground speed before dismounting the player and stopping the engine. After settling, it records the player and vehicle UUIDs, fuel and parked X/Z. On a fresh server and client it requires matching IDs, less than 0.1 block horizontal drift, less than 0.01 unit fuel change, four intact wheels and the original seven ingots. The client independently sees the same Scout ID on each connection. The server checks cargo and fuel.
+
+The first attempt burned fuel in neutral. The second traveled 14.34 blocks but the client saw zero RPM after a server-only engine start. The revised check waits for the client, uses IV's client ignition path and requires a running engine on both sides while moving. In the revised run the Scout traveled 11.17 blocks from Z 6 to Z 17.1724. Fuel declined to 2,491.9746 units. The restart retained exactly that fuel amount, vehicle `3a258608-ab5c-4b8d-8e7a-5075564c2e09`, the player, all four repaired or intact tires, parked position and cargo. See `B:\Dev\Logs\af5-logi\drive3.txt` and `B:\Dev\Evidence\af5-logi\connected-drive-20261226.txt`.
+
+The default connected gun profile passed both connections again after adding the vehicle selector (`linkDriveRegression.txt`). The normal build passed with cache reuse (`driveBuild.txt`), and the gameplay JAR excluded the trial classes.
+
+This is a scripted straight drive in a flat world. Mounting, damage, tire repair, fueling and cargo placement are supplied by the fixture. Test manual interaction, repair costs, refueling from settlement stock, cargo menus, steering, longer travel and military vehicles separately. The legacy engine conversion error remains. The client also ignored old uppercase bullet asset paths and logged IV audio resets. No pack files were changed.
+
+
 ## Known issues and next checks
 
 IV logged a model conversion error on `mtsofficialpack:engineamci4`. The V30 OBJ uses names such as `roller2` without underscores. [Upstream legacy conversion](https://github.com/DonBruce64/MinecraftTransportSimulator/blob/86ffc8b8283179e58a3ade3a9d962079a7239f1a/mccore/src/main/java/minecrafttransportsimulator/packloading/LegacyCompatSystem.java#L2865-L2880) matches names containing roller and parses the suffix after the last underscore as an integer. This explains the reported input. Check with the pack author and inspect rendering before selection. No asset edits. A missing TaCZ HitboxHelper mixin warning also appeared. TaCZ was absent.
 
-These are NeoGradle dedicated server fixtures. Public provider methods used here may change. Verify supported contracts before shipping. No IV-only control, player driving, repair, military vehicle, performance, combined profile, Zombie Awareness comparison or packaged-server claim. Repeat the single-shot control with the selected hearing provider before combining. Keep dependent squad, settlement and Create work deferred. No NPC drivers or autonomous convoys. The [roadmap](ROADMAP.md) exit criteria remain open.
+These are NeoGradle dedicated server fixtures. Public provider methods used here may change. Verify supported contracts before shipping. No IV-only control, military vehicle, performance, combined profile, Zombie Awareness comparison or packaged-server claim. Repeat the single-shot control with the selected hearing provider before combining. Keep dependent squad, settlement and Create work deferred. No NPC drivers or autonomous convoys. The [roadmap](ROADMAP.md) exit criteria remain open.

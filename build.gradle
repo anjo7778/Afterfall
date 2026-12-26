@@ -26,7 +26,10 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // Add here additional repositories if required by some of the dependencies below.
+    maven {
+        url = uri('https://www.cursemaven.com')
+        content { includeGroup 'curse.maven' }
+    }
 }
 
 base {
@@ -75,6 +78,8 @@ runs {
     // By default, the server will crash when no gametests are provided.
     // The gametest system is also enabled by default for other run configs under the /test command.
     gameTestServer {
+        workingDirectory project.layout.buildDirectory.dir("needsTrial/${thirstProfile}").get().asFile
+        systemProperty 'afterfall.thirstTrial', thirstProfile
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
     }
 
@@ -103,6 +108,12 @@ dependencies {
     // And its provides the option to then use net.minecraft as the group, and one of; client, server or joined as the module name, plus the game version as version.
     // For all intends and purposes: You can treat this dependency as if it is a normal library you would use.
     implementation "net.neoforged:neoforge:${neo_version}"
+
+    // Isolated trial only. Never load alternative providers of thirst in the same profile.
+    def candidates = [taken: 'curse.maven:thirst-was-taken-679270:7017923',
+                      reclaimed: 'curse.maven:thirst-was-reclaimed-884742:10273214']
+    if (!candidates.containsKey(thirstProfile)) throw new GradleException("Unknown thirstProfile")
+    localRuntime candidates[thirstProfile]
 
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -181,4 +192,13 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+// Keep remote item setting refreshes out of reproducible trials.
+def prepareTrial = tasks.register('prepareThirstProfile', Copy) {
+    from 'trial/item_settings.toml'
+    into layout.buildDirectory.dir("needsTrial/${thirstProfile}/config/thirst")
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn prepareTrial
 }

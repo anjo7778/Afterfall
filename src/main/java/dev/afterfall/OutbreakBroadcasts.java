@@ -19,10 +19,12 @@ final class OutbreakBroadcasts {
 
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("afterfall")
-                .requires(source -> source.getEntity() instanceof ServerPlayer && AfterfallConfig.ALPHA1_OUTBREAK.get())
+                .requires(source -> source.getEntity() instanceof ServerPlayer && (AfterfallConfig.ALPHA1_OUTBREAK.get()
+                        || AfterfallConfig.ALPHA4_SETTLEMENTS.get()))
+                .then(ConstructionCommands.commands())
                 .then(SquadOrder.commands())
-                .then(EmergencyDispatch.commands())
-                .then(Commands.literal("status").executes(context -> {
+                .then(EmergencyDispatch.commands().requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()))
+                .then(Commands.literal("status").requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()).executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     player.sendSystemMessage(SurvivalNeeds.report(player));
                     if (Infection.enabled()) player.sendSystemMessage(Infection.report(player));

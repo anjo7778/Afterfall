@@ -8,6 +8,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -48,17 +49,27 @@ final class SettlementData extends SavedData {
             Codec.INT.fieldOf("Completed").forGetter(Project::completed),
             Codec.INT.fieldOf("Required").forGetter(Project::required)
     ).apply(b, Project::new));
+    private static final Codec<Construction.Order> ORDER = RecordCodecBuilder.create(b -> b.group(
+            ID.fieldOf("Id").forGetter(Construction.Order::id),
+            Codec.STRING.xmap(Construction.Plan::valueOf, Construction.Plan::name)
+                    .fieldOf("Plan").forGetter(Construction.Order::plan),
+            Codec.INT.fieldOf("X").forGetter(Construction.Order::x),
+            Codec.INT.fieldOf("Y").forGetter(Construction.Order::y),
+            Codec.INT.fieldOf("Z").forGetter(Construction.Order::z)
+    ).apply(b, Construction.Order::new));
     private static final Codec<Settlement> SITE = RecordCodecBuilder.create(b -> b.group(
             ID.fieldOf("Id").forGetter(Settlement::id),
             Codec.STRING.xmap(Owner::valueOf, Owner::name).fieldOf("Kind").forGetter(Settlement::kind),
             ID.fieldOf("Owner").forGetter(Settlement::owner),
             Codec.INT.fieldOf("X").forGetter(Settlement::x),
             Codec.INT.fieldOf("Z").forGetter(Settlement::z),
-            PROJECT.optionalFieldOf("Project").forGetter(Settlement::project)
+            PROJECT.optionalFieldOf("Project").forGetter(Settlement::project),
+            ORDER.listOf().optionalFieldOf("Queue", List.of()).forGetter(Settlement::queue)
     ).apply(b, Settlement::new));
 
     private final SettlementRoster roster = new SettlementRoster();
     private boolean readable = true;
+    private boolean placing;
 
     static Optional<SettlementData> get(MinecraftServer server) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return Optional.empty();
@@ -144,6 +155,27 @@ final class SettlementData extends SavedData {
 
     boolean advance(UUID home, UUID project, int completed) {
         return changed(readable && roster.advance(home, project, completed));
+    }
+
+    boolean enqueue(Settlement site, Construction.Order order) {
+        return readable && !placing && changed(roster.replace(site, Construction.enqueue(site, order)));
+    }
+
+    boolean cancel(Settlement site, int index) {
+        return readable && !placing && changed(roster.replace(site, Construction.cancel(site, index)));
+    }
+
+    // NeoForge placement callbacks can re-enter the command handler. Never charge a stale step.
+    boolean work(Settlement site, Construction.Material offered, BooleanSupplier place) {
+        if (!readable || placing || !roster.current(site) || site.queue().isEmpty()) return false;
+        var next = Construction.next(site, site.project().orElseThrow(), offered);
+        if (next == site) return false;
+        placing = true;
+        try {
+            return place.getAsBoolean() && changed(roster.replace(site, next));
+        } finally {
+            placing = false;
+        }
     }
 
     private boolean changed(boolean accepted) {

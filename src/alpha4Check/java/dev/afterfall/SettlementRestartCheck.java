@@ -165,6 +165,7 @@ public final class SettlementRestartCheck {
 
     private static void verify(ServerLevel level, boolean afterUnload) {
         personnel.verify(level, PASS != 2, afterUnload);
+        ConstructionRestartCheck.verify(level, (Villager) level.getEntity(citizen(2)), PASS, afterUnload);
         for (int i = 0; i < 3; i++) {
             var v = (Villager) level.getEntity(citizen(i));
             var nearby = level.getEntitiesOfClass(Villager.class, new AABB(pos(i)).inflate(2));
@@ -187,8 +188,9 @@ public final class SettlementRestartCheck {
             if (i == 2) {
                 var fresh = SettlementData.resolve(v).orElseThrow();
                 require(fresh.role() == Role.CIVILIAN && fresh.skills().equals(Role.CIVILIAN.initial), "new role");
-                require(data.settlements().contains(new Settlement(fresh.settlement().orElseThrow(), Owner.PLAYER,
-                        new UUID(42, i), pos(i).getX(), pos(i).getZ(), Optional.empty())), "founding lost");
+                require(data.settlements().stream().anyMatch(s -> s.id().equals(fresh.settlement().orElseThrow())
+                        && s.kind() == Owner.PLAYER && s.owner().equals(new UUID(42, 2))
+                        && s.x() == pos(2).getX() && s.z() == pos(2).getZ()), "founding lost");
                 continue;
             }
             require(SettlementData.resolve(v).orElseThrow().equals(p), "profile or membership");

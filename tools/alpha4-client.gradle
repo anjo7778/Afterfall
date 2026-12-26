@@ -8,6 +8,9 @@ tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     def staff = providers.gradleProperty('alpha4StaffCheck').isPresent()
     systemProperty 'afterfall.alpha4StaffCheck', staff
+    def construction = providers.gradleProperty('alpha4BuildCheck').isPresent()
+    if (construction && staff) throw new GradleException('Choose either civilian construction or staff orders.')
+    systemProperty 'afterfall.alpha4BuildCheck', construction
     timeout = Duration.ofMinutes(5)
     doFirst {
         def config = new File(clientDir, 'config')

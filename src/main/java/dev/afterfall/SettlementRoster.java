@@ -64,12 +64,19 @@ final class SettlementRoster {
         }
     }
 
-    record Settlement(UUID id, Owner kind, UUID owner, int x, int z, Optional<Project> project) {
+    record Settlement(UUID id, Owner kind, UUID owner, int x, int z, Optional<Project> project,
+                      List<Construction.Order> queue) {
+        Settlement(UUID id, Owner kind, UUID owner, int x, int z, Optional<Project> project) {
+            this(id, kind, owner, x, z, project, List.of());
+        }
+
         Settlement {
             Objects.requireNonNull(id);
             Objects.requireNonNull(kind);
             Objects.requireNonNull(owner);
             Objects.requireNonNull(project);
+            queue = List.copyOf(queue);
+            Construction.validate(queue, project);
         }
     }
 
@@ -96,7 +103,27 @@ final class SettlementRoster {
     }
 
     boolean found(Settlement home) {
-        return homes.putIfAbsent(home.id(), home) == null;
+        return !conflicts(home) && homes.putIfAbsent(home.id(), home) == null;
+    }
+
+    private boolean conflicts(Settlement home) {
+        if (home.queue().isEmpty()) return false;
+        for (var other : homes.values()) {
+            if (other.id().equals(home.id())) continue;
+            for (var order : home.queue()) {
+                if (other.queue().stream().anyMatch(order::conflicts)) return true;
+            }
+        }
+        return false;
+    }
+
+    boolean replace(Settlement before, Settlement after) {
+        return before != after && before.id().equals(after.id()) && homes.get(before.id()) == before
+                && !conflicts(after) && homes.replace(before.id(), before, after);
+    }
+
+    boolean current(Settlement site) {
+        return homes.get(site.id()) == site;
     }
 
     boolean register(Survivor person) {
@@ -149,7 +176,7 @@ final class SettlementRoster {
     // A checkpoint from the executor is absolute. Replaying it cannot spend work twice.
     boolean advance(UUID home, UUID project, int completed) {
         Settlement site = homes.get(home);
-        if (site == null || site.project().isEmpty()) return false;
+        if (site == null || !site.queue().isEmpty() || site.project().isEmpty()) return false;
         Project current = site.project().get();
         if (!current.id().equals(project) || completed <= current.completed() || completed > current.required()) {
             return false;

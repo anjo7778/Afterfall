@@ -144,3 +144,41 @@ Run the staff client command above with both client and staff properties. The au
 Local evidence is in B:\Dev\Evidence\af4-npc\squad-11424422903337004432. Next test remote multiplayer, obstacles, active combat across dimension changes and long-running pathfinding cost before expanding behaviors. No roadmap gate changed.
 
 Normal build passed 31/31 unit tests. The gameplay JAR includes SquadOrder and excludes the client and restart fixtures.
+
+## Guided construction preview
+
+Starting point [dcb6c60](https://github.com/anjo7778/Afterfall/actions/runs/51942257790). Reviewed the roadmap, existing Alpha 4 work, PRs, feature heads and REUSE_AUDIT. This uses an original small planner with versioned layer patterns and vanilla materials. No MineColonies dependency or Colony Autopilot source import. The preview deliberately keeps placements under player control.
+
+### Play in a disposable Overworld
+
+Enable `alpha4Settlements` and recruit a civilian. No Alpha 1 switches or operator privileges required. Each command addresses your single player-owned settlement. Aim at the top face of the center ground block within 32 horizontal blocks of the settlement origin. Choose a level, clear site.
+
+| Command | Effect |
+| --- | --- |
+| `/afterfall build queue barricade` | Reserve a three-block east-west line centered above the selection. Costs three cobblestone. |
+| `/afterfall build queue shelter` | Reserve a 3×3 footprint, three blocks high. Four two-block oak posts use eight oak logs. The roof uses nine oak planks. |
+| `/afterfall build status` | List each site's center, progress, outstanding materials and next block coordinates. |
+| `/afterfall build work` | In Survival, hold the requested plain block in the main hand. Authorize one placement in slot 1. Move to see each cell within reach, including around the roof edges. |
+| `/afterfall build cancel <slot>` | Remove a 1-based slot. Placed blocks remain, with no refund. The next project moves up. |
+
+Each settlement has up to four sites, in placement order. Queueing spends nothing. The full footprint is checked for overlap with queued sites across settlements, including the shelter interior. Completion or cancellation frees that claim. These are planning reservations only. They do not protect terrain against other players. A missing previous block or foundation pauses work until manually repaired. The planner never clears a blocked cell.
+
+An awake, available recruited civilian from the same settlement with positive construction skill must be within eight blocks of the next placement. Threats, panic, trade and illness can pause work. The worker swings and the server applies the owner's held block through ItemStack.useOn with placement events, permissions, reach and visibility checks. The worker is a local prerequisite. It does not yet walk to the site, fetch stock or build while the player is away. Each work command requests one additional block, including repeated commands.
+
+### Save and test evidence
+
+The optional Queue field contains immutable project IDs, plan versions and coordinates. The existing Project field is the single active checkpoint. The first order must match it. Do not alter a shipped pattern in place. Add a new version instead. Existing sites with no queued data still load. Legacy progress without coordinates is preserved and cannot be silently replaced. Older builds do not understand Queue and could discard it on rewrite. Back up before downgrading. Block, ledger and inventory saves do not provide a cross-file crash transaction.
+
+The direct Java checks exercised both owner kinds, exact bills, promotion, cancellation, stale steps, queue limits, overlapping claims and legacy progress. JUnit also tested failed and nested placement callbacks, saved queues and an unknown plan. Faction support here covers model and persistence only.
+
+The scripted dedicated profile ran successively on loopback ports 56933, 61019 and 59181. It used a simulated player, a previously recruited test civilian, supplied materials and controlled positioning. It tested a rival cancellation, duplicate site, wrong material, unavailable builder and occupied cell. The first paid cobblestone and queued shelter survived chunk reload and the disabled middle pass with byte-identical settlement data. On the third launch, both projects completed, using exactly 3 cobblestone, 8 oak logs and 9 oak planks across the runs. An earlier attempt stopped at the eleventh shelter block because the player's view crossed a placed plank. The fixture now approaches each roof edge without weakening visibility checks.
+
+### Construction client check
+
+Run `./gradlew runClient -Palpha4ClientCheck -Palpha4BuildCheck --max-workers=1 --no-parallel --no-daemon --no-configuration-cache` separately. This profile enables Alpha 4 alone. The automated integrated Survival client used seed 7211, hired a naturally generated adult and selected a clear patch centered at (-942, 63, -447). It queued a barricade, placed one cobblestone and canceled slot 1 over the player connection. Both sides saw the block remain and two of three cobblestone left. The server confirmed an empty queue. The fixture supplied emeralds and materials and positioned the player. It did not edit the villager or prepare terrain. Generation logged a lag warning. This is functional evidence only.
+
+Two initial client attempts stopped on eligibility changes before construction. The construction scenario now checks that a refused initial offer had no side effects and retries selection. It proceeds after one successful hire. Duplicate offers remain in the recruitment scenarios. Natural movement and job acquisition can affect repeatability.
+
+Local logs and results are in B:\Dev\Evidence\af4-npc\queue-15430839897064614123. Next check multiplayer contention and third-party placement protection, then design delegated material delivery, priority changes, autonomous pathing and distant construction. No roadmap gate changed. Remote multiplayer contention remains open.
+
+Normal build passed 36/36 unit tests. The gameplay JAR includes Construction and ConstructionCommands and excludes all client and restart checks.

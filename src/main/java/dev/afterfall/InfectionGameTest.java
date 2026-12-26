@@ -101,7 +101,15 @@ public final class InfectionGameTest {
             var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 1, 4);
             player.moveTo(zombie.getX() + 1.25, zombie.getY(), zombie.getZ());
             helper.assertTrue(zombie.hasLineOfSight(player), "bite fixture is obstructed");
-            Infection.grab(player, zombie, helper.getLevel().getGameTime());
+            long now = helper.getLevel().getGameTime();
+            Infection.grab(player, zombie, now);
+            player.moveTo(zombie.getX() + 4, zombie.getY(), zombie.getZ());
+            Infection.checkContact();
+            player.moveTo(zombie.getX() + 1.25, zombie.getY(), zombie.getZ());
+            helper.assertTrue(!Infection.consumeGrab(player, zombie), "returning restored an escaped grab");
+            Infection.grab(player, zombie, now - 61);
+            helper.assertTrue(!Infection.consumeGrab(player, zombie), "expired grab still bites");
+            Infection.grab(player, zombie, now);
             helper.assertTrue(player.hurt(helper.getLevel().damageSources().mobAttack(zombie), 4),
                     "grabbed player received no damage");
             helper.assertTrue(Wounds.remaining(player) > 0, "missing direct hit event");

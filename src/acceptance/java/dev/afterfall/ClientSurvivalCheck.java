@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -14,8 +15,11 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -30,6 +34,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Compiled exclusively for the opt-in runClient check in a disposable directory. */
@@ -41,6 +46,8 @@ public final class ClientSurvivalCheck {
     private static UUID resident;
     private static Zombie pursuer;
     private static BlockPos cache;
+    private static BlockPos bell;
+    private static int pausedAt;
     private static int start;
     private static long startedAt;
     private static volatile int fps;
@@ -98,18 +105,24 @@ public final class ClientSurvivalCheck {
                 pursuer.discard();
                 pursuer = null;
             }
-            if (server.getTickCount() - start < 200) return;
-            require(pursuer == null, "no visual pursuit");
-            var person = EntityType.VILLAGER.create(level);
-            person.moveTo(player.getX() + 2, player.getY(), player.getZ());
-            person.setNoAi(true);
-            person.setPersistenceRequired();
-            require(level.addFreshEntity(person), "resident");
-            resident = person.getUUID();
-            level.setDayTime(8L * 24000L + 100);
+            int elapsed = server.getTickCount() - start;
+            if (elapsed < 120 || elapsed % 20 != 0) return;
+            if (elapsed == 120) {
+                require(pursuer == null, "no visual pursuit");
+                clinic(player);
+            }
+            int day = 1 + (elapsed - 120) / 20;
             var data = RegionalOutbreak.get(level);
-            require(data.day() == 9 && player.isAlive(), "survival through calendar jump");
-            OutbreakBroadcasts.deliver(player, data, level.getSeed());
+            require(player.isAlive() && data.day() == day, "calendar day " + day);
+            require(!OutbreakBroadcasts.deliver(player, data, level.getSeed()), "missing automatic bulletin " + day);
+            if (day < 9) {
+                // Allow a full broadcast interval at each dawn. This accelerates the calendar only.
+                level.setDayTime(24000L * day + 100);
+                return;
+            }
+            require(data.report(level.getSeed(), District.at(bell.getX(), bell.getZ())).stage()
+                    == District.Stage.OFFLINE, "district stayed open");
+            fieldSupply(player);
             var runtime = Runtime.getRuntime();
             double rate = (server.getTickCount() - start) * 1e9 / (System.nanoTime() - startedAt);
             LogUtils.getLogger().info("AF_CLIENT day={} fps={} ticksPerSecond={} heapUsedMiB={} water={}",
@@ -153,16 +166,73 @@ public final class ClientSurvivalCheck {
         zombie.discard();
         require(Wounds.remaining(player) > 0 && Infection.remaining(player) > 0, "exposure");
         Afterfall.BANDAGE.get().finishUsingItem(player.getMainHandItem(), level, player);
-        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Afterfall.SUPPRESSANT.get(), 2));
-        player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND);
-        require(Wounds.remaining(player) == 0 && Infection.reserve(player) > 0, "medical care");
+        require(Wounds.remaining(player) == 0 && Infection.reserve(player) == 0, "bandage treated infection");
         // Leave the target selector and navigation to the game. Spawn the resident only afterwards.
         pursuer = EntityType.ZOMBIE.create(level);
         pursuer.moveTo(player.getX() + 7, player.getY(), player.getZ());
         pursuer.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
         pursuer.setPersistenceRequired();
         require(level.addFreshEntity(pursuer), "pursuer");
-        LogUtils.getLogger().info("AF_CLIENT scavenging, bite, care and suppression verified");
+        LogUtils.getLogger().info("AF_CLIENT scavenging, bite and bleeding treatment verified");
+    }
+
+    private static Villager resident(ServerPlayer player, double offset) {
+        var level = player.serverLevel();
+        var person = EntityType.VILLAGER.create(level);
+        person.moveTo(player.getX() + offset, player.getY(), player.getZ());
+        person.setNoAi(true);
+        person.setPersistenceRequired();
+        require(level.addFreshEntity(person), "resident");
+        return person;
+    }
+
+    private static void clinic(ServerPlayer player) {
+        var level = player.serverLevel();
+        bell = player.blockPosition().offset(0, 0, -2);
+        level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+        var staff = resident(player, -2);
+        staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
+        var data = RegionalOutbreak.get(level);
+        for (int i = 0; i < 2; i++) {
+            require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL, true)
+                    .equals("suppressant"), "clinic could not issue dose");
+        }
+        require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL).equals("empty"),
+                "hospital reserve was not shared");
+        var doses = player.getMainHandItem();
+        require(doses.is(Afterfall.SUPPRESSANT.get()) && doses.getCount() == 2, "missing issued doses");
+        pausedAt = Infection.remaining(player);
+        doses.use(level, player, InteractionHand.MAIN_HAND);
+        require(pausedAt > 0 && pausedAt < Infection.ONSET && Infection.reserve(player) > 0, "first treatment");
+
+        var patient = resident(player, 2);
+        resident = patient.getUUID();
+        var attacker = EntityType.ZOMBIE.create(level);
+        attacker.moveTo(patient.getX() + 1, patient.getY(), patient.getZ());
+        attacker.setNoAi(true);
+        require(level.addFreshEntity(attacker), "attack on resident");
+        Infection.grab(patient, attacker, level.getGameTime());
+        patient.hurt(level.damageSources().mobAttack(attacker), 3);
+        attacker.discard();
+        require(CivilianAlerts.inDanger(staff) && Infection.offDuty(patient), "civilian alarm or infection missing");
+        player.setShiftKeyDown(true);
+        SuppressantItem.interact(new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, patient));
+        player.setShiftKeyDown(false);
+        require(doses.isEmpty() && Infection.reserve(patient) == Infection.DOSE, "resident treatment");
+        LogUtils.getLogger().info("AF_CLIENT clinic exhausted, witness alerted and both patients treated");
+    }
+
+    private static void fieldSupply(ServerPlayer player) {
+        var level = player.serverLevel();
+        require(EmergencyDispatch.request(player, level, bell, RegionalOutbreak.get(level),
+                DistrictService.HOSPITAL, true).equals("empty"), "hospital restocked");
+        var input = CraftingInput.of(2, 2, List.of(new ItemStack(Items.SUGAR), new ItemStack(Items.CHARCOAL),
+                ItemStack.EMPTY, new ItemStack(Items.PAPER)));
+        var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow().value();
+        var reserve = recipe.assemble(input, level.registryAccess());
+        require(reserve.is(Afterfall.SUPPRESSANT.get()) && reserve.getCount() == 1, "field dose after closure");
+        player.setItemInHand(InteractionHand.MAIN_HAND, reserve);
+        LogUtils.getLogger().info("AF_CLIENT nine bulletins, district offline, field reserve crafted");
     }
 
     private static void verify(ServerPlayer player) {
@@ -170,11 +240,12 @@ public final class ClientSurvivalCheck {
         var data = RegionalOutbreak.get(level);
         require(data.readable() && data.day() == 9 && !OutbreakBroadcasts.deliver(player, data, level.getSeed()),
                 "saved district and bulletin");
-        require(level.getEntity(resident) instanceof Villager, "missing resident");
+        require(level.getEntity(resident) instanceof Villager patient && Infection.reserve(patient) > 0
+                && Infection.remaining(patient) == Infection.ONSET, "missing resident or lost treatment");
         require(level.getBlockEntity(cache) instanceof ChestBlockEntity chest && chest.isEmpty()
                 && chest.getLootTable() == null, "depleted chest");
         require(Wounds.remaining(player) == 0 && Infection.reserve(player) > 0
-                && Infection.remaining(player) == Infection.ONSET, "saved medical state");
+                && Infection.remaining(player) == pausedAt, "saved medical state");
         require(player.getMainHandItem().is(Afterfall.SUPPRESSANT.get())
                 && player.getMainHandItem().getCount() == 1, "inventory");
         require(Hydration.read(player).isPresent() == ModList.get().isLoaded("thirstwastaken2"), "water status");

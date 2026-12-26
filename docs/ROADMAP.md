@@ -79,7 +79,9 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Alpha 1 — Outbreak and survival
 
-**State:** in progress. The `alpha1Outbreak` preview models Overworld district decline, finite cleric treatment, limited bell requests for a local guard, bandages or rations, daily local broadcasts, bleeding, field bandages, cloth salvage, one-time chest supplies, local civilian alerts, vanilla hunger reporting and configurable fatigue. Hydration is read-only when compatible data exists. [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken-2) is selected for hydration and water quality, pending validation. PR #8 tested the original Thirst Was Taken version 2.1.5 and Thirst Was Reclaimed. Neither result validates this separate project. Dedicated institutions, wider civilian behavior and the complete survival loop remain open. Preview tuning is documented in [HANDOFF.md](HANDOFF.md).
+**State:** in progress on [PR #6](https://github.com/anjo7778/Afterfall/pull/6). The opt-in preview covers district decline, broadcasts, civilian alerts, bell dispatch, bleeding, food, fatigue, single-use loot, cloth salvage and group response to noise. Villagers and golems stand in for emergency personnel. A separate infection switch adds exposure, suppression, staff screening and villager conversion. See [HANDOFF.md](HANDOFF.md) for evidence and unresolved checks. Neither flag is enabled by default.
+
+[Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken-2) is selected for hydration and water quality, pending validation. The report reads its API when present. [PR #10](https://github.com/anjo7778/Afterfall/pull/10) isolates this provider and the newer loader. PR #8 tested the original Thirst Was Taken version 2.1.5 and Thirst Was Reclaimed. Neither result validates this separate project.
 
 - [ ] Day 1 of an outbreak, then a gradual regional collapse. Early areas still have functioning civilian institutions.
 - [ ] Police, hospitals, and limited military remnants are present and finite. They are not an endless faction war.

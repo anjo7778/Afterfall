@@ -70,10 +70,8 @@ final class Infection {
                 || !(event.getSource().getDirectEntity() instanceof Zombie attacker)
                 || !eligible(victim) || !enabled()) return;
         long now = level.getGameTime();
-        var grab = grabs.remove(victim);
         Exposure kind;
-        if (grab != null && grab.attacker() == attacker.getId() && now <= grab.until()
-                && attacker.distanceToSqr(victim) <= 9 && attacker.hasLineOfSight(victim)) {
+        if (consumeGrab(victim, attacker)) {
             kind = Exposure.BITE;
         } else if (victim.getRandom().nextInt(4) == 0) {
             grab(victim, attacker, now);
@@ -96,7 +94,16 @@ final class Infection {
         if (victim instanceof Player player) player.displayClientMessage(Component.translatable(MESSAGE + "grab"), true);
     }
 
+    static boolean consumeGrab(LivingEntity victim, Zombie attacker) {
+        var grab = grabs.remove(victim);
+        return grab != null && grab.attacker() == attacker.getId() && inReach(victim, grab);
+    }
+
     static void releaseBrokenGrabs(ServerTickEvent.Post event) {
+        checkContact();
+    }
+
+    static void checkContact() {
         if (grabs.isEmpty()) return;
         if (!enabled()) {
             grabs.clear();

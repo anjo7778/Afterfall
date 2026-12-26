@@ -4,6 +4,13 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 ## Current Alpha 1 work
 
+- [da90089](https://github.com/anjo7778/Afterfall/actions/runs/51881857466) on Java 21 and NeoForge 21.1.235 passed `./gradlew build`, 25/25 server GameTests and the integrated Survival save/rejoin. Three routes started behind cover, two zombies reached the sound without a target, and a visible zombie selected and approached the connected player in 53 ticks. Day 9 sample with no provider, Xvfb software rendering, flat world, render distance 4 — 79 FPS, 19.95 integrated TPS and 569 MiB used JVM heap. Keep this separate from performance sign-off.
+
+- The expanded client scenario uses a real Survival player with scripted actions. It exercises clinical stock, an injured civilian and witness, both patients' timers, all nine days of bulletins, a field recipe after closure and save v1 rejoin. See PR #6 for the current run. The grab test also checks escape and expiry. No recipe or provider has changed in the pack.
+- Still required before sign-off — distinct emergency personnel, actual shelter behavior in a populated village, sustained play without advancing the calendar, a regular dedicated-server connection and restart with and without the selected thirst provider, review, and a comparable target machine scene. Keep the experimental options off. See TESTING.md. The #10 loader control checks out its base SHA and changes only NeoForge to 21.1.262 for that CI run. PR #7 remains separate.
+
+## Development and failure history
+
 - [da707a1](https://github.com/anjo7778/Afterfall/actions/runs/51880947757) built and passed the integrated client step. A Survival player scavenged, treated a bite, advanced to Day 9, saved and reopened the world with the same resident, empty chest, inventory, infection and bulletin. The 24-test server suite still failed one test because the connected mock was outside Survival mode even after a mode change. The hearing fixture now uses a detached Survival source. The integrated client separately checks a real, visible player is acquired and approached. See #6 for rerun evidence.
 
 - Clinic support now shares the hospital reserve between bandages and suppressants. Crouch with paper to check a villager. Active unsuppressed infection suspends clinic and supply duty. See InfectionGameTest and TESTING for disabled, depleted and treatment cases. The two config switches remain off by default.
@@ -49,7 +56,7 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 - 595b637 adds Wounds, BandageItem, MedicalLoot, ClothSalvage, registration, cleric care integration, /afterfall status wound reporting, item resources and SurvivalGameTest. The feature is behind `alpha1Outbreak`. Registry ids stay present for saves even when disabled.
 - Direct zombie hits of at least two post-mitigation points start one non-stacking 60-second wound. The in-game timer is per character, pauses while the flag is off and does not use the persistent-on-death tag. Every ten seconds it requests up to one point of damage while leaving at least one point before other mods' modifiers. No infection is simulated.
 - A field bandage stops bleeding and heals up to two points after 40 ticks of uninterrupted use. A successful use incurs a 100-tick cooldown. The preview adds a 35% roll for one bandage in village house, shipwreck supply and abandoned mineshaft chest tables. Loot is generated once by vanilla. White carpet with shears is the renewable fallback. Shears cost one durability per craft, independent of Unbreaking.
-- Verify in-game item presentation, client input, respawn, real chunk unloading and performance per TESTING.md. Additional needs, infection, civilian behavior and services remain open.
+- Verify in-game item presentation, client input, respawn, real chunk unloading and performance per TESTING.md. See the current Alpha 1 notes above for later work on needs, infection, civilian behavior and services.
 
 ## Implemented on this branch
 
@@ -58,7 +65,7 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 - `RegionalOutbreak` stores the highest observed day and only changed districts in `data/afterfall_outbreak.dat` (version 1). Each qualifying zombie kill of a villager adds one local day of pressure, capped at eight. Advancing time never iterates across the map. Unknown versions or malformed district entries disable the regional feature and log an error.
 - `EmergencyCare` uses adult clerics as temporary providers. Sneak-interact with both hands empty. Successful healing restores up to four health points. A district begins with four treatments, loses one each day of isolation and loses access to all remaining aid on closure. The provider's position determines which district pays. Moving or creating a cleric cannot replenish that district.
 - `OutbreakBroadcasts` reads the player's current district. Daily delivery checks once per second in the Overworld and preserves the v1 player tag. Outside the Overworld reports wait until return. A status query never consumes the daily bulletin.
-- README, ROADMAP and TESTING cover setup and acceptance. No hospital buildings, custom civilian roles, infection or police/military services yet. Numeric stock represents potential aid, not a guarantee that a cleric has spawned.
+- README, ROADMAP and TESTING cover setup and acceptance. Infection and bell dispatch are opt-in. Purpose-built hospitals and custom emergency personnel are still open. Numeric stock represents potential aid, not a guarantee that a cleric has spawned.
 
 ## Evidence and remaining checks
 

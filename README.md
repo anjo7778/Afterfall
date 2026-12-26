@@ -23,7 +23,7 @@ In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closi
 
 Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagion out of this profile. A grab slows you briefly. Break away or knock the zombie back to avoid a follow-up bite in the next three seconds. Bleeding while making a close melee kill also risks exposure. Inspect your condition with `/afterfall status`.
 
-Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
+Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. Crouch and interact with paper to examine a villager for free. An infected villager steps away from clinic and supply duties until suppressed. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
 
 ### Request district support
 
@@ -34,6 +34,8 @@ In Survival or Adventure, point at an Overworld bell within four blocks and run 
 | `/afterfall request police` | An idle village iron golem targets a visible zombie. Player-built golems keep their own orders. | 2 / 1 / 0 |
 | `/afterfall request hospital` | A free adult cleric issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
 | `/afterfall request military` | A free adult villager issues a cooked beef ration. | 2 / 2 / 1 |
+
+With infection enabled, use `/afterfall request suppressant` at the same bell to request a dose from a cleric. This spends one hospital call from the bandage reserve.
 
 Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
 

@@ -5,11 +5,15 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 24 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 25 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
 For performance readings, use F3 with VSync off, an unlimited frame limit, and a full-size window, and record the scene and settings. Results so far are in [PHASE0.md](PHASE0.md). Do not commit mod JARs.
+
+## Disposable client check
+
+The #6 and #10 PR workflows enable both Alpha 1 switches in `build/alpha1ClientCheck/config/afterfall-common.toml` and run `./gradlew runClient -Palpha1ClientCheck --no-daemon --no-configuration-cache` using Xvfb. The acceptance sources are excluded from regular builds. The check creates a uniquely named flat Survival world, scavenges supplies, takes a controlled bite, treats bleeding, suppresses infection and advances the world to Day 9. After disconnect and reopen it checks the player, resident UUID, empty cache, clock and bulletin. Require the AF_CLIENT PASS line. The initial sample records software rendering, integrated server ticks and shared heap. Measure a representative shader scene separately.
 
 ## Alpha 1 district acceptance
 
@@ -45,7 +49,7 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 
 ## Alpha 1 exposure and suppression
 
-With both preview switches on, check a shield block, a single swipe, escaping a grab and a follow-up hit from the same zombie. Compare armor at full and low durability. Test bleeding during close and ranged kills. Check `/afterfall status` after a bandage, a dose, a repeat dose, a real quit and rejoin, and suppression expiry. Test villager treatment and conversion, a fresh life after death, and obtaining supplies after district closure. Verify both switches separately and test the Contagion trial in its own profile.
+With both preview switches on, check a shield block, a single swipe, escaping a grab and a follow-up hit from the same zombie. Compare armor at full and low durability. Test bleeding during close and ranged kills. Check `/afterfall status` after a bandage, a dose, a repeat dose, a real quit and rejoin, and suppression expiry. Crouch and interact with paper to check a villager. Verify the paper stays in hand. A clinician with an active unsuppressed infection should refuse aid and resume when treated and safe. At a fresh Day 1 bell collect one suppressant and one bandage, then confirm both options are exhausted. Test villager treatment and conversion, a fresh life after death, and obtaining supplies after district closure. Verify both switches separately and test the Contagion trial in its own profile.
 
 ## Infection candidate checks before integration
 

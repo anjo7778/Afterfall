@@ -11,8 +11,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -36,6 +39,7 @@ public final class ClientSurvivalCheck {
     private enum Stage { TITLE, GENERATING, PLAYING, LEAVE, REOPEN, LOADING, PASSED }
     private static volatile Stage stage = Stage.TITLE;
     private static UUID resident;
+    private static Zombie pursuer;
     private static BlockPos cache;
     private static int start;
     private static long startedAt;
@@ -85,8 +89,23 @@ public final class ClientSurvivalCheck {
             start = server.getTickCount();
             startedAt = System.nanoTime();
             stage = Stage.PLAYING;
-        } else if (stage == Stage.PLAYING && server.getTickCount() - start >= 160) {
+        } else if (stage == Stage.PLAYING) {
             var level = player.serverLevel();
+            if (pursuer != null && pursuer.getTarget() == player && pursuer.hasLineOfSight(player)
+                    && pursuer.distanceToSqr(player) < 16) {
+                LogUtils.getLogger().info("AF_CLIENT visible pursuit reached player in {} ticks",
+                        server.getTickCount() - start);
+                pursuer.discard();
+                pursuer = null;
+            }
+            if (server.getTickCount() - start < 200) return;
+            require(pursuer == null, "no visual pursuit");
+            var person = EntityType.VILLAGER.create(level);
+            person.moveTo(player.getX() + 2, player.getY(), player.getZ());
+            person.setNoAi(true);
+            person.setPersistenceRequired();
+            require(level.addFreshEntity(person), "resident");
+            resident = person.getUUID();
             level.setDayTime(8L * 24000L + 100);
             var data = RegionalOutbreak.get(level);
             require(data.day() == 9 && player.isAlive(), "survival through calendar jump");
@@ -107,12 +126,6 @@ public final class ClientSurvivalCheck {
         require(Infection.enabled() && RegionalOutbreak.get(level).day() == 1, "Day 1 profile");
         require(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival mode");
         level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, level.getServer());
-        var person = EntityType.VILLAGER.create(level);
-        person.moveTo(player.getX() + 2, player.getY(), player.getZ());
-        person.setNoAi(true);
-        person.setPersistenceRequired();
-        require(level.addFreshEntity(person), "resident");
-        resident = person.getUUID();
         cache = player.blockPosition().offset(0, 0, 2);
         level.setBlockAndUpdate(cache, Blocks.CHEST.defaultBlockState());
         var chest = (ChestBlockEntity) level.getBlockEntity(cache);
@@ -143,6 +156,12 @@ public final class ClientSurvivalCheck {
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Afterfall.SUPPRESSANT.get(), 2));
         player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND);
         require(Wounds.remaining(player) == 0 && Infection.reserve(player) > 0, "medical care");
+        // Leave the target selector and navigation to the game. Spawn the resident only afterwards.
+        pursuer = EntityType.ZOMBIE.create(level);
+        pursuer.moveTo(player.getX() + 7, player.getY(), player.getZ());
+        pursuer.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        pursuer.setPersistenceRequired();
+        require(level.addFreshEntity(pursuer), "pursuer");
         LogUtils.getLogger().info("AF_CLIENT scavenging, bite, care and suppression verified");
     }
 

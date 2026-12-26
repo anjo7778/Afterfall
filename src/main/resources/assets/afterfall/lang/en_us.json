@@ -56,5 +56,8 @@
   "message.afterfall.infection.bite": "bite",
   "message.afterfall.infection.exposed": "Infected by %s! Craft a field suppressant with paper, charcoal and sugar. Check /afterfall status.",
   "message.afterfall.infection.active": "Infected • %s seconds until critical. Use a field suppressant to pause progression.",
-  "message.afterfall.infection.paused": "Suppressed for %s seconds • %s seconds remain on the infection clock."
+  "message.afterfall.infection.paused": "Suppressed for %s seconds • %s seconds remain on the infection clock.",
+  "message.afterfall.care.off_duty": "This clinician needs a suppressant before they can provide care.",
+  "message.afterfall.dispatch.option.suppressant": "[Hospital • Collect a suppressant • shares %s calls with bandages]",
+  "message.afterfall.dispatch.suppressant": "Hospital dispatch • One field suppressant issued."
 }

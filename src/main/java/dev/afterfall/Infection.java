@@ -18,6 +18,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Server-owned, per-life timers in loaded seconds. A dose freezes the disease clock. */
 final class Infection {
@@ -34,6 +35,10 @@ final class Infection {
     static boolean enabled() {
         return AfterfallConfig.ALPHA1_OUTBREAK.get() && AfterfallConfig.INFECTION.get()
                 && !ModList.get().isLoaded("contagion");
+    }
+
+    static boolean offDuty(Villager villager) {
+        return enabled() && remaining(villager) > 0 && reserve(villager) <= 0;
     }
 
     static int remaining(LivingEntity patient) {
@@ -89,6 +94,22 @@ final class Infection {
         grabs.put(victim, new Grab(attacker.getId(), now + 60));
         victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 0));
         if (victim instanceof Player player) player.displayClientMessage(Component.translatable(MESSAGE + "grab"), true);
+    }
+
+    static void releaseBrokenGrabs(ServerTickEvent.Post event) {
+        if (grabs.isEmpty()) return;
+        if (!enabled()) {
+            grabs.clear();
+            return;
+        }
+        grabs.entrySet().removeIf(entry -> !inReach(entry.getKey(), entry.getValue()));
+    }
+
+    private static boolean inReach(LivingEntity victim, Grab grab) {
+        if (victim == null || victim.isRemoved() || !eligible(victim)
+                || !(victim.level() instanceof ServerLevel level) || level.getGameTime() > grab.until()) return false;
+        return level.getEntity(grab.attacker()) instanceof Zombie attacker && attacker.isAlive()
+                && attacker.distanceToSqr(victim) <= 9 && attacker.hasLineOfSight(victim);
     }
 
     // A close melee kill can splash a bleeding character. Ranged kills and bystanders are safe.

@@ -40,6 +40,7 @@ public final class Afterfall {
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ZombieHearing::onNoise);
         NeoForge.EVENT_BUS.addListener(Infection::onDamage);
+        NeoForge.EVENT_BUS.addListener(Infection::releaseBrokenGrabs);
         NeoForge.EVENT_BUS.addListener(Infection::tickVillager);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Infection::onKill);
         NeoForge.EVENT_BUS.addListener(SuppressantItem::interact);

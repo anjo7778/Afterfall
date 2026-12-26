@@ -36,6 +36,10 @@ final class EmergencyCare {
 
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.CONSUME);
+        if (event.getTarget() instanceof Villager patient && Infection.offDuty(patient)) {
+            player.sendSystemMessage(Component.translatable("message.afterfall.care.off_duty"));
+            return;
+        }
         if (event.getTarget() instanceof Villager cleric && CivilianAlerts.inDanger(cleric)) {
             player.sendSystemMessage(Component.translatable("message.afterfall.care.danger"));
             return;

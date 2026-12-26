@@ -9,6 +9,7 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
@@ -30,14 +31,24 @@ final class SuppressantItem extends Item {
         var player = event.getEntity();
         if (player.level().isClientSide || !player.isShiftKeyDown() || player.isSpectator()
                 || !(event.getTarget() instanceof Villager villager) || !villager.isAlive()
-                || !event.getItemStack().is(Afterfall.SUPPRESSANT.get()) || !Infection.enabled()) return;
+                || !Infection.enabled()) return;
+        var held = event.getItemStack();
+        if (!held.is(Items.PAPER) && !held.is(Afterfall.SUPPRESSANT.get())) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.CONSUME);
-        administer(player, villager, event.getItemStack());
+        if (held.is(Items.PAPER)) {
+            report(player, villager);
+        } else {
+            administer(player, villager, held);
+        }
     }
 
     private static void administer(Player player, LivingEntity patient, ItemStack dose) {
         if (Infection.suppress(patient) && !player.getAbilities().instabuild) dose.shrink(1);
+        report(player, patient);
+    }
+
+    private static void report(Player player, LivingEntity patient) {
         player.sendSystemMessage(Component.translatable("message.afterfall.infection.patient",
                 patient.getDisplayName(), Infection.report(patient)));
     }

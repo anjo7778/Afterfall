@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -114,6 +115,33 @@ public final class InfectionGameTest {
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
+    public static void hospitalRationsBothTreatments(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var post = helper.absolutePos(BlockPos.ZERO);
+            var data = new RegionalOutbreak();
+            var hospital = DistrictService.HOSPITAL;
+            var staff = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
+            try {
+                helper.assertTrue(EmergencyDispatch.request(player, level, post, data, hospital, true).equals("suppressant")
+                        && player.getInventory().countItem(Afterfall.SUPPRESSANT.get()) == 1, "missing hospital dose");
+                helper.assertTrue(EmergencyDispatch.request(player, level, post, data, hospital).equals("hospital")
+                        && player.getInventory().countItem(Afterfall.BANDAGE.get()) == 1, "missing dressing");
+                helper.assertTrue(EmergencyDispatch.request(player, level, post, data, hospital, true).equals("empty")
+                        && player.getInventory().countItem(Afterfall.SUPPRESSANT.get()) == 1, "duplicate medical reserve");
+                AfterfallConfig.INFECTION.set(false);
+                helper.assertTrue(EmergencyDispatch.request(player, level, post, new RegionalOutbreak(), hospital, true)
+                        .equals("unavailable"), "disabled hospital dose");
+            } finally {
+                staff.discard();
+            }
+        });
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
     public static void villagerCareAndConversion(GameTestHelper helper) {
         preview(helper, () -> {
             var player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -123,11 +151,16 @@ public final class InfectionGameTest {
             var bounds = villager.getBoundingBox().inflate(0.5);
             Infection.expose(villager, Exposure.DEEP_SCRATCH, EquipmentSlot.CHEST, 14);
             player.setShiftKeyDown(true);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.PAPER));
+            var check = new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, villager);
+            SuppressantItem.interact(check);
+            helper.assertTrue(check.isCanceled() && player.getMainHandItem().is(Items.PAPER)
+                    && Infection.offDuty(villager), "screening spent paper or provided treatment");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Afterfall.SUPPRESSANT.get()));
             var visit = new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, villager);
             SuppressantItem.interact(visit);
             helper.assertTrue(visit.isCanceled() && player.getMainHandItem().isEmpty()
-                    && Infection.reserve(villager) == Infection.DOSE, "treatment failed");
+                    && Infection.reserve(villager) == Infection.DOSE && !Infection.offDuty(villager), "treatment failed");
             for (int i = 1; i < Infection.DOSE + Infection.ONSET; i++) Infection.second(villager);
             helper.assertTrue(villager.isAlive() && Infection.remaining(villager) == 1, "villager turned early");
             Infection.second(villager);

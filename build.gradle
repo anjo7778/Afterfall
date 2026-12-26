@@ -110,6 +110,7 @@ dependencies {
     // For all intends and purposes: You can treat this dependency as if it is a normal library you would use.
     implementation "net.neoforged:neoforge:${neo_version}"
 
+    compileOnly 'curse.maven:zombie-awareness-237754:5731744'
     localRuntime 'curse.maven:zombie-awareness-237754:5731744'
     localRuntime 'curse.maven:coroutil-237749:7796187'
 

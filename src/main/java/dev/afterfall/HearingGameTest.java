@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import com.corosus.zombieawareness.ZombieAwareness;
 import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -31,6 +32,11 @@ public final class HearingGameTest {
     public static void chestBehindCover(GameTestHelper helper) {
         var level = helper.getLevel();
         helper.assertTrue(level.getServer() instanceof GameTestServer, "Run this trial in runGameTestServer only");
+        // Read through the mod API after config normalization, before spawning anything.
+        var enhanced = ZombieAwareness.instance().getEnhancedMobs();
+        LogUtils.getLogger().info("AF_HEARING effective mob list={}", enhanced);
+        helper.assertTrue(Set.copyOf(enhanced).equals(Set.of("minecraft:zombie", "minecraft:husk",
+                "minecraft:zombie_villager")), "unexpected effective enhancedMobs list");
         // Opaque roof, empty floor, and a short wall with two routes around it.
         for (int x = 0; x <= 22; x++) {
             for (int z = 0; z <= 12; z++) {
@@ -56,6 +62,10 @@ public final class HearingGameTest {
             mob.goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
             helper.assertTrue(!mob.hasLineOfSight(observer), "cover does not block line of sight");
             group.add(mob);
+        }
+        for (Mob mob : group) {
+            helper.assertTrue(ZombieAwareness.canProcessEntity(mob) == (mob.getType() == EntityType.ZOMBIE),
+                    "mob enablement differs from effective config");
         }
         var arrivals = new HashSet<Mob>();
         var departures = new HashSet<Mob>();

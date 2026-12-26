@@ -1,0 +1,179 @@
+import java.util.concurrent.TimeUnit
+import java.nio.file.Files
+
+// Disposable development profile. Reuse NeoGradle's resolved userdev launch settings for
+// two simultaneous JVMs without two Gradle builds competing for the same checkout.
+sourceSets.main.java.srcDir 'src/encounter/java'
+sourceSets.main.java.srcDir 'src/dedicated/java'
+
+tasks.register('alpha1DedicatedCheck') {
+    dependsOn {
+        ['runServer', 'runClient'].collect { name ->
+            def run = tasks.getByName(name)
+            run.taskDependencies.getDependencies(run)
+        }
+    }
+    doLast {
+        def base = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'alpha1-server-').toFile()
+        def serverDir = new File(base, 'server')
+        def clientDir = new File(base, 'client')
+        def village = new File(base, 'village')
+        // Optional external mod settings for a comparison checkout. Seed once and keep each
+        // process pair's own files on restart, including any normalization performed by the mod.
+        def optionalPath = providers.gradleProperty('alpha1TrialConfig').orNull
+        def extraConfig = optionalPath == null ? null : project.file(optionalPath)
+        if (extraConfig != null && !extraConfig.isDirectory()) {
+            throw new GradleException("Missing development trial config: ${extraConfig}")
+        }
+        [serverDir, clientDir, village].each { dir ->
+            def config = new File(dir, 'config')
+            config.mkdirs()
+            if (extraConfig != null) {
+                project.copy {
+                    from extraConfig
+                    include '**/*.toml'
+                    exclude 'afterfall-common.toml'
+                    into config
+                }
+            }
+            new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
+        }
+        def socket = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
+        int port = socket.localPort
+        socket.close()
+        new File(serverDir, 'server.properties').text = """server-ip=127.0.0.1
+server-port=${port}
+online-mode=false
+enforce-secure-profile=false
+enable-query=false
+enable-rcon=false
+level-seed=7211
+level-type=minecraft:flat
+generate-structures=false
+view-distance=4
+simulation-distance=5
+spawn-monsters=true
+spawn-animals=false
+max-players=1
+"""
+        new File(clientDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+guiScale:2
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+'''
+        def launch = { JavaExec spec, File dir, File log, int pass, List extra ->
+            def args = [spec.javaLauncher.get().executablePath.asFile.absolutePath, '-Xmx2G']
+            args.addAll(spec.jvmArguments.get())
+            spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
+            args.addAll(["-Dafterfall.restartPass=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(spec.args)
+            args.addAll(extra)
+            def process = new ProcessBuilder(args.collect { it.toString() })
+                    .directory(dir).redirectErrorStream(true).redirectOutput(log)
+            spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
+            process.start()
+        }
+        def finish = { Process process ->
+            if (process != null && process.isAlive()) {
+                process.destroy()
+                if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+            }
+        }
+        for (int pass : [1, 2]) {
+            def serverLog = new File(base, "server-${pass}.log")
+            def clientLog = new File(base, "client-${pass}.log")
+            Process server = null
+            Process client = null
+            boolean passed = false
+            try {
+                server = launch(tasks.getByName('runServer'), serverDir, serverLog, pass, [])
+                int polls = 0
+                while (server.isAlive() && !serverLog.text.contains('AF_DEDICATED ready') && ++polls < 240) {
+                    Thread.sleep(500)
+                }
+                if (!server.isAlive() || polls >= 240) throw new GradleException("Server startup failed on pass ${pass}")
+                client = launch(tasks.getByName('runClient'), clientDir, clientLog, pass,
+                        ['--width', '1280', '--height', '720', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                // Stop promptly on a server error instead of waiting on a disconnected title screen.
+                int attempts = 0
+                while (server.isAlive() && client.isAlive() && ++attempts <= 240) {
+                    client.waitFor(500, TimeUnit.MILLISECONDS)
+                }
+                if (!client.waitFor(10, TimeUnit.SECONDS) || client.exitValue() != 0
+                        || !clientLog.text.contains("AF_DEDICATED client PASS ${pass}")) {
+                    throw new GradleException("Connection failed on pass ${pass}")
+                }
+                if (!server.waitFor(60, TimeUnit.SECONDS) || server.exitValue() != 0
+                        || !serverLog.text.contains("AF_DEDICATED server PASS ${pass}")
+                        || (pass == 2 && !serverLog.text.contains("AF_DEDICATED alarm PASS"))) {
+                    throw new GradleException("Server verification failed on pass ${pass}")
+                }
+                def scene = new File(clientDir, pass == 1 ? 'afterfall-responders.png' : 'afterfall-hud.png')
+                if (scene.length() == 0) throw new GradleException("Missing screenshot on pass ${pass}")
+                passed = true
+            } finally {
+                finish(client)
+                finish(server)
+                [serverLog, clientLog].findAll { it.isFile() }.each { f ->
+                    def lines = f.readLines()
+                    lines.findAll { it.contains('AF_DEDICATED') }.each { println it }
+                    if (!passed) lines.takeRight(70).each { println it }
+                }
+            }
+        }
+        // Reuse the loopback client for a fresh normal world and one restart.
+        new File(village, 'server.properties').text = """server-ip=127.0.0.1
+server-port=${port}
+online-mode=false
+enforce-secure-profile=false
+enable-query=false
+enable-rcon=false
+level-seed=7211
+level-type=minecraft:normal
+generate-structures=true
+view-distance=4
+simulation-distance=5
+spawn-monsters=true
+max-players=1
+"""
+        for (int pass : [3, 4]) {
+            def villageLog = new File(base, "village-${pass}.log")
+            def playerLog = new File(base, "survivor-${pass}.log")
+            Process probe = null
+            Process survivor = null
+            boolean complete = false
+            try {
+                probe = launch(tasks.getByName('runServer'), village, villageLog, pass, [])
+                int polls = 0
+                def marker = pass == 3 ? 'AF_VILLAGE PASS' : 'AF_VILLAGE seed='
+                while (probe.isAlive() && !villageLog.text.contains(marker) && ++polls < 240) {
+                    Thread.sleep(500)
+                }
+                if (!probe.isAlive() || polls >= 240) throw new GradleException("Village startup failed on pass ${pass}")
+                survivor = launch(tasks.getByName('runClient'), clientDir, playerLog, pass,
+                        ['--width', '854', '--height', '480', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                int attempts = 0
+                while (probe.isAlive() && survivor.isAlive() && ++attempts <= (pass == 3 ? 960 : 300)) {
+                    survivor.waitFor(500, TimeUnit.MILLISECONDS)
+                }
+                complete = survivor.waitFor(10, TimeUnit.SECONDS) && survivor.exitValue() == 0
+                        && playerLog.text.contains("AF_ROUTE client PASS ${pass}")
+                        && probe.waitFor(60, TimeUnit.SECONDS) && probe.exitValue() == 0
+                        && villageLog.text.contains(pass == 3 ? 'AF_COLLAPSE PASS' : 'AF_REOPEN PASS')
+                if (!complete) throw new GradleException("Generated village verification failed on pass ${pass}")
+            } finally {
+                finish(survivor)
+                finish(probe)
+                [villageLog, playerLog].findAll { it.isFile() }.each { log ->
+                    def lines = log.readLines()
+                    lines.findAll { it.contains('AF_VILLAGE') || it.contains('AF_COLLAPSE')
+                            || it.contains('AF_ROUTE') || it.contains('AF_COURSE') || it.contains('AF_REOPEN') }.each { println it }
+                    if (!complete) lines.takeRight(70).each { println it }
+                }
+            }
+        }
+    }
+}

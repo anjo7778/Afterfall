@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="afterfall_test_guard"
+version="1.0.0"
+displayName="Afterfall GameTest chunk guard"
+description="Disposable server test support only."

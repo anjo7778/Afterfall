@@ -3,7 +3,22 @@
 **Status:** first inspection, 2026-12-25.  
 **Rule:** a row is not reusable until the source was opened and the license allows the intended use. Public pages and metadata are not code reuse approval. No time-saved number below is a build estimate for copying code.
 
-Afterfall remains All Rights Reserved. GPL-3.0 code cannot be copied into it until the license choice is changed on purpose and recorded. The NeoForge code uses `META-INF/neoforge.mods.toml` and is still All Rights Reserved.
+## Planned external integrations
+
+Afterfall will connect to four separately installed mods through supported APIs, events, configuration or data packs. These choices set the integration priorities. All four remain unpinned. This decision grants no permission to copy source, assets or JARs.
+
+| Phase and mod | Evidence so far | Next integration check |
+| --- | --- | --- |
+| Alpha 1 · Zombie Awareness | The isolated CoroUtil trial loaded both mods. A dedicated-server class error remains open in [PR #7](https://github.com/anjo7778/Afterfall/pull/7). | The single-noise comparison below passed. Resolve the dedicated error, then compare live client pursuit, larger hordes and tick cost. |
+| Alpha 2 · Create | The roadmap targets Create 6.0.10 for testing. The shelter pipeline still needs validation. | Test a pump, tank and production line. Interrupt power, block an output and reload. Verify stock, fluid volume and purity across transfers. |
+| Alpha 5 · Point Blank | The audit lists Vic’s Point Blank and the Jelly continuation. The exact project and build remain open. | Confirm the provider and supported hooks. Test attachments, animations, magazine state, NPC resupply and a single gunshot near zombies. Check that only one hearing system responds. |
+| Alpha 5 · Immersive Vehicles | The vehicle mod and official content pack have separate listings. Neither has passed an Afterfall driving test. | Verify the loader and content pack separately. Drive a civilian and a military vehicle, refuel and repair them, then check fuel and cargo after a dedicated restart. |
+
+Before adding a version to the pack, record the exact project, file, hash, dependencies and distribution terms for each mod and content pack. Test each integration alone and then together on the target NeoForge client and dedicated server. Record startup, save and reload behavior, performance and any unsupported features. Keep the [roadmap](ROADMAP.md) and pack manifest aligned with the results.
+
+## Colony Autopilot reuse decision
+
+Afterfall adopts [GPL-3.0-only](../LICENSE). Direct reuse and adaptation of GPLv3-compatible Colony Autopilot code is approved. Before each import, verify the exact revision, file licenses and dependencies. Record upstream URL, commit and file paths, preserve copyright and license notices, and mark modifications with dates. Include required notices and corresponding source with distributed builds. This decision covers Colony Autopilot only. It adds no runtime dependency and imports no code.
 
 ## What this session could open
 
@@ -30,7 +45,7 @@ Afterfall remains All Rights Reserved. GPL-3.0 code cannot be copied into it unt
 - **Not claimed:** this was not diffed against upstream 1.3.3, 1.4.1, or public `main`. It is not a separate original mod. Do not describe it as the user's custom Autopilot.
 - **Function worth studying:** guided placement, build order, staffing, and builder limits. Afterfall's Alpha 4 is guided, not the upstream "place a town hall and leave" design.
 - **Integration difficulty:** high. It requires MineColonies's citizen, blueprint, and research model.
-- **Reuse decision:** study the behavior. Do not copy code. Time saved by a code port is not estimated because the license blocks it.
+- **Reuse decision:** Apply the Colony Autopilot reuse decision above.
 
 ### ColonyOverhaul
 
@@ -64,10 +79,10 @@ None of these were installed or launched for Afterfall. A public file for 1.21.1
 
 | Candidate | What was checked | License and fit | Decision |
 | --- | --- | --- | --- |
-| Create | Public pack reports place Create 6 on NeoForge 1.21.1. Source not opened. | License not re-read this session. Possible manufacturing and power layer for Alpha 2. | Pin and launch in Phase 0 before writing a second engineering mod. |
-| Immersive Vehicles / MTS official pack | A public 1.21.1 NeoForge content-pack file exists (pack page dated 2026). | Content-pack license not inspected. Possible Alpha 5 vehicles. | Not selected. Player-driven vehicles still need a pinned, launched build. |
+| Create | Public pack reports place Create 6 on NeoForge 1.21.1. Source not opened. | License not re-read this session. Possible manufacturing and power layer for Alpha 2. | Planned for Alpha 2. Validate the shelter pipeline before pinning. |
+| Immersive Vehicles / MTS official pack | A public 1.21.1 NeoForge content-pack file exists (pack page dated 2026). | Content-pack license not inspected. Possible Alpha 5 vehicles. | Planned for Alpha 5. Verify the content pack separately. |
 | The Lost Cities | Project page lists Minecraft 1.21.1. | License not re-read. Possible Alpha 3 city base. | Not selected. Must be tested with the chosen weapon and vehicle mods. |
-| Vic's Point Blank | Named by public 1.21.1 NeoForge weapon packs. | License and API not inspected. Possible Alpha 5 firearms. | Not selected. TaCZ was a 1.20.1 assumption and is not carried forward. |
+| Vic's Point Blank | Named by public 1.21.1 NeoForge weapon packs. | License and API not inspected. Possible Alpha 5 firearms. | Point Blank is planned for Alpha 5. The exact distribution remains open. TaCZ was a 1.20.1 assumption and is not carried forward. |
 | MineColonies | Required by both Autopilot snapshots above, on 1.21.1. | GPL-3.0 ecosystem. Medieval colony model, not a modern outbreak. | Do not take as a hard dependency unless Alpha 4 is redesigned around it. |
 
 ## Checklist for the next audit pass
@@ -104,7 +119,7 @@ This extends the initial metadata/documentation review; **no code has been integ
 
 **Architecture recommendation:** Separate `SettlementNeeds`, `DevelopmentGuide`, `BlueprintPlacement`, `ConstructionExecutor` and `SettlementPersistence` interfaces. Prototype one data-driven shelter plan first. Decide whether MineColonies is a runtime dependency **before** porting any worker/construction code.
 
-**License gate:** The original Autopilot source headers identify Backwards as author and GPL-3.0 as the license. ColonyOverhaul also carries GPL-3.0. The Afterfall scaffold is marked All Rights Reserved. No copying of these GPL implementations is approved pending an explicit license/architecture decision. Studying their documented behavior and independently implementing functionality remains a separate option.
+**Attribution:** The original Autopilot headers credit Backwards. Preserve those headers when adapting code. ColonyOverhaul remains a separate review.
 
 **Completion statement:** The source review and the candidate decisions are written. None of those candidates is pinned. The migration is commit `4ac9dcc`. `phase0/foundation` has a clean GitHub Actions build, a passing game test, and an idle dedicated-server sample of 20.06 TPS and 692732 kB RSS. The Windows development client has since launched with Afterfall alone. See [PHASE0.md](PHASE0.md).
 
@@ -114,7 +129,7 @@ The `phase6/` snapshot has **more relevant functionality than the root 1.3.3 sna
 
 - **Configurable planning:** growth profiles support `default`, `extend`, `combine`, `customize` and `replace`; objectives have priorities, limits, exclusions and style preferences. Afterfall should use an independent versioned JSON schema for its building guide, not native hut identifiers.
 - **Compatibility and fallback:** the loader preserves intentionally empty plans and falls back to legacy plans if selected replacements become unavailable. Preserve these semantics to avoid unwanted building after reload or removing a datapack.
-- **Dependencies:** `phase6/DependencyResolver.java` uses generic node/action types, AND-of-OR requirement groups, explicit DONE/IN_PROGRESS/ACTION/WAIT/BLOCKED outcomes, and bounded traversal (depth 48, visits 512). This is the most promising *small algorithmic design* for Afterfall's planner, but the GPL-3.0 implementation is not approved for direct copying.
+- **Dependencies:** `phase6/DependencyResolver.java` uses generic node/action types, AND-of-OR requirement groups, explicit DONE/IN_PROGRESS/ACTION/WAIT/BLOCKED outcomes, and bounded traversal (depth 48, visits 512). This is a candidate for a small, isolated port under the reuse decision above.
 - **Construction safety:** the Phase 6 construction design retains MineColonies as authoritative for work orders, builder assignments, materials, and completion. It describes exclusive site claims, overlapping footprint checks, stale claim cleanup after reload, and builder recovery. Afterfall would need its own construction executor if MineColonies is not selected.
 - **Tests exist:** `phase6/src/test/java/com/backwards/colonyautopilot/GrowthProfilesTest.java` tests plan precedence, preservation of empty plans, merge behavior and profile fallbacks. Test existence does not prove a passing run here.
 
@@ -125,7 +140,7 @@ The `phase6/` snapshot has **more relevant functionality than the root 1.3.3 sna
 3. Implement a dry-run placement validator that checks claimed land, bounding boxes, entrances and terrain without placing blocks.
 4. Only after choosing a construction backend, implement a single shelter blueprint with real material consumption, worker reservation and save/reload recovery.
 
-**Decision:** Recommend a *data-driven guide + small independent planner* as the first Afterfall-native architecture. Keep the option to use MineColonies as a separately evaluated integration. **No direct code port approved; no estimate of time saved is justified yet.**
+**Decision:** Recommend a *data-driven guide + small independent planner* as the first Afterfall-native architecture. Keep the option to use MineColonies as a separately evaluated integration. Measure the first port before estimating time saved.
 
 ## Candidate lock evidence from Hunters & Gates (2026-12-25)
 
@@ -154,7 +169,7 @@ These rows are public listings opened on 2026-12-25. No JAR was downloaded. No h
 
 | Candidate | What was opened | License actually seen | Afterfall alpha | Decision |
 | --- | --- | --- | --- | --- |
-| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved, from `gradle.properties`. | The integration mod | Required. Already in the tree. |
+| Afterfall | `phase0/foundation` `13e95b0`. Actions run 51849069156. Headless server `Done (17.890s)!`. | All Rights Reserved at that historical revision. Current license is GPL-3.0-only. | The integration mod | Required. Already in the tree. |
 | NeoForge | 21.1.235, the version that built and served. | LGPL 2.1, from the published POM, recorded on `phase0/foundation`. Not re-read this pass. | Loader | Required. Depend only. |
 | Create | Modrinth NeoForge 1.21.1 list: newest entry `6.0.10+mc1.21.1`, shown as 8 months old. CurseForge file `create-1.21.1-6.0.10.jar`, file 7963363, project 328085, uploaded 2026-04-21, release, NeoForge, Minecraft 1.21.1. | Modrinth says "Create Mod License". The license text was not opened. No NeoForge build number was stated on the versions page. | Alpha 2, if it covers power and manufacturing | Not pinned. |
 | The Lost Cities | CurseForge all-files list shows release `LostCities - 1.21-8.4.12`, 1.47 MB, Minecraft 1.21.1, dated "5 days ago" on that page. File id and hash were not on the listing. Upstream [LICENSE](https://github.com/McJtyMods/LostCities/blob/master/LICENSE) on `master` is MIT, copyright 2017. | MIT was read from the repository license page, not from a 1.21.1 jar. | Alpha 3 city generation | Not pinned. The hashed reference remains Hunters file 9730707 (`lostcities-1.21-8.4.8.jar`), which was locked for NeoForge 21.1.259. |
@@ -183,3 +198,103 @@ Two headless `runServer` launches on `phase0/foundation`:
 3. The save's `LostCityHighwayData.dat` listed 117 overworld highway hubs. The nearest was chunk `82, -74`. Forceloading the blocks `1280 -1216` through `1359 -1137` wrote `region/r.2.-3.mca` (81 chunks). Those chunks contain building blocks that are not a mineshaft or stronghold: `minecraft:iron_bars` in 342 palette entries, `minecraft:glass_pane` in 51, `minecraft:quartz_block`, `minecraft:smooth_quartz`, `minecraft:cyan_terracotta`, stained glass, and `minecraft:bookshelf`.
 
 City generation on the dedicated server is verified for that hub. It is still not pinned. The client was not launched with Lost Cities, spawn was not a city, and FPS, TPS, and memory were not measured with it. The JAR stays out of git.
+
+## Alpha 1 screening — 2026-12-25
+
+These are candidates for NeoForge 1.21.1. All remain unpinned. The isolated server trial below supersedes the initial public listing for Zombie Awareness. No third-party JARs were added to git.
+
+| Area | Candidate and file | Decision and next test |
+| --- | --- | --- |
+| Zombies | [Zombie Awareness 1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | Isolated load trial passed with a distribution warning. Verify actual sound and tracking before writing AI. Compare noise pursuit and idle TPS with baseline. Check skeleton behavior and required libraries. |
+| Player needs | [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923) | Keep vanilla hunger. Compare thirst with its successor Thirst Was Reclaimed before choosing. Check drinking, HUD, saves and Create water. See the later comparison for the vanilla fatigue preview and optional hydration reporting. |
+| Infection | [Contagion 1.4.3](https://www.curseforge.com/minecraft/mc-mods/contagion/files/5997223) | Evaluate infection, treatment options, death and reload behavior before implementing an alternative. |
+| Scavenging | [Lootr 1.11.38.126](https://www.curseforge.com/minecraft/mc-mods/lootr/files/8927571) | Skip per-player loot for shared finite supplies. Start with vanilla loot tables and test depleted containers after chunk unload and reload. The preview covers cloth salvage only. |
+
+Before pinning, verify licenses, dependencies and hashes, then test each exact file on the client and dedicated server separately and together. None of these listings establishes support for Afterfall's outbreak calendar or scripted bulletins. Keep those in Afterfall and leave the other systems undecided.
+
+## Alpha 1 isolated Zombie Awareness trial
+
+[Draft PR #7](https://github.com/anjo7778/Afterfall/pull/7) tests the 6f75693 district baseline, separate from the wound and loot changes. [Actions 51867195649](https://github.com/anjo7778/Afterfall/actions/runs/51867195649) at ae00daa on NeoForge 21.1.235 and Java 21 passed the build and all seven required server GameTests. The first run 51867058335 failed during Gradle configuration. Limiting the CurseMaven repository to its own group avoided changing NeoGradle's already active repository.
+
+| Candidate | CurseForge project / file | SHA-256 of the loaded runtime file |
+| --- | --- | --- |
+| [Zombie Awareness 1.21.0-1.13.2](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness/files/5731744) | 237754 / 5731744 | `8152f9fa4c0c3cdb6541ac46d852902617e80ccd121cfa43412c0b56045b40ae` |
+| [CoroUtil 1.21.0-1.3.9](https://www.curseforge.com/minecraft/mc-mods/coroutil/files/7796187) | 237749 / 7796187 | `097434e256a428335cc4e9b718ad7bb9c6804c2c775aa3dd7149a6904adca2bc` |
+
+Both projects list All Rights Reserved. [Zombie Awareness](https://www.curseforge.com/minecraft/mc-mods/zombie-awareness) requires CoroUtil. Use as external dependencies only. Do not copy code or bundle files.
+
+**Hold for gameplay validation.** Both mod ids loaded and a zombie and skeleton survived 20 ticks. Only vanilla classes appeared in their sampled goal lists. That does not determine whether other hooks modify pursuit. Zombie Awareness attempted to target the client class IntegratedServer on the dedicated server. The process continued after the error. Check an enabled client, regular dedicated server, block-breaking sound behind cover, group convergence, skeleton effects and save/reload before any pack decision. FPS, TPS and memory were not measured.
+
+**Scavenging decision.** Use vanilla chest generation and its persisted inventory for shared finite supplies. Afterfall adds a table-filtered loot modifier, a field dressing item and a cloth salvage recipe. These link to the district's existing care system. They do not take ownership of third-party infection or thirst mechanics.
+
+## Zombie Awareness hearing follow-up
+
+The upstream [1.13.2 source snapshot](https://github.com/Corosauce/ZombieAwareness/tree/d84d78b) processes senses during entity ticks. A goal list alone cannot establish hearing support. The trial uses public game events. No third-party source was ported.
+
+[Default mob list, 40d1372](https://github.com/anjo7778/Afterfall/actions/runs/51868606958) passed 12/12 required tests on the PR #7 merge build. Four zombies and a skeleton began about 16 blocks from the sound behind an opaque wall. Random stroll was disabled, the mobs were silent, a creative observer was present, and any sampled combat target would invalidate the test. No mob came within 12 blocks in the first 100 quiet ticks. After six chest-close sound pulses, all four zombies and the skeleton came within five blocks by tick 850. One marker was recorded at each pulse. This supports group investigation of repeated noise under controlled conditions. It does not establish single-noise reliability or horde performance.
+
+[Trial branch profile](https://github.com/anjo7778/Afterfall/pull/7) restricts enhanced mobs to zombies, husks and zombie villagers, and adds a skeleton exclusion check. Check PR #7 for the latest comparison. Keep this dependency unpinned pending client, dedicated-server, natural pursuit and performance checks. The dedicated-side IntegratedServer class error still appears with upstream defaults.
+
+## Alpha 1 personal needs comparison
+
+Use vanilla hunger and the vanilla time-since-rest statistic. The preview checks rest on the existing one-second wound cadence. [Sleepy Peepy 1.0.1](https://www.curseforge.com/minecraft/mc-mods/sleepy-peepy/files/8934267) is a listing-only candidate (All Rights Reserved). Its broader tiredness system would overlap these penalties. Keep it out of the base build. Disable `fatigueMinutes` for any separate comparison.
+
+[Isolated PR #8](https://github.com/anjo7778/Afterfall/pull/8) uses Java 21, NeoForge 21.1.235 and one thirst mod per clean GameTest profile. Both projects list MIT on CurseForge. Neither is pinned or bundled. Both register `thirst:player_thirst`, so never combine the profiles. The [Reclaimed source reviewed](https://github.com/mlus-asuka/Thirst-Was-Reclaimed/tree/86d44ff0a6f6e61cddfb497858a8d12931442b88) was used to identify the data format. No third-party code was ported.
+
+| 1.21.1 NeoForge artifact | SHA-256 observed on loader path | Starting water → drink → player NBT reload | Quenched after drink |
+| --- | --- | --- | --- |
+| [Thirst Was Taken 2.1.5](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken/files/7017923) | `f9442733b66b112ea5503caba31e321e8ca8767e2c5a9a4aea8976eea0eba87e` | 8 → 16 → 16 | 13 |
+| [Thirst Was Reclaimed 3.1.0](https://www.curseforge.com/minecraft/mc-mods/thirst-was-reclaimed/files/10273214) | `3a13e50d939a35b6fac12428e1d0483ecb5906a8d6c126b039738e3d7175ed19` | 8 → 14 → 14 | 8 |
+
+Each mock Survival player started with zero quenched. The test finishes a plain vanilla water potion, receives a glass bottle and loads the saved player tag into another mock player. [Taken run](https://github.com/anjo7778/Afterfall/actions/runs/51871445039) and [Reclaimed run](https://github.com/anjo7778/Afterfall/actions/runs/51871512355) logged identical before-save and after-load data within each profile. Both then stalled at later GameTest batch transitions. These partial observations are not full-suite passes. Optional integration class warnings appeared with other mods absent.
+
+Use read-only status reporting when a live provider supplies recognizable data. No water value is shown for an absent, disabled or unrecognized provider. Compare the HUD, real thirst decay, purity, rejoining, death, performance and Create compatibility on a client and regular server before picking one. Water gained from one drink alone does not establish suitability.
+
+**Integration follow-up.** [Run 51872582222](https://github.com/anjo7778/Afterfall/actions/runs/51872582222) with Reclaimed completed the read-only comparison (8 → 14 → 14). Its separate sprint test failed before reaching fatigue logic. The mod sent `thirst:thirstsync` from its login handler to a vanilla mock client with no negotiated channel. The trial now also compares a server-only FakePlayer for the sprint test. That check cannot establish client networking compatibility. See [PR #8](https://github.com/anjo7778/Afterfall/pull/8) for individual results.
+
+## Infection candidate
+
+[PR #9](https://github.com/anjo7778/Afterfall/pull/9) is an isolated Contagion 1.4.3 trial on d57794c. Use only its disposable config for the short timer. The [source revision](https://github.com/MC-Mods-Pete/Contagion/tree/bc5d72888aa2613cfff2090760f217dad4122a20) has conflicting metadata. The license file and CurseForge indicate MIT, but gradle.properties declares All Rights Reserved. Keep it out of the manifest pending clarification and compatibility checks. Verify both separate wound treatment and infection cure, expiry after reloading, default balance and a real client session. No code or assets were copied.
+
+## Alpha 1 emergency services
+
+The initial fallback keeps the existing vanilla alert, home memory and bed pathfinding for the shelter check. Inspect loaded staff and immediate danger only on demand. Reuse vanilla bells as contact points, existing villagers as providers, vanilla inventory insertion for a single item, and local iron golems for defense. No added pathfinder, entity, building generator or dependency. Afterfall handles request limits and validates local responders on demand. This tests service behavior separately from Alpha 3 buildings and Alpha 4 NPC roles.
+
+The comparison runs [Taken](https://github.com/anjo7778/Afterfall/actions/runs/51872646518), [Reclaimed](https://github.com/anjo7778/Afterfall/actions/runs/51873105052) and [Contagion](https://github.com/anjo7778/Afterfall/actions/runs/51872886798) each passed 16 tests on their own branches. Reclaimed used a FakePlayer in the fatigue check after a mock-login packet failure. Contagion used an accelerated timer and logged a config correction. None establishes real client compatibility. No dependency was added to the preview.
+
+### Early treatment and research
+
+The [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken-2) project selected at c798f06 is tested separately on #10. PR #8 used the original Thirst Was Taken release 2.1.5 and Reclaimed. Do not infer the new provider uses the same attachment, purity scale or HUD. Keep those dependencies separate.
+
+[Contagion 1.4.3 configuration](https://github.com/MC-Mods-Pete/Contagion/blob/bc5d72888aa2613cfff2090760f217dad4122a20/src/main/java/net/petemc/contagion/Config.java) specifies an 80% base infection chance and a 600-second duration before pack tuning. Do not adopt those defaults untested with a research delay. In [trial 51875083088](https://github.com/anjo7778/Afterfall/actions/runs/51875083088) milk did not cure the mock patient, and the provider's temporary item increased the displayed timer from 40 to 59 ticks without immunity. Both ordinary and extended potions were obtainable through the running brewing registry. A temporary event listener blocked both immunity applications. After removing the listener, the normal dose restored immunity and removed infection. The full run failed an unrelated bell contact check. This test consumes the blocked potions and simulates the unlock. There is no live research implementation or pack dependency.
+
+
+### Thirst Was Taken 2 and treatment trials
+
+[PR #10](https://github.com/anjo7778/Afterfall/pull/10) uses the [upstream 1.13.0 baseline](https://github.com/whoisnighter/ThirstWasTaken2/tree/e9b710c11f59a43496e296cf4ac618eaf19b94ea), NeoForge 21.1.262, Java 21 and Minecraft 1.21.1. GPL-3.0. The mod is only resolved on the trial branch. No source or binaries copied. [Actions 51876211159](https://github.com/anjo7778/Afterfall/actions/runs/51876211159) passed all 20 GameTests using API 2 and JAR SHA-256 `ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75`. Each grade from 0 to 3 increased thirst from 8 to 14 and left one glass bottle. Reserves were 0, 1, 2 and 4 respectively. Both readings persisted across mock player serialization. The preview can query this API optionally. The [integrated trial](https://github.com/anjo7778/Afterfall/actions/runs/51880972751) observed 14/20 in the provider HUD layer and Afterfall report on both client connections. The full job failed the independent hearing fixture. Check the current trial PR for reruns. [The controlled trial](https://github.com/anjo7778/Afterfall/actions/runs/51886792791) spent one point of reserve before one point of water on successive player ticks. Both the HUD layer and the server reported 13/20 after rejoin. Retain the existing loader pending a regular dedicated-server restart, HUD layout and performance review. Create compatibility remains open.
+
+[PR #9 follow-up](https://github.com/anjo7778/Afterfall/actions/runs/51875894717) passed all 21 GameTests. Stabilization persisted through player serialization. After 42 more ticks the patient still had 17 ticks of infection, beyond the original 40-tick window. Keep brewing, loot and consumption restrictions open. Prove players can renew temporary treatment through collapse before enabling lethal infection.
+
+## Alpha 1 exposure decision
+
+[Contagion 1.4.3](https://github.com/anjo7778/Afterfall/actions/runs/51877826655) passed the separate accelerated trial. Its attack hook rolls against total armor, its stabilizer resets infection, and its brewing hook can charge fuel before a refusal. The approved design needs distinct wounds, regional protection, a grab window and a clock that resumes from the saved time. Use original Afterfall code with vanilla entity persistence, potion effects and villager conversion for these rules. Disable the integration when Contagion is present to avoid running two clocks.
+
+## Opt-in emergency personnel
+
+The original cleric, golem and villager preview remains available. A separate flag reuses the vanilla AbstractVillager class, humanoid renderer, movement and melee goals, held items, villager meeting memory and bell interaction. Afterfall owns the four entity registrations, original uniform sheets, limited dispatch policy and one-time district record. No third-party assets or dependencies. Check the actual client and server before promoting the switch. Alpha 3 facilities and Alpha 4 recruitable NPCs remain separate.
+
+## Local noise preview
+
+[PR #7](https://github.com/anjo7778/Afterfall/pull/7) remains a disposable trial. Its dedicated-side class error and broader changes leave the pack decision open. Use NeoForge game events and vanilla navigation for a limited fallback. Skip the listener whenever Zombie Awareness is loaded. Reuse only Afterfall's own test arena from the trial. No dependency or third-party behavior code is bundled.
+
+
+### Single disturbance on the same Afterfall revision
+
+[Trial 7e394fc on Alpha 1 at 348cdba](https://github.com/anjo7778/Afterfall/actions/runs/51903211208) used one chest-close event and its matching sound, 100 quiet ticks, the same covered arena, four zombies and one skeleton. Only the external profile loaded Zombie Awareness 1.13.2 and CoroUtil 1.3.9. The ordinary Afterfall profile still has neither dependency.
+
+| Profile | Immediate paths | External scent markers | Arrivals within five blocks after 500 ticks | Skeleton approached |
+| --- | ---: | ---: | ---: | --- |
+| Afterfall | 4 | 0 | 4/4 | No |
+| Restricted Zombie Awareness | 0 | 1 | 4/4 | No |
+
+The provider took over without a duplicate immediate response. One small group per profile does not establish balance or horde cost. The external job logged a config correction and an invalid dedicated-side load of the client IntegratedServer mixin again. Retain the external-only decision. Check clean startup before pinning and repeat with Point Blank gunfire in Alpha 5.

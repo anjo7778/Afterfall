@@ -12,7 +12,33 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Build
+        id: compile
         run: |
           if [ ! -f ./gradlew ]; then echo 'Gradle wrapper missing; bootstrap required'; exit 1; fi
           chmod +x ./gradlew
           ./gradlew build --no-daemon
+      - name: In-game tests
+        timeout-minutes: 15
+        run: ./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon
+      - name: Alpha 1 packaged JAR on the GameTest server
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/alpha1-outbreak-clock'
+        timeout-minutes: 10
+        run: ./gradlew runGameTestServer -Palpha1PackagedCheck --no-daemon --no-configuration-cache
+      - name: Alpha 1 client save and rejoin
+        if: >-
+          !cancelled() && steps.compile.outcome == 'success' &&
+          github.event_name == 'pull_request' && (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')
+        timeout-minutes: 18
+        run: bash tools/alpha1-client-check.sh
+      - name: Save the disposable responder and HUD scenes
+        if: >-
+          success() && github.event_name == 'pull_request' &&
+          (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')
+        uses: actions/upload-artifact@v4
+        with:
+          name: afterfall-responders
+          path: |
+            build/alpha1-server-*/client/afterfall-responders.png
+            build/alpha1-server-*/client/afterfall-hud.png
+          if-no-files-found: error
+          retention-days: 7

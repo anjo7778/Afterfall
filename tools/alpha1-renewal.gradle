@@ -1,0 +1,50 @@
+import java.nio.file.Files
+import java.time.Duration
+
+// Continue only on a fresh copy. Never open the retained field save for writing.
+def id = providers.gradleProperty('alpha1Renewal').get()
+if (!(id ==~ /field-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/)) {
+    throw new GradleException('Specify the Day 9 field save name from the bite route.')
+}
+if (['alpha1Profile', 'alpha1ClientCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+     'alpha1DedicatedCheck', 'alpha1FieldCheck'].any { providers.gradleProperty(it).isPresent() }) {
+    throw new GradleException('Use the field renewal profile alone.')
+}
+sourceSets.main.java.srcDir 'src/renewal/java'
+def original = layout.buildDirectory.dir("alpha1FieldCheck/saves/${id}").get().asFile
+def isolated = layout.buildDirectory.dir('alpha1Renewal').get().asFile
+runs.client.workingDirectory isolated
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(10)
+    doFirst {
+        if (!new File(original, 'level.dat').isFile()) throw new GradleException('Missing retained field save.')
+        def run = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'renewal-').toFile()
+        workingDir run
+        logger.lifecycle("AF_WORKSHOP disposable copy ${run}")
+        def world = new File(run, 'saves/journey')
+        project.copy {
+            from original
+            into world
+            exclude 'session.lock'
+        }
+        def config = new File(run, 'config')
+        config.mkdirs()
+        new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
+        new File(run, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(workingDir, 'logs/latest.log')
+        if (!log.getText('UTF-8').contains('AF_WORKSHOP PASS')) {
+            throw new GradleException('Missing post-closure renewal evidence.')
+        }
+    }
+}

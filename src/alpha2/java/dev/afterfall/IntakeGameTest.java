@@ -30,14 +30,20 @@ public final class IntakeGameTest {
         for (var face : Direction.values()) {
             if (face != Direction.UP) world.setBlockAndUpdate(pool.relative(face), Blocks.GLASS.defaultBlockState());
         }
-        var motor = pool.above().east();
-        var drive = WaterRig.state("create:creative_motor").setValue(BlockStateProperties.FACING, Direction.UP);
+        // Preserve the original three-block lift and 16 RPM. A pump directly above the
+        // source keeps the dry suction pipe and its stored volume out of the delivery path.
+        boolean dry = Boolean.getBoolean("afterfall.dryIntake");
+        var motor = pool.above(dry ? 1 : 3).east();
+        var drive = WaterRig.state("create:creative_motor")
+                .setValue(BlockStateProperties.FACING, dry ? Direction.UP : Direction.DOWN);
         world.setBlockAndUpdate(pool.above(3), WaterRig.state("create:fluid_tank"));
-        world.setBlockAndUpdate(pool.above(2), WaterRig.state("create:mechanical_pump")
-                .setValue(BlockStateProperties.FACING, Direction.UP));
-        world.setBlockAndUpdate(pool.above(2).east(), WaterRig.state("create:cogwheel")
-                .setValue(BlockStateProperties.AXIS, Direction.Axis.Y));
-        world.setBlockAndUpdate(pool.above(), WaterRig.verticalPipe());
+        var pump = WaterRig.state("create:mechanical_pump").setValue(BlockStateProperties.FACING, Direction.UP);
+        var cog = WaterRig.state("create:cogwheel").setValue(BlockStateProperties.AXIS, Direction.Axis.Y);
+        world.setBlockAndUpdate(pool.above(2), pump);
+        world.setBlockAndUpdate(pool.above(2).east(), cog);
+        world.setBlockAndUpdate(pool.above(), dry ? WaterRig.verticalPipe() : pump);
+        if (!dry) world.setBlockAndUpdate(pool.above().east(), cog);
+        LogUtils.getLogger().info("AF_INTAKE layout={}", dry ? "dry" : "tandem");
         var tank = world.getCapability(Capabilities.FluidHandler.BLOCK, pool.above(3), Direction.DOWN);
         var source = Blocks.WATER.defaultBlockState();
         world.setBlockAndUpdate(pool, source);
@@ -58,9 +64,14 @@ public final class IntakeGameTest {
                 }
                 h.assertTrue(world.getFluidState(pool).isEmpty() && fluid.getAmount() == 1000
                         && WaterFluids.isWater(fluid) && quality.equals(actual), "source depletion or grade mismatch");
-                if (tick == 420) {
+                if (tick == 420 || tick == 940) {
                     world.setBlockAndUpdate(motor, Blocks.AIR.defaultBlockState());
-                    h.assertTrue(tank.drain(1000, EXECUTE).getAmount() == 1000, "raw draw");
+                    var drawn = tank.drain(1000, EXECUTE);
+                    h.assertTrue(drawn.getAmount() == 1000 && WaterFluids.isWater(drawn)
+                            && drawn.has(ThirstComponents.WATER_PURITY) && quality.equals(WaterFluids.quality(drawn))
+                            && tank.drain(1, EXECUTE).isEmpty(), "raw draw mismatch");
+                }
+                if (tick == 420) {
                     world.setBlockAndUpdate(pool, source);
                     h.assertTrue(quality.equals(WaterPurity.sampleAt(world, pool)), "source quality changed");
                 }

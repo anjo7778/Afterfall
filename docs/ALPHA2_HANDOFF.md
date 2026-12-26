@@ -388,6 +388,22 @@ The two low speeds reported `CREST`. At 64 RPM the provider reported 16 blocks o
 
 The default run passed the geometry check and 46/47 required tests overall. Only `finiteSurfaceIntake` failed. The same suite with the isolated `-Palpha2ZeroPipeVolume` control passed 47/47. The separate default `waterBalance` command above passed both server processes. At shutdown the moving line held 319 mB in the source, 250 in the pipe and 431 in the destination. At the end of the second process all three destinations held exactly 1000 mB each. No provider default, loader pin, packaging or release gate changed.
 
+## Three-block uphill intake at the water surface
+
+[CI on 4a0b5bb](https://github.com/anjo7778/Afterfall/actions/runs/51966802090) passed. The previous section describes the original dry suction geometry. This follow-up changes only the test rig and strengthens the two draw checks.
+
+```powershell
+.\gradlew.bat runGameTestServer -Palpha2Balance -Palpha2Physics -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --offline --max-workers=1
+```
+
+Keep the tank three blocks above the finite source. Place upward Mechanical Pumps one and two blocks above the source. Drive both using a vertical stack of two cogwheels beside them, with a downward-facing Creative Motor above the top cog. Both pumps run at 16 RPM. The lower pump reaches the surface directly and there is no intervening storage pipe. This costs an additional pump and cogwheel. Survival stress capacity and cost still need verification.
+
+An isolated layout comparison at 16, 32, 64 and 128 RPM found that the tandem pumps and the shorter two-block direct lift delivered two complete draws at every speed. Putting a vertical pipe above a single surface pump left 250 mB in that pipe and 750 mB in the tank. A four-block layout with an intermediate tank retained all 1000 mB in the lower tank. Only the three-block tandem design is used in the acceptance run.
+
+The Create and Thirst control passed 46/46. Default Pipes n Physics plus the geometry check passed 47/47. At ticks 40 and 580 the unpowered tank was empty and the source intact. At ticks 280, 420, 860 and 940 the source was empty and the tank held exactly 1000 mB at the sampled freshwater grade 1. At ticks 420 and 940 each actual 1000 mB draw also carried the explicit grade. An additional 1 mB draw failed both times.
+
+Add `-Palpha2DryIntake` to reproduce the original one-pump setup with the same acceptance criteria. This comparison still failed only `finiteSurfaceIntake` at tick 280 with the source present and 0 mB in the tank. The geometry check also retains the dry line in the normal balance profile. The alternate build solves this shelter lift without changing the upstream dry suction behavior, provider defaults or deployment gates.
+
 ## Open gates
 
-Resolve the default uphill delivery and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, dry suction and open-end persistence, survival power for the tandem lift, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

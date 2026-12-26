@@ -43,6 +43,13 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 - Set `fatigueMinutes = 0` and restart. Recheck food, wounds and normal sprint cost. Disable the preview separately to verify the command and all additional costs are gone.
 - With no thirst provider, check the report omits water. Use the isolated PR #8 profiles separately for provider checks. Verify drinking, untreated water, HUD agreement, rejoin, death and server restart before selecting a dependency.
 
+## Infection candidate checks before integration
+
+- Use PR #9 separately. Before discovery, test ordinary and extended brewing, loot, trading, direct drinking, splash and lingering effects, carried-in items, milk and death prevention. Refuse a premature use before consuming a dose. A blocked effect alone is insufficient.
+- Compare a bandage, temporary treatment and a cure on the same saved infection. Check remaining time after a full quit and rejoin. Check repeated treatments and whether a hidden timer still kills the player after the visible timer was extended.
+- Survive a first-day infection with no cure and no functioning clinic. Check access to temporary treatment after local stock is exhausted. Measure this against the actual day length.
+- If research is adopted, verify discovery survives a restart, a lost facility and character death. Test that it unlocks access without silently treating anyone or allowing infinite stock.
+
 ## Alpha 1 wounds and scavenging
 
 The survival GameTests temporarily toggle the preview inside the dedicated GameTest process, restoring the previous flag before returning. The bandage test saves after interrupted use, loads the player, advances the wound, applies one bandage and loads again. It checks health, timer, food and remaining supplies. The disabled case reuses a chest seed that produced a bandage while enabled. For in-world GameTests, enable it manually on a disposable world.

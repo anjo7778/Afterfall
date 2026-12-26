@@ -91,6 +91,14 @@ Every alpha and the beta must meet these before it is called done:
 
 **Exit:** a new world can be survived through the first collapse using scavenging, injury care, and the broadcast/civilian layer, then saved and reloaded.
 
+### Infection progression
+
+**Starting condition:** No cure is available at the start of an outbreak. A bandage treats bleeding. Infection needs a separate response. A working cure in a compatibility fixture is not a starting item or an approved recipe.
+
+**Proposed for review:** Let players buy time with temporary treatment while a coordinated search for medical records unlocks a cure. For Alpha 1, test that early infection is survivable through the first collapse without requiring later settlement systems. Show the remaining time and distinguish suppression from a cure. Make temporary treatment obtainable again after local emergency stock runs out.
+
+A later research path could use records recovered from several clinics, an operational medical facility and an assigned researcher. NPCs can continue the work while the player scavenges. Save the discovery in the world. Discovery would allow limited production. Individual patients would still need a dose. Do not require a specific hospital to survive or a single irreplaceable item to spawn. This proposal leaves the Alpha 1 release gates unchanged.
+
 ## Alpha 2 — Utilities and engineering
 
 **State:** proposed. Blocked on Phase 0. Prefer Create or another audited 1.21.1 mod over a second power grid.

@@ -82,10 +82,20 @@ public final class DispatchGameTest {
             helper.assertTrue(bell.equals(EmergencyDispatch.contact(player)), "expected " + bell
                     + " hit " + player.pick(4, 1, false).getLocation() + " from " + player.getEyePosition()
                     + " reach " + player.blockInteractionRange() + " creative " + player.getAbilities().instabuild);
+            // Body yaw alone does not turn a living entity's view in the mock.
             player.setYRot(180);
+            player.setYHeadRot(180);
+            helper.assertTrue(player.getViewVector(1).z < -0.99, "mock did not turn away");
             helper.assertTrue(EmergencyDispatch.contact(player) == null, "stale link after turning away");
             player.moveTo(bell.getX() + 0.5, bell.getY() + 0.5 - player.getEyeHeight(), bell.getZ() - 5.5, 0, 0);
+            player.setYHeadRot(0);
+            helper.assertTrue(player.getViewVector(1).z > 0.99, "mock did not face the distant bell");
             helper.assertTrue(EmergencyDispatch.contact(player) == null, "remote access");
+            player.moveTo(bell.getX() + 0.5, bell.getY() + 0.5 - player.getEyeHeight(), bell.getZ() - 2.5, 0, 0);
+            helper.setBlock(local.north(), Blocks.STONE);
+            helper.assertTrue(EmergencyDispatch.contact(player) == null, "contact through a wall");
+            helper.setBlock(local.north(), Blocks.AIR);
+            helper.assertTrue(bell.equals(EmergencyDispatch.contact(player)), "contact failed after clearing wall");
         } finally {
             flag.set(previous);
             helper.setBlock(local, Blocks.AIR);

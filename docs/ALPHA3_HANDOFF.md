@@ -68,3 +68,50 @@ A second client and server process rejoined the same save as Dev. Before reopeni
 ### Decision
 
 Keep ZCT primary and opt-in. The two room samples, one real loot roll and one restart support continued trials. The synchronous watchdog failures remain reproducible risks. Avoid stacking broad searches and synchronous chunk loads. Do not disable the watchdog. Repeat with independent player travel, multiple seeds, additional building types including emergency facilities, shop loot rolls, representative performance captures and an installed production distribution. Verify building ID stability, blueprint metadata, old chunk behavior and distribution permissions before promotion. No fallback, structural edits, added furniture, power or fuel-station patches.
+
+## Follow-up to 3465478
+
+[Push CI](https://github.com/anjo7778/Afterfall/actions/runs/51935779338) passed on 3465478. The following are separate opt-in development tests. The standard build does not include the trial classes or the world overlay.
+
+### Block properties and second site
+
+The comparison accepts `--states` to check sorted palette properties as well as IDs. In fullG versus fullH, the same 119 differences occurred across 25 chunks at Y 48–159. The two room samples remained equal including north-facing ladders, bottom slabs, upward-facing barrels and vertical quartz pillars. This checks saved blocks, not building IDs, container contents or entities. The report is fullG-fullH-states.txt.
+
+A separate fresh seed 7211 world with the no-TaCZ overlay ran just `zctcity locate military`. It returned five candidates in 17.8 seconds. The closest was plan 5584186254640908544 at (1829, 6892), 6805 m from spawn, radius 331 with 24 lots. No chunk request ran during this search. For independent generation use two new worlds on 7211, no searches and the same loopback setup, flags and overlay as fullG. Compile the updated CalvaleSample in a disposable copy. Set only `-Dafterfall.militaryTrial=true` for the dedicated JVM. The fixture refuses simultaneous site switches and mismatched seeds. Wait for MILITARY READY, query ticks, save and stop. Run `python tools/alpha3/compare.py FIRST_WORLD SECOND_WORLD --site military --states`. The 5×5 sample is centered on chunk (114, 430). The Calvale switches and coordinates are unchanged.
+
+### Connected shop check
+
+Use a disposable copy of unopened fullG with matching client mods. The local copy was fullShop, separate from fullVisit. Compile [ShopVisit.java](../tools/alpha3/ShopVisit.java) into the disposable main classes with Afterfall. Do not include the earlier local office observer. Use loopback only, the development player Dev, Survival, Peaceful, spawn radius zero and world spawn (3187, 67, −1934). On each join run `tp @a 3187.5 67 -1933.5 90 0` on this one-player trial server. The same scripted position both times isolates the menu interaction. This does not test unaided travel.
+
+Launch the development client using `--quickPlayMultiplayer 127.0.0.1:PORT` and JVM property `-Dafterfall.shopPass=1`. On first visit the client measures two consecutive 20-second render windows, uses the barrel at (3186, 68, −1934) from the east, takes a screenshot after the measurements, then quick-moves the stacks. Wait for the SHOP inventory log, stop both processes cleanly and restart the same world and client with pass 2. The observer reports unexpected items instead of taking them on rejoin. Check the inventory and server block data as well as process exits. The observer only runs with that switch, Dev, and a loopback connection. Use a new working directory to preserve screenshots when repeating.
+
+The server confirmed `zct:tier/common/shop` and seed −2484913436634269944 before opening. The first inventory menu held one bread. The client moved it to the hotbar. First-visit logs reported server backlogs of 2084 and 2950 ms and two Create track walks of 77 and 188 ms. These timings are observations from the same visit, not an attribution of all delays to rail processing.
+
+Pass 2 restored an empty barrel with no pending table and zero inventory moves. Both clients and both servers exited 0. In the stopped saves, the player held exactly one bread on fullShop and one emerald plus one map page on fullVisit. In each save the opened barrel had no remaining items or loot table. The other two sampled barrels retained their original unopened tables and seeds. Evidence includes shop-1.png, shop-2.png, shop-server-1.log, shop-server-2.log and reloaded-loot.txt. The initial pass-2 observer repeated its inventory log during shutdown. Its completion check now fires only on the 40th post-close tick and was recompiled.
+
+| Visit and window | Frames | Mean FPS | p95 ms | p99 ms | Worst ms | Frames over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Join, first 20 s | 435 | 21.3 | 102.3 | 255.6 | 669.1 | 101 |
+| Join, next 20 s | 398 | 19.7 | 126.6 | 462.2 | 785.7 | 65 |
+| Restart, first 20 s | 498 | 24.9 | 72.5 | 229.8 | 377.8 | 53 |
+| Restart, next 20 s | 523 | 26.1 | 76.0 | 115.4 | 332.6 | 68 |
+
+Windows start on in-world frames and end before the inventory interaction and screenshot. Same 854×480 client, four chunks, VSync off and a 30 FPS cap. The first server's late 100-tick sample reached p99 1118.1 ms. The restart's late sample reached 145.8 ms. Host CPU averaged 97.6% and 91.1% across these two complete runs, sampled server RSS peaked at 1210 and 1244 MiB. The 2 FPS office reading did not establish a reconnect-only issue. Here first join was slower, both visits hitched and the idle-priority JVMs competed with other jobs. Repeat on quiet hardware before assigning cause or approving performance. See fullShop-1798281834 and fullShop-1798282068 CSVs and corresponding logs.
+
+### Verify the stopped inventories
+
+Run `python tools/alpha3/compare.py UNOPENED_WORLD SHOP_RESTARTED_WORLD --visit shop` and repeat with the separate office copy and `--visit office`. These checks use the exact seed-3770 fixture expectations, including a single saved player, not general loot probabilities. Both visits passed with all 19 other container tables and seeds unchanged. The checker rejected an unopened copy, a shop check against the office visit and a seed-3770 world supplied as the military site.
+
+### Quarantine military site
+
+The independently generated fullBaseI and fullBaseJ both logged Quarantine, 52 fitted placements across the plan and 25 ready chunks in the sample. The first took 48.992 s over 980 ticks at 98.0% mean host CPU with 1656 MiB peak sampled server RSS. The second took 21.387 s over 430 ticks at 90.1% with 1237 MiB. The first reported a 2908 ms backlog during saving. Both exited 0. Results are in militaryIJ.txt and the per-run CSVs, JSON scans and logs.
+
+All 29 unopened positions, table IDs and seeds matched, comprising 14 vehicle, eight industrial and seven medical entries. No military-tier loot table was observed in the sampled center. The west sample matched all 3861 block states including stained glass, white carpet and vertical Create metal girders. The vehicle area matched all 13248 sampled states including Create casings and copycat panels. Across Y 48–159, 104 granite/andesite differences remained in two chunks. These are metadata and layout checks, not actual loot rolls at this base.
+
+Both fresh worlds logged three failed item loads each for `railways:plated_locometal` and `createbigcannons:big_cartridge`. The cartridge also referenced a missing power component. These world generation errors are separate from the no-TaCZ loot data. Read-only inspection found plated locometal in pickup and halftrack templates, including halftrack copycats and links. Artillery truck templates include cartridges in Create depot and smart chute data. This identifies plausible sources without establishing which individual vehicle produced each error.
+
+For diagnosis only, fullBaseK repeated the same seed and ticket with ZCT’s stock `generateVehicles = false`. Comparing the resolved ZCT settings showed no other change. The 25 chunks were ready in 52.349 s over 1050 ticks under 93.4% average host CPU, with peak sampled server RSS of 1864 MiB. It exited 0 without the six item errors. All 14 vehicle loot locations disappeared. The remaining 15 medical and industrial assignments retained their positions, tables and seeds. The west sample stayed identical, while the broad comparison changed 2304 block states in 17 chunks. See militaryIK.txt. This implicates vehicle placement in this profile. Disabling vehicles would remove scavenging opportunities, so the setting remains unchanged outside this disposable control.
+
+### Remaining gates
+
+Keep the vehicle issue open. Check upstream template support for absent mods and compare a separately reviewed compatible dependency profile before any pin. Retain ZCT as primary. No custom patches or fallback trial. The fixed client positions and quiet-mob setting leave independent Survival travel open. Also verify more facility types, actual medical and industrial rolls, longer performance on quiet hardware, production packaging, stable building metadata, old chunk behavior and redistribution rights.

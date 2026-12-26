@@ -1,0 +1,119 @@
+package dev.afterfall;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Server-thread model. The survivor row is the sole membership index across all settlements. */
+final class SettlementRoster {
+    enum Owner { PLAYER, FACTION }
+    enum Personality { CAUTIOUS, BOLD, PRACTICAL }
+
+    record Skills(int construction, int policing, int combat) {
+        Skills {
+            check(construction, 10);
+            check(policing, 10);
+            check(combat, 10);
+        }
+    }
+
+    enum Role {
+        CIVILIAN(new Skills(6, 1, 1)),
+        POLICE(new Skills(2, 7, 4)),
+        MILITARY(new Skills(2, 3, 8));
+
+        final Skills initial;
+        Role(Skills initial) {
+            this.initial = initial;
+        }
+    }
+
+    // Higher numbers mean more unmet need.
+    record Needs(int hunger, int thirst, int fatigue) {
+        Needs {
+            check(hunger, 100);
+            check(thirst, 100);
+            check(fatigue, 100);
+        }
+    }
+
+    record Survivor(UUID id, Role role, Skills skills, Needs needs, Personality personality,
+                    Optional<UUID> settlement) {
+        Survivor {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(role);
+            Objects.requireNonNull(skills);
+            Objects.requireNonNull(needs);
+            Objects.requireNonNull(personality);
+            Objects.requireNonNull(settlement);
+        }
+
+        Survivor join(UUID home) {
+            return new Survivor(id, role, skills, needs, personality, Optional.of(home));
+        }
+    }
+
+    record Project(UUID id, String blueprint, int completed, int required) {
+        Project {
+            Objects.requireNonNull(id);
+            if (blueprint.isBlank() || required < 1) throw new IllegalArgumentException("Invalid project");
+            check(completed, required);
+        }
+    }
+
+    record Settlement(UUID id, Owner kind, UUID owner, int x, int z, Optional<Project> project) {
+        Settlement {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(kind);
+            Objects.requireNonNull(owner);
+            Objects.requireNonNull(project);
+        }
+    }
+
+    private final Map<UUID, Settlement> homes = new LinkedHashMap<>();
+    private final Map<UUID, Survivor> people = new LinkedHashMap<>();
+
+    List<Settlement> settlements() {
+        return List.copyOf(homes.values());
+    }
+
+    List<Survivor> survivors() {
+        return List.copyOf(people.values());
+    }
+
+    boolean found(Settlement home) {
+        return homes.putIfAbsent(home.id(), home) == null;
+    }
+
+    boolean register(Survivor person) {
+        if (person.settlement().isPresent() && !homes.containsKey(person.settlement().get())) return false;
+        return people.putIfAbsent(person.id(), person) == null;
+    }
+
+    boolean recruit(UUID id, UUID home) {
+        Survivor person = people.get(id);
+        if (person == null || person.settlement().isPresent() || !homes.containsKey(home)) return false;
+        people.put(id, person.join(home));
+        return true;
+    }
+
+    // A checkpoint from the executor is absolute. Replaying it cannot spend work twice.
+    boolean advance(UUID home, UUID project, int completed) {
+        Settlement site = homes.get(home);
+        if (site == null || site.project().isEmpty()) return false;
+        Project current = site.project().get();
+        if (!current.id().equals(project) || completed <= current.completed() || completed > current.required()) {
+            return false;
+        }
+        Project next = new Project(project, current.blueprint(), completed, current.required());
+        homes.put(home, new Settlement(home, site.kind(), site.owner(), site.x(), site.z(), Optional.of(next)));
+        return true;
+    }
+
+    private static void check(int value, int maximum) {
+        if (value < 0 || value > maximum) throw new IllegalArgumentException("Out of range " + value);
+    }
+}

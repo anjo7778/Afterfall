@@ -1,0 +1,128 @@
+package dev.afterfall;
+
+import static dev.afterfall.SettlementRoster.*;
+
+import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.DimensionDataStorage;
+
+/** One independent Overworld ledger. No chunk loads, entity spawning or tick hooks. */
+final class SettlementData extends SavedData {
+    static final String FILE_NAME = "afterfall_settlements";
+    private static final Factory<SettlementData> FACTORY = new Factory<>(SettlementData::new, SettlementData::load);
+    private static final Codec<UUID> ID = Codec.STRING.xmap(UUID::fromString, UUID::toString);
+    private static final Codec<Skills> SKILLS = RecordCodecBuilder.create(b -> b.group(
+            Codec.INT.fieldOf("Construction").forGetter(Skills::construction),
+            Codec.INT.fieldOf("Policing").forGetter(Skills::policing),
+            Codec.INT.fieldOf("Combat").forGetter(Skills::combat)
+    ).apply(b, Skills::new));
+    private static final Codec<Needs> NEEDS = RecordCodecBuilder.create(b -> b.group(
+            Codec.INT.fieldOf("Hunger").forGetter(Needs::hunger),
+            Codec.INT.fieldOf("Thirst").forGetter(Needs::thirst),
+            Codec.INT.fieldOf("Fatigue").forGetter(Needs::fatigue)
+    ).apply(b, Needs::new));
+    private static final Codec<Survivor> PERSON = RecordCodecBuilder.create(b -> b.group(
+            ID.fieldOf("Id").forGetter(Survivor::id),
+            Codec.STRING.xmap(Role::valueOf, Role::name).fieldOf("Role").forGetter(Survivor::role),
+            SKILLS.fieldOf("Skills").forGetter(Survivor::skills),
+            NEEDS.fieldOf("Needs").forGetter(Survivor::needs),
+            Codec.STRING.xmap(Personality::valueOf, Personality::name).fieldOf("Personality")
+                    .forGetter(Survivor::personality),
+            ID.optionalFieldOf("Settlement").forGetter(Survivor::settlement)
+    ).apply(b, Survivor::new));
+    private static final Codec<Project> PROJECT = RecordCodecBuilder.create(b -> b.group(
+            ID.fieldOf("Id").forGetter(Project::id),
+            Codec.STRING.fieldOf("Blueprint").forGetter(Project::blueprint),
+            Codec.INT.fieldOf("Completed").forGetter(Project::completed),
+            Codec.INT.fieldOf("Required").forGetter(Project::required)
+    ).apply(b, Project::new));
+    private static final Codec<Settlement> SITE = RecordCodecBuilder.create(b -> b.group(
+            ID.fieldOf("Id").forGetter(Settlement::id),
+            Codec.STRING.xmap(Owner::valueOf, Owner::name).fieldOf("Kind").forGetter(Settlement::kind),
+            ID.fieldOf("Owner").forGetter(Settlement::owner),
+            Codec.INT.fieldOf("X").forGetter(Settlement::x),
+            Codec.INT.fieldOf("Z").forGetter(Settlement::z),
+            PROJECT.optionalFieldOf("Project").forGetter(Settlement::project)
+    ).apply(b, Settlement::new));
+
+    private final SettlementRoster roster = new SettlementRoster();
+    private boolean readable = true;
+
+    static Optional<SettlementData> get(MinecraftServer server) {
+        if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return Optional.empty();
+        return fromStorage(server.overworld().getDataStorage());
+    }
+
+    static Optional<SettlementData> fromStorage(DimensionDataStorage storage) {
+        var data = storage.computeIfAbsent(FACTORY, FILE_NAME);
+        return data.readable ? Optional.of(data) : Optional.empty();
+    }
+
+    List<Settlement> settlements() {
+        return roster.settlements();
+    }
+
+    List<Survivor> survivors() {
+        return roster.survivors();
+    }
+
+    boolean found(UUID id, Owner kind, UUID owner, int x, int z, Optional<Project> project) {
+        return changed(readable && roster.found(new Settlement(id, kind, owner, x, z, project)));
+    }
+
+    boolean register(UUID id, Role role, Skills skills, Needs needs, Personality personality) {
+        return changed(readable && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
+    }
+
+    boolean recruit(UUID id, UUID home) {
+        return changed(readable && roster.recruit(id, home));
+    }
+
+    boolean advance(UUID home, UUID project, int completed) {
+        return changed(readable && roster.advance(home, project, completed));
+    }
+
+    private boolean changed(boolean accepted) {
+        if (accepted) setDirty();
+        return accepted;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        if (!readable) throw new IllegalStateException("Cannot overwrite unreadable settlement data");
+        tag.putInt("Version", SaveVersion.CURRENT);
+        tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
+        tag.put("Survivors", PERSON.listOf().encodeStart(NbtOps.INSTANCE, survivors()).getOrThrow());
+        return tag;
+    }
+
+    static SettlementData load(CompoundTag tag, HolderLookup.Provider registries) {
+        var data = new SettlementData();
+        try {
+            if (tag.getInt("Version") != SaveVersion.CURRENT) throw new IllegalArgumentException("Unknown version");
+            var sites = SITE.listOf().parse(NbtOps.INSTANCE, tag.get("Settlements")).getOrThrow();
+            var people = PERSON.listOf().parse(NbtOps.INSTANCE, tag.get("Survivors")).getOrThrow();
+            for (Settlement site : sites) {
+                if (!data.roster.found(site)) throw new IllegalArgumentException("Duplicate settlement");
+            }
+            for (Survivor person : people) {
+                if (!data.roster.register(person)) throw new IllegalArgumentException("Duplicate or orphan survivor");
+            }
+            return data;
+        } catch (RuntimeException error) {
+            LogUtils.getLogger().warn("Settlement data unavailable. Leaving original file untouched.", error);
+            var blocked = new SettlementData();
+            blocked.readable = false;
+            return blocked;
+        }
+    }
+}

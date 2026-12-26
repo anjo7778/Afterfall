@@ -43,7 +43,7 @@ public final class RemoteSurvivalCheck {
 
     @SubscribeEvent
     public static void message(ClientChatReceivedEvent.System event) {
-        if (PASS == 0 || event.isOverlay()
+        if ((PASS != 1 && PASS != 2) || event.isOverlay()
                 || !(event.getMessage().getContents() instanceof TranslatableContents text)) return;
         if (text.getKey().equals("message.afterfall.outbreak.header")) bulletins++;
         if (text.getKey().equals("message.afterfall.warning.responder")) alarms++;
@@ -78,7 +78,7 @@ public final class RemoteSurvivalCheck {
 
     @SubscribeEvent
     public static void rendered(RenderLivingEvent.Post<?, ?> event) {
-        if (PASS == 0 || !(event.getEntity() instanceof Responder staff)
+        if ((PASS != 1 && PASS != 2) || !(event.getEntity() instanceof Responder staff)
                 || !(event.getRenderer() instanceof ResponderRenderer renderer) || DRAWN.contains(staff.role)
                 || staff.getMainHandItem().isEmpty()) return;
         var texture = renderer.getTextureLocation(staff);
@@ -106,7 +106,7 @@ public final class RemoteSurvivalCheck {
     @SubscribeEvent
     public static void client(ClientTickEvent.Post event) throws IOException {
         var client = Minecraft.getInstance();
-        if (PASS == 0 || client.player == null || client.level == null) return;
+        if ((PASS != 1 && PASS != 2) || client.player == null || client.level == null) return;
         if (ticks == 0) {
             if (client.screen != null || client.player.tickCount < 20) return;
             // The test server stows exactly one returned glass in slot 9 after a real Use action.

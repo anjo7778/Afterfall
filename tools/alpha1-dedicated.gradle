@@ -106,10 +106,10 @@ enableVsync:false
                 }
             }
         }
-        // A third process observes an untouched village in its own normal world.
+        // Reuse the loopback client for a fresh normal world and one restart.
         def village = new File(base, 'village')
         new File(village, 'config').mkdirs()
-        new File(village, 'config/afterfall-common.toml').text = new File(serverDir, 'config/afterfall-common.toml').text
+        new File(village, 'config/afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=false\nemergencyPersonnel=true\n'
         new File(village, 'server.properties').text = """server-ip=127.0.0.1
 server-port=${port}
 online-mode=false
@@ -126,20 +126,36 @@ max-players=1
 """
         for (int pass : [3, 4]) {
             def villageLog = new File(base, "village-${pass}.log")
+            def playerLog = new File(base, "survivor-${pass}.log")
             Process probe = null
+            Process survivor = null
             boolean complete = false
             try {
                 probe = launch(tasks.getByName('runServer'), village, villageLog, pass, [])
-                complete = probe.waitFor(pass == 3 ? 480 : 150, TimeUnit.SECONDS) && probe.exitValue() == 0
-                        && (pass == 3 ? villageLog.text.contains('AF_VILLAGE PASS') && villageLog.text.contains('AF_COLLAPSE PASS')
-                                      : villageLog.text.contains('AF_REOPEN PASS'))
+                int polls = 0
+                def marker = pass == 3 ? 'AF_VILLAGE PASS' : 'AF_VILLAGE seed='
+                while (probe.isAlive() && !villageLog.text.contains(marker) && ++polls < 240) {
+                    Thread.sleep(500)
+                }
+                if (!probe.isAlive() || polls >= 240) throw new GradleException("Village startup failed on pass ${pass}")
+                survivor = launch(tasks.getByName('runClient'), clientDir, playerLog, pass,
+                        ['--width', '854', '--height', '480', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                int attempts = 0
+                while (probe.isAlive() && survivor.isAlive() && ++attempts <= (pass == 3 ? 960 : 300)) {
+                    survivor.waitFor(500, TimeUnit.MILLISECONDS)
+                }
+                complete = survivor.waitFor(10, TimeUnit.SECONDS) && survivor.exitValue() == 0
+                        && playerLog.text.contains("AF_ROUTE client PASS ${pass}")
+                        && probe.waitFor(60, TimeUnit.SECONDS) && probe.exitValue() == 0
+                        && villageLog.text.contains(pass == 3 ? 'AF_COLLAPSE PASS' : 'AF_REOPEN PASS')
                 if (!complete) throw new GradleException("Generated village verification failed on pass ${pass}")
             } finally {
+                finish(survivor)
                 finish(probe)
-                if (villageLog.isFile()) {
-                    def lines = villageLog.readLines()
-                    lines.findAll { it.contains('AF_VILLAGE') || it.contains('AF_COLLAPSE') || it.contains('AF_REOPEN') }
-                            .each { println it }
+                [villageLog, playerLog].findAll { it.isFile() }.each { log ->
+                    def lines = log.readLines()
+                    lines.findAll { it.contains('AF_VILLAGE') || it.contains('AF_COLLAPSE')
+                            || it.contains('AF_ROUTE') || it.contains('AF_REOPEN') }.each { println it }
                     if (!complete) lines.takeRight(70).each { println it }
                 }
             }

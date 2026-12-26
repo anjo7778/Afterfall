@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 
-/** Server-only longevity check. Observe a real village and remove actual loot without rerolling it. */
+/** Check one unbroken calendar, a client-emptied chest and the original roster across a restart. */
 final class VillageCollapse {
     private static final Path CHECKPOINT = Path.of("afterfall-village.properties");
     private final EnumSet<District.Stage> seen = EnumSet.noneOf(District.Stage.class);
@@ -28,6 +28,8 @@ final class VillageCollapse {
     private long lastTime;
     private long lastDay;
     private long firstTime;
+    private final VillageJourney journey = new VillageJourney();
+    private boolean looted;
 
     void start(ServerLevel level, BlockPos meeting, List<Responder> team) {
         bell = meeting;
@@ -35,13 +37,10 @@ final class VillageCollapse {
         data = RegionalOutbreak.get(level);
         lastTime = firstTime = level.getDayTime();
         for (var person : team) snapshot.setProperty(person.role.id, person.getStringUUID());
-        chest = scavenge(level);
-        inspectDay(level);
-        // Vanilla tick sprint removes wall-clock sleeps. It still executes every tick of each day.
-        level.getServer().tickRateManager().requestGameToSprint(193_000);
+        chest = findChest(level);
     }
 
-    private BlockPos scavenge(ServerLevel level) {
+    private BlockPos findChest(ServerLevel level) {
         var center = new ChunkPos(bell);
         var positions = new ArrayList<BlockPos>();
         for (int x = center.x - 3; x <= center.x + 3; x++) {
@@ -55,19 +54,7 @@ final class VillageCollapse {
             if (!(level.getBlockEntity(pos) instanceof ChestBlockEntity box)) continue;
             var table = box.getLootTable();
             if (table == null || !table.location().getPath().startsWith("chests/village/")) continue;
-            box.unpackLootTable(null);
-            int count = 0;
-            int bandages = 0;
-            for (int slot = 0; slot < box.getContainerSize(); slot++) {
-                var stack = box.removeItemNoUpdate(slot);
-                count += stack.getCount();
-                if (stack.is(Afterfall.BANDAGE.get())) bandages += stack.getCount();
-            }
-            box.setChanged();
-            require(box.getLootTable() == null && box.isEmpty(), "container did not empty");
-            if (count == 0) continue;
-            LogUtils.getLogger().info("AF_COLLAPSE scavenged={} bandages={} chest={} table={}",
-                    count, bandages, pos, table.location());
+            LogUtils.getLogger().info("AF_COLLAPSE unopened={} table={}", pos, table.location());
             return pos.immutable();
         }
         throw new IllegalStateException("AF_COLLAPSE no generated village loot near " + bell);
@@ -78,12 +65,24 @@ final class VillageCollapse {
         require(now == lastTime + 1, "clock jumped from " + lastTime + " to " + now);
         lastTime = now;
         require(now <= 193_000L, "district never closed");
+        if (!looted) {
+            if (!journey.prepare(level, bell, chest, snapshot)) return false;
+            looted = true;
+            inspectDay(level);
+            // Remove wall-clock waits only after the client has finished treatment and scavenging.
+            level.getServer().tickRateManager().requestGameToSprint(192_040 - (int) now);
+            return false;
+        }
+        require(level.players().size() == 1 && level.players().getFirst().isAlive(), "player died or disconnected");
         // The actual broadcaster samples the calendar every 20 ticks. Do not advance its ledger here.
         if (now < 24_000L || now % 24_000L != 40) return false;
         inspectDay(level);
         if (data.report(level.getSeed(), district).stage() != District.Stage.OFFLINE) return false;
         require(seen.size() == District.Stage.values().length, "missing stages " + seen);
         checkClosed(level);
+        var survivor = level.players().getFirst();
+        snapshot.setProperty("health", Float.toString(survivor.getHealth()));
+        snapshot.setProperty("food", Integer.toString(survivor.getFoodData().getFoodLevel()));
         snapshot.setProperty("bell", Long.toString(bell.asLong()));
         snapshot.setProperty("chest", Long.toString(chest.asLong()));
         snapshot.setProperty("day", Long.toString(lastDay));
@@ -91,8 +90,8 @@ final class VillageCollapse {
         try (var output = Files.newOutputStream(CHECKPOINT)) {
             snapshot.store(output, "Expected values only. Never write these into the world.");
         }
-        LogUtils.getLogger().info("AF_COLLAPSE PASS day={} continuousTicks={} stages={} empty={}",
-                lastDay, now - firstTime, seen, chest);
+        LogUtils.getLogger().info("AF_COLLAPSE PASS day={} continuousTicks={} connectedTicks={} stages={} empty={}",
+                lastDay, now - firstTime, survivor.tickCount, seen, chest);
         return true;
     }
 
@@ -102,10 +101,12 @@ final class VillageCollapse {
         lastDay = data.day();
         var report = data.report(level.getSeed(), district);
         seen.add(report.stage());
+        VillageJourney.checkPlayer(level.players().getFirst(), snapshot);
         require(level.getBlockEntity(chest) instanceof ChestBlockEntity box && box.getLootTable() == null
                 && box.isEmpty(), "chest replenished on day " + lastDay);
-        LogUtils.getLogger().info("AF_COLLAPSE day={} tick={} stage={} kits={} hospital={} rations={}",
-                lastDay, lastTime, report.stage(), report.aid(),
+        var survivor = level.players().getFirst();
+        LogUtils.getLogger().info("AF_COLLAPSE day={} tick={} stage={} health={} food={} kits={} hospital={} rations={}",
+                lastDay, lastTime, report.stage(), survivor.getHealth(), survivor.getFoodData().getFoodLevel(), report.aid(),
                 data.remaining(level.getSeed(), district, DistrictService.HOSPITAL),
                 data.remaining(level.getSeed(), district, DistrictService.MILITARY));
     }
@@ -128,6 +129,11 @@ final class VillageCollapse {
         require(level.getBlockEntity(chest) instanceof ChestBlockEntity box && box.getLootTable() == null
                 && box.isEmpty(), "chest regenerated on restart");
         checkClosed(level);
+        var survivor = level.players().getFirst();
+        VillageJourney.checkPlayer(survivor, snapshot);
+        require(survivor.getHealth() == Float.parseFloat(snapshot.getProperty("health"))
+                && survivor.getFoodData().getFoodLevel() == Integer.parseInt(snapshot.getProperty("food")),
+                "health or hunger changed on restart");
         LogUtils.getLogger().info("AF_REOPEN PASS day={} bell={} chest={} empty=true services=closed", lastDay, bell, chest);
     }
 

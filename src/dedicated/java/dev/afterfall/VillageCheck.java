@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.StructureTags;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -24,6 +25,7 @@ public final class VillageCheck {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
     private static final VillageCollapse history = new VillageCollapse();
     private static boolean staffed;
+    private static int finished;
     private static BlockPos village;
     private static int ticks;
 
@@ -44,18 +46,25 @@ public final class VillageCheck {
                 }
             }
         }
-        if (PASS == 4) {
-            if (ticks < 60) return;
-            history.verifyReload(level);
-            release(level);
-            event.getServer().halt(false);
-            return;
-        }
-        if (staffed) {
-            if (history.tick(level)) {
+        if (finished != 0) {
+            if (level.players().isEmpty()) {
                 release(level);
                 event.getServer().halt(false);
+            } else if (ticks - finished > 600) {
+                throw new IllegalStateException("AF_ROUTE client did not disconnect");
             }
+            return;
+        }
+        if (PASS == 4 || staffed) {
+            if (PASS == 4) {
+                if (ticks > 3600) throw new IllegalStateException("AF_REOPEN no returning client");
+                if (level.players().isEmpty() || level.players().getFirst().tickCount < 100) return;
+                history.verifyReload(level);
+            } else if (!history.tick(level)) {
+                return;
+            }
+            finished = ticks;
+            level.players().getFirst().sendSystemMessage(Component.literal("AF_ROUTE verified " + PASS));
             return;
         }
         if (ticks % 20 != 0) return;

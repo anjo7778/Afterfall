@@ -36,6 +36,10 @@ final class EmergencyCare {
 
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.CONSUME);
+        if (event.getTarget() instanceof Villager cleric && CivilianAlerts.inDanger(cleric)) {
+            player.sendSystemMessage(Component.translatable("message.afterfall.care.danger"));
+            return;
+        }
         var district = District.at(event.getTarget().getBlockX(), event.getTarget().getBlockZ());
         var data = RegionalOutbreak.get(level);
         String result = treat(player, data, level.getSeed(), district);

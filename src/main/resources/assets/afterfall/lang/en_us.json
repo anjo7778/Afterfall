@@ -19,5 +19,9 @@
   "message.afterfall.wound.stopped": "The bleeding has stopped.",
   "message.afterfall.wound.remaining": "Bleeding for up to %s more seconds.",
   "message.afterfall.bandage.using": "Applying bandage… Keep holding Use.",
-  "message.afterfall.bandage.applied": "Bandage applied."
+  "message.afterfall.bandage.applied": "Bandage applied.",
+  "message.afterfall.warning.adult": "[%s] Zombie! Get inside!",
+  "message.afterfall.warning.child": "[%s] Help! It’s chasing me!",
+  "message.afterfall.warning.cleric": "[%s] The aid station’s under attack! Take cover!",
+  "message.afterfall.care.danger": "I can’t treat you here until it’s safe."
 }

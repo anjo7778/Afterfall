@@ -34,6 +34,7 @@ public final class Afterfall {
         ITEMS.register(bus);
         RECIPES.register(bus);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);
+        NeoForge.EVENT_BUS.addListener(CivilianAlerts::onDamage);
         NeoForge.EVENT_BUS.addListener(Wounds::tick);
         container.registerConfig(ModConfig.Type.COMMON, AfterfallConfig.SPEC);
         NeoForge.EVENT_BUS.addListener(OutbreakBroadcasts::tick);

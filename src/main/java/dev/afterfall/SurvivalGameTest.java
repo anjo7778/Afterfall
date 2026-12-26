@@ -7,6 +7,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -15,6 +17,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -35,6 +38,58 @@ public final class SurvivalGameTest {
             if (isolated) flag.set(previous);
         }
         helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty", batch = "afterfall_civilians")
+    public static void localDistressInterruptsFirstAid(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            victim.setSilent(false);
+            var cleric = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            cleric.setVillagerData(cleric.getVillagerData().setProfession(VillagerProfession.CLERIC));
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            player.setHealth(10);
+            player.setShiftKeyDown(true);
+            var bell = MemoryModuleType.HEARD_BELL_TIME;
+            helper.assertTrue(!CivilianAlerts.inDanger(cleric), "safe cleric starts in danger");
+            victim.hurt(level.damageSources().mobAttack(zombie), 3);
+            helper.assertTrue(cleric.getBrain().hasMemoryValue(bell), "missing nearby distress signal");
+            helper.assertTrue(CivilianAlerts.inDanger(cleric), "alerted cleric ignored danger");
+            var request = new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, cleric);
+            EmergencyCare.interact(request);
+            helper.assertTrue(request.isCanceled() && player.getHealth() == 10, "treatment during alarm");
+            cleric.getBrain().eraseMemory(bell);
+            CivilianAlerts.warn(level, victim);
+            helper.assertTrue(!CivilianAlerts.inDanger(cleric), "repeat alarm or lingering danger");
+            long now = level.getGameTime();
+            helper.assertTrue(!CivilianAlerts.ready(victim, now + 199), "cooldown ended early");
+            helper.assertTrue(CivilianAlerts.ready(victim, now + 200), "cooldown failed to expire");
+        });
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty", batch = "afterfall_civilians")
+    public static void quietAndDistantVillagersStayUnaffected(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            victim.setSilent(false);
+            var listener = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            var bell = MemoryModuleType.HEARD_BELL_TIME;
+            victim.hurt(level.damageSources().fall(), 2);
+            helper.assertTrue(!listener.getBrain().hasMemoryValue(bell), "fall triggered distress");
+            victim.setSilent(true);
+            CivilianAlerts.warn(level, victim);
+            helper.assertTrue(!listener.getBrain().hasMemoryValue(bell), "silent victim called out");
+            victim.setSilent(false);
+            victim.moveTo(listener.getX() + 13, listener.getY(), listener.getZ() + 13);
+            CivilianAlerts.warn(level, victim);
+            helper.assertTrue(!listener.getBrain().hasMemoryValue(bell), "warning reached outside radius");
+            victim.discard();
+        });
     }
 
     @PrefixGameTestTemplate(false)

@@ -9,7 +9,7 @@ Afterfall will connect to four separately installed mods through supported APIs,
 
 | Phase and mod | Evidence so far | Next integration check |
 | --- | --- | --- |
-| Alpha 1 · Zombie Awareness | The isolated CoroUtil trial loaded both mods. A dedicated-server class error remains open in [PR #7](https://github.com/anjo7778/Afterfall/pull/7). | Resolve the server error. Compare pursuit and horde response with the standalone fallback. Confirm a single noise triggers one response and check skeleton behavior and tick cost. |
+| Alpha 1 · Zombie Awareness | The isolated CoroUtil trial loaded both mods. A dedicated-server class error remains open in [PR #7](https://github.com/anjo7778/Afterfall/pull/7). | The single-noise comparison below passed. Resolve the dedicated error, then compare live client pursuit, larger hordes and tick cost. |
 | Alpha 2 · Create | The roadmap targets Create 6.0.10 for testing. The shelter pipeline still needs validation. | Test a pump, tank and production line. Interrupt power, block an output and reload. Verify stock, fluid volume and purity across transfers. |
 | Alpha 5 · Point Blank | The audit lists Vic’s Point Blank and the Jelly continuation. The exact project and build remain open. | Confirm the provider and supported hooks. Test attachments, animations, magazine state, NPC resupply and a single gunshot near zombies. Check that only one hearing system responds. |
 | Alpha 5 · Immersive Vehicles | The vehicle mod and official content pack have separate listings. Neither has passed an Afterfall driving test. | Verify the loader and content pack separately. Drive a civilian and a military vehicle, refuel and repair them, then check fuel and cargo after a dedicated restart. |
@@ -286,3 +286,15 @@ The original cleric, golem and villager preview remains available. A separate fl
 ## Local noise preview
 
 [PR #7](https://github.com/anjo7778/Afterfall/pull/7) remains a disposable trial. Its dedicated-side class error and broader changes leave the pack decision open. Use NeoForge game events and vanilla navigation for a limited fallback. Skip the listener whenever Zombie Awareness is loaded. Reuse only Afterfall's own test arena from the trial. No dependency or third-party behavior code is bundled.
+
+
+### Single disturbance on the same Afterfall revision
+
+[Trial 7e394fc on Alpha 1 at 348cdba](https://github.com/anjo7778/Afterfall/actions/runs/51903211208) used one chest-close event and its matching sound, 100 quiet ticks, the same covered arena, four zombies and one skeleton. Only the external profile loaded Zombie Awareness 1.13.2 and CoroUtil 1.3.9. The ordinary Afterfall profile still has neither dependency.
+
+| Profile | Immediate paths | External scent markers | Arrivals within five blocks after 500 ticks | Skeleton approached |
+| --- | ---: | ---: | ---: | --- |
+| Afterfall | 4 | 0 | 4/4 | No |
+| Restricted Zombie Awareness | 0 | 1 | 4/4 | No |
+
+The provider took over without a duplicate immediate response. One small group per profile does not establish balance or horde cost. The external job logged a config correction and an invalid dedicated-side load of the client IntegratedServer mixin again. Retain the external-only decision. Check clean startup before pinning and repeat with Point Blank gunfire in Alpha 5.

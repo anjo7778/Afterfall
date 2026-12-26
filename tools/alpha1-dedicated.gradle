@@ -16,9 +16,26 @@ tasks.register('alpha1DedicatedCheck') {
         def base = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'alpha1-server-').toFile()
         def serverDir = new File(base, 'server')
         def clientDir = new File(base, 'client')
-        [serverDir, clientDir].each { dir ->
-            new File(dir, 'config').mkdirs()
-            new File(dir, 'config/afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
+        def village = new File(base, 'village')
+        // Optional external mod settings for a comparison checkout. Seed once and keep each
+        // process pair's own files on restart, including any normalization performed by the mod.
+        def optionalPath = providers.gradleProperty('alpha1TrialConfig').orNull
+        def extraConfig = optionalPath == null ? null : project.file(optionalPath)
+        if (extraConfig != null && !extraConfig.isDirectory()) {
+            throw new GradleException("Missing development trial config: ${extraConfig}")
+        }
+        [serverDir, clientDir, village].each { dir ->
+            def config = new File(dir, 'config')
+            config.mkdirs()
+            if (extraConfig != null) {
+                project.copy {
+                    from extraConfig
+                    include '**/*.toml'
+                    exclude 'afterfall-common.toml'
+                    into config
+                }
+            }
+            new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
         }
         def socket = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
         int port = socket.localPort
@@ -107,9 +124,6 @@ enableVsync:false
             }
         }
         // Reuse the loopback client for a fresh normal world and one restart.
-        def village = new File(base, 'village')
-        new File(village, 'config').mkdirs()
-        new File(village, 'config/afterfall-common.toml').text = new File(serverDir, 'config/afterfall-common.toml').text
         new File(village, 'server.properties').text = """server-ip=127.0.0.1
 server-port=${port}
 online-mode=false

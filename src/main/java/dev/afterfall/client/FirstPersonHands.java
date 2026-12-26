@@ -72,10 +72,10 @@ final class FirstPersonHands {
         var stack=e.getPoseStack();
         stack.pushPose();
         stack.scale(-1,-1,1);
-        RoxyModel.cover(rig.getArm(side),RoxyClient.gloves(p));
+        RoxyModel.cover(side==HumanoidArm.RIGHT?rig.rightArm:rig.leftArm,RoxyClient.gloves(p));
         rig.renderShoulder(p,side,stack,e.getMultiBufferSource(),e.getPackedLight(),OverlayTexture.NO_OVERLAY);
         rig.renderPlayerArm(p,side,stack,e.getMultiBufferSource(),e.getPackedLight(),OverlayTexture.NO_OVERLAY);
-        RoxyModel.cover(rig.getArm(side),false);
+        RoxyModel.cover(side==HumanoidArm.RIGHT?rig.rightArm:rig.leftArm,false);
         if(grip!=null && holds){
             rig.toWrist(side,stack);
             grip.draw(p,e.getItemStack(),side,stack,e.getMultiBufferSource(),e.getPackedLight());

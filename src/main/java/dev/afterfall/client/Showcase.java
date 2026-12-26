@@ -28,7 +28,8 @@ final class Showcase {
     private final List<Scene> scenes=new ArrayList<>();
     private final File output=new File("showcase");
     private boolean started,shoot;
-    private int warmup,scene=-1,clock,frame;
+    private int warmup,scene=-1,clock,frame,drawn;
+    private long began;
     private static final int SETTLE=24;
 
     static void install(){new Showcase();}
@@ -175,6 +176,9 @@ final class Showcase {
         if(warmup==90)send("tick rate 8");
         if(warmup<110)return;
         if(scene<0 || clock>=SETTLE+scenes.get(scene).ticks){
+            if(scene>=0)System.out.printf("[showcase] %s: %d frames, %.1f ms each, %d entities%n",scenes.get(scene).name,drawn,
+                    (System.nanoTime()-began)/1e6/Math.max(1,drawn),mc.level.getEntityCount());
+            drawn=0;began=System.nanoTime();
             release();
             scene++;clock=0;frame=0;
             if(scene>=scenes.size()){mc.stop();return;}
@@ -192,6 +196,7 @@ final class Showcase {
         clock++;
     }
     private void capture(){
+        drawn++;
         if(!shoot || scene<0 || scene>=scenes.size())return;
         shoot=false;
         var image=Screenshot.takeScreenshot(mc.getMainRenderTarget());

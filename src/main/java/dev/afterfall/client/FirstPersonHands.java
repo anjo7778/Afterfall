@@ -39,109 +39,151 @@ final class FirstPersonHands {
                 && net.minecraft.world.item.ItemStack.isSameItem(item,p.getItemInHand(hand));
         var rig=RoxyClient.useAvatar(p)?roxy:regular;
         rig.dress(p,partial);
-        float pull=using?clamp((p.getTicksUsingItem()+partial)/17f,0,1):0;
-        float near=WorldContact.camera(p,side,grip,partial);
-        draw(rig,p,event,side,grip,using,pull,near,false);
-        if(other==null && twoHands(grip,using) && !p.getItemInHand(hand).isEmpty())draw(rig,p,event,side.getOpposite(),grip,using,pull,near,true);
+        var mo=Motion.sample(p,partial);
+        float elapsed=using?p.getTicksUsingItem()+partial:0;
+        boolean both=other==null && !p.getItemInHand(hand).isEmpty() && (twoHands(grip,using) || grip!=null && Grip.heavy(item));
+        var view=new View(grip,using,both,event.getSwingProgress(),event.getEquipProgress(),WorldContact.camera(p,side,grip,partial),
+                using?clamp(elapsed/17f,0,1):0,using?Grip.useLift(elapsed,6):0,
+                using?Grip.useLift(elapsed,p.getUseItemRemainingTicks()-partial):0,elapsed,p.tickCount+partial,
+                Body.of(mo));
+        int sign=side==HumanoidArm.RIGHT?-1:1;
+        lead(rig,sign,view);
+        show(rig,p,event,side,grip,true);
+        if(both){
+            support(rig,-sign,view);
+            show(rig,p,event,side.getOpposite(),grip,false);
+        }
     }
     private static boolean twoHands(Grip grip,boolean using){
         return grip!=null && (grip.kind==Grip.Kind.CROSSBOW || using && grip.kind==Grip.Kind.BOW);
     }
-    private void draw(RoxyModel<LocalPlayer> rig,LocalPlayer p,RenderHandEvent e,HumanoidArm side,Grip grip,boolean using,
-                      float pull,float near,boolean assist){
-        int sign=side==HumanoidArm.RIGHT?-1:1;
+    /** The wearer's own motion, read from the state that drives the third-person rig. */
+    record Body(float phase,float move,float run,float crouch,float air,float fall,float squash,float bank,float side,float flinch,float tired){
+        static final Body STILL=new Body(0,0,0,0,0,0,0,0,0,0,0);
+        static Body of(Motion m){
+            return new Body(2*PI*m.cyclePosition(1),m.at(m.move),m.at(m.run),m.at(m.crouch),m.at(m.air),m.at(m.fall),m.at(m.squash),
+                    m.at(m.bank),m.side.at(m.partial),m.at(m.flinch),m.at(m.tired));
+        }
+    }
+    record View(Grip grip,boolean using,boolean both,float swing,float equip,float near,float pull,float raise,float lift,
+                float elapsed,float age,Body body){}
+
+    private void show(RoxyModel<LocalPlayer> rig,LocalPlayer p,RenderHandEvent e,HumanoidArm side,Grip grip,boolean holds){
+        var stack=e.getPoseStack();
+        stack.pushPose();
+        stack.scale(-1,-1,1);
+        RoxyModel.cover(rig.getArm(side),RoxyClient.gloves(p));
+        rig.renderShoulder(p,side,stack,e.getMultiBufferSource(),e.getPackedLight(),OverlayTexture.NO_OVERLAY);
+        rig.renderPlayerArm(p,side,stack,e.getMultiBufferSource(),e.getPackedLight(),OverlayTexture.NO_OVERLAY);
+        RoxyModel.cover(rig.getArm(side),false);
+        if(grip!=null && holds){
+            rig.toWrist(side,stack);
+            grip.draw(p,e.getItemStack(),side,stack,e.getMultiBufferSource(),e.getPackedLight());
+        }
+        stack.popPose();
+    }
+
+    /** Pose the hand that carries the item, or the bare main hand. Camera space, model pixels. */
+    static void lead(RoxyModel<?> rig,int sign,View v){
         var arm=sign<0?rig.rightArm:rig.leftArm;
-        var elbow=arm.getChild("elbow");
-        var wrist=elbow.getChild("wrist");
-        float partial=e.getPartialTick(),age=p.tickCount+partial;
-        float stride=p.walkAnimation.position(partial),speed=p.walkAnimation.speed(partial);
-        float swing=sin(PI*sqrt(e.getSwingProgress())), hit=sin(PI*e.getSwingProgress());
-        float bob=.14f*sin(age*.092f)+speed*.41f*cos(stride*.72f);
-        float reach=12.58f,y=3.45f,breadth=5.39f;
-        float pitch=-1.7f, yaw=sign*.46f,roll=0;
-        float equip=e.getEquipProgress();
-        RoxyModel.handPose(arm,sign,false,grip!=null && !assist,false,stride*.66f,speed,age,hit);
-        float raise=using?Grip.useLift(p.getTicksUsingItem()+partial,6):0;
-        if(assist){
-            boolean bow=grip.kind==Grip.Kind.BOW;
-            reach=bow?15.34f-3.19f*pull:17.76f;
-            breadth=bow?-1.68f+2.44f*pull:.68f;
-            y=bow?3.41f+(1-raise)*6.12f:4.03f;
-            yaw=sign*.89f;
-            wrist.yRot=sign*(bow?-1.19f:2.64f);
-            for(int i=0;i<4;i++){
-                var f=wrist.getChild(FingerContact.DIGITS[i]);
-                f.xRot=bow && i<2?.84f:.42f;
-                f.getChild("middle").xRot=bow && i<2?1.14f:.69f;
-            }
-        }else if(grip!=null){
+        var wrist=arm.getChild("elbow").getChild("wrist");
+        var grip=v.grip;
+        var b=v.body;
+        float raise=v.raise,pull=v.pull,near=v.near,quiet=v.using?.3f:1;
+        float reach=13.39f,y=3.21f,breadth=5.82f,pitch=-2.23f,yaw=sign*.77f,roll=0;
+        RoxyModel.handPose(arm,sign,false,grip!=null,false,b.phase,b.move,v.age,sin(PI*v.swing));
+        if(grip==null){
+            wrist.yRot=-sign*.78f;
+        }else{
             grip.fingers.apply(wrist,sign);
             wrist.yRot=-sign*grip.kind.turn;
             switch(grip.kind){
                 case SHIELD -> {
-                    reach=lerp(raise,13.81f,15.94f);
-                    breadth=lerp(raise,9.64f,7.42f);
-                    y=lerp(raise,6.93f,4.32f);
-                    yaw=sign*lerp(raise,.32f,.108f);
-                    pitch=lerp(raise,-1.44f,-1.54f);
+                    reach=lerp(raise,13.81f,15.94f);breadth=lerp(raise,9.64f,7.42f);y=lerp(raise,6.93f,4.32f);
+                    yaw=sign*lerp(raise,.32f,.108f);pitch=lerp(raise,-1.44f,-1.54f);
                 }
                 case BOW -> {
-                    reach=lerp(raise,14.87f,16.95f);
-                    breadth=lerp(raise,7.47f,7.22f);
-                    y=lerp(raise,4.68f,3.25f);
-                    pitch=lerp(raise,-1.94f,-1.704f);
-                    yaw=-sign*lerp(raise,.69f,.846f);
+                    reach=lerp(raise,14.87f,16.95f);breadth=lerp(raise,7.47f,7.22f);y=lerp(raise,4.68f,3.25f);
+                    pitch=lerp(raise,-1.94f,-1.704f);yaw=-sign*lerp(raise,.69f,.846f);
+                    // A held draw trembles once the arm is loaded.
+                    y+=.05f*pull*sin(v.age*1.9f);breadth+=.04f*pull*sin(v.age*2.6f);
                 }
                 case CROSSBOW -> {
-                    reach=using?16.87f:15.83f;
-                    breadth=using?1.32f:3.37f;
-                    y=using?2.02f:3.07f;
-                    yaw=sign*(using?.068f:.37f);
-                    pitch=using?-1.84f:-1.92f;
+                    reach=lerp(raise,15.83f,16.87f);breadth=lerp(raise,3.37f,1.32f);y=lerp(raise,3.07f,2.02f);
+                    yaw=sign*lerp(raise,.37f,.068f);pitch=lerp(raise,-1.92f,-1.84f);
                 }
-                case TRIDENT -> {
-                    reach=14.55f-pull*1.12f;
-                    y=3.14f-3.54f*pull;
-                    pitch=-1.49f+1.42f*pull;
-                    yaw=sign*.21f;
-                }
-                case BLOCK -> {
-                    reach=14.95f;pitch=-1.65f;breadth=6.29f;y=3.46f;yaw=-sign*.46f;
-                }
+                case TRIDENT -> {reach=14.55f-pull*1.12f;y=3.14f-3.54f*pull;pitch=-1.49f+1.42f*pull;yaw=sign*.21f;}
+                case BLOCK -> {reach=14.95f;pitch=-1.65f;breadth=6.29f;y=3.46f;yaw=-sign*.46f;}
                 case FOOD,BOTTLE,FLAT -> {
                     reach=13.27f;pitch=-1.81f;breadth=5.68f;y=2.58f;yaw=-sign*.97f;
-                    if(using && grip.kind!=Grip.Kind.FLAT){
+                    if(v.using && grip.kind!=Grip.Kind.FLAT){
                         boolean bottle=grip.kind==Grip.Kind.BOTTLE;
-                        float elapsed=p.getTicksUsingItem()+partial;
-                        float lift=Grip.useLift(elapsed,p.getUseItemRemainingTicks()-partial);
-                        float bounce=.28f*cos(elapsed*1.32f);
+                        float lift=v.lift;
+                        // Bites land in pairs with a pause to chew. A bottle tips further as it empties.
+                        float chew=bottle?.10f*sin(v.elapsed*.9f):.34f*Math.max(0,sin(v.elapsed*1.32f))*(.55f+.45f*sin(v.elapsed*.33f));
                         breadth=lerp(lift,breadth,bottle?2.35f:2.86f);
-                        reach=lerp(lift,reach,bottle?10.96f:10.43f);
-                        y=lerp(lift,y,(bottle?3.12f:4.04f)+bounce);
-                        pitch=lerp(lift,pitch,bottle?-2.21f:-1.67f);
+                        reach=lerp(lift,reach,(bottle?10.96f:10.43f)-chew*.7f);
+                        y=lerp(lift,y,(bottle?3.12f:4.04f)-chew);
+                        pitch=lerp(lift,pitch,bottle?-2.05f-.011f*Math.min(28,v.elapsed):-1.67f-.16f*chew);
                         yaw=lerp(lift,yaw,-sign*(bottle?.38f:.57f));
                         roll=-sign*lift*(bottle?1.05f:.36f);
                     }
                 }
-                default -> {reach=14.53f;pitch=-1.93f;roll=-sign*.19f;breadth=6.99f;y=3.71f;yaw=-sign*(grip.kind==Grip.Kind.BLADE?.68f:.64f);}
-            }
-        }else{
-            pitch=-2.23f;yaw=sign*.77f;
-            reach=13.39f;
-            breadth=5.82f;
-            y=3.21f;
-            wrist.yRot=-sign*.78f;
-            for(int i=0;i<4;i++){
-                var digit=wrist.getChild(FingerContact.DIGITS[i]);
-                digit.xRot+=.11f+.59f*swing;
-                digit.getChild("middle").xRot+=.14f+.51f*swing;
+                default -> {
+                    reach=14.53f;pitch=-1.93f;roll=-sign*.19f;breadth=6.99f;y=3.71f;
+                    yaw=-sign*(grip.kind==Grip.Kind.BLADE?.68f:.64f);
+                    if(v.both){breadth=5.7f;y=4.0f;reach=14.2f;yaw=-sign*.86f;pitch=-1.86f;}
+                }
             }
         }
-        if(!using){
-            breadth-=2.12f*swing;
-            reach+=1.63f*hit;
-            y-=1.94f*swing-.65f*hit;
-            pitch+=-.78f*hit+.34f*swing;
+        // Weight. Hands trail the feet, sink on landing and float on the way down.
+        float step=sin(b.phase-.5f),fall=sin(2*b.phase-.4f);
+        breadth+=quiet*(.30f*b.move*(1+.9f*b.run)*step+sign*b.side*2.6f)+.10f*sin(v.age*.073f);
+        y+=quiet*(.26f*b.move*(1+.8f*b.run)*fall+.62f*b.squash-.75f*b.air*clamp(-b.fall*1.4f,-.5f,1))
+                +(.10f+.10f*b.tired)*sin(v.age*(.082f+.03f*b.tired))+.55f*b.flinch;
+        roll+=quiet*(.45f*b.bank+.028f*b.move*step);
+        reach+=quiet*(-.35f*b.run-.28f*b.squash)+.25f*b.crouch;
+        if(!v.using && v.swing<=0){
+            // Running lowers a weapon across the body and pumps a free fist.
+            float run=b.run*b.move;
+            if(grip==null){y+=1.15f*run;reach+=1.6f*run*sin(b.phase+(sign<0?PI:0));pitch+=.22f*run;}
+            else if(grip.kind==Grip.Kind.BLADE || grip.kind==Grip.Kind.TOOL || grip.kind==Grip.Kind.ROD){
+                y+=.75f*run;pitch+=.24f*run;yaw+=sign*.22f*run;reach+=.5f*run*sin(b.phase);
+            }
+        }
+
+        float t=v.swing;
+        if(t>0 && !v.using){
+            float wind=sin(PI*clamp(t/.26f,0,1));
+            float cut=Stride.ease((t-.08f)/.30f)*(1-Stride.ease((t-.46f)/.54f));
+            // The end of the stroke travels past the target before it recovers.
+            float carry=sin(PI*clamp((t-.30f)/.70f,0,1));
+            var kind=grip==null?null:grip.kind;
+            if(kind==null){
+                // Straight punch from the shoulder. The wrist turns over as the fist closes.
+                reach+=4.6f*cut-1.1f*wind;breadth-=3.1f*cut;y-=.95f*cut-.3f*wind;pitch+=.28f*cut;
+                wrist.yRot+=sign*.55f*cut;
+                for(int i=0;i<4;i++){
+                    var f=wrist.getChild(FingerContact.DIGITS[i]);
+                    f.xRot=lerp(Math.min(1,cut+wind),f.xRot,1.18f);
+                    f.getChild("middle").xRot=lerp(Math.min(1,cut+wind),f.getChild("middle").xRot,1.42f);
+                }
+            }else switch(kind){
+                case BLADE -> {
+                    // Diagonal cut across the view, leading with the edge.
+                    breadth+=1.15f*wind-6.1f*cut-1.2f*carry;y+=-1.55f*wind+1.5f*cut+.9f*carry;reach+=2.5f*cut;
+                    pitch+=.34f*wind-.86f*cut;yaw+=sign*(.62f*cut-.22f*wind);roll+=sign*(.30f*wind-.52f*cut);
+                }
+                case TOOL,FISHING -> {
+                    // Overhead arc. Two hands swing slower at the top and land harder.
+                    float load=v.both?1.35f:1;
+                    y+=-2.5f*wind*load+2.0f*cut+.8f*carry;reach+=-.9f*wind+3.1f*cut;breadth-=(v.both?2.5f:3.3f)*cut;
+                    pitch+=.52f*wind*load-1.05f*cut;yaw+=sign*.16f*cut;roll-=sign*.10f*cut;
+                }
+                case SHIELD -> {reach+=2.7f*cut-.7f*wind;breadth-=2.2f*cut;y-=1.2f*cut;}
+                case TRIDENT -> {reach+=4.3f*cut-1.6f*wind;y-=.6f*cut;}
+                default -> {reach+=2.3f*cut;breadth-=2.0f*cut;y-=.7f*cut-.4f*wind;pitch-=.42f*cut;}
+            }
         }
         if(grip==null){
             pitch=lerp(near,pitch,-PI);
@@ -154,24 +196,59 @@ final class FirstPersonHands {
                 mid.getChild("tip").xRot*=1-near*.82f;
             }
             y-=1.69f*near;yaw*=1-.91f*near;breadth-=1.6f*near;
+        }else if(grip.kind==Grip.Kind.BLADE || grip.kind==Grip.Kind.TOOL || grip.kind==Grip.Kind.ROD || grip.kind==Grip.Kind.FISHING){
+            // Draw long items back toward the shoulder with the tip up, clear of the wall and the crosshair.
+            y+=1.2f*near;breadth+=1.5f*near;pitch+=.40f*near;roll+=sign*.20f*near;yaw+=-sign*.22f*near;reach-=1.6f*near;
         }else{
-            y+=1.74f*near;
-            breadth+=.78f*near;
-            pitch-=.53f*near;
+            y+=1.74f*near;breadth+=.78f*near;pitch-=.53f*near;
         }
-        breadth+=.12f*sin(age*.073f)+.33f*speed*sin(stride*.73f);
-        y+=bob*(using?.35f:1)+(grip==null?1.8f:3.02f)*equip;
+        // An incoming item rolls up into the grip instead of sliding in flat.
+        y+=(grip==null?1.8f:3.02f)*v.equip;
+        roll+=sign*.34f*v.equip;pitch-=.26f*v.equip;
         reach-=1.43f*near;
         rigPosition(arm,sign,breadth,y,reach,pitch,yaw,roll);
-        var stack=e.getPoseStack();
-        stack.pushPose();
-        stack.scale(-1,-1,1);
-        rig.renderPlayerArm(p,side,stack,e.getMultiBufferSource(),e.getPackedLight(),OverlayTexture.NO_OVERLAY);
-        if(grip!=null && !assist){
-            rig.toWrist(side,stack);
-            grip.draw(p,e.getItemStack(),side,stack,e.getMultiBufferSource(),e.getPackedLight());
+    }
+
+    /** Pose the free hand on the string, the stock or the haft that the lead hand already holds. */
+    static void support(RoxyModel<?> rig,int sign,View v){
+        var arm=sign<0?rig.rightArm:rig.leftArm;
+        var wrist=arm.getChild("elbow").getChild("wrist");
+        var kind=v.grip.kind;
+        if(kind==Grip.Kind.TOOL){
+            var lead=sign<0?rig.leftArm:rig.rightArm;
+            v.grip.fingers.apply(wrist,sign);
+            // Fingers share the haft with the lead hand, further toward the butt.
+            var target=Grip.palmSpace(lead).translate(-sign*Grip.SUPPORT,0,0);
+            onto(arm,sign,target);
+            return;
         }
-        stack.popPose();
+        RoxyModel.handPose(arm,sign,false,false,false,v.body.phase,v.body.move,v.age,0);
+        boolean bow=kind==Grip.Kind.BOW;
+        float sway=v.body.move*.12f*sin(2*v.body.phase-.4f)+.62f*v.body.squash*.3f;
+        wrist.yRot=sign*(bow?-1.19f:2.64f);
+        for(int i=0;i<4;i++){
+            var f=wrist.getChild(FingerContact.DIGITS[i]);
+            f.xRot=bow && i<2?.84f:.42f;
+            f.getChild("middle").xRot=bow && i<2?1.14f:.69f;
+        }
+        rigPosition(arm,sign,bow?-1.68f+2.44f*v.pull:.68f,(bow?3.41f+(1-v.raise)*6.12f:4.03f)+sway+3.02f*v.equip,
+                bow?15.34f-3.19f*v.pull:17.76f,-1.7f,sign*.89f,0);
+    }
+    /** Match a wrist to a full frame and let the forearm come from that side's shoulder. */
+    static void onto(ModelPart arm,int sign,Matrix4f target){
+        var elbow=arm.getChild("elbow");
+        var wrist=elbow.getChild("wrist");
+        var at=target.getTranslation(new Vector3f());
+        var d=new Vector3f(at).sub(sign*7.5f,12.5f,-2).normalize();
+        float fall=(float)Math.acos(clamp(d.y,-1,1));
+        arm.setPos(0,0,0);
+        arm.setRotation(-fall+.29f,(float)Math.atan2(-d.x,-d.z),0);
+        elbow.setRotation(-.29f,0,0);
+        var basis=new Matrix4f().rotationX(-arm.xRot-elbow.xRot).rotateY(-arm.yRot).mul(target);
+        double horizontal=Math.hypot(basis.m00(),basis.m01());
+        wrist.setRotation((float)Math.atan2(basis.m12(),basis.m22()),(float)Math.atan2(-basis.m02(),horizontal),(float)Math.atan2(basis.m01(),basis.m00()));
+        var offset=WorldContact.append(WorldContact.append(new Matrix4f(),arm),elbow).transformPosition(new Vector3f(wrist.x,wrist.y,wrist.z));
+        arm.setPos(at.x-offset.x,at.y-offset.y,at.z-offset.z);
     }
 
     static void rigPosition(ModelPart arm,int sign,float breadth,float y,float reach,float pitch,float yaw,float roll){

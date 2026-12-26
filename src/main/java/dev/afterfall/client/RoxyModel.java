@@ -29,6 +29,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     RoxyModel(boolean turned,boolean gloves){
         super(mesh(turned,gloves));
         this.turned = turned;
+        tailor.pallid=turned;
         // The standalone player layer does not pass through LivingEntityRenderer.
         // Keep the cuboid parts and the tailored surfaces in the same coordinate space.
         young=false;
@@ -102,6 +103,52 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
                 quad(color,prev[0],prev[i+2],prev[i+1],prev[i]);
             }
         }
+        // A tapered four-sided strand through a list of knots: x,y,z,width,depth.
+        void lock(int color,Vector3f across,float[]... knots){
+            Vector3f[] prev=null,first=null;
+            Vector3f last=null;
+            for(int i=0;i<knots.length;i++){
+                float[] a=knots[Math.max(0,i-1)],b=knots[Math.min(knots.length-1,i+1)],k=knots[i];
+                var along=new Vector3f(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
+                var wide=new Vector3f(across).sub(new Vector3f(along).mul(along.dot(across))).normalize();
+                var deep=new Vector3f(along).cross(wide).normalize();
+                var centre=new Vector3f(k[0],k[1],k[2]);
+                var ring=new Vector3f[4];
+                for(int j=0;j<4;j++)
+                    ring[j]=new Vector3f(centre).add(new Vector3f(wide).mul((j==0||j==3?-.5f:.5f)*k[3])).add(new Vector3f(deep).mul((j<2?-.5f:.5f)*k[4]));
+                if(prev!=null)for(int j=0;j<4;j++)
+                    outward(color,new Vector3f(centre).lerp(last,.5f),prev[j],prev[(j+1)%4],ring[(j+1)%4],ring[j]);
+                else first=ring;
+                prev=ring;last=centre;
+            }
+            outward(color,new Vector3f(knots[1][0],knots[1][1],knots[1][2]),first);
+            var before=knots[knots.length-2];
+            outward(color,new Vector3f(before[0],before[1],before[2]),prev);
+        }
+        private void outward(int color,Vector3f inside,Vector3f... q){
+            var n=new Vector3f(q[2]).sub(q[0]).cross(new Vector3f(q[3]).sub(q[1]));
+            if(n.length()<1e-6f)return;
+            var middle=new Vector3f(q[0]).lerp(q[2],.5f).sub(inside);
+            if(n.normalize().dot(middle)>=0)panels.add(new Panel(color,q,n,null));
+            else panels.add(new Panel(color,new Vector3f[]{q[3],q[2],q[1],q[0]},n.mul(-1),null));
+        }
+        void draw(PoseStack stack,VertexConsumer out,int light,int overlay,int tint,Sculpt.Deform deform){
+            var pose=stack.last();
+            var v=new Vector3f();
+            for(Panel p:panels){
+                var n=p.normal;
+                float face=.93f-.12f*n.y-.05f*n.x;
+                for(int i=0;i<4;i++){
+                    v.set(p.corners[i]);
+                    // Ends catch the light, roots sit in shade.
+                    int shade=Math.clamp((int)(255*Math.min(1,face+.05f*(float)Math.cos(v.y*1.1f+v.x))),0,255);
+                    if(deform!=null)deform.apply(v);
+                    out.addVertex(pose,v.x/16,v.y/16,v.z/16).setColor(net.minecraft.util.FastColor.ARGB32.multiply(tint,0xff000000|shade*0x010101))
+                            .setUv((p.color%4*64+1+(i>1?4:0))/256f,(p.color/4*32+1+(i==1||i==2?5:0))/256f)
+                            .setOverlay(overlay).setLight(light).setNormal(pose,n.x,n.y,n.z);
+                }
+            }
+        }
         void draw(PoseStack stack,VertexConsumer out,int light,int overlay,int tint,ModelPart parent){
             draw(stack,out,light,overlay,tint,parent,null,false);
         }
@@ -157,11 +204,11 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
             stack.popPose();
         }
     }
-    private final Surface streak=new Surface(), fringe=new Surface(), tail=new Surface();
+    private Motion motion;
+    final ModelPart[] feet={new ModelPart(java.util.List.of(),java.util.Map.of()),new ModelPart(java.util.List.of(),java.util.Map.of())};
     private boolean alley;
-    private float tailPitch,tailRoll;
     private final Surface figure=new Surface();
-    private final Surface wisps=new Surface(),bangs=new Surface(), jacket=new Surface(), tank=new Surface(), rightCargo=new Surface(), leftCargo=new Surface();
+    private final Surface jacket=new Surface(), tank=new Surface(), rightCargo=new Surface(), leftCargo=new Surface();
     private final Tailoring tailor=new Tailoring();
     private final Surface straightTank=new Surface(),fittedHood=new Surface(),fittedBase=new Surface(),fittedJacket=new Surface();
     private Surface tankFit(){return tailor.fit?tank:straightTank;}
@@ -180,22 +227,6 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         fittedBase.loft(DARK,new Ring(1.45f,0,-1.86f,5.6f,.15f),new Ring(3.79f,0,-2.13f,5.85f,.74f),
             new Ring(4.69f,0,-2.13f,5.7f,.69f),new Ring(6.25f,0,-1.86f,5.6f,.17f));
         for(int s:new int[]{-1,1}){
-            wisps.loft(HAIR,new Ring(-8.12f,2.36f*s,-2.54f,1.76f,1.78f),
-                    new Ring(-6.66f,3.78f*s,-3.65f,1.48f,1.8f),
-                    new Ring(-4.48f,4.71f*s,-3.04f,.38f,.84f));
-            wisps.loft(LOCK,new Ring(-8.04f,3.02f*s,-1.22f,2.34f,3.44f),
-                    new Ring(-7.08f,4.31f*s,-.69f,1.78f,2.97f),
-                    new Ring(-5.49f,5.42f*s,.66f,.28f,1.13f));
-            wisps.loft(LOCK,new Ring(-8.76f,1.45f*s,-2.4f,2.4f,2.8f),
-                    new Ring(-7.54f,3.02f*s,-2.99f,2.36f,3.1f),
-                    new Ring(-5.44f,4.32f*s,-2.54f,1.52f,1.87f),
-                    new Ring(-4.81f,4.92f*s,-2.02f,.33f,.73f));
-            wisps.loft(HAIR,new Ring(-7.11f,3.62f*s,-1.76f,1.83f,2.83f),
-                    new Ring(-4.77f,4.69f*s,-.7f,1.79f,3.3f),
-                    new Ring(-3.01f,5.16f*s,.73f,.37f,1.08f));
-            wisps.loft(LOCK,new Ring(-6.11f,3.91f*s,.3f,1.9f,2.84f),
-                    new Ring(-3.37f,4.72f*s,2.22f,1.65f,2.74f),
-                    new Ring(-1.4f,4.9f*s,3.91f,.36f,.97f));
             jacket.loft(CRIMSON,new Ring(4.89f,s*3.06f,-2.21f,1.53f,.24f),
                     new Ring(5.36f,s*3.15f,-2.36f,1.56f,.36f),
                     new Ring(5.56f,s*3.11f,-2.41f,1.41f,.18f));
@@ -223,35 +254,6 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
                     new Ring(2.37f,s*.27f,-.07f,4.29f,4.26f),
                     new Ring(4.9f,s*.32f,0,4.65f,4.52f),
                     new Ring(5.92f,s*.19f,0,4.1f,4.19f));
-        }
-        // Chunky, individually tapered locks form a broken fringe. The sides
-        // frame the cheekbones and clear the pupils when the head turns.
-        float[] ends={.35f,-3.31f,-4.33f,-2.41f,-4.22f,-3.54f,.39f};
-        for(int i=-3;i<=3;i++){
-            float end=ends[i+3],root=i*1.04f,edge=i*1.16f+(i==0?-.14f:.04f);
-            Surface section=i==-1?streak:bangs;
-            int color=i==-1?11:i%2==0?LOCK:HAIR;
-            section.loft(color,new Ring(-8.59f,root*.94f,-3.21f,1.61f,1.87f),
-                    new Ring(-7.34f,root,-4.11f,1.44f,1.42f),
-                    new Ring(-5.57f,edge+.16f,-4.38f,1.34f,1.46f),
-                    new Ring(end-.53f,edge,-4.31f,i==0?.83f:1.07f,1.19f),
-                    new Ring(end,edge-.08f,-4.19f,i==0?.64f:.91f,.96f));
-        }
-        for(int s:new int[]{-1,1}){
-            fringe.loft(HAIR,new Ring(-7.57f,3.51f*s,-2.1f,1.58f,3.33f),
-                new Ring(-4.73f,4.02f*s,-2.84f,1.2f,2.24f),
-                new Ring(-1.87f,4.22f*s,-2.66f,.95f,1.42f),new Ring(.83f,3.88f*s,-2.43f,.74f,1.26f));
-            fringe.loft(LOCK,new Ring(-6.76f,3.54f*s,-.41f,1.96f,3.11f),
-                new Ring(-4.23f,4.22f*s,.71f,1.37f,3.26f),new Ring(-1.31f,4.16f*s,1.77f,.97f,1.89f));
-        }
-        for(int i=-2;i<=2;i++){
-            float lean=i*.82f,dy=Math.abs(i)*.57f;
-            tail.loft(i%2==0?HAIR:LOCK,new Ring(-7.82f,lean*.62f,3.88f,1.63f,1.73f),
-                new Ring(-9.36f+dy,lean,5.06f,1.51f,2.18f),
-                new Ring(-8.26f+dy,lean*1.34f,6.79f,1.74f,2.5f),
-                new Ring(-5.49f+dy,lean*1.57f,7.76f,1.73f,2.08f),
-                new Ring(-2.29f-dy,lean*1.52f,8.05f,1.31f,1.91f),
-                new Ring(-.39f-dy,lean*1.23f,7.86f,.72f,.79f));
         }
         // The knit follows the chest, hanging a little looser below the bust.
         float[] heights={.91f,1.32f,1.93f,2.54f,3.1f,3.61f,4.06f,4.41f,4.83f,5.22f,5.59f,6.13f,6.64f,7,7.25f,7.48f,7.92f,8.28f,8.53f};
@@ -282,22 +284,12 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     }
 
     @Override public void renderToBuffer(PoseStack stack,VertexConsumer out,int light,int overlay,int tint){
+        // Legs are drawn segment by segment below. Scaling a bent chain as one part would shear the shin.
+        leftLeg.visible=rightLeg.visible=false;
         super.renderToBuffer(stack,out,light,overlay,tint);
+        leftLeg.visible=rightLeg.visible=true;
         figure.draw(stack,out,light,overlay,tint,body);
-        if(head.getChild("looseHair").visible)wisps.draw(stack,out,light,overlay,tint,head);
-        bangs.draw(stack,out,light,overlay,tint,head);
-        if(head.getChild("looseHair").visible){
-            fringe.draw(stack,out,light,overlay,tint,head);
-            stack.pushPose();
-            head.translateAndRotate(stack);
-            stack.translate(0,-.474f,.266f);
-            stack.mulPose(com.mojang.math.Axis.XP.rotation(tailPitch));
-            stack.mulPose(com.mojang.math.Axis.ZP.rotation(tailRoll));
-            stack.translate(0,.474f,-.266f);
-            tail.draw(stack,out,light,overlay,tint,originPart);
-            stack.popPose();
-        }
-        streak.draw(stack,out,light,overlay,alley?0xff2e2834:0xffff8538,head);
+        Sculpt.hair(stack,out,light,overlay,head,motion,!head.getChild("looseHair").visible,turned?0xffd6cfc6:-1);
         tailor.head(head,stack,out,light,overlay,1);
         if(body.getChild("shirt").visible) tankFit().draw(stack,out,light,overlay,tint,body);
         if(body.getChild("racing").visible) jacketFit().draw(stack,out,light,overlay,tint,body,tailor.motion,false);
@@ -305,26 +297,62 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         body.translateAndRotate(stack);
         torso(stack,out,light,overlay);
         stack.popPose();
+        // Close the wedge that opens at the waistband when she bends.
+        stack.pushPose();
+        stack.translate((leftLeg.x+rightLeg.x)/32,leftLeg.y/16,(leftLeg.z+rightLeg.z)/32);
+        stack.mulPose(new org.joml.Quaternionf().rotationZYX(body.zRot*.5f,body.yRot*.5f,body.xRot*.5f));
+        tailor.draw(Tailoring.SEAT,0,stack,out,light,overlay);
+        stack.popPose();
         for(int s:new int[]{-1,1}){
             stack.pushPose();
             var arm=s<0?rightArm:leftArm;
             arm.translateAndRotate(stack);
             tailor.draw(Tailoring.ARM,s,stack,out,light,overlay);
+            joint(arm.getChild("elbow"),1,Tailoring.ELBOW,s,stack,out,light,overlay);
             arm.getChild("elbow").translateAndRotate(stack);
             tailor.draw(Tailoring.CUFF,s,stack,out,light,overlay);
             stack.popPose();
-            stack.pushPose();
-            var leg=s<0?rightLeg:leftLeg;
-            leg.translateAndRotate(stack);
-            tailor.draw(Tailoring.THIGH,s,stack,out,light,overlay);
-            leg.getChild("knee").translateAndRotate(stack);
-            tailor.draw(Tailoring.CALF,s,stack,out,light,overlay);
-            stack.popPose();
+            leg(s,stack,out,light,overlay,tint);
         }
-        if(body.getChild("belt").visible && tailor.pants==null){
-        rightCargo.draw(stack,out,light,overlay,tint,rightLeg);
-        leftCargo.draw(stack,out,light,overlay,tint,leftLeg);
-        }
+    }
+    // Fabric gathers around a hinge at half its angle and closes the gap behind it.
+    private void joint(ModelPart hinge,float stretch,int part,int s,PoseStack stack,VertexConsumer out,int light,int uv){
+        stack.pushPose();
+        stack.translate(hinge.x/16,hinge.y*stretch/16,hinge.z/16);
+        stack.mulPose(new org.joml.Quaternionf().rotationZYX(hinge.zRot*.5f,hinge.yRot*.5f,hinge.xRot*.5f));
+        stack.scale(1,stretch,1);
+        tailor.draw(part,s,stack,out,light,uv);
+        stack.popPose();
+    }
+    private void leg(int s,PoseStack stack,VertexConsumer out,int light,int uv,int tint){
+        var leg=s<0?rightLeg:leftLeg;
+        var knee=leg.getChild("knee");
+        var foot=feet[s<0?0:1];
+        boolean cargo=body.getChild("belt").visible && tailor.pants==null;
+        stack.pushPose();
+        stack.translate(leg.x/16,leg.y/16,leg.z/16);
+        stack.mulPose(new org.joml.Quaternionf().rotationZYX(leg.zRot,leg.yRot,leg.xRot));
+        stack.pushPose();
+        stack.scale(1,Stride.LEG,1);
+        group(leg,stack,out,light,uv,"cargo","shorts","thigh");
+        if(cargo)(s<0?rightCargo:leftCargo).draw(stack,out,light,uv,tint,originPart);
+        tailor.draw(Tailoring.THIGH,s,stack,out,light,uv);
+        stack.popPose();
+        joint(knee,Stride.LEG,Tailoring.KNEE,s,stack,out,light,uv);
+        stack.translate(0,Stride.THIGH/16,0);
+        stack.mulPose(new org.joml.Quaternionf().rotationZYX(knee.zRot,knee.yRot,knee.xRot));
+        stack.pushPose();
+        stack.scale(1,Stride.LEG,1);
+        group(knee,stack,out,light,uv,"cargo","bare","dust");
+        tailor.calf(s,stack,out,light,uv);
+        stack.popPose();
+        stack.translate(0,Stride.SHIN/16,0);
+        stack.mulPose(new org.joml.Quaternionf().rotationZYX(foot.zRot,foot.yRot,foot.xRot));
+        stack.scale(1,Stride.LEG,1);
+        stack.translate(0,-Stride.ANKLE/16,0);
+        group(knee,stack,out,light,uv,"shoe","sock","mud");
+        tailor.shoes(s,stack,out,light,uv);
+        stack.popPose();
     }
 
     static ModelPart mesh(boolean dead) {return mesh(dead,false);}
@@ -336,21 +364,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         head.box(SKIN,0,-3.75f,0,7.68f,7.5f,7.4f);
         Piece looseHair=new Piece(head.root,"looseHair",0,0,0);
         head.box(HAIR,0,-7,0,8,2,8);
-        head.box(HAIR,0,-4.1f,3.22f,7.9f,7.59f,2);
-        // A staggered nape covers the square edge of the scalp when viewed from behind.
-        for(int i=-3;i<=3;i++){
-            float len=(i%2==0?2.92f:2.51f)-.14f*Math.abs(i);
-            looseHair.tilt(i%2==0?HAIR:LOCK,i*1.09f,-1.06f+.05f*i,4.25f,
-                    1.39f,len,.84f,-.23f,.14f*i);
-        }
-        for(int i=-3;i<=3;i++){
-            looseHair.tilt(i%2==0?LOCK:HAIR,i*1.1f,-7.9f,0,1.45f,1.15f,7.6f,.04f*i,.09f*i);
-            looseHair.tilt(i%2==0?LOCK:HAIR,i*1.12f,-4.65f,4,1.4f,6.9f-(i*i%3)*.54f,1.25f,-.11f,.06f*i);
-            looseHair.tilt(i%2==0?HAIR:LOCK,i*1.12f,-4.78f+(i%2)*.52f,4.51f,
-                    1.18f,5.88f-Math.abs(i)*.34f,1.08f,.07f,.18f+(i%3)*.11f);
-            looseHair.tilt(i%2==0?LOCK:HAIR,i*1.07f,-6.98f,3.69f,
-                    1.42f,3.66f,1.96f,.42f,.07f*i);
-        }
+        looseHair.box(HAIR,0,-4.1f,3.22f,7.9f,7.2f,2);
         Piece eyes = new Piece(head.root,"eyes",0,-3.16f,0);
         Piece closed=new Piece(head.root,"closed",0,0,0);
         Piece gaze=new Piece(eyes.root,"gaze",0,0,0);
@@ -358,50 +372,40 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         Piece irisSlate=new Piece(gaze.root,"slate",0,0,0);
         Piece brows=new Piece(head.root,"brows",0,0,0);
         for(int s : new int[]{-1,1}) {
-            for(int j=0;j<4;j++)
-                looseHair.tilt(j%2==0?HAIR:LOCK,s*3.85f,-5+j*.28f,-2.6f+j*1.85f,1.32f,5.1f+j*.7f,2.1f,-.18f,-s*.14f);
-            looseHair.tilt(LOCK,s*3.45f,-7.09f,-1.6f,1.37f,3.18f,4.78f,-.45f,-s*.46f);
-            looseHair.tilt(HAIR,s*4.05f,-6.55f,-.97f,1.22f,3.42f,3.83f,-.64f,-s*.32f);
-            looseHair.tilt(LOCK,s*4.29f,-4.68f,.25f,.83f,3.17f,2.77f,-.66f,s*.34f);
-            head.tilt(HAIR,s*3.41f,-4.49f,-3.68f,.77f,3.38f,1.45f,-.11f,-s*.23f);
-            head.tilt(LOCK,s*2.57f,-6.91f,-4.18f,1.08f,2.88f,1.36f,.12f,-s*.61f);
-            looseHair.tilt(HAIR,s*4.15f,-4.46f,-2.9f,.91f,3.19f,1.17f,-.38f,-s*.31f);
-            head.tilt(dead?BRUISE:SHADE,s*3.48f,-2.86f,-3.725f,.35f,3.36f,.041f,0,-s*.08f);
-            head.box(SKIN,s*3.89f,-1.47f,-3.22f,.58f,1.23f,.72f);
-            looseHair.tilt(HAIR,s*4.39f,-4.28f,2.81f,1.22f,4.69f,1.95f,-.44f,-s*.34f);
-            looseHair.tilt(LOCK,s*3.89f,-5.88f,-2.16f,1.21f,4.78f,2.04f,-.46f,-s*.58f);
-            looseHair.tilt(LOCK,s*4.3f,-5.26f,1.48f,1.52f,3.21f,3.63f,-.65f,-s*.43f);
-            looseHair.tilt(HAIR,s*4.08f,-3.31f,1.56f,1.18f,3.49f,3.68f,-.65f,-s*.32f);
-            looseHair.tilt(LOCK,s*3.52f,-6.9f,-2.75f,1.54f,3.66f,2.13f,-.35f,-s*.59f);
+            // Ears sit in the gap between the cheek lock and the tied-back sides.
+            looseHair.box(SKIN,s*4.02f,-3.05f,-.95f,.72f,2.15f,1.42f);
+            looseHair.box(dead?BRUISE:SHADE,s*4.36f,-3.15f,-1.02f,.12f,1.25f,.72f);
+            head.tilt(dead?BRUISE:SHADE,s*3.62f,-2.2f,-3.71f,.28f,3.2f,.041f,0,-s*.05f);
             if(dead) {
                 head.tilt(FRECKLE,s*1.9f,-2.89f,-3.72f,2.46f,1.67f,.11f,0,s*.045f);
                 head.tilt(FRECKLE,s*2.58f,-4.84f,-3.79f,.11f,1.74f,.1f,0,-s*.2f);
                 head.tilt(FRECKLE,s*2.23f,-4.88f,-3.78f,.11f,.87f,.14f,0,s*.66f);
             }
-            closed.tilt(INK,s*1.85f,-2.85f,-3.83f,2.13f,.17f,.18f,0,-s*.06f);
-            closed.tilt(INK,s*2.98f,-2.99f,-3.85f,.44f,.17f,.18f,0,-s*.29f);
-            eyes.box(dead?FRECKLE:EYE,s*1.82f,.19f,-3.76f,2.27f,1.19f,.12f);
+            closed.tilt(INK,s*1.88f,-2.62f,-3.83f,2.2f,.24f,.18f,0,-s*.05f);
+            closed.tilt(INK,s*2.98f,-2.79f,-3.85f,.5f,.22f,.18f,0,-s*.32f);
+            eyes.box(dead?FRECKLE:EYE,s*1.86f,.26f,-3.76f,2.22f,1.62f,.12f);
+            eyes.box(dead?BRUISE:SHADE,s*1.86f,-.42f,-3.80f,2.2f,.26f,.12f);
             if(!dead){
-                irisSlate.box(STEEL,s*1.68f,.21f,-3.846f,1.27f,1.15f,.12f);
-                irisSlate.box(POCKET,s*1.68f,-.08f,-3.91f,1.24f,.56f,.08f);
-                irisSlate.box(HEM,s*1.68f,.62f,-3.928f,.74f,.156f,.077f);
+                irisSlate.box(STEEL,s*1.70f,.27f,-3.846f,1.16f,1.56f,.12f);
+                irisSlate.box(POCKET,s*1.70f,-.18f,-3.91f,1.13f,.64f,.08f);
+                irisSlate.box(HEM,s*1.70f,.83f,-3.928f,.74f,.24f,.077f);
             }
-            irisBase.box(IRIS,s*1.64f,.21f,-3.846f,dead?1.52f:1.23f,1.17f,.12f);
+            irisBase.box(IRIS,s*1.70f,.27f,-3.846f,dead?1.34f:1.16f,1.56f,.12f);
             if(!dead) {
-                irisBase.box(DEEP,s*1.64f,-.11f,-3.91f,1.21f,.47f,.08f);
-                irisBase.box(WATCH,s*1.64f,.55f,-3.918f,.8f,.18f,.06f);
-                gaze.box(INK,s*1.64f,.068f,-3.982f,.37f,.73f,.081f);
-                gaze.box(WHITE,s*1.64f-.31f,.061f,-4.052f,.202f,.19f,.058f);
+                irisBase.box(DEEP,s*1.70f,-.18f,-3.91f,1.13f,.62f,.08f);
+                irisBase.box(WATCH,s*1.70f,.8f,-3.918f,.76f,.22f,.06f);
+                gaze.box(INK,s*1.70f,.18f,-3.982f,.42f,.86f,.081f);
+                gaze.box(WHITE,s*1.70f+.34f,-.12f,-4.052f,.26f,.28f,.058f);
             }
-            eyes.tilt(INK,s*1.86f,-.35f,-4.014f,2.47f,.304f,.21f,0,s*.037f);
-            brows.tilt(HAIR,s*1.87f,-4.17f,-3.8f,1.94f,.24f,.18f,0,-s*.11f);
+            eyes.tilt(INK,s*1.92f,-.58f,-4.014f,2.44f,.36f,.21f,0,s*.05f);
+            Piece brow=new Piece(brows.root,s<0?"right":"left",s*1.9f,-4.42f,-3.82f);
+            brow.tilt(INK,0,0,0,1.95f,.27f,.16f,0,s*.05f);
             if(dead)head.tilt(BRUISE,s*2.19f,-1.96f,-3.748f,1.53f,.32f,.046f,0,-s*.08f);
-            else for(int i=0;i<3;i++)
-                head.tilt(BLUSH,s*(2.31f+i*.24f),-1.97f-.04f*i,-3.731f,.14f,.18f,.081f,0,s*.37f);
-            head.tilt(dead?BRUISE:SHADE,s*2.17f,-2.34f,-3.735f,1.52f,.067f,.095f,0,-s*.041f);
-            eyes.tilt(INK,s*2.73f,-.24f,-3.86f,.25f,.54f,.23f,0,s*.2f);
-            eyes.tilt(INK,s*2.91f,-.49f,-3.89f,.55f,.21f,.23f,0,-s*.41f);
-            head.box(WHITE,s*3.86f,-1.31f,-3.872f,.23f,.22f,.08f);
+            
+            head.tilt(dead?BRUISE:SHADE,s*1.95f,-1.98f,-3.735f,1.5f,.075f,.095f,0,-s*.041f);
+            eyes.tilt(INK,s*2.93f,-.2f,-3.86f,.22f,.72f,.23f,0,s*.12f);
+            eyes.tilt(INK,s*3.12f,-.66f,-3.89f,.5f,.24f,.23f,0,-s*.36f);
+            looseHair.box(WHITE,s*4.4f,-2.15f,-1.0f,.2f,.26f,.26f);
         }
         Piece smile=new Piece(head.root,"smile",0,0,0);
         smile.tilt(LIP,.53f,-1.18f,-3.78f,.29f,.095f,.13f,0,-.26f);
@@ -417,17 +421,11 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
             head.tilt(FRECKLE,2.54f,-1.59f,-3.82f,.1f,.65f,.08f,0,.64f);
             head.tilt(FRECKLE,-2.18f,-1.07f,-3.83f,.13f,.65f,.08f,0,-.42f);
         }
-        looseHair.tilt(LOCK,1.57f,-8.24f,-2.02f,2.72f,1.37f,3.93f,-.16f,.34f);
-        looseHair.tilt(HAIR,-2.08f,-8.21f,-1.69f,2.48f,1.14f,4.14f,-.19f,-.38f);
         var stripe=new Piece(looseHair.root,"stripe",0,0,0);
-        stripe.tilt(ORANGE,-.98f,-8.53f,-1.72f,1.22f,.51f,4.24f,.02f,0);
-        for(int i=0;i<2;i++){
-            looseHair.tilt(DARK,3.28f,-5.73f+i*.68f,-5.15f,1.58f,.41f,.23f,0,-.1f);
-            looseHair.tilt(WHITE,3.29f,-5.82f+i*.68f,-5.29f,1.54f,.29f,.18f,0,-.1f);
-        }
-        head.tilt(dead?BRUISE:FRECKLE,2.35f,-1.19f,-3.78f,1.18f,.56f,.12f,0,.112f);
-        head.tilt(dead?WOUND:SHADE,2.36f,-1.19f,-3.91f,1.06f,.45f,.07f,0,.112f);
-        head.tilt(dead?BRUISE:BLUSH,2.37f,-1.19f,-3.99f,.54f,.43f,.07f,0,.112f);
+        stripe.tilt(ORANGE,-1.24f,-9.72f,-1.4f,1.2f,.5f,3.6f,.05f,0);
+        // The square dressing on her left cheek.
+        head.tilt(dead?BRUISE:SHADE,2.75f,-1.02f,-3.76f,1.22f,.82f,.12f,0,.06f);
+        head.tilt(dead?WOUND:HEM,2.75f,-1.02f,-3.83f,.5f,.5f,.1f,0,.06f);
 
         Piece body = new Piece(root,"body",0,0,0);
         body.box(SKIN,0,2.57f,0,6.26f,5.64f,3.48f);
@@ -546,17 +544,18 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
             cuff.tilt(PETROL,0,2.22f,0,3.69f,.74f,4.01f,0,s*.08f);
             forearm.box(gloves?POCKET:SKIN,0,1.29f,0,2.61f,3.36f,3.04f);
             forearm.box(gloves?POCKET:SKIN,0,2.95f,0,2.26f,1.02f,2.46f);
-            forearm.box(POCKET,0,2.98f,0,2.94f,.83f,3.28f);
+            forearm.box(DARK,0,2.62f,0,2.96f,1.02f,3.32f);
             Piece hand=new Piece(forearm.root,"wrist",0,3.24f,0);
-            hand.box(DARK,0,.77f,0,2.77f,1.69f,1.61f);
-            hand.box(POCKET,0,.43f,-.82f,2.64f,.43f,.19f);
-            hand.box(DARK,0,1.23f,.46f,2.63f,.81f,1.04f);
+            int palm=gloves?DARK:SKIN;
+            hand.box(palm,0,.77f,0,2.77f,1.69f,1.61f);
+            if(gloves)hand.box(POCKET,0,.43f,-.82f,2.64f,.43f,.19f);
+            hand.box(palm,0,1.23f,.46f,2.63f,.81f,1.04f);
             float[] lengths=FingerContact.LENGTH;
             for(int f=0;f<4;f++){
                 float len=lengths[f],dx=s*(f-1.5f)*.696f;
                 float width=f==3?.51f:.595f;
                 Piece finger=new Piece(hand.root,FINGERS[f],dx,1.47f-(f==3?.16f:0),-.24f);
-                finger.box(DARK,0,.22f,0,width+.054f,.65f,.92f);
+                finger.box(palm,0,.22f,0,width+.054f,.65f,.92f);
                 finger.box(gloves?POCKET:SKIN,0,.42f,0,width,len*.42f,.73f);
                 Piece middle=new Piece(finger.root,"middle",0,len*.433f,0);
                 middle.box(gloves?POCKET:SKIN,0,len*.14f,0,width-.022f,len*.36f,.65f);
@@ -565,11 +564,11 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
                 tip.box(gloves?DARK:dead?BRUISE:BLUSH,0,len*.135f,-.278f,width*.62f,.28f,.052f);
             }
             Piece thumb=new Piece(hand.root,"thumb",-s*1.26f,.22f,.04f);
-            thumb.box(DARK,0,.37f,0,.83f,1.05f,1.03f);
+            thumb.box(palm,0,.37f,0,.83f,1.05f,1.03f);
             Piece pad=new Piece(thumb.root,"tip",0,.86f,0);
             pad.box(gloves?POCKET:SKIN,0,.36f,0,.69f,.93f,.74f);
             pad.box(gloves?DARK:dead?BRUISE:BLUSH,0,.56f,-.355f,.41f,.34f,.067f);
-            if(s>0) forearm.box(WATCH,0,2.98f,-1.84f,1.32f,.44f,.18f);
+            if(s>0)new Piece(forearm.root,"watch",0,0,0).box(WATCH,0,2.62f,-1.72f,1.32f,.44f,.18f);
             else if(dead) {
                 forearm.tilt(WOUND,0,1.46f,-1.58f,1.65f,.74f,.23f,0,-.57f);
                 for(int j=0;j<3;j++) {
@@ -857,83 +856,136 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     }
 
     void expression(float age,float yaw,float speed,boolean alarm){
-        float blink = Math.clamp((3.5f-Math.abs(age%97-48))/2.15f,0f,1f);
+        expression(age,yaw,speed,alarm,0,0,0,false);
+    }
+    /** strain: effort of a sprint or swing. pain: a fresh hit. tired: hunger or low health. */
+    void expression(float age,float yaw,float speed,boolean alarm,float strain,float pain,float tired,boolean chewing){
+        // Irregular blinks, with an occasional double.
+        float cycle=age%97,second=age%291;
+        float blink=Math.max(Math.clamp((3.5f-Math.abs(cycle-48))/2.15f,0f,1f),
+                second>97 && second<194?Math.clamp((3.1f-Math.abs(cycle-56))/2.1f,0f,1f):0);
         ModelPart eyes=head.getChild("eyes");
-        float shut=turned?.16f*blink:blink;
+        float squint=Math.clamp(.30f*strain+.75f*pain+.30f*tired+(chewing?.12f:0),0,.8f);
+        float shut=turned?.16f*blink:Math.max(blink,squint);
         eyes.yScale=1-.96f*shut;
         head.getChild("closed").visible=shut>.85f;
         eyes.visible=shut<=.85f;
-        eyes.y=-3.16f+.29f*shut;
-        eyes.getChild("gaze").x=turned?0:Math.clamp(-yaw*.009f+.1f*(float)Math.sin(age*.065f),-.31f,.31f);
-        head.getChild("brows").y=alarm?-.21f:.043f*(float)Math.sin(age*.084f);
+        eyes.y=-3.16f+.42f*shut;
+        var gaze=eyes.getChild("gaze");
+        gaze.x=turned?0:motion!=null?-motion.at(motion.gazeX):Math.clamp(-yaw*.009f+.1f*(float)Math.sin(age*.065f),-.31f,.31f);
+        gaze.y=turned || motion==null?0:motion.at(motion.gazeY);
+        ModelPart brows=head.getChild("brows");
+        float anger=turned?.10f:Math.clamp((alarm?.24f:0)+.20f*strain-.14f*tired,-.2f,.34f);
+        brows.y=(alarm?.10f:0)+.24f*strain+.20f*pain+.05f*(float)Math.sin(age*.084f)-.12f*tired-.14f*blink*0;
+        for(int s:new int[]{-1,1}){
+            var brow=brows.getChild(s<0?"right":"left");
+            // Inner ends drop with effort and lift with fatigue.
+            brow.zRot=s*(-.02f)-s*(anger-.18f*pain);
+            brow.y=-4.42f+(s>0?-.10f:0);
+        }
         ModelPart mouth=head.getChild("mouth");
-        boolean open=turned || alarm || speed>.43f;
+        boolean open=turned || alarm || speed>.43f || strain>.45f || pain>.25f || chewing;
         mouth.visible=open;
         head.getChild("smile").visible=!open;
+        mouth.xScale=chewing?.62f:1-.22f*pain;
         mouth.yScale=turned?(alarm?1.02f:.71f)+.18f*(float)Math.sin(age*.18f)
-                :(alarm?.84f:.47f)+.17f*(float)Math.sin(age*.39f);
+                :chewing?.30f+.26f*Math.abs((float)Math.sin(age*.66f))
+                :(alarm?.84f:.47f)+.3f*pain+.17f*(float)Math.sin(age*.39f);
+        if(turned && motion!=null && motion.bite()>=0){
+            float t=motion.bite();
+            // Jaw opens on the reach and snaps shut on the haul.
+            mouth.yScale=lerpBite(t);
+        }
+    }
+    private static float lerpBite(float t){
+        return .75f+1.15f*Stride.ease(t/.25f)-1.5f*Stride.ease((t-.38f)/.10f)+.35f*Stride.ease((t-.7f)/.3f);
     }
 
     @Override public void setupAnim(T mob,float stride,float speed,float age,float yaw,float pitch) {
+        float partial=age-mob.tickCount;
+        var mo=motion=Motion.sample(mob,partial);
         boolean alert=mob instanceof Mob hostile && hostile.isAggressive();
         boolean wearer=mob instanceof net.minecraft.world.entity.player.Player;
-        body.zRot=body.xRot=body.yRot=0;
-        leftLeg.yScale=rightLeg.yScale=1;
-        head.z=body.z=leftArm.z=rightArm.z=0;
+        // One renderer serves many people. Clear every channel this class writes.
+        for(var p:new ModelPart[]{head,body,leftArm,rightArm,leftLeg,rightLeg}){p.setRotation(0,0,0);p.setPos(0,0,0);}
+        for(var foot:feet)foot.setRotation(0,0,0);
+        leftArm.setPos(5,2,0);rightArm.setPos(-5,2,0);
+        leftLeg.setPos(1.96f,12,0);rightLeg.setPos(-1.96f,12,0);
         super.setupAnim(mob,stride,speed,age,yaw,pitch);
         head.xScale=head.zScale=1.083f;
         head.yScale=1.041f;
-        leftLeg.yScale=rightLeg.yScale=1+LEG_EXTRA/12;
-        float idle = Math.max(0,1-speed*3);
-        if (attackTime>0 || crouching || riding || mob.isUsingItem() || !mob.getMainHandItem().isEmpty() || !mob.getOffhandItem().isEmpty()) idle=0;
         ModelPart elbow=rightArm.getChild("elbow"), reach=leftArm.getChild("elbow");
-        elbow.zRot=elbow.xRot=reach.zRot=reach.xRot=0;
-        rightLeg.zRot=.195f*idle;
-        rightLeg.getChild("knee").zRot=-rightLeg.zRot;
-        leftLeg.getChild("knee").zRot=.071f*idle;
-        leftLeg.zRot=-.071f*idle;
-        rightLeg.xRot-=.12f*idle;
-        leftLeg.xRot+=.07f*idle;
-        rightLeg.getChild("knee").xRot=.14f*idle+Math.max(0,-rightLeg.xRot)*.28f*speed;
-        leftLeg.getChild("knee").xRot=-.07f*idle+Math.max(0,-leftLeg.xRot)*.28f*speed;
-        head.zRot=-.052f;
-        dress(mob,age-mob.tickCount);
+        elbow.setRotation(0,0,0);reach.setRotation(0,0,0);
+        for(var leg:new ModelPart[]{leftLeg,rightLeg})leg.getChild("knee").setRotation(0,0,0);
+        float idle=(1-mo.at(mo.move))*(1-mo.at(mo.crouch))*(1-mo.at(mo.air));
+        if(attackTime>0 || riding || mob.isUsingItem() || !mob.getMainHandItem().isEmpty() || !mob.getOffhandItem().isEmpty())idle=0;
+        dress(mob,partial);
         head.getChild("looseHair").visible=!dev.afterfall.Garment.raised(COAT.get(mob));
-        tailPitch=.025f+speed*(.12f+.09f*(float)Math.sin(stride*1.29f-.6f))-.73f*head.xRot;
-        tailRoll=(float)Math.sin(stride*.64f-1.06f)*speed*.28f+.023f*(float)Math.sin(age*.13f)+
-                (tailor.motion==null?0:tailor.motion.nape(.94f)*.17f);
         alley=wearer || tailor.coat==dev.afterfall.Style.ALLEY || tailor.shirt==dev.afterfall.Style.ALLEY;
         head.getChild("looseHair").getChild("stripe").visible=!alley;
+        reach.getChild("watch").visible=!alley;
         var eyes=head.getChild("eyes").getChild("gaze");
         eyes.getChild("teal").visible=turned || !alley;
         eyes.getChild("slate").visible=!turned && alley;
-        expression(age+(mob.getId()%97)*7,yaw,speed,mob.hurtTime>0 || alert);
-        if(!turned){
-            rightArm.zRot+=.08f+.25f*idle;
-            rightArm.xRot+=.09f*idle;
-            elbow.zRot=-.92f*idle;
-            elbow.xRot=-.43f*idle;
-            reach.xRot=-.25f*idle;
-            head.yRot+=.10f*idle;
-            leftArm.zRot-=.18f;
-            leftArm.xRot+=.11f*idle;
-        }
-        // Reset all pivot offsets. A renderer serves many different people each frame.
-        body.z=body.y=head.z=head.y=rightArm.z=leftArm.z=0;
-        leftArm.y=rightArm.y=2;
-        leftLeg.y=rightLeg.y=12;
-        rightLeg.z=leftLeg.z=0;
-        if(!turned)SurvivorMotion.apply(this,mob,stride,speed,age,idle);
+        boolean eating=mob.isUsingItem() && mob.getUseItem().has(net.minecraft.core.component.DataComponents.FOOD);
+        float strain=Math.max(mo.at(mo.run)*.62f,attackTime>0?(float)Math.sin(Math.PI*attackTime):0);
+        expression(age+(mob.getId()%97)*7,yaw,turned?speed:0,mob.hurtTime>0 || alert,strain,
+                Math.clamp(mo.at(mo.flinch)*3,0,1),mo.at(mo.tired),eating);
+
         boolean leftFree=UndeadGait.free(mob,net.minecraft.world.entity.HumanoidArm.LEFT);
         boolean rightFree=UndeadGait.free(mob,net.minecraft.world.entity.HumanoidArm.RIGHT);
-        if(turned && mob instanceof net.minecraft.world.entity.monster.Zombie zombie && UndeadGait.active(zombie)){
-            AnimationUtils.animateZombieArms(leftArm,rightArm,alert,attackTime,age);
-            UndeadGait.pose(this,stride,speed,age+mob.getId()%23,UndeadGait.reach(zombie,age-mob.tickCount),attackTime,true,leftFree,rightFree);
+        if(!SurvivorMotion.upright(mob))carried(mob,age,speed);
+        else if(turned && mob instanceof net.minecraft.world.entity.monster.Zombie zombie && UndeadGait.active(zombie)){
+            UndeadGait.infected(this,mo,speed,age+mob.getId()%23,attackTime,true,leftFree,rightFree);
+            UndeadGait.legs(this,mo,age);
+        }else SurvivorMotion.apply(this,mob,mo,age,idle);
+        float strike=turned?Math.max(UndeadGait.lunge(attackTime),mo.bite()<0?0:(float)Math.sin(Math.PI*mo.bite())):(float)Math.sin(Math.PI*attackTime);
+        float phase=2*(float)Math.PI*mo.cyclePosition(1);
+        handPose(leftArm,1,turned,!leftFree,alert,phase,speed,age,strike);
+        handPose(rightArm,-1,turned,!rightFree,alert,phase,speed,age,strike);
+        grips(mob,(phase-.28f)/.65f,speed,age,strike,partial,false);
+    }
+    /** Riding, swimming, gliding and sleeping keep the vanilla frame and only add the joints. */
+    private void carried(T mob,float age,float speed){
+        for(int s:new int[]{-1,1}){
+            var leg=s<0?rightLeg:leftLeg;var knee=leg.getChild("knee");var foot=feet[s<0?0:1];
+            var fore=(s<0?rightArm:leftArm).getChild("elbow");
+            if(riding){
+                knee.xRot=1.18f;foot.xRot=.12f;
+                fore.xRot=-.42f;
+            }else if(mob.isSwimming() || mob.isFallFlying()){
+                float kick=(float)Math.sin(age*.62f)*s;
+                leg.xRot=.16f*kick;knee.xRot=.22f+.18f*Math.max(0,-kick);foot.xRot=.85f;
+            }
         }
-        float strike=turned?UndeadGait.lunge(attackTime):(float)Math.sin(Math.PI*attackTime);
-        handPose(leftArm,1,turned,!leftFree,alert,stride*.6662f,speed,age,strike);
-        handPose(rightArm,-1,turned,!rightFree,alert,stride*.6662f,speed,age,strike);
-        grips(mob,stride,speed,age,strike,age-mob.tickCount,false);
+    }
+    /** A long sleeve hides the upper arm. Inside the camera's near plane it would show through the lining. */
+    static void cover(ModelPart arm,boolean sleeved){
+        for(int i=0;i<3;i++)arm.getChild("detail"+i).visible=!sleeved;
+    }
+    /** First person only. Repeat the upper arm behind the shoulder so a full reach never shows its open end. */
+    void renderShoulder(net.minecraft.client.player.AbstractClientPlayer player,net.minecraft.world.entity.HumanoidArm side,
+                        PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light,int uv){
+        var arm=getArm(side);
+        int s=side==net.minecraft.world.entity.HumanoidArm.RIGHT?-1:1;
+        var elbow=arm.getChild("elbow");
+        float x=arm.x,y=arm.y,z=arm.z;
+        boolean gloves=RoxyClient.useAvatar(player)||RoxyClient.gloves(player);
+        elbow.visible=false;
+        for(int i=1;i<=2;i++){
+            var up=new org.joml.Matrix4f().rotateZYX(arm.zRot,arm.yRot,arm.xRot).transformDirection(new Vector3f(0,-4.3f*i,0));
+            arm.setPos(x+up.x,y+up.y,z+up.z);
+            if(!gloves)SkinArms.upper(player,arm,s,stack,buffers,light,uv);
+            var out=buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(RoxyClient.ClothingLayer.ATLAS));
+            if(gloves)arm.render(stack,out,light,uv);
+            stack.pushPose();
+            arm.translateAndRotate(stack);
+            if(!gloves)group(arm,stack,out,light,uv,"hoodie","racing");
+            tailor.draw(Tailoring.ARM,s,stack,out,light,uv);
+            stack.popPose();
+        }
+        elbow.visible=true;
+        arm.setPos(x,y,z);
     }
     void renderPlayerArm(net.minecraft.client.player.AbstractClientPlayer player,net.minecraft.world.entity.HumanoidArm side,
                          PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light,int uv){
@@ -948,6 +1000,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         if(!gloves)group(arm,stack,out,light,uv,"hoodie","racing");
         tailor.draw(Tailoring.ARM,s,stack,out,light,uv);
         var elbow=arm.getChild("elbow");
+        joint(elbow,1,Tailoring.ELBOW,s,stack,out,light,uv);
         elbow.translateAndRotate(stack);
         if(!gloves)group(elbow,stack,out,light,uv,"hoodie");
         tailor.draw(Tailoring.CUFF,s,stack,out,light,uv);
@@ -988,12 +1041,16 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         if(leftGrip!=null)leftGrip.weapon(owner,leftArm,rightArm,1,rightGrip==null,age);
         if(rightGrip!=null)rightGrip.weapon(owner,rightArm,leftArm,-1,leftGrip==null,age);
         float swing=owner.getAttackAnim(partial);
-        if(!turned && swing>0 && !owner.isUsingItem()){
+        boolean both=leftGrip==null && rightGrip!=null && Grip.heavy(Grip.stack(owner,net.minecraft.world.entity.HumanoidArm.RIGHT))
+                || rightGrip==null && leftGrip!=null && Grip.heavy(Grip.stack(owner,net.minecraft.world.entity.HumanoidArm.LEFT));
+        // A two-handed chop is posed with the grip, where both arms are known.
+        if(!turned && swing>0 && !owner.isUsingItem() && !both){
             boolean left=(owner.getMainArm()==net.minecraft.world.entity.HumanoidArm.LEFT) !=
                     (owner.swingingArm==net.minecraft.world.InteractionHand.OFF_HAND);
             SurvivorMotion.strike(left?leftArm:rightArm,left?1:-1,swing);
         }
-        WorldContact world=WorldContact.around(owner,partial,player);
+        // Hand and weapon collision is only legible up close. It is the costliest part of a pose.
+        WorldContact world=motion!=null && motion.distance>Motion.NEAR?null:WorldContact.around(owner,partial,player);
         if(world!=null){
             if(!player)world.brace(this);
             if(turned){

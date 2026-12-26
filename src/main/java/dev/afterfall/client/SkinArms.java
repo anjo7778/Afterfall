@@ -21,6 +21,15 @@ final class SkinArms {
         if(p.isModelPartShown(s<0?PlayerModelPart.RIGHT_SLEEVE:PlayerModelPart.LEFT_SLEEVE))
             layer(arm,s,slim,true,stack,out,light,uv);
     }
+    static void upper(AbstractClientPlayer p,ModelPart arm,int s,PoseStack stack,MultiBufferSource buffers,int light,int uv){
+        var skin=p.getSkin();
+        boolean slim=skin.model()==PlayerSkin.Model.SLIM;
+        var out=buffers.getBuffer(RenderType.entityCutoutNoCull(skin.texture()));
+        stack.pushPose();
+        arm.translateAndRotate(stack);
+        box(stack,out,light,uv,s<0?40:32,s<0?20:52,slim?3:4,6,4,s*.62f,1.08f,0,slim?2.96f:3.42f,5.97f,3.68f);
+        stack.popPose();
+    }
     private static void layer(ModelPart arm,int s,boolean slim,boolean outer,PoseStack stack,VertexConsumer out,int light,int uv){
         int u=s<0?40:outer?48:32, v=s<0?(outer?36:20):52, w=slim?3:4;
         float edge=outer?.17f:0;

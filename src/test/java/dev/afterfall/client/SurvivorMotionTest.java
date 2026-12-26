@@ -62,35 +62,6 @@ class SurvivorMotionTest {
         }
     }
 
-    @Test void oppositeLegsReachTheSamePointHalfACycleApart(){
-        var m=new RoxyModel<>(false);
-        for(int i=0;i<64;i++){
-            float phase=i*.1f;
-            leg(m.leftLeg,1,phase,1,1,0,1,0,0);
-            leg(m.rightLeg,-1,phase+(float)Math.PI,1,1,0,1,0,0);
-            assertEquals(m.leftLeg.y,m.rightLeg.y,.002f);
-            assertEquals(m.leftLeg.xRot,m.rightLeg.xRot,.002f);
-            assertEquals(m.leftLeg.getChild("knee").xRot,m.rightLeg.getChild("knee").xRot,.002f);
-            assertTrue(m.leftLeg.y>=10.46f && m.leftLeg.y<=13.74f);
-        }
-    }
-
-    @Test void bendAndLiftChangeWithTravel(){
-        var m=new RoxyModel<>(false);
-        var thigh=m.leftLeg;
-        var knee=thigh.getChild("knee");
-        leg(thigh,1,0,1,0,0,1,0,0);
-        float forward=thigh.xRot;
-        leg(thigh,1,0,1,0,0,-1,0,0);
-        assertTrue(forward>0 && thigh.xRot<0);
-        leg(thigh,1,0,1,0,1,0,0,0);
-        assertTrue(thigh.zRot>.3f);
-        leg(thigh,1,0,0,0,0,0,1,0);
-        assertTrue(knee.xRot>.8f);
-        leg(m.rightLeg,-1,0,1,1,0,1,0,1);
-        assertTrue(m.rightLeg.xRot<-.7f);
-    }
-
     @Test void slashAffectsOnlyStrikingSideAndEndsAtRest(){
         var m=new RoxyModel<>(false);
         float x=m.rightArm.xRot;

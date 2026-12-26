@@ -30,21 +30,21 @@ The new set uses black wool and the tailored recipes in COLLECTIONS.md, with iro
 
 ## Third person and first person
 
-Roxy uses the same adult model in the inventory and both F5 views. Walk, sprint, jump, crouch and strafe to see her shift weight. Attacking uses the swinging arm. The other hand can keep holding a shield. The human NPC shares the walking poses. Infected Roxy has her own stagger, reach and wall response.
+Roxy uses the same adult model in the inventory and both F5 views. Walk, sprint, jump, crouch, strafe and turn on the spot to see her shift weight. Attacking uses the swinging arm. The other hand can keep holding a shield. The human NPC shares the walking poses. Infected Roxy has her own limp, reach, grab and wall response. See ANIMATION.md for how the poses are built and what is still approximate.
 
-In first person, Roxy wears her own fingerless gloves even without a jacket. On your regular skin, short sleeves and bare arms use your skin pixels, including the optional outer sleeve layer. Highly patterned skins can stretch across joints. Long Afterfall coats add dark gloves. Special movement and chest equipment can put the regular player arms back into the standard pose.
+In first person, Roxy has bare hands and a dark band on each wrist. On your regular skin, short sleeves and bare arms use your skin pixels, including the optional outer sleeve layer. Highly patterned skins can stretch across joints. Long Afterfall coats add dark gloves. Special movement and chest equipment can put the regular player arms back into the standard pose.
 
-The two camera views share the finger joints and item attachment. The first-person camera positions the hands separately for visibility. Close surfaces lower weapons and open an empty palm. Bow and crossbow grips use a second hand when it is free. Food and potion use raise the item while keeping the grip. The outgoing hand lowers as the next item comes up. Maps, scoping and unsupported item renderers can still use vanilla item animations.
+The two camera views share the finger joints and item attachment. The first-person camera positions the hands separately for visibility. Close surfaces lower weapons and open an empty palm. Bow and crossbow grips use a second hand when it is free. Food and potion use raise the item while keeping the grip. The outgoing hand lowers as the next item rolls up. Swords cut across the view, tools swing in an overhead arc and an empty hand punches. An axe is held in both hands when the other one is empty. At a sprint the off hand lets go in third person. Maps, scoping and unsupported item renderers can still use vanilla item animations.
 
 ## Contact with blocks
 
 The external solver samples fingers, palm and forearm against solid block shapes. It also checks the edges of shields, bows, shafts and blades. The camera view uses three short block traces near the eye and hand. These are visual approximations. A weapon can still clip through a corner, and the two views can resolve a surface differently. Combat reach, damage, AI and hitboxes are unchanged. Moving entities and full-body collision are outside this system.
 
-Zombie Roxy catches a foot during the short step. Her hips tip before her head follows. When braced at a wall, her hands scrape at different heights as her shoulders push and recover. The longer legs share the original ground plane. Her ponytail follows the head and stride.
+Zombie Roxy drags one injured leg. Which leg, how badly, how far she stoops and how she carries her arms come from the entity's UUID. When braced at a wall, her hands scrape at different heights as her shoulders push and recover. The longer legs share the original ground plane. Her ponytail follows the head and stride.
 
 ## Hands and zombie movement
 
-Human and infected Roxy have separately posed wrists, four three-segment fingers and a two-segment thumb on each hand. Gloves leave the tips visible. Running firms the grip. Both hands use individual finger contacts when holding items. Equip an item in either hand to see the grip. Tools, blades, torches, food, bottles, flat items and blocks change wrist angle, elbow bend, finger spread and thumb position.
+Human and infected Roxy have separately posed wrists, four three-segment fingers and a two-segment thumb on each hand. Running firms the grip. Both hands use individual finger contacts when holding items. Equip an item in either hand to see the grip. Tools, blades, torches, food, bottles, flat items and blocks change wrist angle, elbow bend, finger spread and thumb position.
 
 For a test with commands enabled, stand near Roxy and run /item replace entity @e[type=villager,name=Roxy,sort=nearest,limit=1] weapon.mainhand with minecraft:iron_axe. Try apple, torch, oak_planks, potion or iron_sword. Use weapon.offhand for her other hand and air to clear a slot. For infected Roxy replace type=villager with type=zombie_villager.
 
@@ -81,7 +81,7 @@ The 16 seasonal sets in COLLECTIONS.md add 32 light and 32 insulated pieces. Eac
 
 Right-click a worn hoodie in the outerwear slot with an empty cursor to put the hood up or down. Left-click to pick up the item. The hood setting follows the item when you take it off, store it, wash it or give it away. The raised hood adds one warmth point. This works on the original teal hoodie and 16 new hoodies. See HOODIES.md for cuts and recipes.
 
-On each client, damped springs move the loose edges of outerwear and the drawstrings. Loose hems twist during turns, cords swing on braking and the nape follows head movement. Rain and water add weight. Speed, turning, impact, the wearer's gait and garment weight drive the motion. Each character has a separate state. The motion resets on teleport or garment change. Roxy has a walking and running gait for free-handed movement. The player keeps their original head, body and leg rig.
+On each client, damped springs move the loose edges of outerwear and the drawstrings. Loose hems twist during turns, cords swing on braking and the nape follows head movement. Rain and water add weight. Speed, turning, impact, the wearer's gait and garment weight drive the motion. Each character has a separate state. The motion resets on teleport or garment change. Roxy's ponytail, side locks and fringe use the same springs, driven by the head. The regular player keeps the original head, body and leg rig.
 
 ## Temperature comfort
 

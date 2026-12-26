@@ -147,16 +147,26 @@ final class Grip {
         float t=Math.clamp(Math.min(elapsed/5,remaining/3),0,1);
         return t*t*(3-2*t);
     }
-    // Aim the fingertips at the nock. Solve the triangle in the horizontal plane
-    // first, including the small sideways shift of the upper arm at the elbow.
+    /** Long axes are carried and swung with both hands when the other one is free. */
+    static boolean heavy(ItemStack held){return held.getItem() instanceof AxeItem;}
+    static final float SUPPORT=3.35f;
+
+    // Aim the fingertips at the nock.
     static void drawString(ModelPart lead,ModelPart support,int sign,float pull){
-        var first=lead.getChild("elbow");
-        var space=WorldContact.append(WorldContact.append(new Matrix4f(),lead),first);
-        WorldContact.append(space,first.getChild("wrist"));
-        var nock=space.transformPosition(new org.joml.Vector3f(0,-3.46f-2.38f*pull,Kind.BOW.z));
+        var nock=palmSpace(lead).transformPosition(new org.joml.Vector3f(0,-3.46f-2.38f*pull,Kind.BOW.z));
+        reach(support,sign,nock.x,nock.y,Math.min(-3.42f,nock.z),1);
+        support.getChild("elbow").getChild("wrist").setRotation(0,-sign*.23f,0);
+    }
+    static Matrix4f palmSpace(ModelPart arm){
+        var elbow=arm.getChild("elbow");
+        return WorldContact.append(WorldContact.append(WorldContact.append(new Matrix4f(),arm),elbow),elbow.getChild("wrist"));
+    }
+    // Bring the closed fingers to a point in model space. Solve the triangle in the
+    // horizontal plane first, including the sideways shift of the upper arm at the elbow.
+    static void reach(ModelPart support,int sign,float tx,float ty,float tz,float t){
         var fore=support.getChild("elbow");
         var palm=fore.getChild("wrist");
-        double x=nock.x-support.x,y=nock.y-support.y-.49,z=Math.min(-3.42,nock.z)-support.z;
+        double x=tx-support.x,y=ty-support.y-.49,z=tz-support.z;
         double a=Math.hypot(fore.x,fore.y), b=palm.y+2.42;
         double d=Math.clamp(Math.sqrt(x*x+y*y+z*z),Math.abs(a-b)+.01,a+b-.02);
         double alpha=Math.acos(Math.clamp((a*a+d*d-b*b)/(2*a*d),-1,1));
@@ -165,10 +175,12 @@ final class Grip {
         double turn=Math.atan2(-x,-z);
         double bend=bias-sign*(alpha+beta);
         double pitch=Math.asin(Math.clamp(y/(fore.y+b*Math.cos(bend)),-.82,.82));
-        support.setRotation((float)(pitch-Math.PI/2),(float)(turn+sign*alpha-bias),0);
-        fore.setRotation(0,0,(float)bend);
-        palm.setRotation(0,-sign*.23f,0);
+        support.setRotation(mix(t,support.xRot,(float)(pitch-Math.PI/2)),mix(t,support.yRot,(float)(turn+sign*alpha-bias)),mix(t,support.zRot,0));
+        fore.setRotation(mix(t,fore.xRot,0),0,mix(t,fore.zRot,(float)bend));
     }
+    private static float mix(float t,float a,float b){return a+(b-a)*t;}
+    private static float ease(float t){return Stride.ease(t);}
+
     void weapon(LivingEntity entity,ModelPart arm,ModelPart support,int sign,boolean free,float age){
         var elbow=arm.getChild("elbow");
         var wrist=elbow.getChild("wrist");
@@ -234,6 +246,25 @@ final class Grip {
                 }
             }
             case TRIDENT -> {if(raised){arm.xRot=-1.4f-.76f*pull+pitch;elbow.xRot=-.53f;wrist.xRot=2.04f;arm.zRot=-sign*.48f;}}
+            case TOOL -> {
+                if(!free || !heavy(stack(entity,side)) || !(entity instanceof net.minecraft.world.entity.player.Player))return;
+                // At a sprint the off hand lets go and pumps. Otherwise it holds the butt of the haft.
+                var mo=Motion.sample(entity,age-entity.tickCount);
+                float t=1-ease((mo.at(mo.run)-.35f)*2.4f);
+                if(t<=0)return;
+                float swing=entity.getAttackAnim(age-entity.tickCount);
+                float cut=swing>0?(float)Math.sin(Math.PI*swing):0;
+                arm.xRot=mix(t,arm.xRot,-.50f-.95f*cut);
+                arm.yRot=mix(t,arm.yRot,sign*(.46f+.12f*cut));
+                arm.zRot=mix(t,arm.zRot,-sign*.10f);
+                elbow.xRot=mix(t,elbow.xRot,-1.12f+.52f*cut);
+                wrist.zRot=mix(t,wrist.zRot,-sign*.34f);
+                var butt=palmSpace(arm).transformPosition(new org.joml.Vector3f(sign*SUPPORT,1.5f,kind.z));
+                reach(support,-sign,butt.x,butt.y,Math.min(-2.6f,butt.z),t);
+                var palm=support.getChild("elbow").getChild("wrist");
+                fingers.apply(palm,-sign);
+                palm.setRotation(0,sign*1.05f*t,0);
+            }
             case FISHING -> {arm.zRot=-sign*.34f;wrist.xRot+=.09f*(float)Math.sin(.19f*age);}
             default -> {}
         }

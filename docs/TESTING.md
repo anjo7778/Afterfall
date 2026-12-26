@@ -82,3 +82,11 @@ The server tests check that direct damage signals nearby villagers, pauses cleri
 Full pack provisioning and client automation are NOT configured yet. Do not commit modpack JARs. Record baseline failures separately from Afterfall regressions.
 
 Known baseline crash (2026-12-24): Superb Warfare 0.8.9.2 GeoModelAccessor requests missing GeckoLib GeoModel.animTime field with GeckoLib 4.8.6. Investigate in a duplicate instance.
+
+## Animation recordings
+
+The Animation showcase workflow runs the real development client under a software display and records a fixed list of scenes. It saves one frame per game tick, with the world slowed so that every tick is drawn. Download the showcase artifact from the workflow run for the videos and contact sheets.
+
+To record locally, set AFTERFALL_SHOWCASE to all, or to a comma-separated list of scene names from Showcase.java, and run the client task. Frames are written to run/client/showcase. The client creates its own world and closes when it is done. The recorder is not included in the release jar.
+
+The log prints the mean frame time of each scene. Under a software renderer these numbers are only useful for comparing two builds on the same runner.

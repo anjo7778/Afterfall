@@ -14,21 +14,35 @@ import static dev.afterfall.client.RoxyModel.*;
 // Baked in torso, upper arm, elbow, thigh and knee space. One shape per cut and fit,
 // shared across all entities. Colors multiply the neutral part of the fabric atlas.
 final class Tailoring {
-    static final int TORSO=0,ARM=1,CUFF=2,THIGH=3,CALF=4,FOLDED=5,YOKE=6;
+    static final int TORSO=0,ARM=1,CUFF=2,THIGH=3,CALF=4,FOLDED=5,YOKE=6,KNEE=7,ELBOW=8,SEAT=9;
+    private static final int PARTS=20;
     private static final int INK=0x23202b,LIGHT=0xf6eddf;
-    private static final class Cloth {
+    static final class Cloth {
         final Map<Integer,Surface> parts=new LinkedHashMap<>();
         Surface color(int rgb){return parts.computeIfAbsent(rgb,k->new Surface());}
         void box(int rgb,float x,float y,float z,float w,float h,float d){
             color(rgb).loft(11,new Ring(y-h/2,x,z,w,d),new Ring(y+h/2,x,z,w,d));
         }
+        void draw(PoseStack stack,VertexConsumer out,int light,int overlay,int tint,Sculpt.Deform deform){
+            for(var pair:parts.entrySet())pair.getValue().draw(stack,out,light,overlay,
+                    net.minecraft.util.FastColor.ARGB32.multiply(tint,0xff000000|pair.getKey()),deform);
+        }
         void draw(PoseStack stack,VertexConsumer out,int light,int overlay,ClothMotion motion,boolean string){
-            for(var pair:parts.entrySet())pair.getValue().draw(stack,out,light,overlay,0xff000000|pair.getKey(),ORIGIN,motion,string);
+            draw(stack,out,light,overlay,motion,string,false);
+        }
+        void draw(PoseStack stack,VertexConsumer out,int light,int overlay,ClothMotion motion,boolean string,boolean pallid){
+            for(var pair:parts.entrySet()){
+                int color=pallid && pair.getKey()==BARE?PALLID:pair.getKey();
+                pair.getValue().draw(stack,out,light,overlay,0xff000000|color,ORIGIN,motion,string);
+            }
         }
     }
     private static final ModelPart ORIGIN=new ModelPart(List.of(),Map.of());
     private static final Map<Integer,Cloth[]> CACHE=new HashMap<>();
     private final Cloth[][] worn=new Cloth[6][];
+    // Skin seen through torn cloth. The infected share the garment but not the complexion.
+    private static final int BARE=0xf3c3a4,PALLID=0xa79c86;
+    boolean pallid;
     boolean fit;
     Style coat,shirt,pants,shoes;
     boolean covers,baseTop,baseBottom;
@@ -40,7 +54,7 @@ final class Tailoring {
     private static Cloth hoodUp(Hoodie h,boolean ash){
         Cloth c=new Cloth();
         boolean fleece=h!=null && h.cut==Hoodie.Cut.SHERPA;
-        int main=ash?0xbdb5c6:h==null?0x228682:h.main;
+        int main=ash?0xc9c2cb:h==null?0x228682:h.main;
         int trim=fleece?h.accent:shade(main,.82f), lining=shade(main,.43f);
         float[][] shape={
             {0,-9.17f,-5.48f},{1.66f,-9.13f,-5.34f},{3.25f,-8.87f,-5.19f},
@@ -104,13 +118,12 @@ final class Tailoring {
     private static final Cloth lowered=loweredHood();
     private static Cloth loweredHood(){
         var c=new Cloth();
-        c.color(0x898495).loft(11,new Ring(-.82f,0,2.84f,7.55f,2.87f),
-            new Ring(.71f,0,3.31f,8.51f,3.17f),new Ring(3.56f,0,3.18f,3.47f,1.35f));
-        c.color(0xc1b9cb).loft(11,new Ring(-.53f,0,3.07f,7.91f,2.63f),
-            new Ring(.72f,0,3.33f,8.83f,3.44f),new Ring(2.78f,0,3.49f,5.71f,2.34f),
-            new Ring(3.61f,0,3.17f,3.15f,1.55f));
-        c.color(0xe0dce8).loft(11,new Ring(-.72f,0,3.18f,7.94f,2.98f),
-            new Ring(.35f,0,3.42f,8.57f,3.44f),new Ring(.73f,0,3.46f,8.72f,3.15f));
+        // Deep folded pouch with a heavy rolled lip.
+        c.color(0x968f9a).loft(11,new Ring(-1.0f,0,2.75f,6.6f,2.2f),new Ring(-.2f,0,3.2f,7.0f,2.4f));
+        c.color(0xc9c2cb).loft(11,new Ring(-.6f,0,3.3f,8.1f,2.9f),new Ring(.7f,0,3.9f,8.7f,3.6f),new Ring(2.2f,0,3.95f,7.3f,3.2f),
+            new Ring(3.6f,0,3.6f,5.0f,2.2f),new Ring(4.3f,0,3.3f,2.9f,1.3f));
+        c.color(0xe4dee4).loft(11,new Ring(-1.25f,0,3.35f,7.5f,1.9f),new Ring(-.75f,0,3.75f,8.4f,2.7f),new Ring(-.2f,0,3.8f,8.5f,2.9f));
+        c.color(0xb3acb6).loft(11,new Ring(1.6f,0,5.6f,.22f,.24f),new Ring(3.7f,0,4.72f,.22f,.24f));
         return c;
     }
     private static final Cloth tealBack=backPanel(0x126768);
@@ -135,7 +148,7 @@ final class Tailoring {
         loose=coat==ALLEY?(up?null:lowered):hoodie?tealBack:hood==null && coat==null && !Slot.COAT.get(owner).isEmpty()?racerBack:null;
         strings=hoodie || hood!=null?CORDS.computeIfAbsent((hood==null?0:1+hood.ordinal())*2+(fit?1:0),
                 k->cords(hood==null?LIGHT:hood.accent,fit && hood!=null)):null;
-        if(coat==ALLEY)strings=CORDS.computeIfAbsent(fit?-2:-1,k->cords(0xe5dfeb,fit));
+        if(coat==ALLEY)strings=CORDS.computeIfAbsent(fit?-2:-1,k->cords(0xd9d2da,fit));
         worn[0]=hood==null?cut(coat,0,fit):CACHE.computeIfAbsent(500+hood.ordinal()*4+(fit?1:0)+(up?2:0),k->hoodie(hood,fit,up));
         worn[1]=covers?null:cut(shirt,1,fit);
         worn[2]=cut(pants,2,false);
@@ -148,7 +161,7 @@ final class Tailoring {
     }
     private static Cloth[] under(Inner layer,boolean fit){
         return CACHE.computeIfAbsent(800+layer.ordinal()*2+(fit?1:0),k->{
-            Cloth[] result=new Cloth[14];
+            Cloth[] result=new Cloth[PARTS];
             var c=result[0]=new Cloth();
             int p=layer.color,a=layer.edge;
             if(layer.slot==Slot.UNDER_TOP){
@@ -204,9 +217,29 @@ final class Tailoring {
     void draw(int part,int side,PoseStack stack,VertexConsumer out,int light,int uv){
         int index=part*2+(side>0?1:0);
         for(var garment:worn)if(garment!=null && garment[index]!=null)
-            garment[index].draw(stack,out,light,uv,part==TORSO && garment==worn[0]?motion:null,false);
+            garment[index].draw(stack,out,light,uv,part==TORSO && garment==worn[0]?motion:null,false,pallid);
         if(part==TORSO && strings!=null)strings.draw(stack,out,light,uv,motion,true);
         if(part==TORSO && loose!=null)loose.draw(stack,out,light,uv,motion,false);
+    }
+    // The articulated rig gives footwear its own joint. Other rigs draw both together.
+    void calf(int side,PoseStack stack,VertexConsumer out,int light,int uv){
+        int index=CALF*2+(side>0?1:0);
+        for(int i=0;i<worn.length;i++)if(i!=3 && worn[i]!=null && worn[i][index]!=null)worn[i][index].draw(stack,out,light,uv,null,false);
+    }
+    void shoes(int side,PoseStack stack,VertexConsumer out,int light,int uv){
+        int index=CALF*2+(side>0?1:0);
+        if(worn[3]!=null && worn[3][index]!=null)worn[3][index].draw(stack,out,light,uv,null,false);
+    }
+    // Trouser seat, drawn at half the angle between the trunk and the pelvis.
+    private static Cloth seat(int color){
+        var c=new Cloth();
+        c.color(color).loft(11,new Ring(-1.7f,0,0,7.2f,4.0f),new Ring(-.6f,0,.05f,7.9f,4.5f),new Ring(.9f,0,.08f,7.9f,4.6f),new Ring(2.0f,0,.05f,6.6f,4.2f));
+        return c;
+    }
+    private static Cloth bend(int color,float x,float w,float d,float half){
+        var c=new Cloth();
+        c.color(color).loft(11,new Ring(-half,x,0,w*.93f,d*.93f),new Ring(-half*.35f,x,0,w,d),new Ring(half*.35f,x,0,w,d),new Ring(half,x,0,w*.93f,d*.93f));
+        return c;
     }
     private static Cloth cords(int color,boolean fitted){
         var draw=new Cloth();
@@ -223,7 +256,7 @@ final class Tailoring {
     }
 
     private static Cloth[] hoodie(Hoodie h,boolean fit,boolean up){
-        var result=new Cloth[14];
+        var result=new Cloth[PARTS];
         var c=result[0]=new Cloth();
         int p=h.main,a=h.accent,r=h.rib;
         boolean sherpa=h.cut==Hoodie.Cut.SHERPA,sun=h.cut==Hoodie.Cut.SUN;
@@ -256,6 +289,7 @@ final class Tailoring {
             if(!sun){
                 var lower=result[CUFF*2+(s>0?1:0)]=new Cloth();
                 lower.box(p,0,1.22f,0,3.91f,3.08f,4.26f);
+                result[ELBOW*2+(s>0?1:0)]=bend(shade(p,.9f),0,4.02f,4.38f,1.12f);
                 lower.box(shade(p,1.14f),0,.32f,0,4.09f,.48f,4.44f);
                 lower.box(shade(p,.77f),0,.77f,0,3.99f,.34f,4.37f);
                 lower.box(r,0,2.66f,0,3.65f,1.08f,4.04f);
@@ -295,132 +329,149 @@ final class Tailoring {
     // All four pieces can be worn separately. The existing garment solver moves
     // the hem and drawstrings and the elbows and knees own their lower pieces.
     private static Cloth[] alley(int slot,boolean fit){
-        var parts=new Cloth[14];
-        int outer=0x34313c,fold=0x262430,light=0x494551,metal=0xc4bfcb,ash=0xd0c9d5,off=0xf1edf5;
+        var parts=new Cloth[PARTS];
+        int outer=0x3a3236,fold=0x292327,light=0x51474c,deep=0x1f1a1d,metal=0xb9b2ba,ash=0xc9c2cb,pale=0xe4dee4,off=0xf0ebee;
         if(slot==0){
             var c=parts[TORSO*2]=new Cloth();
-            c.color(outer).loft(11,new Ring(.04f,0,1.9f,7.94f,1.62f),
-                    new Ring(4.38f,0,1.87f,7.28f,1.42f),new Ring(8.98f,0,2.32f,8.22f,1.28f));
-            c.box(fold,0,8.64f,2.53f,8.21f,.92f,1.21f);
-            c.color(ash).loft(11,new Ring(8.93f,0,2.18f,7.64f,1.32f),
-                    new Ring(9.67f,0,2.28f,7.83f,1.18f),new Ring(10.06f,.11f,2.31f,7.8f,1.12f));
-            // Belt tab and topstitching sit behind the hanging hem.
-            c.box(light,1.84f,10.55f,2.52f,.77f,2.17f,.22f);
-            c.box(metal,1.84f,11.56f,2.68f,.82f,.61f,.18f);
-            c.box(fold,1.84f,11.55f,2.79f,.43f,.33f,.09f);
+            c.color(outer).loft(11,new Ring(.04f,0,1.95f,7.9f,1.72f),new Ring(2.4f,0,2.15f,7.7f,1.7f),
+                    new Ring(5.1f,0,2.0f,7.45f,1.5f),new Ring(7.4f,0,2.35f,8.1f,1.5f),new Ring(8.5f,0,2.3f,8.0f,1.35f));
+            // Gathered hem band, with the ash shirt tail hanging below it.
+            c.color(fold).loft(11,new Ring(8.05f,0,2.42f,8.45f,1.35f),new Ring(8.75f,0,2.5f,8.6f,1.45f),new Ring(9.25f,0,2.4f,8.35f,1.3f));
+            c.color(ash).loft(11,new Ring(9.0f,0,2.2f,7.7f,1.2f),new Ring(9.8f,.1f,2.36f,7.95f,1.15f),new Ring(10.15f,.16f,2.34f,7.85f,1.05f));
+            c.box(0x8f8790,-1.9f,10.75f,2.62f,.86f,2.5f,.22f);
+            c.box(metal,-1.9f,11.75f,2.78f,.98f,.66f,.2f);
+            c.box(fold,-1.9f,11.75f,2.9f,.5f,.3f,.1f);
             for(int s:new int[]{-1,1}){
-                c.color(outer).loft(11,new Ring(.18f,s*3,0,2.46f,5.38f),
-                        new Ring(3.78f,s*3.17f,fit?-.52f:-.09f,2.31f,fit?6.29f:5.28f),
-                        new Ring(6.36f,s*3.14f,-.09f,1.66f,5.13f),new Ring(8.48f,s*3.2f,.04f,2.24f,5.46f));
-                c.color(fold).loft(11,new Ring(7.85f,s*3.21f,.04f,2.15f,5.52f),
-                        new Ring(8.48f,s*3.19f,.02f,2.29f,5.66f),new Ring(9,s*3.13f,.08f,2.12f,5.41f));
-                c.color(light).loft(11,new Ring(.18f,s*2.19f,-2.58f,.62f,.64f),
-                        new Ring(3.77f,s*2.11f,fit?-3.61f:-2.75f,.28f,.26f),
-                        new Ring(6.39f,s*2.34f,-2.64f,.22f,.24f),new Ring(8.78f,s*2.14f,-2.74f,.22f,.31f));
-                c.color(fold).loft(11,new Ring(5.97f,s*3.77f,-2.58f,.52f,.17f),
-                        new Ring(7.24f,s*2.62f,-2.71f,.54f,.24f));
-                c.box(metal,s*2.61f,7.24f,-2.82f,.24f,.26f,.13f);
-                c.color(ash).loft(11,new Ring(-.86f,s*3.14f,1.02f,2.61f,5.3f),
-                        new Ring(-.31f,s*2.84f,.65f,3.18f,6.58f),
-                        new Ring(.44f,s*2.41f,.38f,2.79f,6.92f),new Ring(1.82f,s*1.67f,-2.36f,.68f,1.26f));
-                c.color(0x908995).loft(11,new Ring(.14f,s*2.83f,-2.83f,1.4f,.29f),
-                        new Ring(1.94f,s*1.46f,-3.04f,.31f,.23f));
-                // Crossed strips on the back, above the waistband.
+                float chest=fit?1:0;
+                c.color(outer).loft(11,new Ring(.1f,s*3.02f,0,2.5f,5.5f),
+                        new Ring(2.2f,s*3.22f,-.2f*chest,2.6f,5.75f+.5f*chest),new Ring(4.1f,s*3.28f,-.42f*chest-.06f,2.5f,5.6f+.95f*chest),
+                        new Ring(6.4f,s*3.22f,-.1f,2.05f,5.35f),new Ring(7.7f,s*3.42f,-.06f,2.6f,6.0f),new Ring(8.4f,s*3.36f,0,2.5f,5.8f));
+                c.color(fold).loft(11,new Ring(8.05f,s*3.34f,0,2.55f,5.95f),new Ring(8.75f,s*3.36f,0,2.7f,6.15f),new Ring(9.25f,s*3.28f,.04f,2.45f,5.8f));
+                // Thick front facing and strap with a square buckle.
+                c.color(light).loft(11,new Ring(.4f,s*2.24f,-2.62f,.66f,.62f),new Ring(3.9f,s*2.12f,-2.78f-.98f*chest,.34f,.34f),
+                        new Ring(6.4f,s*2.3f,-2.74f,.3f,.3f),new Ring(8.95f,s*2.16f,-2.98f,.34f,.34f));
+                c.color(deep).loft(11,new Ring(1.3f,s*3.3f,-2.78f-.2f*chest,.86f,.26f),new Ring(3.4f,s*3.34f,-2.86f-.75f*chest,.86f,.26f));
+                c.box(metal,s*3.34f,3.3f,-2.98f-.72f*chest,.92f,.86f,.2f);
+                c.box(deep,s*3.34f,3.3f,-3.1f-.72f*chest,.5f,.44f,.12f);
+                c.color(fold).loft(11,new Ring(6.1f,s*4.02f,-2.5f,.5f,.3f),new Ring(7.5f,s*2.9f,-2.98f,.62f,.26f));
+                // The hood wraps the neck as one soft roll, thickest at the shoulder.
+                c.color(ash).loft(11,new Ring(-1.15f,s*2.95f,1.15f,2.3f,4.7f),new Ring(-.45f,s*3.05f,.6f,3.3f,6.5f),
+                        new Ring(.35f,s*2.72f,.05f,3.0f,6.9f),new Ring(1.15f,s*2.2f,-1.0f,1.9f,4.9f),new Ring(2.35f,s*1.72f,-2.62f,.74f,1.25f));
+                c.color(0x9b939d).loft(11,new Ring(-.7f,s*1.75f,-.4f,1.0f,5.2f),new Ring(.9f,s*1.6f,-1.7f,.9f,2.6f),new Ring(2.1f,s*1.42f,-2.9f,.4f,.5f));
                 for(int i=0;i<2;i++){
                     float a=i==0?4.35f:5.88f,b=a+1.27f;
-                    c.color(metal).loft(11,new Ring(a,s*(a-5.78f),2.81f,.74f,.17f),
-                            new Ring(b,s*(b-5.78f),2.95f,.75f,.18f));
+                    c.color(pale).loft(11,new Ring(a,s*(a-5.78f),2.98f,.78f,.17f),new Ring(b,s*(b-5.78f),2.98f,.78f,.18f));
                 }
-                var a=parts[ARM*2+(s>0?1:0)]=new Cloth();
+                int k=s>0?1:0;
+                var arm=parts[ARM*2+k]=new Cloth();
                 float x=.62f*s;
-                a.color(outer).loft(11,new Ring(-2.12f,x,0,3.39f,3.95f),
-                    new Ring(-1.21f,x+s*.13f,0,4.11f,4.58f),new Ring(1.27f,x,0,3.94f,4.44f),
-                    new Ring(2.55f,x,0,4.36f,4.59f),new Ring(3.85f,x,.04f,3.95f,4.42f));
-                a.box(metal,x+2*s,-.25f,0,.27f,2.27f,1.66f);
-                a.box(ash,x+1.19f*s,-.49f,-2.25f,.61f,1.72f,.17f);
-                a.box(outer,x+1.26f*s,-.63f,-2.37f,.28f,.71f,.16f);
-                a.box(fold,x+2.18f*s,.25f,0,.16f,1.34f,.58f);
-                a.color(light).loft(11,new Ring(1.76f,x,0,3.96f,4.31f),
-                        new Ring(2.21f,x,.02f,4.37f,4.89f),new Ring(2.76f,x,.03f,4.21f,4.66f));
-                var cuff=parts[CUFF*2+(s>0?1:0)]=new Cloth();
-                cuff.color(outer).loft(11,new Ring(-.95f,0,0,3.98f,4.37f),
-                        new Ring(.93f,0,0,3.77f,4.03f),new Ring(1.58f,0,-.07f,4.15f,4.55f));
-                cuff.box(fold,0,1.84f,0,4.24f,.99f,4.57f);
-                cuff.box(light,0,1.43f,0,4.28f,.23f,4.6f);
-                var crossed=parts[FOLDED*2+(s>0?1:0)]=new Cloth();
-                crossed.box(outer,6*s,2,0,4.31f,8.31f,4.59f);
+                // Two soft volumes with a pinched fold between them.
+                arm.color(outer).loft(11,new Ring(-2.35f,x-.1f*s,0,3.1f,3.7f),new Ring(-1.55f,x+.12f*s,0,4.2f,4.7f),
+                    new Ring(.1f,x+.3f*s,0,4.65f,5.0f),new Ring(1.25f,x+.24f*s,.05f,4.35f,4.75f));
+                arm.color(fold).loft(11,new Ring(1.15f,x+.22f*s,.05f,4.3f,4.7f),new Ring(1.6f,x+.22f*s,.05f,4.2f,4.6f));
+                arm.color(outer).loft(11,new Ring(1.5f,x+.22f*s,.05f,4.35f,4.75f),new Ring(2.4f,x+.34f*s,.1f,4.95f,5.3f),new Ring(3.5f,x+.2f*s,.12f,4.6f,5.0f));
+                // Pale stripe over the shoulder and down the outside, cut on the bias.
+                arm.color(off).loft(11,new Ring(-1.9f,x+1.75f*s,-.1f,1.2f,1.5f),new Ring(-1.2f,x+2.2f*s,-.05f,.5f,1.62f),
+                    new Ring(.1f,x+2.62f*s,0,.36f,1.62f),new Ring(1.25f,x+2.4f*s,.2f,.36f,1.4f));
+                arm.color(pale).loft(11,new Ring(1.55f,x+2.42f*s,.35f,.34f,1.3f),new Ring(2.5f,x+2.8f*s,.75f,.34f,1.2f),new Ring(3.3f,x+2.5f*s,1.05f,.34f,.8f));
+                arm.box(light,x+2.72f*s,-.5f,.05f,.3f,.8f,.95f);
+                arm.box(deep,x+2.86f*s,-.5f,.05f,.14f,.42f,.5f);
+                parts[ELBOW*2+k]=bend(fold,.05f*s,4.5f,4.95f,1.15f);
+                var cuff=parts[CUFF*2+k]=new Cloth();
+                cuff.color(outer).loft(11,new Ring(-.5f,.1f*s,.05f,4.5f,4.9f),new Ring(.35f,.1f*s,.05f,4.95f,5.3f),new Ring(1.15f,.04f*s,0,4.45f,4.8f));
+                cuff.color(light).loft(11,new Ring(.95f,.04f*s,0,4.3f,4.65f),new Ring(1.35f,0,0,4.5f,4.8f),new Ring(1.75f,0,0,4.05f,4.4f));
+                cuff.box(deep,0,1.78f,0,3.4f,.12f,3.8f);
+                parts[FOLDED*2+k]=new Cloth();
+                parts[FOLDED*2+k].box(outer,6*s,2,0,4.31f,8.31f,4.59f);
             }
         }else if(slot==1){
             var c=parts[TORSO*2]=new Cloth();
-            panel(c,0xbcb6c6,0,6.84f,4.33f,8.63f,fit);
-            c.box(0xa69fae,0,8.53f,0,7.15f,.72f,4.68f);
-            c.color(ash).loft(11,new Ring(7.29f,0,0,6.79f,4.36f),new Ring(8.15f,-.12f,0,7.2f,4.91f),
-                     new Ring(8.36f,0,0,7.24f,4.81f));
-            c.box(fold,0,.74f,-2.21f,2.76f,.53f,.21f);
+            panel(c,0xb9b1ba,0,6.84f,4.33f,8.63f,fit);
+            c.box(0xa39ba5,0,8.4f,0,7.1f,.5f,4.62f);
+            c.color(0xb9b1ba).loft(11,new Ring(7.1f,0,0,6.8f,4.36f),new Ring(8.0f,-.1f,0,7.25f,4.95f),new Ring(8.75f,-.16f,-.04f,7.05f,4.7f));
+            // Soft pull lines from the hem.
+            for(int i=-1;i<=1;i++)c.color(0xa39ba5).loft(11,new Ring(6.4f,i*1.5f+.3f,-2.2f,.2f,.14f),new Ring(8.2f,i*1.9f,-2.5f,.34f,.14f));
+            c.box(0x8d8590,0,.74f,-2.21f,2.76f,.4f,.21f);
             for(int s:new int[]{-1,1})for(int i=0;i<9;i++){
                 float y=.77f+i*.26f;
-                c.box(i%2==0?fold:light,s*(1.04f-i*.125f),y,-2.31f-bust(y,fit),.17f,.32f,.18f);
+                c.box(i%2==0?deep:light,s*(1.04f-i*.115f),y,-2.33f-bust(y,fit),.2f,.34f,.2f);
             }
-            c.box(fold,0,3.65f,-2.52f-bust(3.65f,fit),.93f,1.34f,.27f);
-            c.box(light,0,3.64f,-2.68f-bust(3.65f,fit),.63f,1.07f,.13f);
-            c.box(metal,-.19f,3.17f,-2.77f-bust(3.65f,fit),.21f,.21f,.14f);
+            float z=-2.6f-bust(3.75f,fit);
+            c.box(deep,0,3.85f,z,1.12f,1.62f,.34f);
+            c.box(light,0,3.92f,z-.2f,.78f,1.16f,.1f);
+            c.box(metal,0,3.0f,z-.04f,.42f,.24f,.4f);
         }else for(int side=0;side<2;side++){
             int s=side==0?-1:1;
             var lower=parts[CALF*2+side]=new Cloth();
             if(slot==2){
                 var thigh=parts[THIGH*2+side]=new Cloth();
-                thigh.color(outer).loft(11,new Ring(-.28f,0,0,4.02f,4.17f),
-                    new Ring(2.75f,s*.04f,.1f,4.37f,4.43f),new Ring(5.92f,s*.11f,0,4.39f,4.55f));
-                thigh.box(fold,2.01f*s,3.43f,-.41f,1.44f,3.14f,3.94f);
-                thigh.box(outer,2.7f*s,3.47f,-.56f,.36f,2.62f,3.16f);
-                thigh.box(light,2.14f*s,2.29f,-.58f,1.53f,.87f,4.15f);
-                thigh.box(fold,1.94f*s,3.61f,-2.49f,.67f,1.71f,.24f);
-                thigh.box(light,1.94f*s,3.55f,-2.64f,.29f,1.67f,.12f);
-                thigh.box(metal,1.94f*s,4.15f,-2.73f,.42f,.49f,.11f);
-                thigh.color(fold).loft(11,new Ring(.12f,1.29f*s,-2.16f,1.54f,.28f),
-                        new Ring(.76f,1.57f*s,-2.25f,1.41f,.31f));
-                thigh.color(light).loft(11,new Ring(1.24f,1.51f*s,-2.1f,1.13f,.18f),
-                        new Ring(1.61f,.51f*s,-2.17f,1.28f,.21f));
-                thigh.box(metal,2.14f*s,2.57f,-2.71f,.54f,.53f,.19f);
-                thigh.box(fold,2.14f*s,2.56f,-2.84f,.31f,.19f,.13f);
+                thigh.color(outer).loft(11,new Ring(-.4f,s*.02f,.02f,4.0f,4.3f),new Ring(1.3f,s*.3f,.02f,4.25f,4.6f),
+                    new Ring(3.4f,s*.46f,.02f,4.45f,4.85f),new Ring(5.9f,s*.34f,0,4.45f,4.75f));
+                // Flapped pocket with a strap, standing proud of the leg.
+                thigh.color(fold).loft(11,new Ring(2.3f,2.55f*s,.05f,1.5f,3.7f),new Ring(3.6f,2.95f*s,.05f,1.75f,3.95f),new Ring(5.05f,2.85f*s,.05f,1.6f,3.8f));
+                thigh.color(light).loft(11,new Ring(1.85f,2.45f*s,.05f,1.5f,3.8f),new Ring(2.2f,2.86f*s,.05f,1.95f,4.2f),new Ring(3.05f,2.92f*s,.05f,1.95f,4.2f));
+                thigh.box(s<0?metal:deep,3.92f*s,3.35f,.05f,.2f,1.9f,.62f);
+                thigh.box(metal,3.96f*s,2.75f,.05f,.26f,.5f,1.0f);
+                thigh.box(deep,4.08f*s,2.75f,.05f,.1f,.22f,.5f);
+                thigh.box(metal,2.75f*s,2.62f,-2.12f,.62f,.62f,.24f);
+                thigh.box(deep,2.75f*s,2.62f,-2.26f,.32f,.28f,.12f);
+                thigh.box(metal,2.75f*s,3.7f,-2.02f,.34f,1.5f,.2f);
+                thigh.box(metal,2.75f*s,4.55f,-2.06f,.6f,.36f,.26f);
+                // Slash pocket and creases pulling from the crotch.
+                thigh.color(fold).loft(11,new Ring(.2f,1.35f*s,-2.2f,1.5f,.28f),new Ring(.85f,1.75f*s,-2.3f,1.3f,.3f));
+                thigh.color(light).loft(11,new Ring(1.5f,1.5f*s,-2.3f,1.3f,.2f),new Ring(1.85f,.4f*s,-2.34f,1.4f,.22f));
+                thigh.color(fold).loft(11,new Ring(4.75f,.9f*s,-2.4f,2.2f,.2f),new Ring(5.1f,-.1f*s,-2.4f,2.4f,.22f));
                 if(s==1){
-                    thigh.box(0x948b9c,-.7f,1.44f,-2.36f,.55f,3.92f,.23f);
-                    thigh.box(metal,-.7f,3.32f,-2.39f,.66f,.57f,.28f);
-                    thigh.box(fold,-.7f,3.32f,-2.56f,.38f,.24f,.13f);
-                }else{
-                    for(int j=0;j<2;j++){
-                        thigh.box(INK,.23f,4.31f+j*.79f,-2.33f,2.36f-j*.46f,.67f,.21f);
-                        thigh.box(0xbb9083,.28f,4.34f+j*.79f,-2.47f,1.94f-j*.51f,.4f,.11f);
-                        thigh.box(light,.52f-j*.72f,4.02f+j*.82f,-2.51f,.88f,.15f,.12f);
-                    }
+                    // Webbing belt end with its slide.
+                    thigh.box(0x9a929c,-.62f,1.75f,-2.5f,.78f,4.3f,.24f);
+                    thigh.box(metal,-.62f,3.75f,-2.54f,1.0f,.72f,.3f);
+                    thigh.box(deep,-.62f,3.75f,-2.72f,.55f,.34f,.12f);
+                    // Loose strap tail below the pocket.
+                    thigh.box(deep,2.9f,5.75f,-1.7f,.62f,2.2f,.24f);
+                }else for(int j=0;j<2;j++){
+                    float y=3.62f+j*.86f;
+                    thigh.box(deep,.32f,y,-2.4f,2.7f-j*.4f,.78f,.22f);
+                    thigh.box(BARE,.36f-j*.16f,y+.02f,-2.52f,2.24f-j*.5f,.5f,.12f);
+                    thigh.box(light,1.1f-j*1.5f,y+.02f,-2.6f,.5f,.16f,.12f);
+                    thigh.box(fold,-.3f+j*.9f,y-.4f,-2.58f,.8f,.2f,.14f);
                 }
-                lower.color(outer).loft(11,new Ring(-.39f,s*.1f,0,4.27f,4.34f),
-                    new Ring(.87f,.14f*s,.11f,4.91f,4.92f),new Ring(2.4f,0,0,4.07f,4.16f));
-                lower.color(0x423e4b).loft(11,new Ring(.68f,.53f*s,-2.17f,3.19f,.36f),
-                    new Ring(.98f,-.06f*s,-2.29f,3.83f,.37f),new Ring(1.37f,-.38f*s,-2.11f,3.32f,.29f));
-                lower.color(fold).loft(11,new Ring(1.32f,-.69f*s,-2.09f,2.41f,.19f),
-                    new Ring(1.69f,.11f*s,-2.16f,2.62f,.24f));
-                lower.box(fold,0,2.43f,0,4.17f,.78f,4.39f);
-                lower.box(light,0,2.13f,0,4.25f,.22f,4.47f);
+                parts[SEAT*2]=seat(outer);
+                parts[KNEE*2+side]=bend(outer,s*.34f,4.55f,4.85f,1.4f);
+                // Ballooned over the shin, drawn in above the shoe.
+                lower.color(outer).loft(11,new Ring(-.5f,s*.34f,0,4.45f,4.75f),new Ring(.55f,s*.42f,.02f,5.1f,5.35f),
+                    new Ring(1.35f,s*.36f,.02f,5.25f,5.55f),new Ring(2.2f,s*.18f,0,4.9f,5.0f),new Ring(2.75f,s*.08f,0,4.2f,4.3f));
+                lower.color(light).loft(11,new Ring(.35f,s*.9f,-2.5f,2.6f,.34f),new Ring(.62f,s*.1f,-2.72f,3.4f,.36f),new Ring(.95f,-s*.6f,-2.62f,2.6f,.28f));
+                lower.color(fold).loft(11,new Ring(1.5f,-s*.2f,-2.72f,3.2f,.26f),new Ring(1.8f,s*.5f,-2.62f,2.8f,.26f));
+                lower.color(fold).loft(11,new Ring(2.6f,s*.06f,0,4.25f,4.35f),new Ring(2.95f,0,0,4.35f,4.45f),new Ring(3.25f,0,0,3.95f,4.05f));
+                if(s<0)lower.box(metal,-2.1f,2.75f,.6f,.3f,.55f,.7f);
                 var yoke=parts[YOKE*2]=new Cloth();
                 yoke.box(outer,0,15,0,8.87f,6.41f,6.87f);
             }else{
-                lower.box(INK,0,4.03f,0,3.92f,2.63f,4.32f);
-                lower.box(outer,0,4.59f,-1.83f,3.99f,1.55f,3.34f);
-                lower.box(metal,0,3.42f,-2.33f,2.13f,1.55f,.96f);
-                lower.box(INK,0,4.01f,-3.19f,2.91f,1.3f,.66f);
-                lower.color(ash).loft(11,new Ring(4.38f,0,-3.13f,2.98f,.78f),
-                        new Ring(4.91f,0,-3.15f,3.72f,1.05f),new Ring(5.18f,0,-3.15f,3.85f,1.07f));
-                lower.box(off,0,5.58f,-.74f,4.18f,.96f,5.94f);
-                for(int j=0;j<2;j++)lower.box(off,0,3.69f+.39f*j,-3.567f,2.12f,.17f,.16f);
-                lower.box(metal,s*1.86f,3.54f,-1.42f,.44f,.7f,1.93f);
+                // High top: padded collar, tall tongue, strap, toe cap and a deep sole.
+                float x=s*.14f;
+                lower.color(deep).loft(11,new Ring(2.95f,x,.1f,3.7f,4.0f),new Ring(3.7f,x,0,4.1f,4.5f),new Ring(5.0f,x,-.1f,4.3f,5.0f),new Ring(5.3f,x,-.1f,4.3f,5.1f));
+                lower.color(fold).loft(11,new Ring(4.25f,x,-2.3f,3.3f,1.7f),new Ring(4.75f,x,-2.5f,4.0f,2.6f),new Ring(5.3f,x,-2.55f,4.3f,2.9f));
+                lower.color(pale).loft(11,new Ring(2.55f,x,-2.15f,2.1f,.6f),new Ring(3.2f,x,-2.3f,2.35f,.75f),new Ring(4.1f,x,-2.55f,2.2f,.8f));
+                lower.color(off).loft(11,new Ring(4.45f,x,-3.45f,2.9f,.9f),new Ring(4.8f,x,-3.75f,3.9f,1.5f),new Ring(5.35f,x,-3.75f,4.35f,1.75f));
+                lower.color(off).loft(11,new Ring(5.12f,x,-.72f,4.42f,7.4f),new Ring(5.35f,x,-.74f,4.56f,7.6f),new Ring(6.03f,x,-.72f,4.48f,7.45f));
+                lower.box(0xcfc8cf,x,5.72f,-.72f,4.6f,.12f,7.64f);
+                for(int j=0;j<2;j++){
+                    lower.box(deep,x,3.72f+.5f*j,-2.92f-.36f*j,2.9f,.24f,.34f);
+                    lower.box(off,x,3.96f+.5f*j,-3.0f-.38f*j,2.5f,.2f,.3f);
+                }
+                for(int side2:new int[]{-1,1}){
+                    lower.box(ash,x+side2*2.06f,3.55f,-1.3f,.4f,.95f,1.9f);
+                    lower.box(off,x+side2*2.16f,4.75f,1.5f,.32f,.95f,1.5f);
+                }
+                lower.box(ash,x,4.35f,2.35f,2.2f,1.5f,.4f);
+                lower.box(deep,x,3.1f,2.1f,1.0f,.9f,.34f);
             }
         }
         return parts;
     }
 
     private static Cloth[] bake(Style style,int slot,boolean fit){
-        Cloth[] parts=new Cloth[14];
+        Cloth[] parts=new Cloth[PARTS];
         if(style==ALLEY)return alley(slot,fit);
         int main=style.fabric[slot],accent=style.accent;
         if(slot<2)top(parts[TORSO*2]=new Cloth(),style,main,accent,slot==0,fit);
@@ -458,6 +509,7 @@ final class Tailoring {
                 if(longSleeve){
                     var cuff=parts[CUFF*2+side]=new Cloth();
                     cuff.box(main,0,1.23f,0,3.61f,3.23f,3.99f);
+                    parts[ELBOW*2+side]=bend(shade(sleeve,.9f),0,3.72f,4.16f,1.05f);
                     cuff.box(style==RESCUE?accent:shade(main,.61f),0,2.49f,0,3.71f,.85f,4.12f);
                     if(style==ALPINE||style==RESCUE||style.winter())cuff.box(accent,0,1.14f,0,3.68f,.5f,4.1f);
                 }
@@ -480,6 +532,8 @@ final class Tailoring {
                     calf.box(main,0,1.61f,0,4.04f,3.51f,4.2f);
                     calf.box(style==RESCUE?accent:shade(main,.79f),0,1.39f,0,4.13f,.56f,4.33f);
                     calf.box(shade(main,1.13f),0,2.78f,0,4.1f,.38f,4.32f);
+                    parts[SEAT*2]=seat(main);
+                    parts[KNEE*2+side]=bend(shade(main,.92f),0,4.16f,4.4f,1.35f);
                 }
                 if(style.pleats()){
                     // Overlapping pleats bridge the two animated legs at rest.

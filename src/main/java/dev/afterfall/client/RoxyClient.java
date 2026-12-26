@@ -30,7 +30,7 @@ public final class RoxyClient {
         bus.addListener(this::reload);
         InventoryClothes.register();
         NeoForge.EVENT_BUS.addListener(ClothMotion::update);
-        NeoForge.EVENT_BUS.addListener(UndeadGait::tick);
+        NeoForge.EVENT_BUS.addListener(Motion::update);
         NeoForge.EVENT_BUS.addListener(this::render);
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,new FirstPersonHands()::render);
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,this::beforePlayer);

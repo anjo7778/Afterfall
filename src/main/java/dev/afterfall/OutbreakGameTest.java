@@ -3,6 +3,7 @@ package dev.afterfall;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -62,6 +63,39 @@ public final class OutbreakGameTest {
         data.advance(7);
         helper.assertTrue(OutbreakBroadcasts.deliver(restored, data, 42), "missed latest report");
         helper.assertTrue(!OutbreakBroadcasts.deliver(restored, data, 42), "sent a backlog");
+        helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void bellReportUsesItsOwnDistrictAcrossZero(GameTestHelper helper) {
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(-0.5, 64, -0.5);
+        var bell = new BlockPos(0, 64, -1);
+        var post = District.at(bell.getX(), bell.getZ());
+        var data = new RegionalOutbreak();
+        long seed = 42;
+        helper.assertTrue(data.useAid(seed, post)
+                && data.dispatch(seed, post, DistrictService.HOSPITAL, () -> true), "setup failed");
+        String key = "message.afterfall.outbreak.";
+        var local = Component.translatable(key + "header", 1L, -1, -1)
+                .append(Component.translatable(key + "open"))
+                .append(Component.translatable(key + "stock", 4, 2))
+                .append(Component.translatable(key + "care"));
+        var remote = Component.translatable(key + "header", 1L, 0, -1)
+                .append(Component.translatable(key + "across_border"))
+                .append(Component.translatable(key + "open"))
+                .append(Component.translatable(key + "stock", 3, 1))
+                .append(Component.translatable(key + "care"));
+        helper.assertTrue(OutbreakBroadcasts.report(player, data, seed, bell).equals(remote),
+                "report disagrees with the bell's district");
+        for (int i = 0; i < District.MAX_LOSSES; i++) data.recordLoss(post);
+        var closed = OutbreakBroadcasts.report(player, data, seed, bell).getSiblings();
+        helper.assertTrue(closed.size() == 2 && closed.get(1).equals(Component.translatable(key + "offline")),
+                "closed post advertised local supplies");
+        helper.assertTrue(OutbreakBroadcasts.report(player, data, seed).equals(local)
+                && OutbreakBroadcasts.report(player, data, seed, bell.west()).equals(local),
+                "daily bulletin or same-district contact switched districts");
         helper.succeed();
     }
 

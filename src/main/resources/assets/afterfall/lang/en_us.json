@@ -1,6 +1,8 @@
 {
   "message.afterfall.outbreak.header": "[Emergency Radio • Day %s • District %s, %s] ",
-  "message.afterfall.outbreak.open": "Services open. Crouch with empty hands for care. Face a staffed bell for /afterfall status.",
+  "message.afterfall.outbreak.across_border": "Reporting from the bell in the next district. ",
+  "message.afterfall.outbreak.open": "Services open. Face a staffed bell for /afterfall status.",
+  "message.afterfall.outbreak.care": " Crouch with empty hands and interact with medical staff for care.",
   "message.afterfall.outbreak.strained": "Emergency services are strained. Aid stations are rationing supplies.",
   "message.afterfall.outbreak.isolated": "Resupply has stopped. Local aid stocks are dwindling.",
   "message.afterfall.outbreak.offline": "This district has gone silent. First aid stations are closed.",

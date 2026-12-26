@@ -8,8 +8,12 @@ import java.util.EnumSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -25,6 +29,10 @@ public final class RemoteSurvivalCheck {
     private static final EnumSet<Responder.Role> DRAWN = EnumSet.noneOf(Responder.Role.class);
     private static int ticks;
     private static int bulletins;
+    private static int orderTicks;
+    private enum Order { APPROACH, MENU, READY, SENT, ISSUED, REPLAY, REFUSED }
+    private static Order order = Order.APPROACH;
+    private static String hospitalCommand;
     private static int alarms;
     private static boolean requested;
     private static boolean suppressed;
@@ -39,6 +47,27 @@ public final class RemoteSurvivalCheck {
                 || !(event.getMessage().getContents() instanceof TranslatableContents text)) return;
         if (text.getKey().equals("message.afterfall.outbreak.header")) bulletins++;
         if (text.getKey().equals("message.afterfall.warning.responder")) alarms++;
+        if (PASS == 1 && order != Order.REFUSED) {
+            switch (text.getKey()) {
+                case "message.afterfall.dispatch.option.hospital" -> {
+                    var action = event.getMessage().getStyle().getClickEvent();
+                    if (order != Order.MENU || action == null || action.getAction() != ClickEvent.Action.RUN_COMMAND
+                            || !"/afterfall request hospital".equals(action.getValue())) {
+                        throw new IllegalStateException("AF_DEDICATED missing hospital action");
+                    }
+                    hospitalCommand = action.getValue().substring(1);
+                    order = Order.READY;
+                }
+                case "message.afterfall.dispatch.hospital" -> {
+                    if (order != Order.SENT) throw new IllegalStateException("AF_DEDICATED unexpected delivery");
+                    order = Order.ISSUED;
+                }
+                case "message.afterfall.dispatch.contact" -> {
+                    if (order != Order.REPLAY) throw new IllegalStateException("AF_DEDICATED contact lost");
+                    order = Order.REFUSED;
+                }
+            }
+        }
         if (!requested) return;
         switch (text.getKey()) {
             case "message.afterfall.infection.paused" -> suppressed = true;
@@ -85,6 +114,7 @@ public final class RemoteSurvivalCheck {
                     !client.player.getInventory().getItem(9).is(Items.GLASS_BOTTLE)) return;
             client.player.connection.sendCommand("afterfall_fixture_ready");
         }
+        if (PASS == 1 && ticks == 80 && !orderBandage(client)) return;
         ticks++;
         // Frame the post after any bottle use and before the scripted injury.
         if (ticks == 60 || ticks == 105) {
@@ -117,7 +147,7 @@ public final class RemoteSurvivalCheck {
         boolean water = ModList.get().isLoaded("thirstwastaken2");
         if (!suppressed || !bleeding || needs == null || !client.player.getMainHandItem().is(Afterfall.BANDAGE.get())
                 || (water ? !needs.contains("Water 14/20") : needs.contains("Water "))
-                || (PASS == 1 ? bulletins < 2 : bulletins != 1)) {
+                || (PASS == 1 ? bulletins < 3 : bulletins != 1)) {
             throw new IllegalStateException("AF_DEDICATED report mismatch " + needs + " bulletins=" + bulletins
                     + " suppressed=" + suppressed + " bleeding=" + bleeding);
         }
@@ -125,6 +155,31 @@ public final class RemoteSurvivalCheck {
         client.level.disconnect();
         client.disconnect(new TitleScreen());
         client.stop();
+    }
+
+    private static boolean orderBandage(Minecraft client) {
+        if (++orderTicks > 360) {
+            throw new IllegalStateException("AF_DEDICATED order timeout in " + order);
+        }
+        var player = client.player;
+        var hit = player.pick(4, 1, false);
+        boolean facing = hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
+                && client.level.getBlockState(block.getBlockPos()).is(Blocks.BELL);
+        if (order == Order.APPROACH && facing) {
+            order = Order.MENU;
+            player.connection.sendCommand("afterfall status");
+        } else if (order == Order.READY && facing) {
+            order = Order.SENT;
+            player.connection.sendCommand(hospitalCommand);
+        } else if (order == Order.ISSUED && !facing && player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
+            // The server has returned us to the original position beyond reach. Try the old link again.
+            order = Order.REPLAY;
+            player.connection.sendCommand(hospitalCommand);
+        } else if (order == Order.REFUSED) {
+            LogUtils.getLogger().info("AF_DEDICATED menu PASS bandage delivered, stale action refused");
+            return true;
+        }
+        return false;
     }
 
     private static void capture(Minecraft client, String name) throws IOException {

@@ -42,7 +42,7 @@ Medics and rescue workers try to evade zombies. Danger can interrupt service. Wh
 
 ### Request district support
 
-In Survival or Adventure, point at an Overworld bell within four blocks and run `/afterfall status`. Open chat again without looking away and click a blue service. You can also type the command below. No operator permissions are required.
+In Survival or Adventure, point at an Overworld bell within four blocks and run `/afterfall status`. The report and service menu use the bell's district, even across a boundary. Daily broadcasts still use your location. Open chat again without looking away and click a blue service. You can also type the command below. No operator permissions are required.
 
 | Request | What happens | Calls available before any use, open / strained / isolated |
 | --- | --- | --- |

@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -69,9 +70,8 @@ final class EmergencyDispatch {
         return level.getBlockState(pos).is(Blocks.BELL) ? pos : null;
     }
 
-    static void menu(Player player, RegionalOutbreak data, long seed) {
-        BlockPos pos = contact(player);
-        if (pos == null || !(player.level() instanceof ServerLevel level)) return;
+    static void menu(ServerPlayer player, RegionalOutbreak data, long seed, BlockPos pos) {
+        ServerLevel level = player.serverLevel();
         District district = District.at(pos.getX(), pos.getZ());
         player.sendSystemMessage(Component.translatable(KEY + "menu", district.x(), district.z()));
         for (DistrictService service : DistrictService.values()) {

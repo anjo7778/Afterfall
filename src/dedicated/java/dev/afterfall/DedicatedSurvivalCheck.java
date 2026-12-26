@@ -12,6 +12,7 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -26,6 +27,8 @@ public final class DedicatedSurvivalCheck {
     private static final String STAFF = "afterfall:test_medic";
     private static final String BELL = "afterfall:test_bell";
     private static boolean connected;
+    private static Vec3 camera;
+    private static int waitingForOrder;
     private static int ticks;
     private static boolean verified;
     private static Husk intruder;
@@ -76,6 +79,8 @@ public final class DedicatedSurvivalCheck {
             require(player.tickCount < 600, "client did not become ready");
             return;
         }
+        // Pause the script, not the game, while the remote client reads the click action.
+        if (PASS == 1 && ticks == 84 && !collectBandage(player)) return;
         ticks++;
         if (PASS == 1 && ticks == 100) seed(player);
         if (PASS == 2 && ticks > 140 && !verified) checkAlarm(player);
@@ -150,6 +155,22 @@ public final class DedicatedSurvivalCheck {
         require(level.addFreshEntity(local), "resident");
     }
 
+    private static boolean collectBandage(ServerPlayer player) {
+        var bell = BlockPos.of(player.getPersistentData().getLong(BELL));
+        if (camera == null) {
+            require(player.getMainHandItem().isEmpty(), "expected empty hand before dispatch");
+            camera = player.position();
+            // Move the test camera into reach. The client must use the normal non-operator commands.
+            player.connection.teleport(bell.getX() + 0.5, bell.getY(), bell.getZ() - 2.5, 0, 20);
+            return false;
+        }
+        require(++waitingForOrder < 400, "no remote order");
+        if (!player.getMainHandItem().is(Afterfall.BANDAGE.get())) return false;
+        require(player.getMainHandItem().getCount() == 1, "duplicate supply");
+        player.connection.teleport(camera.x, camera.y, camera.z, 0, 7);
+        return true;
+    }
+
     private static void seed(ServerPlayer player) {
         var level = player.serverLevel();
         var data = RegionalOutbreak.get(level);
@@ -161,8 +182,9 @@ public final class DedicatedSurvivalCheck {
             player.getPersistentData().putUUID("staff_" + member.role.id, member.getUUID());
             if (member.role == Responder.Role.MEDIC) player.getPersistentData().putUUID(STAFF, member.getUUID());
         }
-        require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL)
-                .equals("hospital"), "bandage");
+        var district = District.at(bell.getX(), bell.getZ());
+        require(data.remaining(level.getSeed(), district, DistrictService.HOSPITAL) == 1,
+                "remote order did not cost exactly one hospital call");
         var zombie = EntityType.ZOMBIE.create(level);
         zombie.setNoAi(true);
         zombie.moveTo(player.getX(), player.getY(), player.getZ() + 1);

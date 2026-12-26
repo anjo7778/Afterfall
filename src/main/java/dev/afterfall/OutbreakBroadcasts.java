@@ -2,6 +2,7 @@ package dev.afterfall;
 
 import java.util.Locale;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -37,8 +38,10 @@ final class OutbreakBroadcasts {
                         player.sendSystemMessage(Component.translatable("message.afterfall.outbreak.unavailable"));
                         return 1;
                     }
-                    player.sendSystemMessage(report(player, data, level.getSeed()));
-                    EmergencyDispatch.menu(player, data, level.getSeed());
+                    // Use one sight check for the report and menu. Clicking a service checks again.
+                    BlockPos bell = EmergencyDispatch.contact(player);
+                    player.sendSystemMessage(report(player, data, level.getSeed(), bell));
+                    if (bell != null) EmergencyDispatch.menu(player, data, level.getSeed(), bell);
                     return 1;
                 })));
     }
@@ -68,15 +71,22 @@ final class OutbreakBroadcasts {
     }
 
     static Component report(Player player, RegionalOutbreak data, long seed) {
-        District district = District.at(player.getBlockX(), player.getBlockZ());
+        return report(player, data, seed, null);
+    }
+
+    static Component report(Player player, RegionalOutbreak data, long seed, BlockPos bell) {
+        District local = District.at(player.getBlockX(), player.getBlockZ());
+        District district = bell == null ? local : District.at(bell.getX(), bell.getZ());
         var report = data.report(seed, district);
         int calls = data.remaining(seed, district, DistrictService.HOSPITAL);
         // Running out of direct treatment does not close dispatch or change a district's stage.
         String key = "message.afterfall.outbreak.";
-        var bulletin = Component.translatable(key + "header", data.day(), district.x(), district.z())
-                .append(Component.translatable(key + report.stage().name().toLowerCase(Locale.ROOT)));
+        var bulletin = Component.translatable(key + "header", data.day(), district.x(), district.z());
+        if (!local.equals(district)) bulletin.append(Component.translatable(key + "across_border"));
+        bulletin.append(Component.translatable(key + report.stage().name().toLowerCase(Locale.ROOT)));
         if (report.stage() != District.Stage.OFFLINE) {
             bulletin.append(Component.translatable(key + "stock", report.aid(), calls));
+            if (report.aid() > 0) bulletin.append(Component.translatable(key + "care"));
         }
         if (report.aid() == 0 && Wounds.remaining(player) > 0) {
             bulletin.append(Component.translatable(key + (calls > 0 ? "dispatch_bandage" : "salvage_bandage")));

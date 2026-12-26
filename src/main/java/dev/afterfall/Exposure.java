@@ -13,7 +13,9 @@ enum Exposure {
     // Retain a chance of penetration. A fully blocked hit never reaches this roll.
     int risk(int durability, int maximum) {
         if (maximum <= 0 || durability <= 0) return percent;
-        double coverage = Math.min(1.0, (double) durability / maximum);
-        return (int) Math.ceil(percent * (1.0 - 0.75 * coverage));
+        // Round protection down, equivalently rounding residual risk up.
+        // Floating point can give 56% instead of 55% on a bite at 3/5 durability.
+        long protection = 3L * percent * Math.min(durability, maximum) / (4L * maximum);
+        return percent - (int) protection;
     }
 }

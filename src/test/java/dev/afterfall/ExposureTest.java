@@ -5,6 +5,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ExposureTest {
     @Test
+    void exactPercentagesAreNeverRoundedUpTwice() {
+        assertEquals(55, Exposure.BITE.risk(3, 5));
+        assertEquals(10, Exposure.DEEP_SCRATCH.risk(4, 9));
+        assertEquals(3, Exposure.BLOOD.risk(14, 15));
+        assertEquals(25, Exposure.BITE.risk(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        assertEquals(25, Exposure.BITE.risk(Integer.MAX_VALUE, 40));
+        assertEquals(100, Exposure.BITE.risk(1, Integer.MAX_VALUE));
+    }
+
+    @Test
     void protectionVariesWithCondition() {
         assertEquals(3, Exposure.SCRATCH.risk(0, 0));
         assertEquals(15, Exposure.DEEP_SCRATCH.risk(0, 0));

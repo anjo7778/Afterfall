@@ -8,7 +8,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.capabilities.Capabilities;
@@ -20,18 +19,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class HydroGameTest {
     private HydroGameTest() {}
 
-    @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty", timeoutTicks = 600)
-    public static void hydroelectricService(GameTestHelper h) {
+    static void waterWheels(GameTestHelper h, BlockPos generator) {
         var level = h.getLevel();
-        for (var recipe : new String[]{"create:crafting/kinetics/water_wheel", "create:crafting/kinetics/shaft",
-                "createaddition:mechanical_crafting/alternator"}) {
-            h.assertTrue(level.getRecipeManager().byKey(ResourceLocation.parse(recipe)).isPresent(), recipe);
-        }
-        var alternator = new PowerCrafting(h).alternator();
-        var generator = h.absolutePos(new BlockPos(1, 16, 1));
-        var base = generator.west();
-        var shaft = WaterRig.state("create:shaft").setValue(BlockStateProperties.AXIS, Direction.Axis.Z);
         var wheel = WaterRig.state("create:water_wheel").setValue(BlockStateProperties.FACING, Direction.SOUTH);
         var wall = Blocks.GLASS.defaultBlockState();
         // A covered-bottom trough above three coaxial wheels. Flow goes west to east.
@@ -48,17 +37,31 @@ public final class HydroGameTest {
         for (int z = 2; z <= 4; z++) {
             level.setBlockAndUpdate(generator.offset(-1, 1, z), Blocks.WATER.defaultBlockState());
         }
-        level.setBlockAndUpdate(base, ShelterInlet.BLOCK.get().defaultBlockState());
-        level.setBlockAndUpdate(generator, Block.byItem(alternator.getItem()).defaultBlockState()
-                .setValue(BlockStateProperties.FACING, Direction.SOUTH));
-        var inlet = (ShelterInlet) level.getBlockEntity(base);
-        var power = level.getCapability(Capabilities.EnergyStorage.BLOCK, base, Direction.EAST);
-        var source = level.getCapability(Capabilities.EnergyStorage.BLOCK, generator, Direction.WEST);
-        var water = level.getCapability(Capabilities.FluidHandler.BLOCK, base, Direction.DOWN);
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty", timeoutTicks = 3800)
+    public static void hydroelectricService(GameTestHelper h) {
+        var level = h.getLevel();
+        for (var recipe : new String[]{"create:crafting/kinetics/water_wheel", "create:crafting/kinetics/shaft",
+                "createaddition:mechanical_crafting/alternator"}) {
+            h.assertTrue(level.getRecipeManager().byKey(ResourceLocation.parse(recipe)).isPresent(), recipe);
+        }
+        var assembly = new PhysicalCrafting(h, h.absolutePos(new BlockPos(1, 26, 1)));
+        assembly.start();
+        var generator = h.absolutePos(new BlockPos(1, 16, 1));
+        var base = generator.west();
+        var shaft = WaterRig.state("create:shaft").setValue(BlockStateProperties.AXIS, Direction.Axis.Z);
+        waterWheels(h, generator);
+        h.runAtTickTime(3300, () -> assembly.install(generator));
         var meter = new MunicipalWater();
         var home = District.at(base.getX(), base.getZ());
         for (int tick : new int[]{100, 120, 140, 160, 240, 260, 280, 300, 400}) {
-            h.runAtTickTime(tick, () -> {
+            h.runAtTickTime(3300 + tick, () -> {
+                var inlet = (ShelterInlet) level.getBlockEntity(base);
+                var power = level.getCapability(Capabilities.EnergyStorage.BLOCK, base, Direction.EAST);
+                var source = level.getCapability(Capabilities.EnergyStorage.BLOCK, generator, Direction.WEST);
+                var water = level.getCapability(Capabilities.FluidHandler.BLOCK, base, Direction.DOWN);
                 int fe = power.getEnergyStored();
                 int buffer = source.getEnergyStored();
                 int stored = water.getFluidInTank(0).getAmount();

@@ -14,26 +14,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeInput;
-import net.minecraft.world.item.crafting.SingleRecipeInput;
-import net.neoforged.neoforge.items.ItemStackHandler;
-import net.neoforged.neoforge.items.wrapper.RecipeWrapper;
 
-/** Recipe-level resource check. Fixtures supply raw materials, not machine outputs. */
+/** Use the press and mill outputs in the remaining workbench recipes. */
 record PowerCrafting(GameTestHelper h) {
-    ItemStack alternator() {
-        var plates = new ArrayList<ItemStack>();
-        var wires = new ArrayList<ItemStack>();
-        for (int i = 0; i < 8; i++) {
-            plates.add(make("create:pressing/iron_ingot", new SingleRecipeInput(new ItemStack(Items.IRON_INGOT)),
-                    "create:iron_sheet", 1));
-            var copper = make("create:pressing/copper_ingot", new SingleRecipeInput(new ItemStack(Items.COPPER_INGOT)),
-                    "create:copper_sheet", 1);
-            var pair = make("createaddition:rolling/copper_plate", mill(copper), "createaddition:copper_wire", 2);
-            wires.add(pair.split(1));
-            wires.add(pair);
-        }
-        var rods = make("createaddition:rolling/iron_ingot", mill(new ItemStack(Items.IRON_INGOT)),
-                "createaddition:iron_rod", 2);
+    List<ItemStack> alternatorInputs(List<ItemStack> plates, List<ItemStack> wires, ItemStack rods) {
         var blanks = make("createaddition:crafting/spool", CraftingInput.of(1, 3,
                 List.of(plates.removeLast(), rods.split(1), plates.removeLast())), "createaddition:spool", 24);
         var spools = new ArrayList<ItemStack>();
@@ -68,7 +52,7 @@ record PowerCrafting(GameTestHelper h) {
         h.assertTrue(result.getCount() == 1 && result.is(WaterRig.state("createaddition:alternator").getBlock().asItem()),
                 "wrong mechanical result " + result);
         LogUtils.getLogger().info("AF_CRAFT PASS alternator, 20 blank spools left");
-        return result;
+        return slots;
     }
 
     // Use the pinned Create grid format and its normal mechanical recipe lookup.
@@ -88,12 +72,6 @@ record PowerCrafting(GameTestHelper h) {
         var group = RecipeGridHandler.GroupedItems.read(tag, registries);
         var result = RecipeGridHandler.tryToApplyRecipe(h.getLevel(), group);
         return result == null ? ItemStack.EMPTY : result;
-    }
-
-    private RecipeWrapper mill(ItemStack material) {
-        var inventory = new ItemStackHandler(1);
-        inventory.setStackInSlot(0, material);
-        return new RecipeWrapper(inventory);
     }
 
     @SuppressWarnings("unchecked")

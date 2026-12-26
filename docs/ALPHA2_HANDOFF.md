@@ -265,10 +265,26 @@ The separate `-Palpha2Power` trial checks the actual loaded recipes for the pinn
 3. Craft two andesite alloys using the nuggets and andesite. Arrange the two alloys, six remaining iron sheets, four copper spools and final rod in the provider's 5×5 mechanical recipe.
 4. Feed the assembled alternator into the hydro trial. Both an ordinary grid and a mechanical grid missing the center rod must fail.
 
-The trial calls the recipe match and assembly methods for pressing, rolling and workbench steps. It builds Create's grouped input and uses its mechanical crafting lookup for the final step. This checks recipe outputs and resource counts. Mining, machine construction, driving the press and rolling mill, and operating a physical array of mechanical crafters remain untested.
+The initial recipe test used direct match and assembly calls. The [physical test](#physical-assembly-and-shelter-power) now runs the presses, rolling mill and mechanical array in the world.
 
 NeoForge 21.1.262 passed 46/46 with the power trial and 45/45 without it. The alternator generated 858 FE for 858 mB across two cycles. The first baseline packaging attempt correctly rejected a stale TestBatchChunks class from an earlier development build. A fresh build directory with the unchanged guard passed 20/20 unit tests and 35/35 packaged tests on 21.1.235. The checked JAR contains the inlet recipe and excludes trial classes, the guard and nested JARs. SHA-256 `4e930f66769ffc2ac7ee303bf688006e075fbaf8ff4209beacbba76bdb92c3d2`.
 
+## Physical assembly and shelter power
+
+[CI for 56ab384](https://github.com/anjo7778/Afterfall/actions/runs/51951573741) passed. Use the same opt-in `-Palpha2Power` server command above. The extended hydro test requires `AF_METAL`, `AF_CRAFT`, `AF_ASSEMBLY` and `AF_HYDRO` pass markers. It places five independent three-wheel drives for two presses, the mill, the assembly array and the shelter alternator. The hydro fixture uses no Creative Motor or direct FE injection.
+
+| Stage | Inputs and observed results |
+| --- | --- |
+| Press and roll | Two Mechanical Presses process eight iron and eight copper ingots from depots. The Rolling Mill converts the ninth iron ingot into two rods and eight copper sheets into 16 wires. The fixture empties each output and verifies the item and count. |
+| Prepare parts | Loaded workbench recipes turn those materials plus nuggets and andesite into 13 parts with 20 spare blank spools. The ordinary-grid and missing-rod rejection checks remain. |
+| Assemble | Place 13 Mechanical Crafters in rows of 1, 3, 5, 3 and 1. Aim each side toward the middle. Aim the middle column down into a barrel. Connect a cogwheel above the top crafter to the shaft. A separate redstone pulse triggers the nine-input vanilla Crafter for the inlet. |
+| Collect and place | Both barrels start empty. At tick 3,300 every input slot must be empty. Extract one alternator and one inlet, check both barrels are empty, then use the actual stacks with a Survival mock player. Both placement stacks must be consumed. |
+| Power | The earlier hydro tick readings are relative to placement. Both 40-tick shaft connections, outages and the final Pure draw must reconcile to 858 FE and 858 mB. |
+
+The fixture supplies raw materials and prebuilt machines, transfers items through inventory ports and uses recipe calls for the intermediate workbench steps. It does not test mining, player-built machinery, belt routing or a live client. The direct recipe lookup is a cross-check. Only the barrel outputs are placed.
+
+The power trial and its zero-volume physics control each passed 46/46. With the power provider disabled, 45/45 passed. Default gravity conservation and uphill priming remain blocked. No dependencies are bundled.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, physical crafting progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, player-led crafting progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

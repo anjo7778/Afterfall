@@ -64,9 +64,10 @@ public final class RecruitmentClientCheck {
         if (++ticks > 1200) throw new IllegalStateException("AF4 client timeout target=" + target + " replies=" + replies);
         if (ticks == 1) {
             player.teleportTo(BELL.getX() + 0.5, BELL.getY() + 2, BELL.getZ() + 0.5);
-            player.getInventory().setItem(0, new ItemStack(Items.EMERALD, 3));
+            if (CampClientCheck.ENABLED) CampClientCheck.equip(player);
+            else player.getInventory().setItem(0, new ItemStack(Items.EMERALD, 3));
         }
-        if (ticks < (ConstructionClientCheck.ENABLED ? 180 : 80)) return;
+        if (ticks < (ConstructionClientCheck.ENABLED || CampClientCheck.ENABLED ? 180 : 80)) return;
         if (retry) {
             if (player.getInventory().getItem(0).getCount() != 3
                     || !SettlementData.get(event.getServer()).orElseThrow().survivors().isEmpty()) {
@@ -83,7 +84,8 @@ public final class RecruitmentClientCheck {
                     if (!(v instanceof Responder staff) || staff.role != expected || !staff.canTransfer()) continue;
                 } else if (!(v instanceof Villager civilian)
                         || civilian.getVillagerData().getProfession() != VillagerProfession.NONE
-                        || !LocalResponders.safe(level, v)) continue;
+                        || !LocalResponders.safe(level, v)
+                        || (CampClientCheck.ENABLED && !CampClientCheck.suitable(player, civilian))) continue;
                 for (var dir : Direction.Plane.HORIZONTAL) {
                     for (int dy : new int[]{0, 1, -1}) {
                         var pos = v.blockPosition().relative(dir).above(dy);
@@ -100,6 +102,8 @@ public final class RecruitmentClientCheck {
                     }
                 }
             }
+        } else if (CampClientCheck.ENABLED) {
+            CampClientCheck.server(player, target);
         } else if (replies == (hires + 1) * USES_PER_HIRE) {
             var data = SettlementData.get(event.getServer()).orElseThrow();
             var saved = data.survivors().getLast();
@@ -134,6 +138,10 @@ public final class RecruitmentClientCheck {
 
     @SubscribeEvent
     public static void message(ClientChatReceivedEvent.System event) {
+        if (CampClientCheck.ENABLED && event.getMessage().getContents() instanceof TranslatableContents camp) {
+            CampClientCheck.reply(camp.getKey());
+            return;
+        }
         if (event.getMessage().getContents() instanceof TranslatableContents build) ConstructionClientCheck.reply(build.getKey());
         if (event.getMessage().getContents() instanceof TranslatableContents text
                 && text.getKey().startsWith("message.afterfall.recruit.")) {
@@ -175,6 +183,10 @@ public final class RecruitmentClientCheck {
         }
         var player = mc.player;
         if (retry || target == null || mc.level == null || player == null || mc.screen != null) return;
+        if (CampClientCheck.ENABLED) {
+            CampClientCheck.client(mc, target);
+            return;
+        }
         if (ConstructionClientCheck.ENABLED && ConstructionClientCheck.client(mc)) return;
         if (verified && player.getMainHandItem().getCount() == 3 - HIRES) {
             mc.options.keyShift.setDown(false);

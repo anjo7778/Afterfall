@@ -59,7 +59,7 @@ final class ConstructionClientCheck {
         return null;
     }
 
-    private static BlockPos viewpoint(ServerPlayer player, BlockPos center) {
+    static BlockPos viewpoint(ServerPlayer player, BlockPos center) {
         var level = player.serverLevel();
         // Plants can block the targeting ray even when they have no collision shape.
         for (var direction : Direction.Plane.HORIZONTAL) {

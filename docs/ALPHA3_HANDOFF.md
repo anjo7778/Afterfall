@@ -2,7 +2,7 @@
 
 December 26, 2026 · Early compatibility work only. Keep Phase 0 and Alpha 1 review gates and the roadmap exit criteria open. No pack pin or changes to gameplay, structures, saves in use or default configuration. No fallback trial.
 
-For the extended vehicle dependencies and measured performance options see [Arrival performance trial](#arrival-performance-trial). For the original vehicle fix and fresh trial setup see [Vehicle dependency trial](#vehicle-dependency-trial). Earlier results below document the missing-provider controls.
+For the latest controlled timing comparison and client hitch investigation see [Controlled arrival profiling](#controlled-arrival-profiling). For the extended vehicle dependencies and measured performance options see [Arrival performance trial](#arrival-performance-trial). For the original vehicle fix and fresh trial setup see [Vehicle dependency trial](#vehicle-dependency-trial). Earlier results below document the missing-provider controls.
 
 ## Reproduce the environment
 
@@ -226,3 +226,54 @@ Across all seven measured visits, the post-stop scan preserved all 29 loot posit
 - The report rejected a missing or expired handoff, the wrong radius, missing cartridge, missing depot, partial frame windows, wrong observer mode, missing save and game errors. The extended profile rejected missing add-ons and an existing destination. The earlier fullVehiclesL and fullVehiclesM state comparison still matched 25/25.
 - Local evidence includes the fullPerf server and matching Client directories with perf.jfr, perf-gc.log and game logs, the per-run sampler CSVs, arrival-comparison.txt, linksG.txt and militaryfullPerf reports. Build logs are arrival-trial.txt, arrival-regular.txt and arrival-tests.txt. No running trial processes are needed.
 - Keep release gates open. Repeat the H, I and J cases under controlled load and trace the initial client frame, including first chunk rendering and upload. Test ordinary traversal into fresh terrain, a larger city and multiplayer separately. This experiment leaves the global generation cost, extreme shared-load stalls and admin command watchdog cases unresolved.
+
+## Controlled arrival profiling
+
+Continued from [371d8f2](https://github.com/anjo7778/Afterfall/commit/371d8f2925f6ee11c3741e8ecae30aeff1b840f5). [CI 51944357967](https://github.com/anjo7778/Afterfall/actions/runs/51944357967) passed. At review main was 0ee9e79, PR #6 was open at 9dc460f, and the Phase 2, 4 and 5 heads were f5ba883, dcb6c60 and 120fd46. The trial remains on its own original baseline. No other phase code was imported.
+
+### Reproduce a pair
+
+1. Follow the seven-mod procedure above. Use the same Java 21.0.12 development classpath for both, including [ArrivalTraffic.java](../tools/alpha3/ArrivalTraffic.java) in the throwaway server main classes alongside ArrivalPreparation, and [ArrivalFrames.java](../tools/alpha3/ArrivalFrames.java) on the client beside FrameWindow. Keep the tools out of shipped JARs. Use two fresh copies of fullVehiclesL, separate loopback ports and fresh client directories named by appending Client to each server directory. Do not change the dependencies of a world in use.
+2. Set `-Dafterfall.arrivalFrames=true` on **both** JVMs and use the same `-XX:ActiveProcessorCount=2 -Xmx3G -XX:+UseG1GC -Xlog:gc:file=perf-gc.log:time,uptime -XX:StartFlightRecording=filename=perf.jfr,settings=profile,maxsize=100m,dumponexit=true` arguments, below-normal process priority and separate working directories. Give only the prepared server `-Dafterfall.prepareArrival=7211,1835,6912`. Use identical flags, game settings and console actions otherwise. Wait 18 seconds from detecting Done before starting each client and require READY in the prepared case. Keep the observer's spectator position and 45-second duration unchanged.
+3. Run in sequence with no other active game at launch. The worker checked eight one-second host CPU samples before each launch, requiring mean ≤30% and peak ≤50%. It fingerprinted the starting world excluding session.lock and recorded the planned JVM profile, artifact hash and seven JAR digests in arrival.json. A one-second psutil sampler wrote epoch,cpu rows to load.csv. [arrival_record.py](../tools/alpha3/arrival_record.py) reproduces these files for manual runs. Start it before the server in a separate shell with Python 3.12, psutil, nbtlib and NumPy. It writes only to a fresh trial root and stops after the save marker or 900 samples. Check the game processes separately.
+4. After stopping both sides run the remaining checks below. Use the same machine time zone and English game timestamps. Replace SERVER and TRIAL_JAR for each recording, PREP and COLD with the prepared and unprepared server directories. Run the state comparison above for each world too.
+
+```text
+python tools/alpha3/arrival_record.py SERVER TRIAL_JAR
+python -m unittest discover -s tools/alpha3 -p test_arrival_pair.py
+python tools/alpha3/arrival_pair.py fullVehiclesL/world PREP COLD
+java tools/alpha3/ArrivalSamples.java PREP PREPClient COLD COLDClient
+```
+
+The pair check requires matching manifests, G1, two advertised processors, 3 GiB heap cap per game, seven matching JAR digests, original vehicle data and seed, matching display and distance settings, full frame and traffic records and successful handoff only in the prepared case. Check the actual JVM flags in the flight recordings with ArrivalSamples. During the first 15 seconds and whole visit, mean CPU must be ≤65% and the two runs within eight percentage points in each window. Preparation also requires ≤65% mean CPU. This is an experimental acceptance rule chosen before running the comparisons. Host CPU includes the games and other work. Matching means cannot rule out momentary contention.
+
+The client records post-to-post intervals for 60 frames and writes the trace after timing the last window. Pre, sky, solid and end are microseconds from the previous frame's end to the corresponding NeoForge event. A missing stage is −1. The loads field counts client chunk load events on the game thread. The server records sends per tick and peak elapsed gap for 100 ticks from login. The first gap includes the partial tick from login. These events measure different stages and cannot be paired one for one. JFR uses the logged start timestamp to approximate the first, busiest by loads and longest traced intervals. Execution samples are sparse and do not measure GPU time.
+
+### Matched comparison
+
+The unprepared fullPerfM and prepared fullPerfN cases passed the same-fixture and load checks. Both had seven verified mods and identical manifests. The preflight means were 24.8% and 25.0%. Ports 53753 and 62808 were ephemeral and not shared. Both games on each run exited 0. No backlog warnings, missing Simulated entities, ERROR or FATAL entries were observed.
+
+| Metric | M, no preparation | N, radius 4 |
+| --- | ---: | ---: |
+| Host CPU first 15 seconds / whole visit | 56.8% / 48.9% | 61.6% / 47.2% |
+| Preparation before login | none | 8.781 s, peak gap 818 ms at 48.4% CPU |
+| First 100 ticks after login, peak gap | 1,137.3 ms | 145.7 ms |
+| Sends in first 100 ticks | 6 | 65 |
+| Depot observed | 7.294 s | 0.534 s |
+| First frame interval | 144.1 ms | 196.3 ms |
+| Three frame p99s in ms | 49.2 / 41.5 / 38.0 | 99.8 / 38.4 / 37.5 |
+| Frames over 50 ms | 6 of 1,337 | 8 of 1,324 |
+| Worst frame | 170.7 ms | 338.3 ms |
+
+N moved work before login and delivered terrain earlier. Its worst client interval was frame 2 with 30 client chunk load events. Of 338 ms, 267 ms elapsed before the pre-render event and another 44 ms by the solid marker. JFR samples included chunk packet handling and light updates. M's worst interval was frame 46 with no new load events. No recorded client GC pause overlapped either worst interval. The earlier H/J suggestion of improved first-window frame p99 did not repeat. Treat preparation as a server-side tradeoff. It does not solve the client hitch or prove lower total wait.
+
+All four K–N trials preserved the original 29 loot locations, IDs and seeds and both structure samples including the 13,248 vehicle-area states. The same 54 water-to-bubble-column differences remained elsewhere. Actual CPU, heap and G1 flags were checked from the M and N flight recordings. Local worker evidence includes matchedNM.txt, arrivalFlightNM.txt, statesKLM.txt, statesN.txt and the rejected matchedKM.txt. Server and client recordings, logs, arrival.json and load.csv remain outside Git.
+
+### Rejected experiments and limitations
+
+- The ordinary prepared fullPerfK trial delivered the depot in 521 ms. Its first two intervals were 218 and 304 ms with zero and 19 client load events respectively. Frame 14 took 460 ms with zero loads, including 366 ms between the solid and end markers. There was no recorded GC pause overlapping those three intervals. JFR samples in frame 14 were in rendering. Samples in frame 2 included packet and lighting work. This does not identify a slow model or prove a GPU stall. K reached 69.7% mean host CPU over the initial window. The comparison rejected it as busy.
+- The default chunk sender starts with a quota of nine, but K's first nonzero server tick sent only one chunk. The local fullPerfL experiment reduced the initial quota to one. It still sent one. The first client frame included 35 chunk load events and took 340 ms. The two counters describe different stages. No evidence justifies that change. The temporary access transformer and quota code are excluded from this branch. The measured server development classpath in K through N contained that experiment, activated only in L. The pair check rejects a changed quota.
+- A separate test pair used the same temporary build on each side, with a 32-tick pacing experiment active in fullPerfO and inactive in fullPerfP. It met the load rule. O and P averaged 39.5% and 41.1% CPU overall, 53.9% and 49.1% in the first window and 41.0% and 47.3% during preparation. O sent at most one chunk per tick through tick 32 and nine immediately afterwards. P peaked at six in that initial span. O's busiest traced frame had 18 load events versus P's 30. Nevertheless O's worst interval was 306.2 ms versus 279.0 ms in P, first-window p99 was 78.7 versus 60.0 ms and there were nine versus six intervals over 50 ms. P's worst frame overlapped 108.7 ms of GC. The timing does not support a pacing change. Both runs preserved the same state and loot checks as K�N. See paceOP.txt and statesOP.txt. This experiment remains local and the general comparison rejects both kinds of quota intervention.
+- The 60-frame trace covers only the initial part of the visit. Use the three complete frame windows for longer stalls. Server timing covers post-tick gaps, not specific method durations. These measurements do not establish a budget for moving clients, larger cities or a live server.
+
+Four offline regression tests passed, covering trace consistency, CPU sample gaps, busy and mismatched comparisons, and fresh recording safeguards. All six trials shut down. No probes, quota changes or third-party files were added to the released mod. Keep release gates open. Next isolate first-use lighting and rendering with finer render-stage markers and repeated cold clients. Retain the ordinary generator and compare traversal separately.

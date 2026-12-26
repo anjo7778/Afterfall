@@ -21,9 +21,9 @@ In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closi
 
 ### Infection preview
 
-Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagion out of this profile. A grab slows you briefly. Break away or knock the zombie back to avoid a follow-up bite in the next three seconds. Bleeding while making a close melee kill also risks exposure. Inspect your condition with `/afterfall status`.
+Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagion out of this profile. A grab slows you briefly. Break contact or knock the zombie back to avoid a follow-up bite in the next three seconds. Other zombies can still scratch you, but only the original attacker can complete that bite. Bleeding while making a close melee kill also risks exposure. Inspect your condition with `/afterfall status`.
 
-Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. Crouch and interact with paper to examine a villager for free. An infected villager steps away from clinic and supply duties until suppressed. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
+Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. Crouch and interact with paper to examine a villager for free. An infected villager steps away from clinic and supply duties until suppressed. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. When the dose wears off, a message shows how long you have left. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
 
 ### Meet the emergency team
 

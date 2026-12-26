@@ -109,7 +109,7 @@ enableVsync:false
         // Reuse the loopback client for a fresh normal world and one restart.
         def village = new File(base, 'village')
         new File(village, 'config').mkdirs()
-        new File(village, 'config/afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=false\nemergencyPersonnel=true\n'
+        new File(village, 'config/afterfall-common.toml').text = new File(serverDir, 'config/afterfall-common.toml').text
         new File(village, 'server.properties').text = """server-ip=127.0.0.1
 server-port=${port}
 online-mode=false
@@ -121,7 +121,7 @@ level-type=minecraft:normal
 generate-structures=true
 view-distance=4
 simulation-distance=5
-spawn-monsters=false
+spawn-monsters=true
 max-players=1
 """
         for (int pass : [3, 4]) {
@@ -155,7 +155,7 @@ max-players=1
                 [villageLog, playerLog].findAll { it.isFile() }.each { log ->
                     def lines = log.readLines()
                     lines.findAll { it.contains('AF_VILLAGE') || it.contains('AF_COLLAPSE')
-                            || it.contains('AF_ROUTE') || it.contains('AF_REOPEN') }.each { println it }
+                            || it.contains('AF_ROUTE') || it.contains('AF_COURSE') || it.contains('AF_REOPEN') }.each { println it }
                     if (!complete) lines.takeRight(70).each { println it }
                 }
             }

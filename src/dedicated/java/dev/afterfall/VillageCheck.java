@@ -11,6 +11,7 @@ import net.minecraft.tags.StructureTags;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
@@ -36,6 +37,8 @@ public final class VillageCheck {
         if (PASS != 3 && PASS != 4) return;
         var level = event.getServer().overworld();
         if (++ticks == 1) {
+            // Permit the scripted husk but keep random hostile spawns out of this deterministic route.
+            event.getServer().getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, event.getServer());
             village = PASS == 4 ? history.open() : level.findNearestMapStructure(StructureTags.VILLAGE, level.getSharedSpawnPos(), 32, false);
             if (village == null) throw new IllegalStateException("AF_VILLAGE missing structure");
             var center = new ChunkPos(village);

@@ -3,6 +3,7 @@ package dev.afterfall;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.ChestMenu;
@@ -21,7 +22,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 public final class VillageClient {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
     private static int day;
-    private static boolean requested;
+    private static int bandageRequestTick;
+    private static int doseDelay;
+    private static boolean doseOrdered;
+    private static boolean bitten;
+    private static boolean dosed;
+    private static boolean resumed;
     private static boolean wounded;
     private static boolean treating;
     private static boolean taken;
@@ -41,6 +47,15 @@ public final class VillageClient {
                 LogUtils.getLogger().info("AF_ROUTE bulletin day={}", day);
             }
             if (text.getKey().equals("message.afterfall.wound.start")) wounded = true;
+            if (text.getKey().equals("message.afterfall.infection.exposed")
+                    && text.getArgs()[0] instanceof Component cause
+                    && cause.getContents() instanceof TranslatableContents kind
+                    && kind.getKey().equals("message.afterfall.infection.bite")) bitten = true;
+            if (text.getKey().equals("message.afterfall.infection.resumed")) {
+                if (!dosed || resumed) throw new IllegalStateException("AF_COURSE unexpected expiry");
+                resumed = true;
+                LogUtils.getLogger().info("AF_COURSE expiry day={} message={}", day, event.getMessage().getString());
+            }
         }
         if (event.getMessage().getString().equals("AF_ROUTE verified " + PASS)) finished = true;
     }
@@ -53,7 +68,7 @@ public final class VillageClient {
         if (player == null || client.gameMode == null || client.level == null) return;
         if (finished) {
             if (!player.isAlive() || player.getInventory().isEmpty() || client.getSingleplayerServer() != null
-                    || (PASS == 3 && (!requested || !wounded || !taken || day != 9))) {
+                    || (PASS == 3 && (!doseOrdered || !wounded || !bitten || !taken || !resumed || day != 9))) {
                 throw new IllegalStateException("AF_ROUTE incomplete journey on pass " + PASS + " day=" + day);
             }
             LogUtils.getLogger().info("AF_ROUTE client PASS {} bulletins={} health={} food={}", PASS, day,
@@ -63,7 +78,7 @@ public final class VillageClient {
             client.stop();
             return;
         }
-        if (PASS != 3 || taken) return;
+        if (PASS != 3 || dosed) return;
         var use = client.options.keyUse;
         if (player.containerMenu instanceof ChestMenu menu) {
             use.setDown(false);
@@ -80,21 +95,39 @@ public final class VillageClient {
             return;
         }
         if (client.screen != null) return;
-        if (wounded && player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
-            if (!treating) player.setXRot(-75);
+        if (wounded && !treating && player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
+            player.setXRot(-75);
             treating = true;
+        }
+        if (treating && player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
             use.setDown(true);
             return;
         }
         use.setDown(false);
+        if (taken) {
+            // Wait until the server has left tick sprint. Select the issued hotbar dose normally.
+            if (day == 7 && ++doseDelay == 50) {
+                if (!bitten || !player.getInventory().getItem(1).is(Afterfall.SUPPRESSANT.get())) {
+                    throw new IllegalStateException("AF_COURSE missing bite or hospital supply");
+                }
+                player.getInventory().selected = 1;
+                client.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+                dosed = true;
+            }
+            return;
+        }
         var hit = player.pick(4, 1, false);
         if (!(hit instanceof BlockHitResult block) || hit.getType() != HitResult.Type.BLOCK) return;
         var state = client.level.getBlockState(block.getBlockPos());
-        if (!requested && state.is(Blocks.BELL)) {
+        if (bandageRequestTick == 0 && state.is(Blocks.BELL)) {
             LogUtils.getLogger().info("AF_ROUTE requesting hospital at {}", block.getBlockPos());
-            requested = true;
+            bandageRequestTick = player.tickCount;
             player.connection.sendCommand("afterfall request hospital");
-        } else if (treating && state.is(Blocks.CHEST) && player.tickCount % 10 == 0) {
+        } else if (!doseOrdered && state.is(Blocks.BELL) && player.tickCount - bandageRequestTick >= 30
+                && player.getMainHandItem().is(Afterfall.BANDAGE.get())) {
+            player.connection.sendCommand("afterfall request suppressant");
+            doseOrdered = true;
+        } else if (doseOrdered && state.is(Blocks.CHEST) && player.tickCount % 10 == 0) {
             client.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, block);
         }
     }

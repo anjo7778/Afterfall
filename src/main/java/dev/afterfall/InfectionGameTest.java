@@ -153,6 +153,37 @@ public final class InfectionGameTest {
 
     @GameTest(template = "dispatch")
     @PrefixGameTestTemplate(false)
+    public static void secondAttackerCannotStealOrExtendGrab(GameTestHelper helper) {
+        preview(helper, () -> {
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var first = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 1, 4);
+            var other = helper.spawnWithNoFreeWill(EntityType.HUSK, 5, 1, 4);
+            player.moveTo(first.getX() + 1, first.getY(), first.getZ());
+            long now = helper.getLevel().getGameTime();
+            try {
+                Infection.grab(player, first, now);
+                helper.assertTrue(!Infection.consumeGrab(player, other), "other attacker took bite");
+                Infection.grab(player, other, now);
+                helper.assertTrue(!Infection.consumeGrab(player, other), "other attacker replaced live grip");
+                helper.assertTrue(Infection.consumeGrab(player, first), "original grab was lost");
+                helper.assertTrue(!Infection.consumeGrab(player, first), "bite repeated");
+                Infection.grab(player, first, now - 61);
+                Infection.grab(player, other, now);
+                helper.assertTrue(!Infection.consumeGrab(player, other), "stale contact extended");
+                Infection.grab(player, first, now);
+                first.discard();
+                Infection.checkContact();
+                Infection.grab(player, other, now);
+                helper.assertTrue(Infection.consumeGrab(player, other), "removed attacker blocked new grab");
+            } finally {
+                first.discard();
+                other.discard();
+            }
+        });
+    }
+
+    @GameTest(template = "dispatch")
+    @PrefixGameTestTemplate(false)
     public static void grabbedVictimAndArmor(GameTestHelper helper) {
         preview(helper, () -> {
             var player = helper.makeMockPlayer(GameType.SURVIVAL);

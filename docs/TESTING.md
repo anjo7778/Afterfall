@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 33 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 34 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -42,11 +42,16 @@ The third launch uses a separate normal Overworld with structures on, seed 7211.
 
 ### Connected village, treatment and loot check
 
-The third pass starts a new non-operator Survival character with an empty inventory after discovery. The test positions the player in sight of the natural bell. The remote client must request a bandage from the staffed hospital service and hold Use through a controlled zombie wound. Verify one call spent, a bandage cooldown, an empty inventory and no bleeding. The player is then positioned next to an unopened house chest. The client opens it and transfers everything through its normal menu. No supplied items, seeded inventory rolls or server-side chest removal. Require `AF_ROUTE treated` with the collected item IDs and totals.
+The third pass starts a new non-operator Survival character with infection enabled and an empty inventory. The fixture positions the client at the generated bell. Request one bandage and one suppressant with the ordinary cooldown. Both hospital calls must be spent. At the house the client opens the unopened chest and transfers the contents through its normal menu. Require `AF_ROUTE hospital=0` with natural loot IDs and totals after subtracting the two orders. The server never fills the inventory, sets a loot seed or removes items.
 
-Only after that transfer does Minecraft tick sprint remove the waits between ticks. Every calendar tick is checked from initial discovery. The client stays connected through Day 9. Each dawn, check life, food, wound state, carried item counts, depleted chest and the district ledger. Require all four stages, the original four staff off duty and all services closed. Check `AF_COLLAPSE PASS` and `AF_ROUTE client PASS 3 bulletins=9`.
+Minecraft tick sprint skips waits between ticks. Check every calendar tick from team discovery. Verify health, food, wound state, loot counts, the chest, daily bulletins and the district ledger each dawn. The client must remain connected. The scenario returns to regular speed twice.
 
-On pass four, a fresh server and client reopen the same world. The properties file holds expectations only. It never restores game state. Require `AF_REOPEN PASS` and `AF_ROUTE client PASS 4 bulletins=0` for the same player, health, hunger, item counts, responders, depleted chest and closed district. Automatic hostile spawning and infection are disabled for this village check. Passes one and two separately exercise infection. This guided test does not cover finding the locations unaided, sustained fighting, thirst or target hardware. Do not measure ordinary TPS during a tick sprint.
+- Day 5 starts with a controlled husk placed in sight. The fixture sets its target and initial grip. The husk's own melee AI must land the damaging hit. Remove it on the first wound. Require a bite message, an active infection and a bandage consumed by holding Use. The dose and natural loot must remain in the inventory.
+- On Day 7 use the saved dose from the hotbar. Require a frozen infection clock with a positive reserve on Day 8, one expiry notification and a decreasing clock on Day 9. The combined seconds must equal the onset time plus one dose minus elapsed loaded seconds, within one second. Check `AF_COURSE` throughout.
+
+Require all four regional stages, the original four staff off duty, zero stock, `AF_COLLAPSE PASS` and `AF_ROUTE client PASS 3 bulletins=9`. On pass four a fresh server and client reopen the same world. The properties file holds expectations only. Require `AF_REOPEN PASS`, the same player, health, hunger, natural loot and roster, the empty chest, closed district and `AF_ROUTE client PASS 4 bulletins=0`. Verify the resumed infection has counted down by the loaded seconds after rejoining, allowing two seconds for disconnect and tick alignment.
+
+Random spawns are disabled. Neither the guided starting positions nor this one encounter establish unassisted travel, sustained fighting or water balance. Measure ordinary TPS outside tick sprint.
 
 ## Alpha 1 district acceptance
 
@@ -92,7 +97,7 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 
 ## Alpha 1 exposure and suppression
 
-With both preview switches on, check a shield block, a single swipe, escaping a grab and a follow-up hit from the same zombie. Compare armor at full and low durability. Test bleeding during close and ranged kills. Check `/afterfall status` after a bandage, a dose, a repeat dose, a real quit and rejoin, and suppression expiry. Crouch and interact with paper to check a villager. Verify the paper stays in hand. A clinician with an active unsuppressed infection should refuse aid and resume when treated and safe. At a fresh Day 1 bell collect one suppressant and one bandage, then confirm both options are exhausted. Test villager treatment and conversion, a fresh life after death, and obtaining supplies after district closure. Verify both switches separately and test the Contagion trial in its own profile.
+With both preview switches on, check a shield block, a single swipe, escaping a grab and a follow-up hit from the same zombie. During a grab, let a second zombie strike. Its hit must leave the original grip in place. Verify that a dead or separated attacker loses its grip and that only one follow-up bite is possible. Compare armor at full and low durability. Test bleeding during close and ranged kills. Check `/afterfall status` after a bandage, a dose, a repeat dose, a real quit and rejoin, and suppression expiry. Crouch and interact with paper to check a villager. Verify the paper stays in hand. A clinician with an active unsuppressed infection should refuse aid and resume when treated and safe. At a fresh Day 1 bell collect one suppressant and one bandage, then confirm both options are exhausted. Test villager treatment and conversion, a fresh life after death, and obtaining supplies after district closure. Verify both switches separately and test the Contagion trial in its own profile.
 
 The field treatment test steps the infection clock through all 9,600 seconds of eight vanilla days, consuming four ingredient sets. At ten minutes left, start treatment and renew on expiry. Save and reload the player and district tags at the Day 6 closure. Check that the last two doses still work and the patient reaches Day 9 with ten minutes of suppression and ten minutes left on the original infection clock. This fixture supplies materials, debits the crafting inputs explicitly and steps the medical clock. It cannot measure practical scavenging time or replace a continuous Survival session.
 

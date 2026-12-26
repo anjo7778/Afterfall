@@ -77,7 +77,7 @@ final class Infection {
         Exposure kind;
         if (consumeGrab(victim, attacker)) {
             kind = Exposure.BITE;
-        } else if (victim.getRandom().nextInt(4) == 0) {
+        } else if (!grabs.containsKey(victim) && victim.getRandom().nextInt(4) == 0) {
             grab(victim, attacker, now);
             return;
         } else {
@@ -93,14 +93,22 @@ final class Infection {
     }
 
     static void grab(LivingEntity victim, Zombie attacker, long now) {
-        grabs.put(victim, new Grab(attacker.getId(), now + 60));
+        // The first live grip owns this short window. Other attackers can still scratch the victim.
+        if (grabs.putIfAbsent(victim, new Grab(attacker.getId(), now + 60)) != null) return;
         victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 0));
         if (victim instanceof Player player) player.displayClientMessage(Component.translatable(MESSAGE + "grab"), true);
     }
 
     static boolean consumeGrab(LivingEntity victim, Zombie attacker) {
-        var grab = grabs.remove(victim);
-        return grab != null && grab.attacker() == attacker.getId() && inReach(victim, grab);
+        var grab = grabs.get(victim);
+        if (grab == null) return false;
+        if (!inReach(victim, grab)) {
+            grabs.remove(victim);
+            return false;
+        }
+        if (grab.attacker() != attacker.getId()) return false;
+        grabs.remove(victim);
+        return true;
     }
 
     static void releaseBrokenGrabs(ServerTickEvent.Post event) {
@@ -165,7 +173,10 @@ final class Infection {
         if (pause > 0) {
             if (pause == 1) data.remove(SUPPRESSED);
             else data.putInt(SUPPRESSED, pause - 1);
-            if ((pause == 61 || pause == 1) && patient instanceof Player player) player.sendSystemMessage(report(player));
+            if (patient instanceof Player player) {
+                if (pause == 61) player.sendSystemMessage(report(player));
+                if (pause == 1) player.sendSystemMessage(Component.translatable(MESSAGE + "resumed", left));
+            }
             return;
         }
         if (left > 1) {

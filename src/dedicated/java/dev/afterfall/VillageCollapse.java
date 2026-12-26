@@ -69,11 +69,12 @@ final class VillageCollapse {
             if (!journey.prepare(level, bell, chest, snapshot)) return false;
             looted = true;
             inspectDay(level);
-            // Remove wall-clock waits only after the client has finished treatment and scavenging.
-            level.getServer().tickRateManager().requestGameToSprint(192_040 - (int) now);
+            // Return to normal tick speed for the Day 5 wound and Day 7 medication.
+            level.getServer().tickRateManager().requestGameToSprint(96_040 - (int) now);
             return false;
         }
         require(level.players().size() == 1 && level.players().getFirst().isAlive(), "player died or disconnected");
+        journey.awaitAction(level.players().getFirst(), now, snapshot);
         // The actual broadcaster samples the calendar every 20 ticks. Do not advance its ledger here.
         if (now < 24_000L || now % 24_000L != 40) return false;
         inspectDay(level);
@@ -81,6 +82,7 @@ final class VillageCollapse {
         require(seen.size() == District.Stage.values().length, "missing stages " + seen);
         checkClosed(level);
         var survivor = level.players().getFirst();
+        snapshot.setProperty("infection", Integer.toString(Infection.remaining(survivor)));
         snapshot.setProperty("health", Float.toString(survivor.getHealth()));
         snapshot.setProperty("food", Integer.toString(survivor.getFoodData().getFoodLevel()));
         snapshot.setProperty("bell", Long.toString(bell.asLong()));
@@ -101,7 +103,8 @@ final class VillageCollapse {
         lastDay = data.day();
         var report = data.report(level.getSeed(), district);
         seen.add(report.stage());
-        VillageJourney.checkPlayer(level.players().getFirst(), snapshot);
+        VillageJourney.checkPlayer(level.players().getFirst(), snapshot, lastDay);
+        journey.dawn(level.players().getFirst(), lastDay);
         require(level.getBlockEntity(chest) instanceof ChestBlockEntity box && box.getLootTable() == null
                 && box.isEmpty(), "chest replenished on day " + lastDay);
         var survivor = level.players().getFirst();
@@ -130,7 +133,12 @@ final class VillageCollapse {
                 && box.isEmpty(), "chest regenerated on restart");
         checkClosed(level);
         var survivor = level.players().getFirst();
-        VillageJourney.checkPlayer(survivor, snapshot);
+        VillageJourney.checkPlayer(survivor, snapshot, lastDay);
+        int saved = Integer.parseInt(snapshot.getProperty("infection"));
+        int remaining = Infection.remaining(survivor);
+        require(Infection.enabled() && remaining > 0 && Infection.reserve(survivor) == 0
+                && Math.abs(saved - remaining - survivor.tickCount / 20) <= 2, "infection changed across restart");
+        LogUtils.getLogger().info("AF_COURSE restart saved={} active={} ticks={}", saved, remaining, survivor.tickCount);
         require(survivor.getHealth() == Float.parseFloat(snapshot.getProperty("health"))
                 && survivor.getFoodData().getFoodLevel() == Integer.parseInt(snapshot.getProperty("food")),
                 "health or hunger changed on restart");

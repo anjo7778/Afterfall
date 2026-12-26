@@ -1,11 +1,11 @@
 {
   "message.afterfall.outbreak.header": "[Emergency Radio • Day %s • District %s, %s] ",
   "message.afterfall.outbreak.open": "First aid stations are open. Crouch and interact with medical staff with both hands empty. Face a bell and use /afterfall status for supplies or a patrol.",
-  "message.afterfall.outbreak.strained": "Emergency services are strained. Clerics are rationing supplies.",
+  "message.afterfall.outbreak.strained": "Emergency services are strained. Aid stations are rationing supplies.",
   "message.afterfall.outbreak.isolated": "Resupply has stopped. Local aid stocks are dwindling.",
   "message.afterfall.outbreak.depleted": "The district has exhausted its first aid supplies. Try a neighboring district.",
   "message.afterfall.outbreak.offline": "This district has gone silent. First aid stations are closed.",
-  "message.afterfall.outbreak.stock": " Treatments available here: %s.",
+  "message.afterfall.outbreak.stock": " District treatment stock: %s.",
   "message.afterfall.outbreak.no_signal": "No local signal. Return to the Overworld for district updates.",
   "message.afterfall.outbreak.unavailable": "District records could not be read. Check the server log.",
   "message.afterfall.care.unavailable": "District records are unavailable.",

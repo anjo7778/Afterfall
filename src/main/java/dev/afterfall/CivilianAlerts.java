@@ -11,7 +11,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.entity.EntityTypeTest;
@@ -81,12 +80,12 @@ final class CivilianAlerts {
                 || brain.hasMemoryValue(MemoryModuleType.HURT_BY_ENTITY);
     }
 
-    private static Component warning(LivingEntity entity) {
+    static Component warning(LivingEntity entity) {
         if (!(entity instanceof Villager victim)) {
             return Component.translatable("message.afterfall.warning.responder", entity.getDisplayName());
         }
         String key = victim.isBaby() ? "child"
-                : victim.getVillagerData().getProfession() == VillagerProfession.CLERIC ? "cleric" : "adult";
+                : LocalResponders.provides(victim, true) ? "cleric" : "adult";
         return Component.translatable("message.afterfall.warning." + key, victim.getDisplayName());
     }
 }

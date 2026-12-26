@@ -42,7 +42,11 @@ final class EmergencyCare {
             player.sendSystemMessage(Component.translatable("message.afterfall.care.off_duty"));
             return;
         }
-        if (event.getTarget() instanceof AbstractVillager cleric && !LocalResponders.safe(level, cleric)) {
+        if (event.getTarget() instanceof Responder responder && !responder.onDuty()) {
+            player.sendSystemMessage(Component.translatable("message.afterfall.staff.unavailable"));
+            return;
+        }
+        if (event.getTarget() instanceof AbstractVillager clinician && !LocalResponders.safe(level, clinician)) {
             player.sendSystemMessage(Component.translatable("message.afterfall.care.danger"));
             return;
         }

@@ -6,6 +6,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.npc.VillagerProfession;
@@ -81,6 +82,12 @@ public final class PersonnelGameTest {
             var substitute = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 3, 1, 3);
             substitute.setVillagerData(substitute.getVillagerData().setProfession(VillagerProfession.CLERIC));
             helper.assertTrue(LocalResponders.staff(level, bell, true) == null, "cleric replaced medic");
+            helper.assertTrue(CivilianAlerts.warning(substitute).getContents() instanceof TranslatableContents civilian
+                    && civilian.getKey().equals("message.afterfall.warning.adult"), "civilian claimed a clinic");
+            personnel.set(false);
+            helper.assertTrue(CivilianAlerts.warning(substitute).getContents() instanceof TranslatableContents provider
+                    && provider.getKey().equals("message.afterfall.warning.cleric"), "fallback cleric lost clinic call");
+            personnel.set(true);
             substitute.discard();
             var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 4, 1, 7);
             var patrol = LocalResponders.patrol(level, bell);

@@ -30,7 +30,10 @@ jobs:
       - name: Check the same Alpha 1 base with just the loader changed
         run: |
           chmod +x ./gradlew
-          ./gradlew build runGameTestServer -Pneo_version=21.1.262 --no-daemon
+          ./gradlew build -Pneo_version=21.1.262 --no-daemon
+      - name: Run the same server fixtures without the water provider
+        timeout-minutes: 5
+        run: ./gradlew runGameTestServer -Palpha1GameTestCheck -Pneo_version=21.1.262 --no-daemon
       - name: Check save and rejoin without a water provider
         run: |
           bash tools/alpha1-client-check.sh -Pneo_version=21.1.262

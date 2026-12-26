@@ -15,6 +15,10 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 7. Use `/afterfall status` in any dimension to check food, fatigue and active bleeding. Only the Overworld has district reception. By default you get tired after 20 minutes of vanilla time since rest. After 40 minutes, sprinting costs extra food. Sleep to recover. Set `fatigueMinutes` to change the time per stage, or 0 to disable fatigue. The value is measured in game ticks at 20 TPS.
 8. Water appears only if the server already has compatible, enabled hydration data for your player. The base preview does not install a thirst mod.
 
+### Noise and pursuit
+
+In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closing a container or breaking a block can draw them from 18 blocks. Explosions reach 24. A group investigates the last sound position. Vanilla vision and combat take over when it finds a target. Walking lets you move quietly. The listener skips Creative, Spectator and profiles with Zombie Awareness.
+
 ### Infection preview
 
 Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagion out of this profile. A grab slows you briefly. Break away or knock the zombie back to avoid a follow-up bite in the next three seconds. Bleeding while making a close melee kill also risks exposure. Inspect your condition with `/afterfall status`.

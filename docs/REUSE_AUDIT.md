@@ -263,3 +263,7 @@ The [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was
 ## Alpha 1 exposure decision
 
 [Contagion 1.4.3](https://github.com/anjo7778/Afterfall/actions/runs/51877826655) passed the separate accelerated trial. Its attack hook rolls against total armor, its stabilizer resets infection, and its brewing hook can charge fuel before a refusal. The approved design needs distinct wounds, regional protection, a grab window and a clock that resumes from the saved time. Use original Afterfall code with vanilla entity persistence, potion effects and villager conversion for these rules. Disable the integration when Contagion is present to avoid running two clocks.
+
+## Local noise preview
+
+[PR #7](https://github.com/anjo7778/Afterfall/pull/7) remains a disposable trial. Its dedicated-side class error and broader changes leave the pack decision open. Use NeoForge game events and vanilla navigation for a limited fallback. Skip the listener whenever Zombie Awareness is loaded. Reuse only Afterfall's own test arena from the trial. No dependency or third-party behavior code is bundled.

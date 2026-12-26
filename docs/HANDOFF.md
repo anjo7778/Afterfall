@@ -4,6 +4,9 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 ## Current Alpha 1 work
 
+- ZombieHearing uses loaded entities, one lookup per five ticks at most, up to eight idle zombies, and one navigation request per mob per 60 ticks. NoiseGameTest uses our PR #7 arena with a wall and a vanilla observer. Verify investigation separately from visual targeting. The preview skips Zombie Awareness installs. Check PR #6 for build evidence and test path costs in a crowded world.
+- The Java 21 exposure sweep passed 2,103,296 armor durability cases. The infection commit follows roadmap 61e9cef and keeps all wastewater updates.
+
 - Continued from [39a75ff](https://github.com/anjo7778/Afterfall/actions/runs/51878227693), 20/20 server tests. [Contagion trial f2d7250](https://github.com/anjo7778/Afterfall/actions/runs/51877826655) passed 22/22. Its timer resets and generic hit roll do not provide the approved pause, grab or coverage rules. Infection, Exposure, SuppressantItem, SuppressantRecipe and their tests implement those features in Afterfall. Enable both alpha1Outbreak and infection on a disposable profile. Contagion disables this path. Both options default off.
 - Check PR #6 for CI. The scratch/bite preview uses vanilla armor regions and a short slow effect with a warning. Custom animations, actual limb coverage, quarantine logistics, live-client verification and performance are pending. Tune the 3,600-second clock and renewable 1,800-second doses after playtesting. Local Gradle distribution download was unreachable.
 

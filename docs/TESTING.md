@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 23 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 24 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -64,6 +64,10 @@ The survival GameTests temporarily toggle the preview inside the dedicated GameT
 - On a fresh stack, hold Use for 40 ticks. Verify the cooldown, item display, sound/visual feedback, offhand use and no charge at full health without bleeding. Try both Survival and Creative.
 - Combine shears and one wool carpet of any color. Confirm one bandage and one point of tool wear. Test nearly broken shears and shift crafting.
 - Check village house, mineshaft and shipwreck supply chests. Empty a chest, unload its chunk, return, then save, quit and reopen. Verify that the inventory remains empty. The automated test exercises chest serialization separately from this live chunk lifecycle.
+
+## Alpha 1 pursuit
+
+In Survival, compare walking and sprinting past a wall. Close a chest behind it, then leave the area. Check that an idle group heads for the sound and can acquire a visible player after clearing cover. Test blocked and unreachable paths, busy zombies, explosions, and the disabled preview. Compare tick cost near a horde and repeated activity in loaded chunks. Keep PR #7 in a separate instance.
 
 ## Alpha 1 local civilian response
 

@@ -331,3 +331,26 @@ These are scripted, connected Survival clients without operator rights. The fixt
 The first controlled run passed but the clients rejected a simulation distance of three. The expanded run used five and passed both rounds on port 51936 with no logged errors. CampA donated bread and CampB funded both orders. After both disconnected, a read-only check of the saved ledger and both player files confirmed one linked civilian and faction, one loaf in reserve, no remaining queue, project or depot, and three cobblestone per player. CampA retained one loaf and CampB retained two. Local evidence is in B:\Dev\Evidence\af4-npc\network-c566948, including both sets of logs and decoded save summaries.
 
 Five lightweight checks passed. Normal build passed with 45 unit results up to date and no network fixture in the JAR. This covers two connected clients on one machine. It does not establish same-tick arrival, WAN behavior, authentication, or recovery from a mid-order disconnect. Next, disconnect a payer during a partly built order and verify rejoin and refund after restart with a competing player present. No gameplay, save format or phase gate changed.
+
+## Connected payer disconnect and clean restart during construction
+
+Run `gradlew alpha4NetworkCheck -Palpha4NetworkCheck -Palpha4RecoveryCheck --no-configuration-cache --no-parallel --max-workers=1` from the isolated checkout. The base two-client check remains available without the recovery flag. Both use scripted, non-operator Survival clients on loopback. Each pass has its own server JVM, random port, client processes, directories and logs. Only a copy of the cleanly closed world crosses passes.
+
+1. Both players compete for sponsorship and funding. Release the founder to walk and place the west block. The fixture obstructs the middle cell with glass after that placement and waits for the next pickup. Stock includes carried material.
+2. Disconnect the payer. Leave the other player connected and clear the obstruction for 100 server ticks. Confirm the wall stays at one block with two in stock. Replace the glass to keep the next placement blocked across login. Require a rejected empty-hand reclaim by the bread donor.
+3. Stop the server cleanly. Start a fresh one and reconnect the donor first. Compare settlement, founder, order, position, worker, payer, stock and carrying state across the restart. Require a second denial before launching the payer.
+4. Rejoin with the original payer, reclaim the two unplaced blocks and retry from another empty slot. Check the repeat fails, the placed block remains and the project, queue and depot clear. Remove only the fixture glass.
+
+Both recovery passes succeeded (ports 52816 and 56316). The server checkpoints matched, including the active cargo flag. CampA donated bread and its reclaim failed on each side of the restart. CampB funded the order and received only the two unplaced blocks. A separate read-only audit of both stopped worlds checked settlement data, player inventories, entity regions and the three wall cells. Each save contained one founder entity linked to the same faction.
+
+| Cobblestone location | Before restart | After reclaim |
+| --- | ---: | ---: |
+| CampA | 3 | 3 |
+| CampB | 0 | 2 |
+| Depot including cargo | 2 | 0 |
+| Placed | 1 | 1 |
+| Total | 6 | 6 |
+
+CampA retained one loaf and CampB retained two. The founder's reserve fell from one to zero as the separate hunger simulation ran. The final save had no queue, project, depot or fixture glass. Evidence including the two sets of logs and the local save audit is under B:\Dev\Evidence\af4-npc\recovery-ded4d9e.
+
+The original two-client check passed again on port 56770. CampA won the unordered second round this time. Five lightweight checks passed and the normal build passed with 45 unit results up to date. The normal JAR contains no network fixture. This establishes clean disconnect, restart and cancellation on loopback. Abrupt process loss, WAN latency and completion after payer rejoin without reclaim remain open. No gameplay, save format or phase gate changed.

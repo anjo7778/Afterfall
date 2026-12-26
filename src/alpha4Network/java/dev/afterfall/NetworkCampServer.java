@@ -19,6 +19,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** Disposable dedicated test. Hotbar changes acknowledge command replies over the game connection. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.DEDICATED_SERVER)
 public final class NetworkCampServer {
+    private static final int PASS = Integer.getInteger("afterfall.recoveryPass", 0);
+    private static NetworkRecoveryServer recovery;
     private static Villager founder;
     private static UUID donor;
     private static UUID funder;
@@ -45,6 +47,11 @@ public final class NetworkCampServer {
         var server = event.getServer();
         var level = server.overworld();
         if (++ticks == 1) LogUtils.getLogger().info("AF4 network ready");
+        if (PASS == 2 && recovery == null) recovery = new NetworkRecoveryServer(true);
+        if (recovery != null) {
+            recovery.tick(server);
+            return;
+        }
         if (stage == 6) {
             if (server.getPlayerCount() == 0) {
                 LogUtils.getLogger().info("AF4 network PASS both disconnected");
@@ -107,6 +114,12 @@ public final class NetworkCampServer {
             require(inv.countItem(Items.COBBLESTONE) == (funded && p.getUUID().equals(funder) ? 0 : 3), "stone");
             if (stage == 2 || stage == 3) require(inv.getItem(2).getCount() == (p.getUUID().equals(funder) ? 3 : 0), "refund");
             if (stage == 5) require(inv.getItem(5).getCount() == (p.getUUID().equals(funder) ? 3 : 0), "race refund");
+        }
+        if (PASS == 1 && stage == 1) {
+            // Both funding results arrived. Let the normal delivery code pick up and place the first block.
+            founder.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.5);
+            recovery = new NetworkRecoveryServer(false);
+            return;
         }
         advance(players);
     }

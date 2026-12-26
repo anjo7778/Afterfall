@@ -15,16 +15,18 @@ tasks.register('alpha4NetworkCheck') {
     doLast {
         def base = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'alpha4-network-').toFile()
         println "AF4 network directory $base"
-        def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
-        def processes = [:]
-        def launch = { String name ->
-            boolean server = name == 'server'
-            def dir = new File(base, name)
-            def config = new File(dir, 'config')
-            config.mkdirs()
-            new File(config, 'afterfall-common.toml').text = 'alpha4Settlements=true\n'
-            if (server) {
-                new File(dir, 'server.properties').text = """server-ip=127.0.0.1
+        def recovery = providers.gradleProperty('alpha4RecoveryCheck').isPresent()
+        def runPass = { File work, int pass, String first ->
+            def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
+            def processes = [:]
+            def launch = { String name ->
+                boolean server = name == 'server'
+                def dir = new File(work, name)
+                def config = new File(dir, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text = 'alpha4Settlements=true\n'
+                if (server) {
+                    new File(dir, 'server.properties').text = """server-ip=127.0.0.1
 server-port=$port
 online-mode=false
 enforce-secure-profile=false
@@ -40,8 +42,8 @@ spawn-monsters=false
 spawn-animals=false
 max-players=2
 """
-            } else {
-                new File(dir, 'options.txt').text = '''onboardAccessibility:false
+                } else {
+                    new File(dir, 'options.txt').text = '''onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false
 guiScale:2
@@ -51,50 +53,75 @@ enableVsync:false
 soundCategory_master:0.0
 maxFps:30
 '''
+                }
+                def spec = tasks.getByName(server ? 'runServer' : 'runClient')
+                def args = ['-Xmx1700m', '-XX:ActiveProcessorCount=2', '-Dafterfall.alpha4Network=true',
+                            "-Dafterfall.recoveryPass=$pass"]
+                args.addAll(spec.jvmArguments.get())
+                spec.systemProperties.each { k, v -> args.add("-D$k=$v") }
+                args.addAll(['-cp', spec.classpath.asPath, spec.mainClass.get()])
+                args.addAll(spec.args)
+                if (!server) {
+                    int index = args.indexOf('--username')
+                    if (index >= 0) args[index + 1] = name
+                    else args.addAll(['--username', name])
+                    args.addAll(['--width', '720', '--height', '420', '--quickPlayMultiplayer', "127.0.0.1:$port"])
+                }
+                def argFile = new File(dir, 'launch.args')
+                argFile.text = args.collect { '"' + it.toString().replace('\\', '\\\\').replace('"', '\\"') + '"' }.join('\n')
+                def builder = new ProcessBuilder(spec.javaLauncher.get().executablePath.asFile.absolutePath, '@launch.args')
+                        .directory(dir).redirectErrorStream(true).redirectOutput(new File(work, name + '.log'))
+                spec.environment.each { k, v -> builder.environment().put(k, v.toString()) }
+                processes[name] = builder.start()
             }
-            def spec = tasks.getByName(server ? 'runServer' : 'runClient')
-            def args = ['-Xmx1700m', '-XX:ActiveProcessorCount=2', '-Dafterfall.alpha4Network=true']
-            args.addAll(spec.jvmArguments.get())
-            spec.systemProperties.each { k, v -> args.add("-D$k=$v") }
-            args.addAll(['-cp', spec.classpath.asPath, spec.mainClass.get()])
-            args.addAll(spec.args)
-            if (!server) {
-                int index = args.indexOf('--username')
-                if (index >= 0) args[index + 1] = name
-                else args.addAll(['--username', name])
-                args.addAll(['--width', '720', '--height', '420', '--quickPlayMultiplayer', "127.0.0.1:$port"])
+            def awaitMark = { String name, String marker ->
+                def log = new File(work, name + '.log')
+                for (int i = 0; i < 300; i++) {
+                    if (log.text.contains(marker)) return
+                    if (!processes[name].isAlive() || !processes.server.isAlive()) break
+                    Thread.sleep(500)
+                }
+                throw new GradleException("Missing $marker in $log")
             }
-            def argFile = new File(dir, 'launch.args')
-            argFile.text = args.collect { '"' + it.toString().replace('\\', '\\\\').replace('"', '\\"') + '"' }.join('\n')
-            def builder = new ProcessBuilder(spec.javaLauncher.get().executablePath.asFile.absolutePath, '@launch.args')
-                    .directory(dir).redirectErrorStream(true).redirectOutput(new File(base, name + '.log'))
-            spec.environment.each { k, v -> builder.environment().put(k, v.toString()) }
-            processes[name] = builder.start()
+            try {
+                launch('server')
+                awaitMark('server', 'AF4 network ready')
+                launch(first)
+                awaitMark('server', pass == 2 ? 'AF4 network rival denied after restart' : "$first joined the game")
+                launch(first == 'CampA' ? 'CampB' : 'CampA')
+                awaitMark('server', 'AF4 network PASS')
+                processes.each { name, process ->
+                    def log = new File(work, name + '.log')
+                    if (!process.waitFor(40, TimeUnit.SECONDS) || process.exitValue() != 0
+                            || !log.text.contains('AF4 network PASS')) throw new GradleException("Check $log")
+                    log.readLines().findAll { it.contains('AF4 network') }.each { println "$name $it" }
+                }
+            } finally {
+                processes.values().each { if (it.isAlive()) it.destroyForcibly().waitFor() }
+            }
         }
-        def awaitMark = { String name, String marker ->
-            def log = new File(base, name + '.log')
-            for (int i = 0; i < 300; i++) {
-                if (log.text.contains(marker)) return
-                if (!processes[name].isAlive() || !processes.server.isAlive()) break
-                Thread.sleep(500)
-            }
-            throw new GradleException("Missing $marker in $log")
+        if (!recovery) {
+            runPass(base, 0, 'CampA')
+            return
         }
-        try {
-            launch('server')
-            awaitMark('server', 'AF4 network ready')
-            launch('CampA')
-            awaitMark('server', 'CampA joined the game')
-            launch('CampB')
-            awaitMark('server', 'AF4 network PASS')
-            processes.each { name, process ->
-                def log = new File(base, name + '.log')
-                if (!process.waitFor(40, TimeUnit.SECONDS) || process.exitValue() != 0
-                        || !log.text.contains('AF4 network PASS')) throw new GradleException("Check $log")
-                log.readLines().findAll { it.contains('AF4 network') }.each { println "$name $it" }
-            }
-        } finally {
-            processes.values().each { if (it.isAlive()) it.destroyForcibly().waitFor() }
+        // Preserve the first world for comparison. Only its cleanly stopped save crosses passes.
+        def before = new File(base, 'before')
+        def after = new File(base, 'after')
+        runPass(before, 1, 'CampA')
+        def marker = { File dir, String prefix ->
+            def line = new File(dir, 'server.log').readLines().find { it.contains(prefix) }
+            if (line == null) throw new GradleException("Missing $prefix in $dir")
+            line.substring(line.indexOf(prefix) + prefix.length())
         }
+        String rival = marker(before, 'AF4 network rival name ')
+        if (!(rival in ['CampA', 'CampB'])) throw new GradleException('Unknown participant')
+        project.copy {
+            from new File(before, 'server/world')
+            into new File(after, 'server/world')
+            exclude 'session.lock'
+        }
+        runPass(after, 2, rival)
+        def key = 'AF4 network checkpoint '
+        if (marker(before, key) != marker(after, key)) throw new GradleException('Changed delivery across restart')
     }
 }

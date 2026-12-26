@@ -11,3 +11,5 @@ Disposable branch only. Do not merge the build files, the trial dependency or th
 ## Integrated client
 
 The disposable client check runs on the PR merge build against #6. WaterClientCheck visits the four bottle grades before the Day 1 scenario, then compares the Afterfall reading with the client API reading observed after rendering the provider's thirst bar. It repeats the comparison on a new connection to the reopened world. Check for two AF_WATER connection messages, each with a matching HUD session, and the final AF_CLIENT PASS. This checks the layer callback and synchronized values. Pixel layout, real hardware timing and a standalone dedicated-server connection require separate checks.
+
+[78baac5](https://github.com/anjo7778/Afterfall/actions/runs/51880972751) passed the client step with synchronized 14/20 values after drinking and again after rejoining. The Day 9 medical and inventory checks also passed. The full job failed at the base hearing fixture because the simulated server player did not enter Survival. Repeat against the split investigation and pursuit checks on #6. Keep the loader and dependency changes here.

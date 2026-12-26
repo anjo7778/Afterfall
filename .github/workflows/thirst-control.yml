@@ -12,7 +12,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select the base used to build this exact trial merge
+        env:
+          TRIAL_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The event's base.sha can still point at the old branch point.
+          test "$(git rev-parse HEAD^2)" = "$TRIAL_SHA"
+          git checkout --detach HEAD^1
+          git log -1 --format='AF_CONTROL base=%H'
+          test -f tools/alpha1-client-check.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

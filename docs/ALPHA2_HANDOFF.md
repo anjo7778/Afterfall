@@ -320,6 +320,26 @@ This tests the district response to reported losses. Natural combat, calendar-dr
 
 Create and Thirst passed 46/46. The combined power and zero-volume physics control passed 47/47. The default physics gates remain open.
 
+## Calendar closure and local treatment across two restarts
+
+[Baseline CI](https://github.com/anjo7778/Afterfall/actions/runs/51955440551) passed on 68a61af. Run the separate dedicated trial with verified Create and Thirst jars in `../trial`.
+
+```powershell
+.\gradlew.bat waterDistrict -Palpha2District -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --offline --max-workers=1
+```
+
+The trial starts three consecutive server processes in one fresh flat world on seed 7211. The home pump and filter at x=15 use Create cogs and Creative Motors at x=16. Both chunks stay loaded during operation. The test advances the clock and calls the municipal service directly. It seeds FE and raw water and uses no client.
+
+| Boot | Clock / outbreak day at exit | Home / west reserves (mB) | Verified behavior |
+| --- | --- | --- | --- |
+| 1 | 2 / 2 | 7500 / 7800 | Home drew 500 then became unsafe. West drew 100 twice. Home retained 250 Pure and 500 FE behind a shutoff with 500 Pure in the filter. |
+| 2 | 1 / 9 | 7500 / 7700 | Reload preserved the shutoff and contents. On day 4 home was isolated while west drew 100 more. Day 6 left west unsafe. Both were offline by day 9. Rewinding to day 1 kept both closed. Local pumping added 500 Pure to 250 stored for 500 FE. |
+| 3 | 1 / 9 | 7500 / 7700 | Both refused service with spare capacity and charge. Final draws emptied both inlets, leaving 250 and 100 FE. |
+
+Home delivered 1000 mB across three draws from 500 municipal and 500 filtered. West delivered all 300 municipal mB. This covers a mechanical drive across a chunk boundary. Independent unloading on either side and fluid transport through a boundary still need checks.
+
+All three server processes passed in 2m 26s. The separate Create and Thirst control passed 46/46 in 47s. Default physics still loses 73 mB in the gravity trial and stalls uphill. Pipes n Physics remains unbundled.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, calendar-driven water closure, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, cross-chunk fluid transfer and partial unloading, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

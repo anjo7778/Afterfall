@@ -103,9 +103,16 @@ if (survival) {
     if (balance || physicsTrial || powerTrial) throw new GradleException('Run the inlet survival check separately')
     sourceSets.main.java.srcDir 'src/alpha2survival/java'
 }
-tasks.register(survival ? 'waterSurvival' : balance ? 'waterBalance' : 'waterRestart') {
+def district = providers.gradleProperty('alpha2District').isPresent()
+if (district) {
+    if (survival || balance || physicsTrial || powerTrial) throw new GradleException('Run the district check separately')
+    sourceSets.main.java.srcDir 'src/alpha2district/java'
+}
+def serverOnly = survival || district
+def passProperty = district ? 'districtPass' : survival ? 'survivalPass' : balance ? 'balancePass' : 'waterPass'
+tasks.register(district ? 'waterDistrict' : survival ? 'waterSurvival' : balance ? 'waterBalance' : 'waterRestart') {
     dependsOn {
-        (survival ? ['runServer'] : ['runServer', 'runClient']).collect { name ->
+        (serverOnly ? ['runServer'] : ['runServer', 'runClient']).collect { name ->
             def run = tasks.getByName(name)
             run.taskDependencies.getDependencies(run)
         }
@@ -116,7 +123,7 @@ tasks.register(survival ? 'waterSurvival' : balance ? 'waterBalance' : 'waterRes
         def server = new File(base, 'server')
         def client = new File(base, 'client')
         seed(server)
-        if (!survival) seed(client)
+        if (!serverOnly) seed(client)
         else client.mkdirs()
         // Diagnostic profile for stationary tanks only. Leave provider defaults intact for comparisons.
         if (providers.gradleProperty('alpha2StationaryTanks').isPresent()) {
@@ -154,7 +161,7 @@ soundCategory_master:0.0
             def args = ['-Xmx2G']
             args.addAll(spec.jvmArguments.get())
             spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
-            args.addAll(["-Dafterfall.${survival ? 'survivalPass' : balance ? 'balancePass' : 'waterPass'}=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(["-Dafterfall.${passProperty}=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
             args.addAll(spec.args)
             args.addAll(extra)
             def argFile = new File(dir, 'java.args')
@@ -164,17 +171,21 @@ soundCategory_master:0.0
             spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
             process.start()
         }
-        if (survival) {
-            def log = new File(base, 'survival.log')
-            def process = launch('runServer', server, 1, log, [])
-            try {
-                if (!process.waitFor(300, TimeUnit.SECONDS) || process.exitValue() != 0 ||
-                        !log.text.contains('AF_SURVIVAL_INLET PASS')) {
-                    throw new GradleException("Survival inlet failed: ${log}")
+        if (serverOnly) {
+            def marker = district ? 'AF_DISTRICT_RESTART' : 'AF_SURVIVAL_INLET'
+            for (int pass = 1; pass <= (district ? 3 : 1); pass++) {
+                def log = new File(base, district ? "district-${pass}.log" : 'survival.log')
+                def process = launch('runServer', server, pass, log, [])
+                try {
+                    def required = district ? "${marker} PASS ${pass} " : "${marker} PASS"
+                    if (!process.waitFor(300, TimeUnit.SECONDS) || process.exitValue() != 0 ||
+                            !log.text.contains(required)) {
+                        throw new GradleException("Server trial failed: ${log}")
+                    }
+                    log.readLines().findAll { it.contains(marker) }.each { println it }
+                } finally {
+                    if (process.isAlive()) process.destroyForcibly()
                 }
-                log.readLines().findAll { it.contains('AF_SURVIVAL_INLET') }.each { println it }
-            } finally {
-                if (process.isAlive()) process.destroyForcibly()
             }
             return
         }

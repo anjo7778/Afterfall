@@ -79,7 +79,12 @@ enableVsync:false
                 if (!server.isAlive() || polls >= 240) throw new GradleException("Server startup failed on pass ${pass}")
                 client = launch(tasks.getByName('runClient'), clientDir, clientLog, pass,
                         ['--width', '1280', '--height', '720', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
-                if (!client.waitFor(120, TimeUnit.SECONDS) || client.exitValue() != 0
+                // Stop promptly on a server error instead of waiting on a disconnected title screen.
+                int attempts = 0
+                while (server.isAlive() && client.isAlive() && ++attempts <= 240) {
+                    client.waitFor(500, TimeUnit.MILLISECONDS)
+                }
+                if (!client.waitFor(10, TimeUnit.SECONDS) || client.exitValue() != 0
                         || !clientLog.text.contains("AF_DEDICATED client PASS ${pass}")) {
                     throw new GradleException("Connection failed on pass ${pass}")
                 }

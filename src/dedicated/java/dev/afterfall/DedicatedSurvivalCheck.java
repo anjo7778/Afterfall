@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -14,6 +15,7 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -23,12 +25,33 @@ public final class DedicatedSurvivalCheck {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
     private static final String STAFF = "afterfall:test_medic";
     private static final String BELL = "afterfall:test_bell";
+    private static boolean connected;
+    private static int ticks;
     private static boolean verified;
     private static Husk intruder;
     private static boolean intercepted;
     private static boolean warned;
 
     private DedicatedSurvivalCheck() {}
+
+    // Only the disposable loopback profile has this command. Loading the world, first frame and
+    // optional remote drink must finish before the timed medical and camera sequence starts.
+    @SubscribeEvent
+    public static void commands(RegisterCommandsEvent event) {
+        if (PASS != 1 && PASS != 2) return;
+        event.getDispatcher().register(Commands.literal("afterfall_fixture_ready")
+                .requires(source -> source.getEntity() instanceof ServerPlayer)
+                .executes(context -> {
+                    connected = true;
+                    LogUtils.getLogger().info("AF_DEDICATED client ready pass={} playerTick={}", PASS,
+                            context.getSource().getPlayerOrException().tickCount);
+                    return 1;
+                }));
+    }
+
+    static int elapsed() {
+        return ticks;
+    }
 
     @SubscribeEvent
     public static void ready(ServerStartedEvent event) {
@@ -49,9 +72,14 @@ public final class DedicatedSurvivalCheck {
         }
         var player = players.getFirst();
         if (PASS == 1 && player.tickCount == 20) inhabitedBell(player);
-        if (PASS == 1 && player.tickCount == 100) seed(player);
-        if (PASS == 2 && player.tickCount > 140 && !verified) checkAlarm(player);
-        if (player.tickCount != 140) return;
+        if (!connected) {
+            require(player.tickCount < 600, "client did not become ready");
+            return;
+        }
+        ticks++;
+        if (PASS == 1 && ticks == 100) seed(player);
+        if (PASS == 2 && ticks > 140 && !verified) checkAlarm(player);
+        if (ticks != 140) return;
 
         var level = player.serverLevel();
         var data = RegionalOutbreak.get(level);
@@ -103,7 +131,7 @@ public final class DedicatedSurvivalCheck {
             intruder.discard();
             verified = true;
             LogUtils.getLogger().info("AF_DEDICATED alarm PASS soldier intercepted, civilian warned, clinic suspended");
-        } else if (player.tickCount >= 184) {
+        } else if (ticks >= 184) {
             throw new IllegalStateException("AF_DEDICATED alarm target=" + intruder.isAlive()
                     + " intercepted=" + intercepted + " warned=" + warned);
         }

@@ -70,10 +70,21 @@ public final class RemoteSurvivalCheck {
         DRAWN.add(staff.role);
     }
 
+    static int elapsed() {
+        return ticks;
+    }
+
     @SubscribeEvent
     public static void client(ClientTickEvent.Post event) throws IOException {
         var client = Minecraft.getInstance();
         if (PASS == 0 || client.player == null || client.level == null) return;
+        if (ticks == 0) {
+            if (client.screen != null || client.player.tickCount < 20) return;
+            // The test server stows exactly one returned glass in slot 9 after a real Use action.
+            if (ModList.get().isLoaded("thirstwastaken2") &&
+                    !client.player.getInventory().getItem(9).is(Items.GLASS_BOTTLE)) return;
+            client.player.connection.sendCommand("afterfall_fixture_ready");
+        }
         ticks++;
         // Frame the post after any bottle use and before the scripted injury.
         if (ticks == 60 || ticks == 105) {
@@ -97,7 +108,7 @@ public final class RemoteSurvivalCheck {
             client.player.connection.sendCommand("afterfall status");
         }
         if (PASS == 2 && ticks == 192) capture(client, "afterfall-hud.png");
-        if (ticks != 200) return;
+        if (ticks != 220) return;
         if (alarms != (PASS == 2 ? 1 : 0)) {
             throw new IllegalStateException("AF_DEDICATED expected one local chat warning only on restart, got " + alarms);
         }

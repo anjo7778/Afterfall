@@ -26,7 +26,10 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // Add here additional repositories if required by some of the dependencies below.
+    maven {
+        url = uri('https://www.cursemaven.com')
+        content { includeGroup 'curse.maven' }
+    }
 }
 
 base {
@@ -75,6 +78,7 @@ runs {
     // By default, the server will crash when no gametests are provided.
     // The gametest system is also enabled by default for other run configs under the /test command.
     gameTestServer {
+        workingDirectory project.layout.buildDirectory.dir('infectionTrial').get().asFile
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
     }
 
@@ -103,6 +107,9 @@ dependencies {
     // And its provides the option to then use net.minecraft as the group, and one of; client, server or joined as the module name, plus the game version as version.
     // For all intends and purposes: You can treat this dependency as if it is a normal library you would use.
     implementation "net.neoforged:neoforge:${neo_version}"
+
+    // Disposable compatibility trial only, never a pack dependency.
+    localRuntime 'curse.maven:contagion-1027702:5997223'
 
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -181,4 +188,12 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+def prepareTrial = tasks.register('prepareInfectionProfile', Copy) {
+    from 'trial/contagion-common.toml'
+    into layout.buildDirectory.dir('infectionTrial/config')
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn prepareTrial
 }

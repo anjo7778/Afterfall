@@ -79,6 +79,8 @@ runs {
     // By default, the server will crash when no gametests are provided.
     // The gametest system is also enabled by default for other run configs under the /test command.
     gameTestServer {
+        // Keep the trial profile out of the user's normal server and client directories.
+        workingDirectory project.layout.buildDirectory.dir("afterfallTrial").get().asFile
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
     }
 
@@ -188,4 +190,13 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+// This generated config is used only by the isolated GameTest server.
+def prepareTrial = tasks.register('prepareTrialMobList', Copy) {
+    from 'trial/zombieawareness/MobLists.toml'
+    into layout.buildDirectory.dir('afterfallTrial/config/zombieawareness')
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn prepareTrial
 }

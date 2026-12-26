@@ -1,0 +1,3 @@
+[general]
+enhancedMobs = ["minecraft:zombie", "minecraft:husk", "minecraft:zombie_villager"]
+enhanceableMobs = []

@@ -83,6 +83,7 @@ public final class HearingGameTest {
                     group.forEach(Mob::discard);
                     observer.discard();
                     helper.assertTrue(zombies >= 2, "fewer than two zombies reached the sound");
+                    helper.assertTrue(!departures.contains(group.get(4)), "excluded skeleton approached the sound");
                     helper.succeed();
                 }
             });

@@ -1,20 +1,32 @@
 package dev.afterfall;
 
-import com.thirstwastaken2.api.ThirstApi;
 import java.util.OptionalInt;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.util.INBTSerializable;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 final class Hydration {
+    private static final ResourceLocation KEY = ResourceLocation.fromNamespaceAndPath("thirst", "player_thirst");
+
     private Hydration() {}
 
-    // Trial build with one required provider. Only the public API is used for the report.
+    // Only read on explicit status requests. Do not initialize another mod's data,
+    // store a shadow value, or assume a missing or incompatible provider means zero.
     static OptionalInt read(Player player) {
-        return ThirstApi.isEnabled(player) ? OptionalInt.of(ThirstApi.thirst(player)) : OptionalInt.empty();
+        if (ModList.get().isLoaded("thirstwastaken2")) return ThirstWasTaken2.read(player);
+        var type = NeoForgeRegistries.ATTACHMENT_TYPES.get(KEY);
+        if (type == null || !player.hasData(type)) return OptionalInt.empty();
+        if (player.getData(type) instanceof INBTSerializable<?> data
+                && data.serializeNBT(player.registryAccess()) instanceof CompoundTag tag) {
+            return parse(tag);
+        }
+        return OptionalInt.empty();
     }
 
-    // Retain the base branch's legacy provider-format regression test.
     static OptionalInt parse(CompoundTag tag) {
         if (!tag.contains("thirst", Tag.TAG_INT) || (tag.contains("enable") && !tag.getBoolean("enable"))) {
             return OptionalInt.empty();

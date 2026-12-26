@@ -7,6 +7,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.level.GameType;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -49,7 +50,13 @@ public final class SurvivalNeedsGameTest {
             player.setGameMode(GameType.SURVIVAL);
             var food = player.getFoodData();
             food.setFoodLevel(13);
-            helper.assertTrue(SurvivalNeeds.report(player).getContents() instanceof TranslatableContents message
+            var report = SurvivalNeeds.report(player);
+            if (!ModList.get().isLoaded("thirstwastaken2") && !ModList.get().isLoaded("thirst")) {
+                helper.assertTrue(Hydration.read(player).isEmpty() && report.getSiblings().stream().noneMatch(part ->
+                        part.getContents() instanceof TranslatableContents line && line.getKey().equals("message.afterfall.water")),
+                        "water shown without a provider");
+            }
+            helper.assertTrue(report.getContents() instanceof TranslatableContents message
                     && message.getKey().equals("message.afterfall.food") && message.getArgs()[0].equals(13),
                     "incorrect personal food");
             var rest = Stats.CUSTOM.get(Stats.TIME_SINCE_REST);

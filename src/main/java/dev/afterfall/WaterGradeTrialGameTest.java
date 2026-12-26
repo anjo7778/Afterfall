@@ -11,6 +11,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -22,6 +23,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class WaterGradeTrialGameTest {
     private WaterGradeTrialGameTest() {}
 
+    @SuppressWarnings("removal")
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty")
     public static void drinkEveryGradeAndReload(GameTestHelper helper) throws Exception {
@@ -60,6 +62,27 @@ public final class WaterGradeTrialGameTest {
                     "hydration changed on reload");
             ThirstManager.set(restored, new ThirstData(amount, buffer, 0.0F, false));
             helper.assertTrue(Hydration.read(restored).isEmpty(), "reported disabled thirst");
+        }
+        var serverPlayer = helper.makeMockServerPlayerInLevel();
+        try {
+            serverPlayer.setGameMode(GameType.SURVIVAL);
+            for (int value : new int[] {0, 14, 20}) {
+                ThirstManager.set(serverPlayer, new ThirstData(value, 0, 0.0F, true));
+                var report = SurvivalNeeds.report(serverPlayer);
+                var waterLines = report.getSiblings().stream().map(part -> part.getContents())
+                        .filter(part -> part instanceof TranslatableContents line
+                                && line.getKey().equals("message.afterfall.water"))
+                        .map(TranslatableContents.class::cast).toList();
+                helper.assertTrue(waterLines.size() == 1 && waterLines.getFirst().getArgs()[0].equals(value)
+                        && ThirstApi.thirst(serverPlayer) == value, "expected one read-only water value");
+            }
+            ThirstManager.set(serverPlayer, new ThirstData(14, 0, 0.0F, false));
+            helper.assertTrue(SurvivalNeeds.report(serverPlayer).getSiblings().stream().noneMatch(part ->
+                    part.getContents() instanceof TranslatableContents line && line.getKey().equals("message.afterfall.water")),
+                    "water shown while disabled");
+            log.info("AF_WATER status=0,14,20 disabled=omitted");
+        } finally {
+            serverPlayer.discard();
         }
         helper.succeed();
     }

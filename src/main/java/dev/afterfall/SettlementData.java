@@ -6,6 +6,8 @@ import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -66,6 +68,19 @@ final class SettlementData extends SavedData {
             PROJECT.optionalFieldOf("Project").forGetter(Settlement::project),
             ORDER.listOf().optionalFieldOf("Queue", List.of()).forGetter(Settlement::queue)
     ).apply(b, Settlement::new));
+
+    private static final Codec<Depot> DEPOT = RecordCodecBuilder.create(b -> b.group(
+            Codec.INT.fieldOf("X").forGetter(Depot::x),
+            Codec.INT.fieldOf("Y").forGetter(Depot::y),
+            Codec.INT.fieldOf("Z").forGetter(Depot::z),
+            Codec.INT.fieldOf("Stone").forGetter(Depot::stone),
+            Codec.INT.fieldOf("Logs").forGetter(Depot::logs),
+            Codec.INT.fieldOf("Planks").forGetter(Depot::planks),
+            ID.optionalFieldOf("Worker").forGetter(Depot::worker),
+            Codec.BOOL.fieldOf("Carrying").forGetter(Depot::carrying)
+    ).apply(b, Depot::new));
+    private static final Codec<Map<UUID, Depot>> DEPOTS = Codec.unboundedMap(ID, DEPOT);
+    private final Map<UUID, Depot> depots = new LinkedHashMap<>();
 
     private final SettlementRoster roster = new SettlementRoster();
     private boolean readable = true;
@@ -158,21 +173,79 @@ final class SettlementData extends SavedData {
     }
 
     boolean enqueue(Settlement site, Construction.Order order) {
-        return readable && !placing && changed(roster.replace(site, Construction.enqueue(site, order)));
+        return readable && !placing && !assigned(site) && changed(roster.replace(site, Construction.enqueue(site, order)));
     }
 
     boolean cancel(Settlement site, int index) {
-        return readable && !placing && changed(roster.replace(site, Construction.cancel(site, index)));
+        if (!readable || placing || !roster.replace(site, Construction.cancel(site, index))) return false;
+        if (assigned(site)) store(site.id(), depot(site).assign(Optional.empty()));
+        return changed(true);
+    }
+
+    Depot depot(Settlement site) {
+        return depots.get(site.id());
+    }
+
+    boolean assigned(Settlement site) {
+        return depot(site) != null && depot(site).worker().isPresent();
+    }
+
+    List<UUID> deliverySites() {
+        return List.copyOf(depots.keySet());
+    }
+
+    Settlement settlement(UUID id) {
+        return roster.settlement(id);
+    }
+
+    private boolean valid(Settlement site, Depot depot) {
+        if (site == null || site.kind() != Owner.PLAYER
+                || Math.hypot((double) depot.x() - site.x(), (double) depot.z() - site.z()) > 32) return false;
+        if (depot.worker().isEmpty()) return true;
+        var person = roster.survivor(depot.worker().get()).orElse(null);
+        return person != null && person.role() == Role.CIVILIAN && person.skills().construction() > 0
+                && person.settlement().filter(site.id()::equals).isPresent() && !site.queue().isEmpty()
+                && (!depot.carrying() || depot.count(required(site)) > 0);
+    }
+
+    static Construction.Material required(Settlement site) {
+        return site.queue().getFirst().plan().cells.get(Construction.completed(site)).material();
+    }
+
+    boolean update(Settlement site, Depot before, Depot after) {
+        if (!readable || placing || !roster.current(site) || before != depot(site)
+                || before == after || !valid(site, after)) return false;
+        store(site.id(), after);
+        return changed(true);
+    }
+
+    private void store(UUID id, Depot depot) {
+        if (depot.worker().isEmpty() && depot.stone() + depot.logs() + depot.planks() == 0) depots.remove(id);
+        else depots.put(id, depot);
     }
 
     // NeoForge placement callbacks can re-enter the command handler. Never charge a stale step.
     boolean work(Settlement site, Construction.Material offered, BooleanSupplier place) {
+        return !assigned(site) && place(site, offered, null, place);
+    }
+
+    boolean deliver(Settlement site, Depot trip, BooleanSupplier place) {
+        return trip != null && trip == depot(site) && trip.carrying() && roster.current(site)
+                && place(site, required(site), trip, place);
+    }
+
+    private boolean place(Settlement site, Construction.Material offered, Depot trip, BooleanSupplier place) {
         if (!readable || placing || !roster.current(site) || site.queue().isEmpty()) return false;
         var next = Construction.next(site, site.project().orElseThrow(), offered);
         if (next == site) return false;
         placing = true;
         try {
-            return place.getAsBoolean() && changed(roster.replace(site, next));
+            if (!place.getAsBoolean() || !roster.replace(site, next)) return false;
+            if (trip != null) {
+                var remaining = trip.delivered(offered);
+                store(site.id(), next.queue().isEmpty() ? remaining.assign(Optional.empty()) : remaining);
+            }
+            return changed(true);
         } finally {
             placing = false;
         }
@@ -189,6 +262,7 @@ final class SettlementData extends SavedData {
         tag.putInt("Version", SaveVersion.CURRENT);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
         tag.put("Survivors", PERSON.listOf().encodeStart(NbtOps.INSTANCE, survivors()).getOrThrow());
+        if (!depots.isEmpty()) tag.put("Depots", DEPOTS.encodeStart(NbtOps.INSTANCE, depots).getOrThrow());
         return tag;
     }
 
@@ -203,6 +277,12 @@ final class SettlementData extends SavedData {
             }
             for (Survivor person : people) {
                 if (!data.roster.register(person)) throw new IllegalArgumentException("Duplicate or orphan survivor");
+            }
+            if (tag.contains("Depots")) {
+                DEPOTS.parse(NbtOps.INSTANCE, tag.get("Depots")).getOrThrow().forEach((id, depot) -> {
+                    if (!data.valid(data.settlement(id), depot)) throw new IllegalArgumentException("Invalid depot");
+                    data.store(id, depot);
+                });
             }
             return data;
         } catch (RuntimeException error) {

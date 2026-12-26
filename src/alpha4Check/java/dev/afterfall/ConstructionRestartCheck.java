@@ -23,7 +23,7 @@ final class ConstructionRestartCheck {
 
     private ConstructionRestartCheck() {}
 
-    private static int command(FakePlayer player, String args) {
+    static int command(FakePlayer player, String args) {
         try {
             return player.serverLevel().getServer().getCommands().getDispatcher()
                     .execute("afterfall build " + args, player.createCommandSourceStack());
@@ -32,7 +32,7 @@ final class ConstructionRestartCheck {
         }
     }
 
-    private static void aim(FakePlayer player, BlockPos pos) {
+    static void aim(FakePlayer player, BlockPos pos) {
         player.moveTo(pos.south(2), 180, 40);
         player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atBottomCenterOf(pos));
     }

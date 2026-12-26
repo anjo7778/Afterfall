@@ -182,3 +182,30 @@ Two initial client attempts stopped on eligibility changes before construction. 
 Local logs and results are in B:\Dev\Evidence\af4-npc\queue-15430839897064614123. Next check multiplayer contention and third-party placement protection, then design delegated material delivery, priority changes, autonomous pathing and distant construction. No roadmap gate changed. Remote multiplayer contention remains open.
 
 Normal build passed 36/36 unit tests. The gameplay JAR includes Construction and ConstructionCommands and excludes all client and restart checks.
+
+## Delegated construction and delivery
+
+This extends the manual preview at [c5dd7e3](https://github.com/anjo7778/Afterfall/actions/runs/51945398446). Reviewed the roadmap, reuse audit, branch heads, open PRs and prior CI. Uses the original planner, vanilla villager walk targets and NeoForge placement hooks. No external colony code or dependency was added. The existing guard orders from [dcb6c60](https://github.com/anjo7778/Afterfall/commit/dcb6c60) remain separate from civilian work.
+
+### Owner controls
+
+Enable `alpha4Settlements` in a disposable world. Recruit a civilian and queue one or more sites as above. The owner decides the plan, site, order and funding. Delegation is optional and only applies to the approved queue.
+
+| Command | Effect |
+| --- | --- |
+| `/afterfall build supply` | Stand at a clear, reachable spot within 32 horizontal blocks of home. Transfer plain main-hand blocks in Survival up to the outstanding bill across all slots. First deposit sets the depot at your feet. Repeat for other materials. |
+| `/afterfall build delegate` | Within three blocks of the depot, assign one available recruited civilian with construction skill within eight blocks of it. Keep the depot outside the footprint. |
+| `/afterfall build status` | Read the depot coordinates, counts including the reserved item, and pickup or delivery state. Plan bills include all unfinished cells, even funded ones. |
+| `/afterfall build pause` | Release the worker and reservation. Use before manual work, queue additions or reassignment. Canceling any slot also pauses delivery. |
+| `/afterfall build withdraw` | When paused, stand within three blocks of the depot with an empty main hand in Survival. Take back one remaining material type per call. Emptying the depot clears its location. |
+
+The depot is a saved location and stock count. There is no physical container, nearby inventory scan or item on the entity. A worker walks to collect one reservation per trip. The next approved cell determines the material. A successful placement debits one unit and advances the checkpoint together under the ledger's placement guard. Pausing releases the reservation without a refund of placed blocks. The last completed slot ends the assignment. The optional v1 Depots field stores the location, counts, worker UUID and reservation flag. Earlier saves without it remain readable. Avoid opening funded worlds in older builds that do not preserve this field.
+
+The owner must remain alive in Overworld Survival within 48 blocks of both depot and next cell. Placement uses the owner's permissions with a separate one-item stack and the worker's range and sight. Missing supplies, unloaded participants, unsafe workers, missing supports, damaged previous cells and occupied targets can stall delivery. Remove the obstruction, repair the site, resupply or pause and reassign to recover. The scheduler checks up to eight depot entries every ten server ticks. It never adds chunk tickets or replaces missing workers. Vanilla movement can finish a walk already requested after pausing.
+
+### Verification and remaining work
+
+- Four direct Java checks passed first. Normal build passed 38/38 unit tests with no skips. The ledger test serializes and reopens each of 20 reservations. It checks stale and nested calls, cancellation, failed placements, duplicate charges, assignment validation, promotion and exact costs. Gameplay JAR inspection found CivilianDelivery, Depot and SquadOrder and no client or restart checks.
+- Run `./gradlew alpha4RestartCheck -Palpha4RestartCheck --max-workers=1 --no-parallel --no-daemon --no-configuration-cache`. The profile now uses four sequential dedicated JVMs. The successful run used loopback ports 54407, 59746, 59132 and 63089. Original ownership, squad orders, unload and reload, byte-identical disabled ledger and manual construction checks passed.
+- The third launch used a scripted owner and a previously recruited civilian. It checked deposit caps, withdrawal and redeposit, pause and reassignment, rival rejection and blocked manual work. A glass obstruction stopped the second delivery with one block placed, one item reserved and totals of 2 cobblestone, 8 logs and 9 planks intact. The fourth launch verified the saved worker, reservation and progress. After removal of the obstruction the worker stayed idle with AI disabled, then resumed on reactivation. Production movement and placement completed both approved projects by tick 2040. The fixture checked all 20 blocks, empty queue and depot, and seven unchanged sticks in the owner's hand. Net cost was 3 cobblestone, 8 oak logs and 9 oak planks.
+- Evidence is in B:\Dev\Evidence\af4-npc\delivery-5535571436679881755. This is a controlled flat-world test with simulated players, supplied materials and scripted interruptions. Earlier client evidence covers manual building and squad orders. Delegation still needs client playtesting, remote multiplayer contention, third-party protection checks, irregular terrain and longer load tests. Normal restarts do not establish atomic recovery across separate player, chunk and ledger files after a hard crash. Independent faction delivery, distant work and final civilian entities remain open. No roadmap gate changed.

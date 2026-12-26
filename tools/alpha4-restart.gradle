@@ -17,7 +17,7 @@ tasks.register('alpha4RestartCheck') {
         config.mkdirs()
         def ledger = new File(dir, 'world/data/afterfall_settlements.dat')
         byte[] baseline
-        for (int pass : [1, 2, 3]) {
+        for (int pass : [1, 2, 3, 4]) {
             new File(config, 'afterfall-common.toml').text = "alpha1Outbreak=true\nemergencyPersonnel=true\ninfection=true\nalpha4Settlements=${pass != 2}\n"
             def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
             new File(dir, 'server.properties').text = """server-ip=127.0.0.1

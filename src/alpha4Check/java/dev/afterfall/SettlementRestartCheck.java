@@ -30,6 +30,8 @@ public final class SettlementRestartCheck {
     private static final Villager[] previous = new Villager[3];
     private static final PersonnelRestartCheck personnel = new PersonnelRestartCheck(pos(0).north(4));
     private static final SquadRestartCheck squad = new SquadRestartCheck(pos(0).north(4));
+    private static final DeliveryRestartCheck delivery = new DeliveryRestartCheck();
+    private static boolean delivering;
     private static int ticks;
     private static int released;
     private static int reloaded;
@@ -61,13 +63,22 @@ public final class SettlementRestartCheck {
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
-        if (PASS < 1 || PASS > 3) return;
+        if (PASS < 1 || PASS > 4) return;
         var level = event.getServer().overworld();
-        require(++ticks < 1600, "timeout after release=" + released + " reload=" + reloaded);
+        require(++ticks < (PASS == 4 ? 2600 : 1600), "timeout after release=" + released + " reload=" + reloaded);
         if (ticks == 1) {
             level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, event.getServer());
             require(SettlementData.get(event.getServer()).isPresent() == (PASS != 2), "unexpected gate");
             force(level, true);
+        }
+        if (PASS == 4 || delivering) {
+            if (ticks >= 60 && level.getEntity(citizen(2)) instanceof Villager worker
+                    && delivery.ready(level, worker, PASS)) {
+                force(level, false);
+                LogUtils.getLogger().info("AF4 PASS {} delivery at tick {}", PASS, ticks);
+                event.getServer().halt(false);
+            }
+            return;
         }
         if (released == 0) {
             if (ticks < 60) return;
@@ -93,6 +104,10 @@ public final class SettlementRestartCheck {
         } else if (ticks - reloaded >= 40 && present(level)) {
             squad.check(level, PASS == 3 ? SquadOrder.Mode.DEFEND : SquadOrder.Mode.FOLLOW);
             verify(level, true);
+            if (PASS == 3) {
+                delivering = true;
+                return;
+            }
             force(level, false);
             LogUtils.getLogger().info("AF4 PASS {} three distinct villagers restored at tick {}", PASS, ticks);
             event.getServer().halt(false);

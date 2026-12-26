@@ -83,6 +83,10 @@ final class SettlementRoster {
     private final Map<UUID, Settlement> homes = new LinkedHashMap<>();
     private final Map<UUID, Survivor> people = new LinkedHashMap<>();
 
+    Settlement settlement(UUID id) {
+        return homes.get(id);
+    }
+
     List<Settlement> settlements() {
         return List.copyOf(homes.values());
     }

@@ -6,6 +6,8 @@ import static dev.afterfall.SettlementRoster.*;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.UUID;
+import java.util.Optional;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -26,7 +28,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Manual authorization for a single crew placement, with the player's own stack and permissions. */
+/** Only an unambiguous settlement owner can authorize work or transfer supplies. */
 final class ConstructionCommands {
     private static final String KEY = "message.afterfall.build.";
 
@@ -36,6 +38,10 @@ final class ConstructionCommands {
         var build = Commands.literal("build").requires(source -> AfterfallConfig.ALPHA4_SETTLEMENTS.get());
         build.executes(c -> run(c.getSource().getPlayerOrException(), null, 0));
         build.then(Commands.literal("status").executes(c -> run(c.getSource().getPlayerOrException(), null, 0)));
+        for (var action : Action.values()) {
+            build.then(Commands.literal(action.name().toLowerCase(java.util.Locale.ROOT))
+                    .executes(c -> manage(c.getSource().getPlayerOrException(), action)));
+        }
         build.then(Commands.literal("work").executes(c -> run(c.getSource().getPlayerOrException(), null, -1)));
         build.then(Commands.literal("cancel").then(Commands.argument("slot", IntegerArgumentType.integer(1, LIMIT))
                 .executes(c -> run(c.getSource().getPlayerOrException(), null, IntegerArgumentType.getInteger(c, "slot")))));
@@ -45,7 +51,17 @@ final class ConstructionCommands {
         return build.then(queue);
     }
 
+    private enum Action { SUPPLY, DELEGATE, PAUSE, WITHDRAW }
+
+    private static int manage(ServerPlayer player, Action operation) {
+        return run(player, null, 0, operation);
+    }
+
     private static int run(ServerPlayer player, Plan plan, int action) {
+        return run(player, plan, action, null);
+    }
+
+    private static int run(ServerPlayer player, Plan plan, int action, Action operation) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get() || !player.isAlive() || player.isSpectator()
                 || player.level().dimension() != Level.OVERWORLD) return fail(player, "unavailable");
         var data = SettlementData.get(player.getServer()).orElse(null);
@@ -55,6 +71,9 @@ final class ConstructionCommands {
         if (owned.size() != 1) return fail(player, "owner");
         var site = owned.getFirst();
         if (site.queue().isEmpty() && site.project().isPresent()) return fail(player, "legacy");
+        if (operation != null) return transfer(player, data, site, operation);
+        if (action == 0 && plan == null) describeDepot(player, data.depot(site));
+        if (data.assigned(site) && (plan != null || action < 0)) return fail(player, "active");
         if (plan != null) return queue(player, data, site, plan);
         if (action > 0) {
             if (!data.cancel(site, action - 1)) return fail(player, "slot");
@@ -67,6 +86,62 @@ final class ConstructionCommands {
             describe(player, site.queue().get(i), i + 1, i == 0 ? completed(site) : 0);
         }
         return site.queue().size();
+    }
+
+    private static void describeDepot(ServerPlayer player, Depot depot) {
+        if (depot == null) return;
+        String state = depot.worker().isEmpty() ? "paused" : depot.carrying() ? "carrying" : "collecting";
+        player.sendSystemMessage(Component.translatable(KEY + "stock", CivilianDelivery.position(depot).toShortString(),
+                depot.stone(), depot.logs(), depot.planks(), Component.translatable(KEY + state)));
+    }
+
+    private static int transfer(ServerPlayer player, SettlementData data, Settlement site, Action operation) {
+        var before = data.depot(site);
+        var held = player.getMainHandItem();
+        var level = player.serverLevel();
+        if (operation == Action.PAUSE) {
+            if (!data.assigned(site) || !data.update(site, before, before.assign(Optional.empty()))) {
+                return fail(player, "depot");
+            }
+        } else {
+            if (player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || !player.mayBuild()) {
+                return fail(player, "depot");
+            }
+            var pos = before == null ? player.blockPosition() : CivilianDelivery.position(before);
+            if (!pos.closerToCenterThan(player.position(), 3) || !level.mayInteract(player, pos)
+                    || !level.getWorldBorder().isWithinBounds(pos)) return fail(player, "depot");
+            if (operation == Action.DELEGATE) {
+                if (before == null || data.assigned(site) || site.queue().isEmpty()) return fail(player, "depot");
+                var worker = builder(level, site, pos);
+                if (worker == null || !data.update(site, before, before.assign(Optional.of(worker.getUUID())))) {
+                    return fail(player, "crew");
+                }
+            } else if (operation == Action.SUPPLY) {
+                if (held.isEmpty() || !held.getComponentsPatch().isEmpty()) return fail(player, "depot");
+                var stock = before == null ? new Depot(pos.getX(), pos.getY(), pos.getZ(), 0, 0, 0,
+                        Optional.empty(), false) : before;
+                for (var material : Material.values()) {
+                    if (!held.is(block(material).asItem())) continue;
+                    var after = stock.supply(site, material, held.getCount());
+                    if (after == stock || !data.update(site, before, after)) return fail(player, "depot");
+                    held.shrink(after.count(material) - stock.count(material));
+                    describeDepot(player, after);
+                    return 1;
+                }
+                return fail(player, "depot");
+            } else {
+                if (before == null || !held.isEmpty() || data.assigned(site)) return fail(player, "depot");
+                for (var material : Material.values()) {
+                    if (before.count(material) == 0) continue;
+                    if (!data.update(site, before, before.withdraw(material))) return fail(player, "depot");
+                    player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(block(material), before.count(material)));
+                    break;
+                }
+            }
+        }
+        if (data.depot(site) == null) player.sendSystemMessage(Component.translatable(KEY + "cleared"));
+        else describeDepot(player, data.depot(site));
+        return 1;
     }
 
     private static void describe(ServerPlayer player, Order order, int slot, int done) {
@@ -124,15 +199,8 @@ final class ConstructionCommands {
                         ClipContext.Fluid.NONE, player)).getType() != HitResult.Type.MISS) {
             return fail(player, "blocked", pos.toShortString());
         }
-        for (int i = 0; i <= done; i++) {
-            var step = order.plan().cells.get(i);
-            var prior = position(order, step);
-            if (!level.hasChunkAt(prior) || (step.dy() == 0
-                    && !level.getBlockState(prior.below()).isFaceSturdy(level, prior.below(), Direction.UP))
-                    || (i < done && !level.getBlockState(prior).is(block(step.material())))) {
-                return fail(player, "repair", prior.toShortString());
-            }
-        }
+        var damaged = damaged(level, order, done);
+        if (damaged != null) return fail(player, "repair", damaged.toShortString());
         var builder = builder(level, site, pos);
         if (builder == null) return fail(player, "crew");
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
@@ -147,6 +215,19 @@ final class ConstructionCommands {
         return 1;
     }
 
+    static BlockPos damaged(ServerLevel level, Order order, int done) {
+        for (int i = 0; i <= done; i++) {
+            var step = order.plan().cells.get(i);
+            var prior = position(order, step);
+            if (!level.hasChunkAt(prior) || (step.dy() == 0
+                    && !level.getBlockState(prior.below()).isFaceSturdy(level, prior.below(), Direction.UP))
+                    || (i < done && !level.getBlockState(prior).is(block(step.material())))) {
+                return prior;
+            }
+        }
+        return null;
+    }
+
     private static Villager builder(ServerLevel level, Settlement site, BlockPos pos) {
         for (var worker : level.getEntitiesOfClass(Villager.class, new AABB(pos).inflate(8))) {
             if (worker.isNoAi() || !pos.closerToCenterThan(worker.position(), 8)) continue;
@@ -159,11 +240,11 @@ final class ConstructionCommands {
         return null;
     }
 
-    private static BlockPos position(Order order, Cell cell) {
+    static BlockPos position(Order order, Cell cell) {
         return new BlockPos(order.x() + cell.dx(), order.y() + cell.dy(), order.z() + cell.dz());
     }
 
-    private static Block block(Material material) {
+    static Block block(Material material) {
         return switch (material) {
             case COBBLESTONE -> Blocks.COBBLESTONE;
             case OAK_LOG -> Blocks.OAK_LOG;

@@ -1,0 +1,105 @@
+package dev.afterfall;
+
+import static dev.afterfall.ConstructionCommands.*;
+
+import dev.afterfall.SettlementRoster.Settlement;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** Local, owner-supervised construction. Never acquire chunk tickets or access nearby inventories. */
+final class CivilianDelivery {
+    private CivilianDelivery() {}
+
+    static BlockPos position(Depot depot) {
+        return new BlockPos(depot.x(), depot.y(), depot.z());
+    }
+
+    static void tick(ServerTickEvent.Post event) {
+        var server = event.getServer();
+        int tick = server.getTickCount();
+        if (tick % 10 != 0 || !AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return;
+        var data = SettlementData.get(server).orElse(null);
+        if (data == null) return;
+        var ids = data.deliverySites();
+        for (int i = 0; i < Math.min(8, ids.size()); i++) {
+            var site = data.settlement(ids.get(Math.floorMod(tick / 10 * 8 + i, ids.size())));
+            if (data.assigned(site)) step(server.overworld(), data, site, data.depot(site));
+        }
+    }
+
+    private static void step(ServerLevel level, SettlementData data, Settlement site, Depot depot) {
+        var origin = position(depot);
+        if (!(level.getPlayerByUUID(site.owner()) instanceof ServerPlayer player)
+                || !player.isAlive() || !player.mayBuild() || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL
+                || !origin.closerToCenterThan(player.position(), 48) || !level.hasChunkAt(origin)
+                || !(level.getEntity(depot.worker().orElseThrow()) instanceof Villager worker)
+                || worker.isNoAi() || worker.isPassenger() || !LocalResponders.safe(level, worker)) return;
+        var order = site.queue().getFirst();
+        int done = Construction.completed(site);
+        var cell = order.plan().cells.get(done);
+        var pos = ConstructionCommands.position(order, cell);
+        if (!level.hasChunkAt(pos) || !pos.closerToCenterThan(player.position(), 48)
+                || depot.count(cell.material()) == 0) return;
+
+        if (!depot.carrying()) {
+            if (!origin.closerToCenterThan(worker.position(), 2) || !visible(level, worker, origin)) walk(worker, origin);
+            else data.update(site, depot, depot.pickup(cell.material()));
+            return;
+        }
+
+        if (!pos.closerToCenterThan(worker.position(), 3.5)
+                || worker.getBoundingBox().intersects(new AABB(pos)) || !visible(level, worker, pos)) {
+            // Approach from outside the footprint, alternating sides if a finished post blocks the view.
+            int edge = order.plan().depth / 2 + 1;
+            int side = cell.dz() == 0 ? 1 : cell.dz();
+            var approach = switch ((int) ((level.getGameTime() / 100) % 4)) {
+                case 0 -> new BlockPos(order.x() - 2, order.y(), pos.getZ());
+                case 1 -> new BlockPos(pos.getX(), order.y(), order.z() + side * edge);
+                case 2 -> new BlockPos(order.x() + 2, order.y(), pos.getZ());
+                default -> new BlockPos(pos.getX(), order.y(), order.z() - side * edge);
+            };
+            if (level.hasChunkAt(approach)) walk(worker, approach);
+            return;
+        }
+
+        var block = block(cell.material());
+        var stack = new ItemStack(block);
+        if (!level.getWorldBorder().isWithinBounds(pos) || !level.mayInteract(player, pos)
+                || !player.mayUseItemAt(pos, Direction.UP, stack) || !level.isEmptyBlock(pos)
+                || damaged(level, order, done) != null) return;
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        var context = new UseOnContext(level, player, InteractionHand.MAIN_HAND, stack, hit);
+        if (data.deliver(site, depot, () -> stack.useOn(context).consumesAction()
+                && level.getBlockState(pos).is(block) && stack.isEmpty())) {
+            worker.swing(InteractionHand.MAIN_HAND, true);
+            if (done + 1 == order.plan().cells.size()) {
+                player.sendSystemMessage(Component.translatable("message.afterfall.build.done", order.plan().key));
+            }
+        }
+    }
+
+    private static boolean visible(ServerLevel level, Villager worker, BlockPos pos) {
+        return level.clip(new ClipContext(worker.getEyePosition(), Vec3.atCenterOf(pos), ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, worker)).getType() == HitResult.Type.MISS;
+    }
+
+    private static void walk(Villager worker, BlockPos pos) {
+        worker.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(pos, 0.65F, 0));
+    }
+}

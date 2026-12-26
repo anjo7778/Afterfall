@@ -69,6 +69,47 @@ class SettlementDataTest {
         assertBlocked(future);
     }
 
+    @Test
+    void restartDuringEveryTripAndCancelDuringDelivery() {
+        var data = new SettlementData();
+        assertTrue(data.found(id(1), Owner.PLAYER, id(2), 0, 0, Optional.empty()));
+        assertTrue(data.register(id(3), Role.CIVILIAN, new Skills(5, 0, 0), new Needs(0, 0, 0), Personality.BOLD));
+        assertTrue(data.recruit(id(3), id(1)));
+        var wall = new Construction.Order(id(4), Construction.Plan.BARRICADE_V1, 0, 0, 0);
+        var roof = new Construction.Order(id(5), Construction.Plan.SHELTER_V1, 5, 0, 0);
+        assertTrue(data.enqueue(data.settlement(id(1)), wall));
+        assertTrue(data.enqueue(data.settlement(id(1)), roof));
+        var stock = new Depot(0, 0, 0, 3, 8, 9, Optional.of(id(3)), false);
+        assertFalse(data.update(data.settlement(id(1)), null, stock.assign(Optional.of(id(99)))));
+        assertTrue(data.update(data.settlement(id(1)), null, stock));
+        for (int i = 0; i < 20; i++) {
+            var before = data.settlement(id(1));
+            var material = SettlementData.required(before);
+            var depot = data.depot(before);
+            assertEquals(20 - i, depot.stone() + depot.logs() + depot.planks());
+            assertTrue(data.update(before, depot, depot.pickup(material)));
+            var restored = SettlementData.load(data.save(new CompoundTag(), null), null);
+            var site = restored.settlement(id(1));
+            var trip = restored.depot(site);
+            assertEquals(depot.pickup(material), trip);
+            assertFalse(restored.work(site, material, () -> fail("manual override")));
+            assertFalse(restored.deliver(site, trip, () -> false));
+            assertSame(trip, restored.depot(site));
+            assertTrue(restored.deliver(site, trip, () -> {
+                assertFalse(restored.cancel(site, 0));
+                assertFalse(restored.update(site, trip, trip.assign(Optional.empty())));
+                assertFalse(restored.deliver(site, trip, () -> fail("re-entry")));
+                return true;
+            }));
+            assertFalse(restored.deliver(site, trip, () -> fail("stale trip")));
+            assertTrue(data.cancel(before, 0));
+            assertEquals(depot.assign(Optional.empty()), data.depot(before));
+            data = restored;
+        }
+        assertTrue(data.settlement(id(1)).queue().isEmpty());
+        assertTrue(data.deliverySites().isEmpty());
+    }
+
     private static void assertBlocked(CompoundTag tag) {
         var blocked = SettlementData.load(tag, null);
         assertTrue(blocked.survivors().isEmpty());

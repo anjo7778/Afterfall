@@ -37,6 +37,7 @@ public final class Afterfall {
         LOOT.register(bus);
         ITEMS.register(bus);
         Responder.register(bus);
+        NeoForge.EVENT_BUS.addListener(CivilianDelivery::tick);
         NeoForge.EVENT_BUS.addListener(ResponseTeam::discover);
         RECIPES.register(bus);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);

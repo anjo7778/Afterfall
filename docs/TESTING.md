@@ -36,7 +36,7 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 
 ## Alpha 1 wounds and scavenging
 
-The survival GameTests temporarily toggle the preview inside the dedicated GameTest process, restoring the previous flag before returning. The disabled case reuses a chest seed that produced a bandage while enabled. For in-world GameTests, enable it manually on a disposable world.
+The survival GameTests temporarily toggle the preview inside the dedicated GameTest process, restoring the previous flag before returning. The bandage test saves after interrupted use, loads the player, advances the wound, applies one bandage and loads again. It checks health, timer, food and remaining supplies. The disabled case reuses a chest seed that produced a bandage while enabled. For in-world GameTests, enable it manually on a disposable world.
 
 - With the flag off, check an unopened village chest, the white carpet + shears recipe and zombie damage. No Afterfall supplies, crafted bandage or new wound should appear.
 - Enable the preview. Let a zombie inflict at least two points of damage. Check the warning and `/afterfall status`. Relog during the wound and verify the remaining seconds. Confirm the wound ends on respawn.

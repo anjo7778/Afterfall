@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -149,10 +150,26 @@ public final class SurvivalGameTest {
             helper.assertTrue(player.isUsingItem() && stack.getCount() == 2, "charged before use finished");
             player.stopUsingItem();
             helper.assertTrue(Wounds.remaining(player) == 59, "interrupted treatment worked");
-            bandage.finishUsingItem(stack, player.level(), player);
-            helper.assertTrue(player.getHealth() == 12 && Wounds.remaining(player) == 0, "treatment failed");
-            helper.assertTrue(stack.getCount() == 1 && player.getCooldowns().isOnCooldown(bandage),
+
+            player.getFoodData().setFoodLevel(13);
+            var restored = helper.makeMockPlayer(GameType.SURVIVAL);
+            restored.load(player.saveWithoutId(new CompoundTag()));
+            var savedStack = restored.getMainHandItem();
+            helper.assertTrue(Wounds.remaining(restored) == 59 && restored.getFoodData().getFoodLevel() == 13,
+                    "player reload changed bleeding or hunger");
+            helper.assertTrue(savedStack.is(bandage) && savedStack.getCount() == 2,
+                    "interrupted treatment changed saved supplies");
+            Wounds.second(restored);
+            helper.assertTrue(Wounds.remaining(restored) == 58, "wound did not resume");
+            bandage.finishUsingItem(savedStack, restored.level(), restored);
+            helper.assertTrue(restored.getHealth() == 12 && Wounds.remaining(restored) == 0, "treatment failed");
+            helper.assertTrue(savedStack.getCount() == 1 && restored.getCooldowns().isOnCooldown(bandage),
                     "wrong charge or cooldown");
+            var recovered = helper.makeMockPlayer(GameType.SURVIVAL);
+            recovered.load(restored.saveWithoutId(new CompoundTag()));
+            helper.assertTrue(Wounds.remaining(recovered) == 0 && recovered.getHealth() == 12
+                    && recovered.getMainHandItem().is(bandage) && recovered.getMainHandItem().getCount() == 1,
+                    "reload after treatment reopened the wound or changed supplies");
             zombie.discard();
         });
     }

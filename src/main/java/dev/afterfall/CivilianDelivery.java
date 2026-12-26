@@ -22,7 +22,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** Local, owner-supervised construction. Never acquire chunk tickets or access nearby inventories. */
+/** Local construction under the approving player’s current permissions. Never acquire chunk tickets or access nearby inventories. */
 final class CivilianDelivery {
     private CivilianDelivery() {}
 
@@ -45,7 +45,7 @@ final class CivilianDelivery {
 
     private static void step(ServerLevel level, SettlementData data, Settlement site, Depot depot) {
         var origin = position(depot);
-        if (!(level.getPlayerByUUID(site.owner()) instanceof ServerPlayer player)
+        if (!(level.getPlayerByUUID(depot.sponsor().orElse(site.owner())) instanceof ServerPlayer player)
                 || !player.isAlive() || !player.mayBuild() || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL
                 || !origin.closerToCenterThan(player.position(), 48) || !level.hasChunkAt(origin)
                 || !(level.getEntity(depot.worker().orElseThrow()) instanceof Villager worker)
@@ -57,7 +57,7 @@ final class CivilianDelivery {
         if (!level.hasChunkAt(pos) || !pos.closerToCenterThan(player.position(), 48)
                 || depot.count(cell.material()) == 0) return;
 
-        if (!depot.carrying()) {
+        if (!depot.ready()) {
             if (!origin.closerToCenterThan(worker.position(), 2) || !visible(level, worker, origin)) walk(worker, origin);
             else data.update(site, depot, depot.pickup(cell.material()));
             return;

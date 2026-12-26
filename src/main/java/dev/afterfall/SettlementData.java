@@ -77,7 +77,9 @@ final class SettlementData extends SavedData {
             Codec.INT.fieldOf("Logs").forGetter(Depot::logs),
             Codec.INT.fieldOf("Planks").forGetter(Depot::planks),
             ID.optionalFieldOf("Worker").forGetter(Depot::worker),
-            Codec.BOOL.fieldOf("Carrying").forGetter(Depot::carrying)
+            Codec.BOOL.fieldOf("Carrying").forGetter(Depot::carrying),
+            Codec.INT.optionalFieldOf("Prepared", 0).forGetter(Depot::prepared),
+            ID.optionalFieldOf("Sponsor").forGetter(Depot::sponsor)
     ).apply(b, Depot::new));
     private static final Codec<Map<UUID, Depot>> DEPOTS = Codec.unboundedMap(ID, DEPOT);
     private final Map<UUID, Depot> depots = new LinkedHashMap<>();
@@ -182,7 +184,7 @@ final class SettlementData extends SavedData {
         return changed(true);
     }
 
-    private Settlement civilianHome(UUID id) {
+    Settlement civilianHome(UUID id) {
         var person = roster.survivor(id).orElse(null);
         if (person == null || person.role() != Role.CIVILIAN) return null;
         return person.settlement().map(roster::settlement).orElse(null);
@@ -217,6 +219,10 @@ final class SettlementData extends SavedData {
     }
 
     boolean simulate(UUID id, long now, boolean loaded, boolean safe) {
+        return simulate(id, now, loaded, safe, false);
+    }
+
+    boolean simulate(UUID id, long now, boolean loaded, boolean safe, boolean distantSite) {
         var stock = rations.get(id);
         if (!readable || placing || stock == null || (!loaded && !stock.unloaded())) return false;
         var person = roster.survivor(id).orElseThrow();
@@ -224,6 +230,14 @@ final class SettlementData extends SavedData {
         if (result.stock() == stock) return false;
         rations.put(id, result.stock().presence(!loaded));
         roster.needs(person, result.needs());
+        // Advance food and construction on the same clock so repeated observations cannot stage extra work.
+        if (!loaded && distantSite && result.needs().hunger() < 20) {
+            var site = civilianHome(id);
+            var depot = depot(site);
+            if (depot != null && depot.worker().filter(id::equals).isPresent()) {
+                store(site.id(), depot.prepare(site));
+            }
+        }
         return changed(true);
     }
 
@@ -235,8 +249,27 @@ final class SettlementData extends SavedData {
         return readable && !placing && !assigned(site) && changed(roster.replace(site, Construction.enqueue(site, order)));
     }
 
+    boolean fundWall(Settlement site, Construction.Order order, Depot stock) {
+        if (!readable || placing || site.kind() != Owner.FACTION || !site.queue().isEmpty()
+                || depot(site) != null || order.plan() != Construction.Plan.BARRICADE_V1
+                || stock.ready() || stock.sponsor().isEmpty() || !rations.containsKey(site.owner())) return false;
+        var next = Construction.enqueue(site, order);
+        if (next == site || !valid(next, stock) || !roster.replace(site, next)) return false;
+        store(site.id(), stock);
+        return changed(true);
+    }
+
+    boolean reclaim(Settlement site, UUID donor, Depot expected) {
+        if (!readable || placing || expected == null || depot(site) != expected || site.kind() != Owner.FACTION
+                || expected.sponsor().filter(donor::equals).isEmpty()
+                || !roster.replace(site, Construction.cancel(site, 0))) return false;
+        depots.remove(site.id());
+        return changed(true);
+    }
+
     boolean cancel(Settlement site, int index) {
-        if (!readable || placing || !roster.replace(site, Construction.cancel(site, index))) return false;
+        if (!readable || placing || (site.kind() == Owner.FACTION && assigned(site))
+                || !roster.replace(site, Construction.cancel(site, index))) return false;
         if (assigned(site)) store(site.id(), depot(site).assign(Optional.empty()));
         return changed(true);
     }
@@ -258,13 +291,20 @@ final class SettlementData extends SavedData {
     }
 
     private boolean valid(Settlement site, Depot depot) {
-        if (site == null || site.kind() != Owner.PLAYER
+        if (site == null
                 || Math.hypot((double) depot.x() - site.x(), (double) depot.z() - site.z()) > 32) return false;
+        if (site.kind() == Owner.FACTION) {
+            if (depot.sponsor().isEmpty() || depot.worker().filter(site.owner()::equals).isEmpty()
+                    || site.queue().size() != 1 || site.queue().getFirst().plan() != Construction.Plan.BARRICADE_V1
+                    || depot.stone() != 3 - Construction.completed(site) || depot.logs() != 0 || depot.planks() != 0) {
+                return false;
+            }
+        } else if (depot.sponsor().isPresent()) return false;
         if (depot.worker().isEmpty()) return true;
         var person = roster.survivor(depot.worker().get()).orElse(null);
         return person != null && person.role() == Role.CIVILIAN && person.skills().construction() > 0
                 && person.settlement().filter(site.id()::equals).isPresent() && !site.queue().isEmpty()
-                && (!depot.carrying() || depot.count(required(site)) > 0);
+                && depot.covers(site, depot.carrying() ? 1 : depot.prepared());
     }
 
     static Construction.Material required(Settlement site) {
@@ -289,7 +329,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean deliver(Settlement site, Depot trip, BooleanSupplier place) {
-        return trip != null && trip == depot(site) && trip.carrying() && roster.current(site)
+        return trip != null && trip == depot(site) && trip.ready() && roster.current(site)
                 && place(site, required(site), trip, place);
     }
 

@@ -183,6 +183,82 @@ class SettlementDataTest {
         assertBlocked(tag);
     }
 
+    @Test
+    void stagedWallSurvivesRestartBlockageAndReclaimWithoutDuplicateWork() {
+        var data = new SettlementData();
+        assertTrue(data.sponsor(id(81), 0, 0, 0));
+        var site = data.settlements().getFirst();
+        var order = new Construction.Order(id(82), Construction.Plan.BARRICADE_V1, 0, 0, 3);
+        var stock = new Depot(0, 0, 0, 3, 0, 0, Optional.of(id(81)), false, 0, Optional.of(id(83)));
+        assertTrue(data.fundWall(site, order, stock));
+        assertFalse(data.fundWall(site, order, stock));
+        data.presence(id(81), true);
+        var active = data.settlement(site.id());
+        assertTrue(data.simulate(id(81), 200, false, false, false));
+        assertSame(stock, data.depot(active));
+        for (int i = 2; i <= 4; i++) {
+            assertTrue(data.simulate(id(81), i * 200, false, false, true));
+            assertEquals(i - 1, data.depot(active).prepared());
+            assertEquals(3, data.depot(active).stone());
+        }
+        var tag = data.save(new CompoundTag(), null);
+        var loaded = SettlementData.load(tag, null);
+        var current = loaded.settlement(site.id());
+        var cargo = loaded.depot(current);
+        assertEquals(data.depot(active), cargo);
+        assertFalse(loaded.simulate(id(81), 800, false, false, true));
+        assertFalse(loaded.deliver(current, cargo, () -> false));
+        assertSame(cargo, loaded.depot(current));
+        assertFalse(loaded.reclaim(current, id(84), cargo));
+        assertTrue(loaded.deliver(current, cargo, () -> {
+            assertFalse(loaded.reclaim(current, id(83), cargo));
+            return true;
+        }));
+        assertFalse(loaded.deliver(current, cargo, () -> fail("duplicate")));
+        var changed = loaded.settlement(site.id());
+        var left = loaded.depot(changed);
+        assertEquals(2, left.prepared());
+        assertEquals(2, left.stone());
+        assertFalse(loaded.reclaim(changed, id(83), cargo));
+        assertTrue(loaded.reclaim(changed, id(83), left));
+        assertFalse(loaded.reclaim(changed, id(83), left));
+        assertTrue(loaded.deliverySites().isEmpty());
+        assertTrue(loaded.settlement(site.id()).queue().isEmpty());
+        tag.getCompound("Depots").getCompound(site.id().toString()).putInt("Prepared", 4);
+        assertBlocked(tag);
+    }
+
+    @Test
+    void distantWorkWaitsForMealAndNeverRestagesAPlacedCell() {
+        var data = new SettlementData();
+        assertTrue(data.found(id(91), Owner.PLAYER, id(92), 0, 0, Optional.empty()));
+        assertTrue(data.register(id(93), Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(32, 2, 3), Personality.BOLD));
+        assertTrue(data.recruit(id(93), id(91)));
+        assertTrue(data.supply(id(92), id(93), 0));
+        var plan = new Construction.Order(id(94), Construction.Plan.BARRICADE_V1, 3, 0, 0);
+        assertTrue(data.enqueue(data.settlement(id(91)), plan));
+        var site = data.settlement(id(91));
+        var stock = new Depot(0, 0, 0, 3, 0, 0, Optional.of(id(93)), true);
+        assertTrue(data.update(site, null, stock));
+        data.presence(id(93), true);
+        assertTrue(data.simulate(id(93), 200, false, false, true));
+        var trip = data.depot(site);
+        assertEquals(1, trip.prepared());
+        assertFalse(trip.carrying());
+        assertTrue(data.deliver(site, trip, () -> true));
+        site = data.settlement(id(91));
+        assertTrue(data.simulate(id(93), 400, false, false, true));
+        assertEquals(0, data.depot(site).prepared());
+        assertTrue(data.supply(id(92), id(93), 400));
+        data.presence(id(93), true);
+        for (int t = 600; t <= 1000; t += 200) assertTrue(data.simulate(id(93), t, false, false, true));
+        assertEquals(2, data.depot(site).prepared());
+        assertEquals(2, data.depot(site).stone());
+        assertEquals(1, Construction.completed(site));
+        assertTrue(data.cancel(site, 0));
+        assertEquals(new Depot(0, 0, 0, 2, 0, 0, Optional.empty(), false), data.depot(site));
+    }
+
     private static void assertBlocked(CompoundTag tag) {
         var blocked = SettlementData.load(tag, null);
         assertTrue(blocked.survivors().isEmpty());

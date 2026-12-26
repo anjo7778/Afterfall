@@ -20,7 +20,7 @@ tasks.register('alpha4RestartCheck') {
         def snow = providers.gradleProperty('alpha4SnowCheck').isPresent()
         def camps = providers.gradleProperty('alpha4CampCheck').isPresent()
         if (snow && camps) throw new GradleException('Choose separate profiles for roofs and camps.')
-        def passes = snow ? [5] : camps ? [6, 7, 8] : [1, 2, 3, 4]
+        def passes = snow ? [5] : camps ? [6, 7, 8, 9] : [1, 2, 3, 4]
         for (int pass : passes) {
             new File(config, 'afterfall-common.toml').text = (snow || camps) ?
                     "alpha4Settlements=${camps && pass != 7}\n" :

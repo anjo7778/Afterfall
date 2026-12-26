@@ -8,7 +8,9 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -25,6 +27,8 @@ public final class CampRestartCheck {
     private static final int PASS = Integer.getInteger("afterfall.alpha4Pass", 0);
     private static int ticks;
     private static int reloading;
+    private static final FakePlayer[] contributors = new FakePlayer[2];
+    private static int settled;
 
     private CampRestartCheck() {}
 
@@ -75,15 +79,82 @@ public final class CampRestartCheck {
         var home = SettlementData.resolve(v).orElseThrow().settlement().orElseThrow();
         var site = data.settlement(home);
         require(site.owner().equals(i == 0 ? player.getUUID() : v.getUUID()), "leadership");
-        require(data.enqueue(site, new Construction.Order(new UUID(73, i), Construction.Plan.BARRICADE_V1,
-                pos(i).getX(), pos(i).getY(), pos(i).getZ() + 3)), "fixture queue");
-        // Fixture checkpoint only. The food simulator must never place or advance a cell.
-        require(data.work(data.settlement(home), Construction.Material.COBBLESTONE, () -> true), "fixture checkpoint");
+        ConstructionRestartCheck.aim(player, wall(i));
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COBBLESTONE, 3));
+        if (i == 0) {
+            require(ConstructionRestartCheck.command(player, "queue barricade") == 1
+                    && ConstructionRestartCheck.command(player, "supply") == 1
+                    && ConstructionRestartCheck.command(player, "delegate") == 1, "delegate");
+        } else {
+            require(command(player, "barricade") == 1 && player.getMainHandItem().isEmpty(), "camp payment");
+            var rival = new FakePlayer(level, new GameProfile(new UUID(72, 99), "Rival"));
+            ConstructionRestartCheck.aim(rival, wall(i));
+            require(command(rival, "reclaim") == 0 && rival.getMainHandItem().isEmpty(), "rival");
+            require(command(player, "reclaim") == 1 && player.getMainHandItem().getCount() == 3
+                    && command(player, "barricade") == 1, "cancel and refund");
+        }
+        require(player.getMainHandItem().isEmpty() && data.depot(site).stone() == 3, "exact funding");
+        level.setBlockAndUpdate(wall(i), Blocks.GLASS.defaultBlockState());
+    }
+
+    private static BlockPos wall(int i) {
+        return pos(i).south(3);
+    }
+
+    private static SettlementRoster.Settlement verify(ServerLevel level, SettlementData data, int i) {
+        var v = (Villager) level.getEntity(citizen(i));
+        require(v != null && level.getEntitiesOfClass(Villager.class, new AABB(pos(i)).inflate(20)).size() == 1,
+                "missing or duplicate citizen");
+        var person = SettlementData.resolve(v).orElseThrow();
+        var site = data.settlement(person.settlement().orElseThrow());
+        require(site.kind() == (i == 0 ? SettlementRoster.Owner.PLAYER : SettlementRoster.Owner.FACTION)
+                && site.owner().equals(i == 0 ? new UUID(72, i) : citizen(i)), "ownership");
+        return site;
+    }
+
+    private static void returnToSites(ServerLevel level, SettlementData data) {
+        int ready = 0;
+        for (int i = 0; i < 2; i++) {
+            var site = verify(level, data, i);
+            var stock = data.depot(site);
+            if (contributors[i] == null) {
+                int done = PASS == 8 ? 0 : 1;
+                require(Construction.completed(site) == done && stock.stone() == 3 - done
+                        && stock.prepared() == stock.stone() && !stock.carrying()
+                        && stock.worker().orElseThrow().equals(citizen(i)), "restored delivery");
+                require(level.getBlockState(wall(i)).is(Blocks.GLASS) && level.isEmptyBlock(wall(i).east())
+                        && (done == 0 ? level.isEmptyBlock(wall(i).west())
+                        : level.getBlockState(wall(i).west()).is(Blocks.COBBLESTONE)), "restored world");
+                if (PASS == 8) {
+                    require(data.survivors().get(i).needs().hunger() == 0 && data.ration(citizen(i)).bread() == 0,
+                            "meal accounting");
+                } else level.removeBlock(wall(i), false);
+                var player = new FakePlayer(level, new GameProfile(new UUID(72, i), "Visitor" + i));
+                ConstructionRestartCheck.aim(player, wall(i));
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK, 5));
+                level.addNewPlayer(player);
+                contributors[i] = player;
+            }
+            require(contributors[i].getMainHandItem().is(Items.STICK)
+                    && contributors[i].getMainHandItem().getCount() == 5, "unexpected hand charge");
+            int done = site.queue().isEmpty() ? 3 : Construction.completed(site);
+            require(done == 3 ? stock == null : stock.stone() == 3 - done && stock.prepared() == 3 - done
+                    && !stock.carrying(), "duplicate delivery");
+            if (PASS == 8) require(done <= 1 && level.getBlockState(wall(i)).is(Blocks.GLASS), "overwrote obstacle");
+            for (int j = 0; j < done; j++) require(level.getBlockState(wall(i).offset(j - 1, 0, 0))
+                    .is(Blocks.COBBLESTONE), "wrong block");
+            if (done == (PASS == 8 ? 1 : 3)) ready++;
+        }
+        if (ready < 2 || ++settled < 40) return;
+        for (var player : contributors) level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        force(level, false);
+        finish(level, PASS == 8 ? "both blocked at 1, two prepared each, meals consumed"
+                : "two completed walls, 6 paid blocks, no duplicate citizens, no stock");
     }
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
-        if (PASS < 6 || PASS > 8) return;
+        if (PASS < 6 || PASS > 9) return;
         require(++ticks < 1500, "timeout");
         var server = event.getServer();
         var level = server.overworld();
@@ -93,6 +164,11 @@ public final class CampRestartCheck {
             return;
         }
         var data = SettlementData.get(server).orElseThrow();
+        if (PASS == 9 && ticks == 1) {
+            force(level, true);
+            reloading = ticks;
+        }
+        if (PASS == 9 && ticks < 41) return;
         if (PASS == 6) {
             if (ticks == 1) force(level, true);
             if (ticks == 60) {
@@ -106,11 +182,15 @@ public final class CampRestartCheck {
             for (int i = 0; i < 2; i++) {
                 require(!level.hasChunkAt(pos(i)) && level.getEntity(citizen(i)) == null, "loaded by simulator");
                 require(data.ration(citizen(i)).unloaded(), "lost departure");
+                var site = data.civilianHome(citizen(i));
+                var stock = data.depot(site);
+                require(Construction.completed(site) == 0 && stock.stone() == 3 && !stock.carrying()
+                        && (stock.prepared() == 2 || (PASS == 8 && stock.prepared() == 3)), "unloaded stock");
                 if (PASS == 6) require(data.ration(citizen(i)).bread() == 1
                         && data.survivors().get(i).needs().hunger() == 8, "two distant intervals");
             }
             if (PASS == 6) {
-                finish(level, "two unloaded camps hunger=8 bread=1");
+                finish(level, "two unloaded camps hunger=8 bread=1 prepared=2 of 3");
                 return;
             }
             if (data.ration(citizen(0)).bread() > 0) return;
@@ -118,20 +198,7 @@ public final class CampRestartCheck {
             force(level, true);
             reloading = ticks;
         } else if (ticks >= reloading + 40) {
-            for (int i = 0; i < 2; i++) {
-                var v = (Villager) level.getEntity(citizen(i));
-                require(v != null && level.getEntitiesOfClass(Villager.class, new AABB(pos(i)).inflate(14)).size() == 1,
-                        "missing or duplicate citizen");
-                var person = SettlementData.resolve(v).orElseThrow();
-                var site = data.settlement(person.settlement().orElseThrow());
-                require(site.kind() == (i == 0 ? SettlementRoster.Owner.PLAYER : SettlementRoster.Owner.FACTION)
-                        && site.owner().equals(i == 0 ? new UUID(72, i) : citizen(i))
-                        && Construction.completed(site) == 1 && site.queue().getFirst().id().equals(new UUID(73, i)),
-                        "ownership or checkpoint");
-                require(person.needs().hunger() == 0 && data.ration(citizen(i)).bread() == 0, "meal accounting");
-            }
-            force(level, false);
-            finish(level, "two restored citizens hunger=0 bread=0 both checkpoints=1");
+            returnToSites(level, data);
         }
     }
 

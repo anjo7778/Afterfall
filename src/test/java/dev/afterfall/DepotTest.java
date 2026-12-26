@@ -38,4 +38,37 @@ class DepotTest {
         assertEquals(0, stock.stone() + stock.logs() + stock.planks());
         assertSame(stock, stock.pickup(COBBLESTONE));
     }
+
+    @Test
+    void preparationRespectsStockTripsAndQueueBoundaries() {
+        var wall = new Order(new UUID(1, 1), Plan.BARRICADE_V1, 0, 0, 0);
+        var shelter = new Order(new UUID(1, 2), Plan.SHELTER_V1, 5, 0, 0);
+        var worker = Optional.of(new UUID(1, 3));
+        for (var kind : Owner.values()) {
+            var home = new Settlement(new UUID(1, 4), kind, new UUID(1, 5), 0, 0, Optional.empty());
+            var site = enqueue(enqueue(home, wall), shelter);
+            var stock = new Depot(1, 2, 3, 2, 8, 1, worker, false);
+            var staged = stock.pickup(COBBLESTONE).prepare(site).prepare(site);
+            assertFalse(staged.carrying());
+            assertEquals(2, staged.prepared());
+            assertSame(staged, staged.pickup(COBBLESTONE));
+            assertSame(staged, staged.prepare(site));
+            assertEquals(stock.assign(Optional.empty()), staged.assign(Optional.empty()));
+            staged = staged.supply(site, COBBLESTONE, 64).prepare(site);
+            assertSame(staged, staged.prepare(site));
+            for (int i = 0; i < 3; i++) {
+                assertEquals(3 - i, staged.stone());
+                assertEquals(staged.stone(), staged.prepared());
+                staged = staged.delivered(COBBLESTONE);
+                site = next(site, wall.at(i), COBBLESTONE);
+            }
+            assertFalse(staged.ready());
+            for (int i = 0; i < 17; i++) staged = staged.prepare(site);
+            assertEquals(9, staged.prepared());
+            assertFalse(staged.covers(site, 10));
+            assertFalse(staged.covers(site, Integer.MAX_VALUE));
+            assertThrows(IllegalArgumentException.class, () ->
+                    new Depot(1, 2, 3, 3, 0, 0, worker, true, 1, Optional.empty()));
+        }
+    }
 }

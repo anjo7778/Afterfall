@@ -88,11 +88,12 @@ final class ConstructionCommands {
         return site.queue().size();
     }
 
-    private static void describeDepot(ServerPlayer player, Depot depot) {
+    static void describeDepot(ServerPlayer player, Depot depot) {
         if (depot == null) return;
-        String state = depot.worker().isEmpty() ? "paused" : depot.carrying() ? "carrying" : "collecting";
+        String state = depot.worker().isEmpty() ? "paused" : depot.prepared() > 0 ? "prepared"
+                : depot.carrying() ? "carrying" : "collecting";
         player.sendSystemMessage(Component.translatable(KEY + "stock", CivilianDelivery.position(depot).toShortString(),
-                depot.stone(), depot.logs(), depot.planks(), Component.translatable(KEY + state)));
+                depot.stone(), depot.logs(), depot.planks(), Component.translatable(KEY + state, depot.prepared())));
     }
 
     private static int transfer(ServerPlayer player, SettlementData data, Settlement site, Action operation) {
@@ -152,6 +153,34 @@ final class ConstructionCommands {
                 plan.remaining(Material.COBBLESTONE, done), block(cell.material()).getName(), position(order, cell).toShortString()));
     }
 
+    static int camp(ServerPlayer player, boolean reclaim) {
+        if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get() || !player.isAlive() || player.level().dimension() != Level.OVERWORLD
+                || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || !player.mayBuild()) return 0;
+        var data = SettlementData.get(player.getServer()).orElse(null);
+        if (data == null) return fail(player, "unavailable");
+        var nearby = data.settlements().stream().filter(s -> s.kind() == Owner.FACTION
+                && Math.hypot(player.getX() - s.x(), player.getZ() - s.z()) < 12).limit(2).toList();
+        if (nearby.size() != 1) return fail(player, "camp");
+        var site = nearby.getFirst();
+        var stack = player.getMainHandItem();
+        if (reclaim) {
+            var depot = data.depot(site);
+            if (!stack.isEmpty() || depot == null || !CivilianDelivery.position(depot).closerToCenterThan(player.position(), 4)
+                    || !data.reclaim(site, player.getUUID(), depot)) return fail(player, "return");
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Blocks.COBBLESTONE, depot.stone()));
+            player.sendSystemMessage(Component.translatable(KEY + "returned", depot.stone()));
+            return 1;
+        }
+        var level = player.serverLevel();
+        var origin = player.blockPosition();
+        if (!site.queue().isEmpty() || !stack.is(Blocks.COBBLESTONE.asItem()) || stack.getCount() < 3
+                || !stack.getComponentsPatch().isEmpty() || !level.mayInteract(player, origin)
+                || !(level.getEntity(site.owner()) instanceof Villager founder) || founder.isNoAi()
+                || !origin.closerToCenterThan(founder.position(), 8) || !LocalResponders.safe(level, founder)
+                || founder.isInWall()) return fail(player, "camp");
+        return queue(player, data, site, Plan.BARRICADE_V1);
+    }
+
     private static int queue(ServerPlayer player, SettlementData data, Settlement site, Plan plan) {
         if (!(player.pick(player.blockInteractionRange(), 1, false) instanceof BlockHitResult hit)
                 || hit.getType() != HitResult.Type.BLOCK || hit.getDirection() != Direction.UP) return fail(player, "aim");
@@ -175,6 +204,15 @@ final class ConstructionCommands {
             }
         }
         var order = new Order(UUID.randomUUID(), plan, center.getX(), center.getY(), center.getZ());
+        if (site.kind() == Owner.FACTION) {
+            var origin = player.blockPosition();
+            var stock = new Depot(origin.getX(), origin.getY(), origin.getZ(), 3, 0, 0,
+                    Optional.of(site.owner()), false, 0, Optional.of(player.getUUID()));
+            if (!data.fundWall(site, order, stock)) return fail(player, "conflict");
+            player.getMainHandItem().shrink(3);
+            describeDepot(player, stock);
+            return 1;
+        }
         if (!data.enqueue(site, order)) return fail(player, "conflict");
         describe(player, order, site.queue().size() + 1, 0);
         return 1;

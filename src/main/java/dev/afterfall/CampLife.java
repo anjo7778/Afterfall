@@ -4,6 +4,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -27,6 +28,10 @@ final class CampLife {
         var root = Commands.literal("camp").requires(s -> AfterfallConfig.ALPHA4_SETTLEMENTS.get());
         for (String action : new String[]{"sponsor", "supply", "status"}) {
             root.then(Commands.literal(action).executes(c -> run(c.getSource().getPlayerOrException(), action)));
+        }
+        for (String action : new String[]{"barricade", "reclaim"}) {
+            root.then(Commands.literal(action).executes(c ->
+                    ConstructionCommands.camp(c.getSource().getPlayerOrException(), action.equals("reclaim"))));
         }
         return root;
     }
@@ -67,6 +72,7 @@ final class CampLife {
                 && !player.getUUID().equals(home.owner()))) return fail(player, "supply");
         player.sendSystemMessage(Component.translatable(KEY + (home.kind() == SettlementRoster.Owner.FACTION
                 ? "independent" : "owned"), home.x(), home.z(), person.needs().hunger(), stock.bread()));
+        if (data.assigned(home)) ConstructionCommands.describeDepot(player, data.depot(home));
         return 1;
     }
 
@@ -96,8 +102,24 @@ final class CampLife {
             if (entity instanceof Villager v && v.isAlive()) {
                 data.simulate(id, now, true, !v.isNoAi() && !v.isInWall() && LocalResponders.safe(level, v));
             } else if (entity == null) {
-                data.simulate(id, now, false, false);
+                var site = data.civilianHome(id);
+                var depot = data.depot(site);
+                boolean distant = depot != null && depot.worker().filter(id::equals).isPresent()
+                        && !level.hasChunkAt(CivilianDelivery.position(depot))
+                        && !level.hasChunkAt(new BlockPos(site.x(), 0, site.z()))
+                        && unloaded(level, site.queue().getFirst());
+                data.simulate(id, now, false, false, distant);
             }
         }
+    }
+
+    private static boolean unloaded(ServerLevel level, Construction.Order order) {
+        int radius = order.plan().depth / 2;
+        for (int dx : new int[]{-1, 1}) {
+            for (int dz : new int[]{-radius, radius}) {
+                if (level.hasChunkAt(new BlockPos(order.x() + dx, order.y(), order.z() + dz))) return false;
+            }
+        }
+        return true;
     }
 }

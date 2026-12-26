@@ -80,6 +80,10 @@ final class SettlementRoster {
         return List.copyOf(homes.values());
     }
 
+    Optional<Survivor> survivor(UUID id) {
+        return Optional.ofNullable(people.get(id));
+    }
+
     List<Survivor> survivors() {
         return List.copyOf(people.values());
     }

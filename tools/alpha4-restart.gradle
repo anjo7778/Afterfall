@@ -1,0 +1,67 @@
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+
+// Dedicated development JVMs only. No user-supplied world or server directory.
+sourceSets.main.java.srcDir 'src/alpha4Check/java'
+
+tasks.register('alpha4RestartCheck') {
+    dependsOn {
+        def run = tasks.getByName('runServer')
+        run.taskDependencies.getDependencies(run)
+    }
+    doLast {
+        def spec = tasks.getByName('runServer')
+        def dir = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'alpha4-world-').toFile()
+        println "Alpha 4 disposable server: $dir"
+        def config = new File(dir, 'config')
+        config.mkdirs()
+        def ledger = new File(dir, 'world/data/afterfall_settlements.dat')
+        byte[] baseline
+        for (int pass : [1, 2, 3]) {
+            new File(config, 'afterfall-common.toml').text = "alpha4Settlements=${pass != 2}\n"
+            def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
+            new File(dir, 'server.properties').text = """server-ip=127.0.0.1
+server-port=$port
+level-seed=4431
+level-type=minecraft:flat
+generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}
+generate-structures=false
+view-distance=3
+simulation-distance=3
+spawn-monsters=false
+spawn-animals=false
+white-list=true
+enable-query=false
+enable-rcon=false
+"""
+            def args = ['-Xmx1500m', '-XX:ActiveProcessorCount=2']
+            args.addAll(spec.jvmArguments.get())
+            spec.systemProperties.each { k, v -> args.add("-D$k=$v") }
+            args.addAll(["-Dafterfall.alpha4Pass=$pass", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(spec.args)
+            // A Windows userdev classpath can exceed the command line limit.
+            def argFile = new File(dir, 'launch.args')
+            argFile.text = args.collect { '"' + it.toString().replace('\\', '\\\\').replace('"', '\\"') + '"' }.join('\n')
+            def log = new File(dir, "server-${pass}.log")
+            def builder = new ProcessBuilder(spec.javaLauncher.get().executablePath.asFile.absolutePath, '@launch.args')
+                    .directory(dir).redirectErrorStream(true).redirectOutput(log)
+            spec.environment.each { k, v -> builder.environment().put(k, v.toString()) }
+            def process = builder.start()
+            try {
+                if (!process.waitFor(180, TimeUnit.SECONDS) || process.exitValue() != 0
+                        || !log.text.contains("AF4 PASS $pass")) {
+                    log.readLines().takeRight(45).each { println it }
+                    throw new GradleException("Alpha 4 failed on pass $pass")
+                }
+            } finally {
+                if (process.isAlive()) process.destroyForcibly().waitFor()
+            }
+            log.readLines().findAll { it.contains('AF4 ') }.each { println it }
+            if (pass == 1) baseline = ledger.bytes
+            if (pass == 2) {
+                if (!Arrays.equals(baseline, ledger.bytes)) throw new GradleException('Disabled pass changed settlement file')
+                println 'AF4 disabled pass preserved ledger byte for byte'
+            }
+        }
+    }
+}

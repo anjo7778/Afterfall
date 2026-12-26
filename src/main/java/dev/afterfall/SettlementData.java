@@ -12,6 +12,8 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 
@@ -60,6 +62,28 @@ final class SettlementData extends SavedData {
     static Optional<SettlementData> get(MinecraftServer server) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return Optional.empty();
         return fromStorage(server.overworld().getDataStorage());
+    }
+
+    /** Resolve on demand by vanilla UUID. Never retain entity references or create a replacement on load. */
+    static Optional<Survivor> resolve(Villager villager) {
+        return liveData(villager).flatMap(data -> data.roster.survivor(villager.getUUID()));
+    }
+
+    static boolean register(Villager villager, Role role, Skills skills, Needs needs, Personality personality) {
+        return liveData(villager).map(data -> data.register(villager.getUUID(), role, skills, needs, personality))
+                .orElse(false);
+    }
+
+    static boolean recruit(Villager villager, UUID home) {
+        return liveData(villager).map(data -> data.recruit(villager.getUUID(), home)).orElse(false);
+    }
+
+    private static Optional<SettlementData> liveData(Villager villager) {
+        if (!(villager.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
+                || !villager.isAlive() || level.getEntity(villager.getUUID()) != villager) {
+            return Optional.empty();
+        }
+        return get(level.getServer());
     }
 
     static Optional<SettlementData> fromStorage(DimensionDataStorage storage) {

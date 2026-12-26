@@ -218,3 +218,7 @@ if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
 tasks.named('jar') {
     from('LICENSE') { into 'META-INF' }
 }
+
+if (providers.gradleProperty('alpha4RestartCheck').isPresent()) {
+    apply from: 'tools/alpha4-restart.gradle'
+}

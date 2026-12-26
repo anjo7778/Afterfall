@@ -1,0 +1,101 @@
+import java.util.concurrent.TimeUnit
+import java.nio.file.Files
+
+// Disposable development profile. Reuse NeoGradle's resolved userdev launch settings for
+// two simultaneous JVMs without two Gradle builds competing for the same checkout.
+sourceSets.main.java.srcDir 'src/dedicated/java'
+
+tasks.register('alpha1DedicatedCheck') {
+    dependsOn {
+        ['runServer', 'runClient'].collect { name ->
+            def run = tasks.getByName(name)
+            run.taskDependencies.getDependencies(run)
+        }
+    }
+    doLast {
+        def base = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'alpha1-server-').toFile()
+        def serverDir = new File(base, 'server')
+        def clientDir = new File(base, 'client')
+        [serverDir, clientDir].each { dir ->
+            new File(dir, 'config').mkdirs()
+            new File(dir, 'config/afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\n'
+        }
+        def socket = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1'))
+        int port = socket.localPort
+        socket.close()
+        new File(serverDir, 'server.properties').text = """server-ip=127.0.0.1
+server-port=${port}
+online-mode=false
+enforce-secure-profile=false
+enable-query=false
+enable-rcon=false
+level-seed=7211
+level-type=minecraft:flat
+generate-structures=false
+view-distance=4
+simulation-distance=5
+spawn-monsters=false
+spawn-animals=false
+max-players=1
+"""
+        new File(clientDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+'''
+        def launch = { JavaExec spec, File dir, File log, int pass, List extra ->
+            def args = [spec.javaLauncher.get().executablePath.asFile.absolutePath, '-Xmx2G']
+            args.addAll(spec.jvmArguments.get())
+            spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
+            args.addAll(["-Dafterfall.restartPass=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(spec.args)
+            args.addAll(extra)
+            def process = new ProcessBuilder(args.collect { it.toString() })
+                    .directory(dir).redirectErrorStream(true).redirectOutput(log)
+            spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
+            process.start()
+        }
+        def finish = { Process process ->
+            if (process != null && process.isAlive()) {
+                process.destroy()
+                if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+            }
+        }
+        for (int pass : [1, 2]) {
+            def serverLog = new File(base, "server-${pass}.log")
+            def clientLog = new File(base, "client-${pass}.log")
+            Process server = null
+            Process client = null
+            boolean passed = false
+            try {
+                server = launch(tasks.getByName('runServer'), serverDir, serverLog, pass, [])
+                int polls = 0
+                while (server.isAlive() && !serverLog.text.contains('AF_DEDICATED ready') && ++polls < 240) {
+                    Thread.sleep(500)
+                }
+                if (!server.isAlive() || polls >= 240) throw new GradleException("Server startup failed on pass ${pass}")
+                client = launch(tasks.getByName('runClient'), clientDir, clientLog, pass,
+                        ['--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                if (!client.waitFor(120, TimeUnit.SECONDS) || client.exitValue() != 0
+                        || !clientLog.text.contains("AF_DEDICATED client PASS ${pass}")) {
+                    throw new GradleException("Connection failed on pass ${pass}")
+                }
+                if (!server.waitFor(60, TimeUnit.SECONDS) || server.exitValue() != 0
+                        || !serverLog.text.contains("AF_DEDICATED server PASS ${pass}")) {
+                    throw new GradleException("Server verification failed on pass ${pass}")
+                }
+                passed = true
+            } finally {
+                finish(client)
+                finish(server)
+                [serverLog, clientLog].findAll { it.isFile() }.each { f ->
+                    def lines = f.readLines()
+                    lines.findAll { it.contains('AF_DEDICATED') }.each { println it }
+                    if (!passed) lines.takeRight(70).each { println it }
+                }
+            }
+        }
+    }
+}

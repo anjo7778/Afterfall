@@ -10,3 +10,7 @@ grep -F 'AF_CLIENT PASS saved and rejoined' build/alpha1-client.log
 grep -F 'AF_PROFILE seconds=' build/alpha1-client.log
 grep -F 'AF_FIRST_AID retryTicks=' build/alpha1-client.log
 grep -F 'AF_RESPAWN healthy, day=9' build/alpha1-client.log
+
+if [[ ${GITHUB_ACTIONS:-false} == true ]]; then
+    xvfb-run -a ./gradlew alpha1DedicatedCheck -Palpha1DedicatedCheck "$@" --no-daemon --no-configuration-cache
+fi

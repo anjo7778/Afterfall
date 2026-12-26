@@ -1,0 +1,64 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+/** Verify the actual reply to a non-operator client rather than inspecting server memory. */
+@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
+public final class RemoteSurvivalCheck {
+    private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
+    private static int ticks;
+    private static int bulletins;
+    private static boolean requested;
+    private static boolean suppressed;
+    private static boolean bleeding;
+    private static String needs;
+
+    private RemoteSurvivalCheck() {}
+
+    @SubscribeEvent
+    public static void message(ClientChatReceivedEvent.System event) {
+        if (PASS == 0 || event.isOverlay()
+                || !(event.getMessage().getContents() instanceof TranslatableContents text)) return;
+        if (text.getKey().equals("message.afterfall.outbreak.header")) bulletins++;
+        if (!requested) return;
+        switch (text.getKey()) {
+            case "message.afterfall.infection.paused" -> suppressed = true;
+            case "message.afterfall.wound.remaining" -> bleeding = true;
+            case "message.afterfall.food" -> needs = event.getMessage().getString();
+        }
+    }
+
+    @SubscribeEvent
+    public static void client(ClientTickEvent.Post event) {
+        var client = Minecraft.getInstance();
+        if (PASS == 0 || client.player == null || client.level == null) return;
+        if (++ticks == 160) {
+            if (client.getSingleplayerServer() != null || (PASS == 2 && bulletins != 0)) {
+                throw new IllegalStateException("AF_DEDICATED wrong server or repeated bulletin");
+            }
+            requested = true;
+            client.player.connection.sendCommand("afterfall status");
+        }
+        if (ticks != 200) return;
+        boolean water = ModList.get().isLoaded("thirstwastaken2");
+        if (!suppressed || !bleeding || needs == null || !client.player.getMainHandItem().is(Afterfall.BANDAGE.get())
+                || (water ? !needs.contains("Water 14/20") : needs.contains("Water "))
+                || (PASS == 1 ? bulletins < 2 : bulletins != 1)) {
+            throw new IllegalStateException("AF_DEDICATED report mismatch " + needs + " bulletins=" + bulletins
+                    + " suppressed=" + suppressed + " bleeding=" + bleeding);
+        }
+        LogUtils.getLogger().info("AF_DEDICATED client PASS {} reports={} {}", PASS, bulletins, needs);
+        client.level.disconnect();
+        client.disconnect(new TitleScreen());
+        client.stop();
+    }
+}

@@ -1,0 +1,99 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** Only compiled for the disposable two-process restart check. */
+@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.DEDICATED_SERVER)
+public final class DedicatedSurvivalCheck {
+    private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
+    private static final String STAFF = "afterfall:test_cleric";
+    private static final String BELL = "afterfall:test_bell";
+    private static boolean verified;
+
+    private DedicatedSurvivalCheck() {}
+
+    @SubscribeEvent
+    public static void ready(ServerStartedEvent event) {
+        if (PASS == 0) return;
+        require(event.getServer().isDedicatedServer() && Infection.enabled(), "server flags");
+        LogUtils.getLogger().info("AF_DEDICATED ready pass={}", PASS);
+    }
+
+    @SubscribeEvent
+    public static void server(ServerTickEvent.Post event) {
+        if (PASS == 0) return;
+        var server = event.getServer();
+        var players = server.getPlayerList().getPlayers();
+        if (players.isEmpty()) {
+            if (verified) server.halt(false);
+            return;
+        }
+        var player = players.getFirst();
+        if (PASS == 1 && player.tickCount == 100) seed(player);
+        if (player.tickCount != 140) return;
+
+        var level = player.serverLevel();
+        var data = RegionalOutbreak.get(level);
+        var tag = player.getPersistentData();
+        require(tag.hasUUID(STAFF) && tag.contains(BELL), "no saved player");
+        var bell = BlockPos.of(tag.getLong(BELL));
+        var district = District.at(bell.getX(), bell.getZ());
+        require(level.getBlockState(bell).is(Blocks.BELL)
+                && level.getEntity(tag.getUUID(STAFF)) instanceof Villager staff
+                && staff.getVillagerData().getProfession() == VillagerProfession.CLERIC, "lost clinic");
+        require(data.readable() && data.day() == 2, "district");
+        var stage = data.report(level.getSeed(), district).stage();
+        require(data.remaining(level.getSeed(), district, DistrictService.HOSPITAL)
+                == DistrictService.HOSPITAL.remaining(stage, 1), "hospital stock");
+        require(player.isAlive() && Wounds.remaining(player) > 0 && Infection.reserve(player) > 0
+                && Infection.remaining(player) == Infection.ONSET, "patient or disease clock");
+        require(player.getMainHandItem().is(Afterfall.BANDAGE.get())
+                && player.getMainHandItem().getCount() == 1, "missing bandage");
+        verified = true;
+        LogUtils.getLogger().info("AF_DEDICATED server PASS {} player={} day={} cleric={} bleeding={} pause={} water={}",
+                PASS, player.getUUID(), data.day(), tag.getUUID(STAFF), Wounds.remaining(player),
+                Infection.reserve(player), Hydration.read(player));
+    }
+
+    private static void seed(ServerPlayer player) {
+        var level = player.serverLevel();
+        var data = RegionalOutbreak.get(level);
+        require(data.day() == 1 && !player.getPersistentData().contains(STAFF), "expected fresh save");
+        var bell = player.blockPosition().offset(2, 0, 0);
+        level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+        var staff = EntityType.VILLAGER.create(level);
+        staff.setNoAi(true);
+        staff.setPersistenceRequired();
+        staff.moveTo(player.getX(), player.getY(), player.getZ() + 2);
+        staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
+        require(level.addFreshEntity(staff), "cleric");
+        player.getPersistentData().putUUID(STAFF, staff.getUUID());
+        player.getPersistentData().putLong(BELL, bell.asLong());
+        require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL)
+                .equals("hospital"), "bandage");
+        var zombie = EntityType.ZOMBIE.create(level);
+        zombie.setNoAi(true);
+        zombie.moveTo(player.getX(), player.getY(), player.getZ() + 1);
+        require(level.addFreshEntity(zombie), "zombie");
+        Infection.grab(player, zombie, level.getGameTime());
+        player.hurt(level.damageSources().mobAttack(zombie), 4);
+        zombie.discard();
+        require(Infection.suppress(player), "suppression");
+        level.setDayTime(24100L);
+    }
+
+    private static void require(boolean condition, String reason) {
+        if (!condition) throw new IllegalStateException("AF_DEDICATED " + reason + " on pass " + PASS);
+    }
+}

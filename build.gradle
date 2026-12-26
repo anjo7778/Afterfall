@@ -226,3 +226,7 @@ if (providers.gradleProperty('alpha4RestartCheck').isPresent()) {
 if (providers.gradleProperty('alpha4ClientCheck').isPresent()) {
     apply from: 'tools/alpha4-client.gradle'
 }
+
+if (providers.gradleProperty('alpha4NetworkCheck').isPresent()) {
+    apply from: 'tools/alpha4-network.gradle'
+}

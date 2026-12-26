@@ -159,7 +159,21 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 
 - [ ] Give eligible sinks, showers and laundry a separate greywater return. Route it through a collection tank and recovery unit into a dedicated non-potable tank for compatible cleaning and industrial uses. Keep sewage, medical waste and industrial effluent out of this loop. Drinking and consumed recipe water produce no automatic return.
 - [ ] Represent greywater and reclaimed water distinctly from drinking water. Reject them at taps, bottle fillers and medical inputs. Check alternate routes through Create tanks, drains, spouts and containers. If a transfer loses water identity, block it until an adapter is verified. Any future potable recovery must pass a separate validated treatment step.
-- [ ] Require work or power, filter service and a place for residual waste. Recovered volume plus rejects and losses must equal collected input. Never return more than the fixture used. Keep makeup water necessary. Stop collection safely when return storage is full. Test repeated reuse, cross-connections, full tanks, outages and reloads. Example test only: at 80% recovery, 1,000 mB collected yields 800 mB reusable and 200 mB rejected.
+- [ ] Require work or power, filter service and a place for residual waste. Recovered volume plus rejects and losses must equal collected input. Never return more than the fixture used. Keep makeup water necessary. Stop collection safely when return storage is full. Test repeated reuse, cross-connections, full tanks, outages and reloads.
+- [ ] Allow one secondary pass on primary residual wastewater. Cap recovery at 50% of the residual volume. Charge extra energy, specialized filter wear and maintenance. Both passes produce non-potable reclaimed water. Concentrated waste is final and yields no further water.
+
+| Equipment | Primary yield | Secondary yield from residual | Total yield |
+| --- | ---: | ---: | ---: |
+| Field | 50% | Unavailable | 50% |
+| Workshop | 75% | 25% | 81.25% |
+| Settlement | 90% | 50% | 95% |
+| Endgame settlement upgrade | 98% | 50% | 99% |
+
+- [ ] Treat these as initial balance targets. Keep the endgame upgrade outside the Alpha 2 exit criteria. Persist distinct fluid identities for greywater, residual and concentrate across tanks, pipes, containers and reloads. Block mixing, dilution and routing through other machines from resetting a stage. Round recovered mB down and keep the remainder in the waste stream.
+- [ ] Test 1,000 mB at settlement scale. The first pass returns 900 mB and leaves 100 mB residual. The second returns 50 mB and leaves 50 mB concentrate. Verify the cap across split batches, blocked outputs, restarts and attempts to reprocess concentrate.
+- [ ] Provide sealed collection and automated removal via Create. Keep a disposal option when byproduct storage is full so demand for recycled goods cannot permanently stall sanitation. Require a player-selected overflow policy. Stop safely by default.
+
+**Design option for playtesting:** use the existing recycler to turn eligible greywater concentrate into stabilized mineral filler for non-structural paving and pipe repairs. Make this an optional substitute for common filler. Allow a powered disposal job with a consumable cost when there is no demand. Neither route produces water. Exclude hazardous waste and prevent recycling finished items back into more filler.
 
 **Exit:** one shelter can lose and restore power and clean water without a custom simulation of every pipe on the server.
 

@@ -226,6 +226,24 @@ Water quantities are mB. On the second run, the inlet took another 10 mB between
 
 The external store lives in the test harness. This covers a limited FE feed under load. Creative Motors still drive the pumps. Survival generation, cables, battery persistence, machines split across chunk boundaries and default physics remain unverified by this test.
 
+## Survival power trial
+
+[CI for fbaccae](https://github.com/anjo7778/Afterfall/actions/runs/51947469633) passed. The reuse audit had no verified FE generator. [Create Crafts & Additions 1.7.2](https://modrinth.com/mod/createaddition/version/hsjVajlP) supplies an alternator for the existing Create machinery and uses NeoForge energy capabilities. [Generator Galore](https://modrinth.com/mod/generatorgalore) also offers FE but is all rights reserved and adds a separate fuel system. The alternator tests the roadmap's rotational conversion directly.
+
+The October 1, 2026 release and JAR metadata identify MIT. Keep the [upstream project](https://github.com/mrh0/createaddition) external. Preserve copyright and license notices if redistribution is considered later. The release requires Minecraft 1.21.1, NeoForge 21.1.248 or newer and Create 6.0.7 through versions below 6.1.0. JEI, ComputerCraft and Simulated are optional. Tested with NeoForge 21.1.262 and Create 6.0.10. The ordinary 21.1.235 loader is below the minimum. No baseline dependency or loader change.
+
+Put the separate 1,772,844-byte `createaddition-1.7.2.jar` alongside the other trial mods. Download verified against Modrinth SHA-512. The trial checks SHA-256 `71e9c3ac39089e72c1e47a129a44e41eb55efc9534eecfdead8da8fb64313414` before installing in a fresh run. No third-party binary is committed.
+
+```powershell
+.\gradlew.bat runGameTestServer -Palpha2Power -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --max-workers=1
+```
+
+Three coaxial Create Water Wheels sit below a shallow channel flowing west to east. Connect the north end to the alternator with one shaft. Place the inlet west of the alternator so its east FE port receives power directly. The server checks that wheel, shaft and mechanical alternator recipes are loaded. The alternator recipe uses andesite alloy, iron plates, an iron rod and copper spools. The test places the blocks. It does not play through crafting progression or provide a survival recipe for the inlet.
+
+The test uses an isolated municipal ledger with open service. No FE is injected. In each of two cycles, 20 ticks after connecting the shaft, 209 FE paid for 209 mB. The following 20 ticks supplied 220 FE (11 FE/t). Removing the shaft left the charge unchanged for 20 ticks. The stored charge then paid for another 220 mB. Empty retries failed. Reconnecting repeated the cycle with the prior water intact. The inlet delivered exactly 858 mB of Pure water and refused an extra mB. The alternator buffer read zero at each checkpoint.
+
+Both the power-only and power plus zero-volume physics trials passed 46/46 with `AF_HYDRO PASS`. With the power flag absent the original 45/45 passed and the add-on was absent. This checks direct adjacency only. Cables, generator and battery persistence, whole-shelter loads, client behavior and tick cost remain open. Neither default physics failure is cleared.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, survival crafting and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

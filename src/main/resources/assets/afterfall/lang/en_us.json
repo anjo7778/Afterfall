@@ -1,6 +1,6 @@
 {
   "message.afterfall.outbreak.header": "[Emergency Radio • Day %s • District %s, %s] ",
-  "message.afterfall.outbreak.open": "First aid stations are open. Crouch and interact with a cleric with both hands empty.",
+  "message.afterfall.outbreak.open": "First aid stations are open. Crouch and interact with a cleric with both hands empty. Look at a bell and use /afterfall status for emergency supplies or a patrol.",
   "message.afterfall.outbreak.strained": "Emergency services are strained. Clerics are rationing supplies.",
   "message.afterfall.outbreak.isolated": "Resupply has stopped. Local aid stocks are dwindling.",
   "message.afterfall.outbreak.depleted": "The district has exhausted its first aid supplies. Try a neighboring district.",
@@ -30,5 +30,20 @@
   "message.afterfall.warning.adult": "[%s] Zombie! Get inside!",
   "message.afterfall.warning.child": "[%s] Help! It’s chasing me!",
   "message.afterfall.warning.cleric": "[%s] The aid station’s under attack! Take cover!",
-  "message.afterfall.care.danger": "I can’t treat you here until it’s safe."
+  "message.afterfall.care.danger": "I can’t treat you here until it’s safe.",
+  "message.afterfall.dispatch.contact": "Look directly at an Overworld bell within four blocks in Survival or Adventure.",
+  "message.afterfall.dispatch.busy": "Wait a second before calling again.",
+  "message.afterfall.dispatch.menu": "District %s, %s • Click a service while facing the bell. Numbers show remaining calls.",
+  "message.afterfall.dispatch.option.police": "[Police • Direct an idle village golem to a zombie • %s]",
+  "message.afterfall.dispatch.option.hospital": "[Hospital • Collect a field bandage from a cleric • %s]",
+  "message.afterfall.dispatch.option.military": "[Military • Collect a ration from an adult villager • %s]",
+  "message.afterfall.dispatch.unavailable": "Dispatch records are unavailable.",
+  "message.afterfall.dispatch.empty": "No more calls are available for this service here.",
+  "message.afterfall.dispatch.no_patrol": "No idle village golem has a zombie in sight nearby.",
+  "message.afterfall.dispatch.no_cleric": "A safe, awake adult cleric must be free within 16 blocks of the bell.",
+  "message.afterfall.dispatch.no_staff": "A safe, awake adult villager must be free within 16 blocks of the bell.",
+  "message.afterfall.dispatch.full": "Make room in your inventory. No supplies were spent.",
+  "message.afterfall.dispatch.police": "Police dispatch • A village golem is responding.",
+  "message.afterfall.dispatch.hospital": "Hospital dispatch • One field bandage issued.",
+  "message.afterfall.dispatch.military": "Military supply • One cooked beef ration issued."
 }

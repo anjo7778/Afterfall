@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 15 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 19 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -24,6 +24,15 @@ Use a disposable Overworld with commands enabled. Keep both hands empty for aid.
 5. In a fresh district on Day 1, let zombies kill villagers on Easy to avoid conversions. Each recorded zombie kill advances local pressure by one day. After eight losses the district must be offline. Check that another district is unaffected. Observe conversions separately on Hard.
 6. Sleep through a night, then use `/time add 48000`. Expect one latest report per change. No district should offer care by Day 9. Rewind with `/time set 0` and confirm closed districts stay closed. Travel to the Nether, advance a day, and verify local reports resume on return.
 7. Record FPS, TPS, tick time and memory in the same scene with the flag off and on. Repeat with the intended shaders and 64× resources when available.
+
+## Alpha 1 emergency dispatch
+
+Four GameTests cover district history, bell targeting with the preview off and on, inventory and staffing refusals, and assigning an existing golem. The file reopen test also checks a ration debit. The invalid counter case deliberately sends a malformed in-memory tag to the loader. Expect one logged invalid outbreak data error in the test process.
+
+1. In a fresh Survival village, point at a bell and use `/afterfall status`. Test the clickable entries as a non-operator. Compare looking away, an obstructed bell, five blocks away, Creative, Spectator, Nether and the preview off. A call should require fresh sight of a bell. Normal ringing should still work.
+2. Check missing or frightened staff and a full inventory. Confirm no stock spent. With an idle awake cleric nearby, collect a bandage, then a ration from an available adult. Each successful request should give one item. Check the separate cleric treatment balance. Wait at least one second between calls.
+3. Check a player-built golem, no zombies, a zombie behind a wall, and an idle village golem with a visible zombie. Only a confirmed target assignment should cost a call. Observe whether the guard can reach it and how vanilla AI retargets.
+4. Move the bell or use another in the same district. Save and reopen. Confirm charges persist. Compare another district and test each stage against the README. Record tick time in a crowded village.
 
 ## Alpha 1 personal needs
 

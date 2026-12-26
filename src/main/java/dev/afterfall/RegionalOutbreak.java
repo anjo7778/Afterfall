@@ -1,8 +1,10 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -16,8 +18,19 @@ final class RegionalOutbreak extends SavedData {
     static final String FILE_NAME = "afterfall_outbreak";
     private static final Factory<RegionalOutbreak> FACTORY =
             new Factory<>(RegionalOutbreak::new, RegionalOutbreak::load);
-    private record History(int losses, int used) {}
+    private static final class History {
+        int losses;
+        int used;
+        final EnumMap<DistrictService, Integer> spent = new EnumMap<>(DistrictService.class);
+
+        History(int losses, int used) {
+            this.losses = losses;
+            this.used = used;
+        }
+    }
+
     private static final History NONE = new History(0, 0);
+    private boolean dispatching;
 
     private final Map<District, History> history = new HashMap<>();
     private long day = 1;
@@ -51,23 +64,42 @@ final class RegionalOutbreak extends SavedData {
     District.Report report(long seed, District district) {
         if (!readable) throw new IllegalStateException("Unsupported outbreak data");
         History h = history.getOrDefault(district, NONE);
-        return district.report(seed, day, h.losses(), h.used());
+        return district.report(seed, day, h.losses, h.used);
     }
 
     void recordLoss(District district) {
         if (!readable) return;
-        History h = history.getOrDefault(district, NONE);
-        if (h.losses() == District.MAX_LOSSES) return;
-        history.put(district, new History(h.losses() + 1, h.used()));
+        History h = history.computeIfAbsent(district, key -> new History(0, 0));
+        if (h.losses == District.MAX_LOSSES) return;
+        h.losses++;
         setDirty();
     }
 
     boolean useAid(long seed, District district) {
         if (!readable || report(seed, district).aid() == 0) return false;
-        History h = history.getOrDefault(district, NONE);
-        history.put(district, new History(h.losses(), h.used() + 1));
+        history.computeIfAbsent(district, key -> new History(0, 0)).used++;
         setDirty();
         return true;
+    }
+
+    int remaining(long seed, District district, DistrictService service) {
+        if (!readable) return 0;
+        History h = history.getOrDefault(district, NONE);
+        return service.remaining(report(seed, district).stage(), h.spent.getOrDefault(service, 0));
+    }
+
+    // Server thread only. Inventory and targeting hooks may re-enter dispatch.
+    boolean dispatch(long seed, District district, DistrictService service, BooleanSupplier action) {
+        if (dispatching || remaining(seed, district, service) == 0) return false;
+        dispatching = true;
+        try {
+            if (!action.getAsBoolean()) return false;
+            history.computeIfAbsent(district, key -> new History(0, 0)).spent.merge(service, 1, Integer::sum);
+            setDirty();
+            return true;
+        } finally {
+            dispatching = false;
+        }
     }
 
     @Override
@@ -80,8 +112,15 @@ final class RegionalOutbreak extends SavedData {
             CompoundTag entry = new CompoundTag();
             entry.putInt("X", district.x());
             entry.putInt("Z", district.z());
-            entry.putInt("Losses", h.losses());
-            entry.putInt("Used", h.used());
+            entry.putInt("Losses", h.losses);
+            entry.putInt("Used", h.used);
+            if (!h.spent.isEmpty()) {
+                CompoundTag calls = new CompoundTag();
+                for (DistrictService service : DistrictService.values()) {
+                    calls.putInt(service.id, h.spent.getOrDefault(service, 0));
+                }
+                entry.put("DispatchV1", calls);
+            }
             districts.add(entry);
         });
         tag.put("Districts", districts);
@@ -101,10 +140,22 @@ final class RegionalOutbreak extends SavedData {
             District district = new District(entry.getInt("X"), entry.getInt("Z"));
             int losses = entry.getInt("Losses");
             int used = entry.getInt("Used");
+            History h = new History(losses, used);
+            // Legacy v1 entries predate dispatch. A present record must be complete.
+            if (entry.contains("DispatchV1")) {
+                if (!(entry.get("DispatchV1") instanceof CompoundTag calls)
+                        || calls.size() != DistrictService.values().length) return unsupported();
+                for (DistrictService service : DistrictService.values()) {
+                    int spent = calls.getInt(service.id);
+                    if (!calls.contains(service.id, Tag.TAG_INT) || spent < 0
+                            || spent > service.remaining(District.Stage.OPEN, 0)) return unsupported();
+                    if (spent > 0) h.spent.put(service, spent);
+                }
+            }
             if (!entry.contains("X", Tag.TAG_INT) || !entry.contains("Z", Tag.TAG_INT)
                     || !entry.contains("Losses", Tag.TAG_INT) || !entry.contains("Used", Tag.TAG_INT)
                     || losses < 0 || losses > District.MAX_LOSSES || used < 0 || used > District.MAX_AID
-                    || data.history.putIfAbsent(district, new History(losses, used)) != null) {
+                    || data.history.putIfAbsent(district, h) != null) {
                 return unsupported();
             }
         }

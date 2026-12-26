@@ -15,6 +15,18 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 7. Use `/afterfall status` in any dimension to check food, fatigue and active bleeding. Only the Overworld has district reception. By default you get tired after 20 minutes of vanilla time since rest. After 40 minutes, sprinting costs extra food. Sleep to recover. Set `fatigueMinutes` to change the time per stage, or 0 to disable fatigue. The value is measured in game ticks at 20 TPS.
 8. Water appears only if the server already has compatible, enabled hydration data for your player. The base preview does not install a thirst mod.
 
+### Request district support
+
+In Survival or Adventure, point at an Overworld bell within four blocks and run `/afterfall status`. Open chat again without looking away and click a blue service. You can also type the command below. No operator permissions are required.
+
+| Request | What happens | Calls available before any use, open / strained / isolated |
+| --- | --- | --- |
+| `/afterfall request police` | An idle village iron golem targets a visible zombie. Player-built golems keep their own orders. | 2 / 1 / 0 |
+| `/afterfall request hospital` | A free adult cleric issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
+| `/afterfall request military` | A free adult villager issues a cooked beef ration. | 2 / 2 / 1 |
+
+Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
+
 Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Hospitals, dedicated staff and infection are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 
 ## Development scope

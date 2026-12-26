@@ -77,6 +77,7 @@ public final class OutbreakGameTest {
         var data = RegionalOutbreak.fromStorage(storage, 2);
         data.recordLoss(home);
         helper.assertTrue(data.useAid(42, home), "could not spend first kit");
+        helper.assertTrue(data.dispatch(42, home, DistrictService.MILITARY, () -> true), "ration denied");
         var before = data.report(42, home);
         storage.save();
 
@@ -88,6 +89,8 @@ public final class OutbreakGameTest {
             var restored = RegionalOutbreak.fromStorage(reopened, 1);
             helper.assertTrue(restored.day() == 2, "world day rewound after reopening storage");
             helper.assertTrue(restored.report(42, home).equals(before), "district changed after reopening storage");
+            helper.assertTrue(restored.remaining(42, home, DistrictService.MILITARY) == 1,
+                    "lost ration history after reopening storage");
             helper.assertTrue(!restored.isDirty(), "reading unchanged data should not schedule a write");
         });
     }

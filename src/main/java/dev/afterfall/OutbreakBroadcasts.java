@@ -19,6 +19,7 @@ final class OutbreakBroadcasts {
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("afterfall")
                 .requires(source -> source.getEntity() instanceof ServerPlayer && AfterfallConfig.ALPHA1_OUTBREAK.get())
+                .then(EmergencyDispatch.commands())
                 .then(Commands.literal("status").executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     player.sendSystemMessage(SurvivalNeeds.report(player));
@@ -36,6 +37,7 @@ final class OutbreakBroadcasts {
                         return 1;
                     }
                     player.sendSystemMessage(report(player, data, level.getSeed()));
+                    EmergencyDispatch.menu(player, data, level.getSeed());
                     return 1;
                 })));
     }

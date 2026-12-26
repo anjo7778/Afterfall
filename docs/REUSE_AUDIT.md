@@ -240,3 +240,9 @@ Use read-only status reporting when a live provider supplies recognizable data. 
 ## Infection candidate
 
 [PR #9](https://github.com/anjo7778/Afterfall/pull/9) is an isolated Contagion 1.4.3 trial on d57794c. Use only its disposable config for the short timer. The [source revision](https://github.com/MC-Mods-Pete/Contagion/tree/bc5d72888aa2613cfff2090760f217dad4122a20) has conflicting metadata. The license file and CurseForge indicate MIT, but gradle.properties declares All Rights Reserved. Keep it out of the manifest pending clarification and compatibility checks. Verify both separate wound treatment and infection cure, expiry after reloading, default balance and a real client session. No code or assets were copied.
+
+## Alpha 1 emergency services
+
+Reuse vanilla bells as contact points, existing villagers as providers, vanilla inventory insertion for a single item, and local iron golems for defense. No added pathfinder, entity, building generator or dependency. Afterfall handles request limits and validates local responders on demand. This tests service behavior separately from Alpha 3 buildings and Alpha 4 NPC roles.
+
+The comparison runs [Taken](https://github.com/anjo7778/Afterfall/actions/runs/51872646518), [Reclaimed](https://github.com/anjo7778/Afterfall/actions/runs/51873105052) and [Contagion](https://github.com/anjo7778/Afterfall/actions/runs/51872886798) each passed 16 tests on their own branches. Reclaimed used a FakePlayer in the fatigue check after a mock-login packet failure. Contagion used an accelerated timer and logged a config correction. None establishes real client compatibility. No dependency was added to the preview.

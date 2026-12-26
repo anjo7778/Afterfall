@@ -1,0 +1,54 @@
+import java.time.Duration
+
+// PR #10 only. Inject this profile explicitly with -I on runClient.
+allprojects {
+    afterEvaluate {
+        if (gradle.startParameter.taskNames != ['runClient']) {
+            throw new GradleException('Use the clean-water init script with runClient alone.')
+        }
+        if (['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1GameTestCheck', 'alpha1FieldCheck',
+                'alpha1PackagedCheck', 'alpha1Profile', 'alpha1FieldWater'].any { providers.gradleProperty(it).isPresent() }) {
+            throw new GradleException('Run the water journey separately.')
+        }
+        sourceSets.main.java.srcDir 'src/clean/java'
+        def aid = providers.gradleProperty('waterFirstAid').isPresent()
+        if (aid) {
+            if (!file('src/field/java/dev/afterfall/FieldLookout.java').isFile()) {
+                throw new GradleException('The hospital route requires the PR #6 field sources in the trial checkout.')
+            }
+            sourceSets.main.java {
+                srcDir 'src/aid/java'
+                srcDir 'src/field/java'
+                exclude '**/FieldJourney.java', '**/FieldWatch.java', '**/FieldWater.java'
+            }
+        }
+        def dir = layout.buildDirectory.dir('cleanWaterJourney').get().asFile
+        tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(35)
+            systemProperty 'afterfall.waterFirstAid', aid
+            systemProperty 'afterfall.untreated', providers.gradleProperty('untreatedBottle').isPresent()
+            doFirst {
+                workingDir dir
+                def cfg = new File(dir, 'config')
+                cfg.mkdirs()
+                new File(cfg, 'afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
+                new File(dir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+maxFps:40
+soundCategory_master:0.0
+autoJump:false
+'''
+            }
+            doLast {
+                if (!new File(dir, 'logs/latest.log').getText('UTF-8').contains('AF_CLEAN PASS rejoined day=9')) {
+                    throw new GradleException('Missing water journey restart')
+                }
+            }
+        }
+    }
+}

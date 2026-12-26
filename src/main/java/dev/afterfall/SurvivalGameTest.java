@@ -2,10 +2,12 @@ package dev.afterfall;
 
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -206,10 +208,17 @@ public final class SurvivalGameTest {
         preview(helper, () -> {
             var level = helper.getLevel();
             var shears = new ItemStack(Items.SHEARS);
-            var cloth = new ItemStack(Items.WHITE_CARPET);
+            var cloth = new ItemStack(Items.RED_CARPET);
             var grid = CraftingInput.of(2, 1, List.of(cloth, shears));
             var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level)
                     .orElseThrow().value();
+            for (var entry : BuiltInRegistries.ITEM
+                    .getTag(ItemTags.WOOL_CARPETS).orElseThrow()) {
+                var otherColor = CraftingInput.of(2, 1, List.of(new ItemStack(entry.value()), shears));
+                helper.assertTrue(recipe.matches(otherColor, level), "carpet color failed to craft");
+            }
+            helper.assertTrue(!recipe.matches(CraftingInput.of(2, 1, List.of(
+                    new ItemStack(Items.MOSS_CARPET), shears)), level), "accepted moss as cloth");
             var output = recipe.assemble(grid, level.registryAccess());
             helper.assertTrue(output.is(Afterfall.BANDAGE.get()) && output.getCount() == 1, "incorrect output");
             var left = recipe.getRemainingItems(grid);
@@ -219,6 +228,71 @@ public final class SurvivalGameTest {
             helper.assertTrue(recipe.getRemainingItems(grid).get(1).isEmpty(), "broken tool returned");
             helper.assertTrue(!recipe.matches(CraftingInput.of(2, 1, List.of(cloth, cloth)), level),
                     "crafting without shears");
+        });
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void scavengeTreatAndReloadAfterCollapse(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var registries = level.registryAccess();
+            var world = new RegionalOutbreak();
+            var bandage = Afterfall.BANDAGE.get();
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var district = District.at(player.getBlockX(), player.getBlockZ());
+            long seed = level.getSeed();
+            world.advance(OutbreakCalendar.day(0));
+            helper.assertTrue(OutbreakBroadcasts.deliver(player, world, seed)
+                    && world.report(seed, district).stage() == District.Stage.OPEN, "missing Day 1 service or bulletin");
+
+            // Empty a real loot table container before the district goes offline.
+            ChestBlockEntity cache = null;
+            ItemStack found = ItemStack.EMPTY;
+            for (long roll = 1; roll <= 32 && found.isEmpty(); roll++) {
+                cache = chest(helper);
+                cache.setLootTable(BuiltInLootTables.VILLAGE_PLAINS_HOUSE, roll);
+                cache.unpackLootTable(null);
+                for (int slot = 0; slot < cache.getContainerSize(); slot++) {
+                    if (cache.getItem(slot).is(bandage)) {
+                        found = cache.removeItem(slot, 1);
+                        break;
+                    }
+                }
+            }
+            helper.assertTrue(!found.isEmpty(), "no bandage in sampled village caches");
+            cache.clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, found);
+
+            world.advance(OutbreakCalendar.day(8L * 24_000));
+            helper.assertTrue(OutbreakBroadcasts.deliver(player, world, seed)
+                    && world.report(seed, district).stage() == District.Stage.OFFLINE, "missing collapse or bulletin");
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            player.hurt(level.damageSources().mobAttack(zombie), 4);
+            zombie.discard();
+            helper.assertTrue(Wounds.remaining(player) > 0, "survivor was not bleeding");
+            helper.assertTrue(EmergencyCare.treat(player, world, seed, district).equals("closed"),
+                    "closed district still provided first aid");
+
+            var reloadedWorld = RegionalOutbreak.load(world.save(new CompoundTag(), registries), registries);
+            var reloadedPlayer = helper.makeMockPlayer(GameType.SURVIVAL);
+            reloadedPlayer.load(player.saveWithoutId(new CompoundTag()));
+            var reloadedCache = chest(helper);
+            reloadedCache.loadWithComponents(cache.saveWithoutMetadata(registries), registries);
+            reloadedCache.unpackLootTable(null);
+            helper.assertTrue(reloadedWorld.day() == 9
+                    && EmergencyCare.treat(reloadedPlayer, reloadedWorld, seed, district).equals("closed"),
+                    "reload reopened the district");
+            helper.assertTrue(!OutbreakBroadcasts.deliver(reloadedPlayer, reloadedWorld, seed),
+                    "reload replayed the collapse bulletin");
+            helper.assertTrue(reloadedCache.isEmpty() && reloadedCache.getLootTable() == null,
+                    "reload refilled the cache");
+            var supplies = reloadedPlayer.getMainHandItem();
+            helper.assertTrue(Wounds.remaining(reloadedPlayer) > 0 && supplies.is(bandage) && supplies.getCount() == 1,
+                    "reload lost wound or scavenged bandage");
+            bandage.finishUsingItem(supplies, level, reloadedPlayer);
+            helper.assertTrue(reloadedPlayer.isAlive() && Wounds.remaining(reloadedPlayer) == 0 && supplies.isEmpty(),
+                    "scavenged bandage did not stop the wound after collapse");
         });
     }
 

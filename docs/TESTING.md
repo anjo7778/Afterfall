@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 19 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 20 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -13,7 +13,7 @@ For performance readings, use F3 with VSync off, an unlimited frame limit, and a
 
 ## Alpha 1 district acceptance
 
-The automated suite covers district timing and boundaries, mod load, a saved-data round trip, reopening isolated Minecraft storage, copied player report tags, zombie casualty filtering and mock-player treatment. These are separate from the following live checks.
+The automated suite covers district timing and boundaries, mod load, a saved-data round trip, reopening isolated Minecraft storage, copied player report tags, zombie casualty filtering and mock-player treatment. A combined fixture scavenges from a village table on Day 1, jumps the calendar to Day 9, takes a real zombie hit, reloads district and player data, confirms the emptied cache stays empty and treats the wound from carried stock. This uses a mock player and an accelerated calendar. These checks supplement the following live checks.
 
 Use a disposable Overworld with commands enabled. Keep both hands empty for aid. Record client and server logs, world seed, day and district ids. Run the enabled checks on an integrated client first, then a dedicated server.
 
@@ -54,11 +54,11 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 
 The survival GameTests temporarily toggle the preview inside the dedicated GameTest process, restoring the previous flag before returning. The bandage test saves after interrupted use, loads the player, advances the wound, applies one bandage and loads again. It checks health, timer, food and remaining supplies. The disabled case reuses a chest seed that produced a bandage while enabled. For in-world GameTests, enable it manually on a disposable world.
 
-- With the flag off, check an unopened village chest, the white carpet + shears recipe and zombie damage. No Afterfall supplies, crafted bandage or new wound should appear.
+- With the flag off, check an unopened village chest, the wool carpet + shears recipe and zombie damage. No Afterfall supplies, crafted bandage or new wound should appear.
 - Enable the preview. Let a zombie inflict at least two points of damage. Check the warning and `/afterfall status`. Relog during the wound and verify the remaining seconds. Confirm the wound ends on respawn.
 - With natural regeneration off, observe the ten-second damage cadence and the one-minute expiry. Check near half a heart. Try a shield, armor, more hits, a cleric, and an interrupted bandage. Record actual health and stack counts.
 - On a fresh stack, hold Use for 40 ticks. Verify the cooldown, item display, sound/visual feedback, offhand use and no charge at full health without bleeding. Try both Survival and Creative.
-- Combine shears and one white carpet. Confirm one bandage and one point of tool wear. Test nearly broken shears and shift crafting.
+- Combine shears and one wool carpet of any color. Confirm one bandage and one point of tool wear. Test nearly broken shears and shift crafting.
 - Check village house, mineshaft and shipwreck supply chests. Empty a chest, unload its chunk, return, then save, quit and reopen. Verify that the inventory remains empty. The automated test exercises chest serialization separately from this live chunk lifecycle.
 
 ## Alpha 1 local civilian response

@@ -2,6 +2,7 @@ package dev.afterfall;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
@@ -24,7 +25,7 @@ final class ClothSalvage extends CustomRecipe {
             ItemStack item = input.getItem(i);
             if (item.isEmpty()) continue;
             if (!shears && item.is(Items.SHEARS)) shears = true;
-            else if (!cloth && item.is(Items.WHITE_CARPET)) cloth = true;
+            else if (!cloth && item.is(ItemTags.WOOL_CARPETS)) cloth = true;
             else return false;
         }
         return shears && cloth;

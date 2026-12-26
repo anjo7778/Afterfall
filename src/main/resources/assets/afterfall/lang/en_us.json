@@ -22,7 +22,7 @@
   "message.afterfall.rest.exhausted": " • Exhausted (sprinting costs extra food)",
   "message.afterfall.rest.warning": "You’re tired. Find a safe place to sleep.",
   "message.afterfall.rest.sprint": "You’re exhausted. Sprinting costs extra food until you rest.",
-  "message.afterfall.wound.start": "You’re bleeding. Hold Use with a field bandage or ask a cleric for help. Craft a bandage with shears and white carpet.",
+  "message.afterfall.wound.start": "You’re bleeding. Hold Use with a field bandage or ask a cleric for help. Craft a bandage with shears and any wool carpet.",
   "message.afterfall.wound.stopped": "The bleeding has stopped.",
   "message.afterfall.wound.remaining": "Bleeding for up to %s more seconds.",
   "message.afterfall.bandage.using": "Applying bandage… Keep holding Use.",

@@ -12,3 +12,7 @@ Core: survivor recruitment and roles, manual modular bunker/settlement construct
 This is a starter scaffold, **not yet a verified build**. Do not commit third-party mod JARs or licensed modpack assets.
 
 See docs/ROADMAP.md and docs/TESTING.md.
+
+## License
+
+Afterfall is licensed under the [GNU General Public License version 3 only](LICENSE) (SPDX `GPL-3.0-only`). Third-party dependencies retain their own licenses. When distributing a build, include the license and applicable notices and provide the corresponding source for that build under GPLv3 section 6.

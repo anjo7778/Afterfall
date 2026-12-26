@@ -1,0 +1,31 @@
+// Applied to a disposable checkout of the Alpha 1 SHA recorded in the comparison workflow.
+def profile = providers.gradleProperty('singleProfile').get()
+if (!(profile in ['fallback', 'awareness'])) throw new GradleException("Unexpected profile ${profile}")
+def harness = file('../trial-root/trial')
+def work = layout.buildDirectory.dir("single-${profile}").get().asFile
+sourceSets.main.java {
+    srcDir new File(harness, 'single/java')
+    // Keep the existing build job intact. Here only the single-disturbance probe should emit noise.
+    exclude '**/*GameTest.java'
+}
+runs.gameTestServer {
+    workingDirectory work
+    systemProperty 'afterfall.singleProfile', profile
+}
+if (profile == 'awareness') {
+    repositories {
+        maven {
+            url = uri('https://www.cursemaven.com')
+            content { includeGroup 'curse.maven' }
+        }
+    }
+    dependencies {
+        localRuntime 'curse.maven:zombie-awareness-237754:5731744'
+        localRuntime 'curse.maven:coroutil-237749:7796187'
+    }
+    def config = tasks.register('singleMobList', Copy) {
+        from new File(harness, 'zombieawareness/MobLists.toml')
+        into new File(work, 'config/zombieawareness')
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn config }
+}

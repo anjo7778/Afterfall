@@ -1,0 +1,41 @@
+name: Single disturbance comparison
+on:
+  push:
+    branches: [codex/alpha1-zombie-awareness-trial]
+permissions:
+  contents: read
+jobs:
+  sound:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [fallback, awareness]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial-root
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 348cdba3ad8ea4c08c680750452ddc1a5e8d4f81
+          path: core
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Observe one chest closure
+        working-directory: core
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          printf "\\napply from: '../trial-root/trial/single/compare.gradle'\\n" >> build.gradle
+          bash ./gradlew runGameTestServer -Palpha1GameTestCheck -PsingleProfile="$PROFILE" --no-daemon --no-configuration-cache | tee single.log
+          grep -F "AF_SINGLE end profile=$PROFILE" single.log
+          if grep 'IntegratedServer for invalid dist' single.log; then
+            echo '::warning::Dedicated distribution check failed. Keep the awareness build unpinned.'
+          fi

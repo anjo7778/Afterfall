@@ -12,6 +12,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Build
+        id: compile
         run: |
           if [ ! -f ./gradlew ]; then echo 'Gradle wrapper missing; bootstrap required'; exit 1; fi
           chmod +x ./gradlew
@@ -20,7 +21,9 @@ jobs:
         timeout-minutes: 15
         run: ./gradlew runGameTestServer --no-daemon
       - name: Alpha 1 client save and rejoin
-        if: github.event_name == 'pull_request' && github.head_ref == 'codex/alpha1-outbreak-clock'
+        if: >-
+          !cancelled() && steps.compile.outcome == 'success' &&
+          github.event_name == 'pull_request' && (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')
         timeout-minutes: 12
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'

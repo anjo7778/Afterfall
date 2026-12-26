@@ -4,6 +4,10 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 ## Current Alpha 1 work
 
+- [ffd4257](https://github.com/anjo7778/Afterfall/actions/runs/51880549483) passed the new bite fixture and 23/24 tests. Hearing still failed before the landing fix, skipping the first client step. Look for AF_HEARING and AF_CLIENT in the next run.
+
+- [c884bd9](https://github.com/anjo7778/Afterfall/actions/runs/51880343098) compiled with two failed server tests. The original grab check persisted and all three newly spawned zombies failed to start paths. The next fixture waits for them to land before the test noise. Client coverage is gated on compile success so a server fixture failure is visible alongside independent client results. The same client test is available to the separate #10 merge build.
+
 - [be0bbce](https://github.com/anjo7778/Afterfall/actions/runs/51880073442) compiled. 22/23 server GameTests passed. The grab fixture placed both actors in the same position inside the tiny empty template. The follow-up uses the larger dispatch room and asserts sight and actual damage before the bite check. Check the next CI run for confirmation.
 
 - ZombieHearing uses loaded entities, one lookup per five ticks at most, up to eight idle zombies, and one navigation request per mob per 60 ticks. NoiseGameTest uses our PR #7 arena with a wall and a vanilla observer. Verify investigation separately from visual targeting. The preview skips Zombie Awareness installs. Check PR #6 for build evidence and test path costs in a crowded world.

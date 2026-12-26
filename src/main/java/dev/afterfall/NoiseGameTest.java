@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.monster.Zombie;
@@ -58,6 +59,16 @@ public final class NoiseGameTest {
             helper.assertTrue(!zombie.hasLineOfSight(player), "open sight before sound");
             group.add(zombie);
         }
+        // Ground navigation cannot start until the spawned mobs have landed.
+        helper.runAfterDelay(5, () -> investigate(helper, player, point, group));
+    }
+
+    private static void investigate(GameTestHelper helper, ServerPlayer player,
+                                    BlockPos point, ArrayList<Zombie> group) {
+        var level = helper.getLevel();
+        helper.assertTrue(group.stream().allMatch(Zombie::onGround), "zombies have not landed");
+        helper.assertTrue(!player.isCreative() && !player.isSpectator(), "mock is not in Survival");
+        helper.assertTrue(group.stream().allMatch(z -> z.getTarget() == null), "target acquired through cover");
         var flag = AfterfallConfig.ALPHA1_OUTBREAK;
         boolean old = flag.get();
         try {
@@ -68,6 +79,8 @@ public final class NoiseGameTest {
             level.gameEvent(player, GameEvent.STEP, point);
             helper.assertTrue(group.stream().allMatch(z -> z.getNavigation().isDone()), "walking alerted zombies");
             level.gameEvent(player, GameEvent.CONTAINER_CLOSE, point);
+            LogUtils.getLogger().info("AF_HEARING source={} first={} path={} active={}", point,
+                    group.getFirst().position(), group.getFirst().getNavigation().getPath(), flag.get());
             long routes = group.stream().filter(z -> !z.getNavigation().isDone()).count();
             helper.assertTrue(routes == 3 && group.stream().allMatch(z -> z.getTarget() == null),
                     "expected three investigations without a combat target, got " + routes);

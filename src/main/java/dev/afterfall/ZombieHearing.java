@@ -58,7 +58,7 @@ final class ZombieHearing {
     private static boolean eligible(Zombie mob, Vec3 point, int range, long now) {
         if (mob.getType() != EntityType.ZOMBIE && mob.getType() != EntityType.HUSK
                 && mob.getType() != EntityType.ZOMBIE_VILLAGER) return false;
-        if (!mob.isAlive() || mob.isNoAi() || mob.isPassenger() || mob.getTarget() != null
+        if (!mob.isAlive() || !mob.onGround() || mob.isNoAi() || mob.isPassenger() || mob.getTarget() != null
                 || now < nextRoute.getOrDefault(mob, 0L)) return false;
         double distance = mob.position().distanceToSqr(point);
         return distance > 4 && distance <= range * range;

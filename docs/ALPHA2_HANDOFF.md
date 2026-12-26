@@ -196,6 +196,21 @@ Volumes are mB and charge is FE. The source was dry at every checkpoint. The Sur
 
 Both the Create + Thirst control and the zero-volume physics control passed 43/43. Default Pipes n Physics 3.2.1 passed the connected downhill test but failed two required tests. The separate uphill intake still had a source and 0 mB in the tank at tick 280 after starting its motor at tick 40. Check pump pressure, pipe contents and priming in that geometry before inferring a cause. The gravity Spout retained 677 mB after one 250 mB bottle, reproducing the 73 mB deficit. Neither check is waived. No physics redistribution or config change.
 
+## Inlet chunk unload and recovery
+
+[CI for f5ba883](https://github.com/anjo7778/Afterfall/actions/runs/51944526639) passed. The opt-in GameTest suite now requires `AF_UNLOAD PASS` and all 44 tests.
+
+`InletUnloadGameTest.unloadedReserve` uses a fresh remote chunk 64 chunks from the disposable test area, outside the runner's forced margin. Ordinary block access loads it. No forced ticket or manual block entity serialization is used. Every 10 ticks the test checks for an absent chunk and a detached inlet. It requires five such observations spanning 40 ticks before each explicit reload. A transient reload resets that interval. Old FE, input and output handles must refuse mutations while detached and leave the chunk absent. Each reload must produce a different live block entity.
+
+| Reload | Pure reserve | Charge | District spent | Shutoff |
+| --- | ---: | ---: | ---: | --- |
+| First | 625 mB | 300 FE | 625 mB | Closed |
+| Second | 675 mB | 0 FE | 925 mB | Open |
+
+While closed, another import was refused and a 250 mB draw succeeded. Reopening service admitted exactly 300 mB. After the second reload the outlet supplied the remaining 675 mB once and refused another mB. Total imports, withdrawals and energy charges reconciled. This checks a single inlet and an in-memory district ledger with the service stage fixed to OPEN. The existing restart fixture separately covers district persistence.
+
+An initial single delayed check encountered an unexpected reload. The final probe schedules all observations up front and restarts its wait on any intervening load. Both controls passed 44/44. Create + Thirst observed absence over ticks 10–50 and 60–100. With zero-volume physics the intervals were 20–60 and 70–110. Default physics failures remain open.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, chunk unload during active treatment, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

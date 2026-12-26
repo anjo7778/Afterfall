@@ -14,7 +14,6 @@ import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class RemoteWaterCheck {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
-    private static int ticks;
     private static boolean holding;
     private static boolean drawn;
     private static int lastFrame;
@@ -34,7 +33,7 @@ public final class RemoteWaterCheck {
         if (PASS == 0 || player == null || !event.getName().toString().equals("thirstwastaken2:thirst_bar")) return;
         if (drawn) throw new IllegalStateException("AF_DEDICATED double water HUD");
         drawn = true;
-        lastFrame = ticks;
+        lastFrame = RemoteSurvivalCheck.elapsed();
         water = ThirstApi.thirst(player);
         reserve = ThirstApi.quenched(player);
     }
@@ -45,6 +44,7 @@ public final class RemoteWaterCheck {
         var player = client.player;
         if (PASS == 0 || player == null || client.level == null) return;
         if (PASS == 1 && player.getMainHandItem().is(Items.POTION) && client.screen == null) {
+            if (!holding) LogUtils.getLogger().info("AF_DEDICATED client Use at tick {}", player.tickCount);
             player.setXRot(-65.0F);
             client.options.keyUse.setDown(true);
             holding = true;
@@ -52,7 +52,7 @@ public final class RemoteWaterCheck {
             client.options.keyUse.setDown(false);
             holding = false;
         }
-        if (++ticks == 180) {
+        if (RemoteSurvivalCheck.elapsed() == 180) {
             var bag = player.getInventory();
             if (bag.countItem(Items.GLASS_BOTTLE) != 1 || !bag.getItem(9).is(Items.GLASS_BOTTLE)
                     || bag.countItem(Afterfall.BANDAGE.get()) != 1 || !player.getMainHandItem().is(Afterfall.BANDAGE.get())) {

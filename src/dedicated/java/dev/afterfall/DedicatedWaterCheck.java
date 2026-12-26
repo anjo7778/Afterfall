@@ -16,12 +16,14 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class DedicatedWaterCheck {
     private static final int PASS = Integer.getInteger("afterfall.restartPass", 0);
 
+    private static boolean checked;
+
     private DedicatedWaterCheck() {}
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
         var players = event.getServer().getPlayerList().getPlayers();
-        if (PASS == 0 || players.isEmpty()) return;
+        if ((PASS != 1 && PASS != 2) || players.isEmpty()) return;
         var player = players.getFirst();
         if (PASS == 1 && player.tickCount == 20) {
             // Keep random sickness from one sample out of the next grade and the medical check.
@@ -40,7 +42,7 @@ public final class DedicatedWaterCheck {
             }
         }
         // Recheck after the medical item has been added and again after the restart and alarm.
-        if (player.tickCount == 185) {
+        if (DedicatedSurvivalCheck.elapsed() == 185) {
             var bag = player.getInventory();
             if (bag.countItem(Items.GLASS_BOTTLE) != 1 || !bag.getItem(9).is(Items.GLASS_BOTTLE)
                     || bag.countItem(Afterfall.BANDAGE.get()) != 1 || !player.getMainHandItem().is(Afterfall.BANDAGE.get())
@@ -49,7 +51,14 @@ public final class DedicatedWaterCheck {
             }
             LogUtils.getLogger().info("AF_DEDICATED inventory PASS {} water=14 reserve=4 glass=1 bandage=1", PASS);
         }
-        if (player.tickCount != 90) return;
+        if (checked || player.tickCount < 20) return;
+        // Wait for the actual remote input and completion, without synthesizing the grade 3 drink.
+        if (PASS == 1 && player.getMainHandItem().is(Items.POTION)) {
+            if (player.tickCount >= 500) {
+                throw new IllegalStateException("AF_DEDICATED timed out drinking, active=" + player.isUsingItem());
+            }
+            return;
+        }
         if (PASS == 1) {
             var glass = player.getMainHandItem();
             if (!glass.is(Items.GLASS_BOTTLE) || glass.getCount() != 1 || !player.getInventory().getItem(9).isEmpty()) {
@@ -63,6 +72,8 @@ public final class DedicatedWaterCheck {
                 || Hydration.read(player).orElse(-1) != 14 || ThirstApi.quenched(player) != 4) {
             throw new IllegalStateException("AF_DEDICATED water state on pass " + PASS + " " + ThirstManager.get(player));
         }
-        LogUtils.getLogger().info("AF_DEDICATED server water PASS {} grade=3 water=14 reserve=4 glass=1", PASS);
+        checked = true;
+        LogUtils.getLogger().info("AF_DEDICATED server water PASS {} grade=3 water=14 reserve=4 glass=1 playerTick={}",
+                PASS, player.tickCount);
     }
 }

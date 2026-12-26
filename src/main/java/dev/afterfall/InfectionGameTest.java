@@ -1,0 +1,137 @@
+package dev.afterfall;
+
+import java.util.List;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.GameType;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(Afterfall.MOD_ID)
+public final class InfectionGameTest {
+    private InfectionGameTest() {}
+
+    private static void preview(GameTestHelper helper, Runnable check) {
+        helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated test only");
+        var outbreak = AfterfallConfig.ALPHA1_OUTBREAK;
+        var infection = AfterfallConfig.INFECTION;
+        boolean previous = outbreak.get();
+        boolean previousInfection = infection.get();
+        try {
+            outbreak.set(true);
+            infection.set(true);
+            if (ModList.get().isLoaded("contagion")) {
+                helper.assertTrue(!Infection.enabled(), "two infection systems active");
+            } else {
+                check.run();
+            }
+        } finally {
+            infection.set(previousInfection);
+            outbreak.set(previous);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void suppressAndResumeOnReload(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var input = CraftingInput.of(2, 2, List.of(new ItemStack(Items.SUGAR), new ItemStack(Items.CHARCOAL),
+                    ItemStack.EMPTY, new ItemStack(Items.PAPER)));
+            var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow().value();
+            var dose = recipe.assemble(input, level.registryAccess());
+            helper.assertTrue(dose.is(Afterfall.SUPPRESSANT.get()) && dose.getCount() == 1, "wrong field recipe");
+            dose.setCount(2);
+            player.setItemInHand(InteractionHand.MAIN_HAND, dose);
+            dose.use(level, player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(dose.getCount() == 2, "wasted on a healthy player");
+            helper.assertTrue(Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 99), "exposed bite missed");
+            for (int i = 0; i < 35; i++) Infection.second(player);
+            int left = Infection.ONSET - 35;
+            Wounds.treat(player, 4);
+            helper.assertTrue(Infection.remaining(player) == left, "wound care changed infection");
+            dose.use(level, player, InteractionHand.MAIN_HAND);
+            Infection.second(player);
+            dose.use(level, player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(dose.getCount() == 1 && Infection.reserve(player) == Infection.DOSE - 1,
+                    "premature repeat spent or extended a dose");
+
+            var restored = helper.makeMockPlayer(GameType.SURVIVAL);
+            restored.load(player.saveWithoutId(new CompoundTag()));
+            helper.assertTrue(Infection.remaining(restored) == left && Infection.reserve(restored) == Infection.DOSE - 1
+                    && restored.getMainHandItem().getCount() == 1, "reload changed dose or disease");
+            AfterfallConfig.INFECTION.set(false);
+            Infection.second(restored);
+            helper.assertTrue(!recipe.matches(input, level) && Infection.reserve(restored) == Infection.DOSE - 1,
+                    "disabled system crafted or ticked");
+            AfterfallConfig.INFECTION.set(true);
+            for (int i = 1; i < Infection.DOSE; i++) Infection.second(restored);
+            helper.assertTrue(Infection.remaining(restored) == left && Infection.reserve(restored) == 0,
+                    "suppression advanced or reset the disease");
+            Infection.second(restored);
+            helper.assertTrue(Infection.remaining(restored) == left - 1 && Infection.suppress(restored),
+                    "failed to resume or renew");
+        });
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void grabbedVictimAndArmor(GameTestHelper helper) {
+        preview(helper, () -> {
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            helper.assertTrue(!Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 50), "helmet ignored");
+            player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            player.moveTo(zombie.getX(), zombie.getY(), zombie.getZ());
+            Infection.grab(player, zombie, helper.getLevel().getGameTime());
+            player.hurt(helper.getLevel().damageSources().mobAttack(zombie), 4);
+            helper.assertTrue(Infection.remaining(player) == Infection.ONSET, "second damaging hit failed to bite");
+            zombie.discard();
+            AfterfallConfig.ALPHA1_OUTBREAK.set(false);
+            var fresh = helper.makeMockPlayer(GameType.SURVIVAL);
+            helper.assertTrue(!Infection.expose(fresh, Exposure.BITE, EquipmentSlot.HEAD, 0), "disabled preview infected");
+        });
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void villagerCareAndConversion(GameTestHelper helper) {
+        preview(helper, () -> {
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.CLERIC));
+            villager.setVillagerXp(7);
+            var bounds = villager.getBoundingBox().inflate(0.5);
+            Infection.expose(villager, Exposure.DEEP_SCRATCH, EquipmentSlot.CHEST, 14);
+            player.setShiftKeyDown(true);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Afterfall.SUPPRESSANT.get()));
+            var visit = new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, villager);
+            SuppressantItem.interact(visit);
+            helper.assertTrue(visit.isCanceled() && player.getMainHandItem().isEmpty()
+                    && Infection.reserve(villager) == Infection.DOSE, "treatment failed");
+            for (int i = 1; i < Infection.DOSE + Infection.ONSET; i++) Infection.second(villager);
+            helper.assertTrue(villager.isAlive() && Infection.remaining(villager) == 1, "villager turned early");
+            Infection.second(villager);
+            var turned = helper.getLevel().getEntitiesOfClass(ZombieVillager.class, bounds);
+            helper.assertTrue(villager.isRemoved() && turned.size() == 1 && turned.getFirst().getVillagerXp() == 7
+                    && turned.getFirst().getVillagerData().getProfession() == VillagerProfession.CLERIC, "conversion failed");
+            turned.getFirst().discard();
+        });
+    }
+}

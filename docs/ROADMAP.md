@@ -93,6 +93,10 @@ Every alpha and the beta must meet these before it is called done:
 
 ### Infection progression
 
+**Approved exposure design.** Start with a 3% superficial scratch, 15% deep scratch, 100% exposed bite and 10% blood exposure through a bleeding wound. Fully blocked damage and ordinary proximity carry zero risk. A grab gives the victim time to break contact before a bite. Gear coverage and wear reduce penetration. Test players and civilians, suppressant renewal, quarantine and a villager turning. Use temporary vanilla equipment regions until animated hitboxes and dedicated gear are ready. These are provisional gameplay probabilities.
+
+**Alpha 1 preview.** With infection enabled, renewable field suppressants pause progression and leave the infection in place. They work after emergency services close. No cure is craftable in this preview. A permanent cure remains an open design decision.
+
 **Starting condition:** No cure is available at the start of an outbreak. A bandage treats bleeding. Infection needs a separate response. A working cure in a compatibility fixture is not a starting item or an approved recipe.
 
 **Proposed for review:** Let players buy time with temporary treatment while a coordinated search for medical records unlocks a cure. For Alpha 1, test that early infection is survivable through the first collapse without requiring later settlement systems. Show the remaining time and distinguish suppression from a cure. Make temporary treatment obtainable again after local emergency stock runs out.

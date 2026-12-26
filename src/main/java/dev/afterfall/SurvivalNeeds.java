@@ -18,6 +18,7 @@ final class SurvivalNeeds {
     static void second(ServerPlayer player) {
         if (!AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         Wounds.second(player);
+        Infection.second(player);
         int interval = AfterfallConfig.FATIGUE_MINUTES.get();
         if (interval == 0 || !player.isAlive() || player.isSleeping() || player.isSpectator()
                 || player.getAbilities().invulnerable) return;

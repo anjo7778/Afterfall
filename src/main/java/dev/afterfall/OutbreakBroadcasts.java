@@ -23,6 +23,7 @@ final class OutbreakBroadcasts {
                 .then(Commands.literal("status").executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     player.sendSystemMessage(SurvivalNeeds.report(player));
+                    if (Infection.enabled()) player.sendSystemMessage(Infection.report(player));
                     int seconds = Wounds.remaining(player);
                     if (seconds > 0) player.sendSystemMessage(
                             Component.translatable("message.afterfall.wound.remaining", seconds));

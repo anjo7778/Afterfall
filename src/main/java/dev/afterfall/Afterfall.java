@@ -28,12 +28,20 @@ public final class Afterfall {
     static final Supplier<RecipeSerializer<?>> CLOTH_SALVAGE = RECIPES.register("cloth_salvage",
             () -> new SimpleCraftingRecipeSerializer<>(ClothSalvage::new));
 
+    static final Supplier<SuppressantItem> SUPPRESSANT = ITEMS.register("suppressant", SuppressantItem::new);
+    static final Supplier<RecipeSerializer<?>> SUPPRESSANT_RECIPE = RECIPES.register("suppressant",
+            () -> new SimpleCraftingRecipeSerializer<>(SuppressantRecipe::new));
+
     public Afterfall(IEventBus bus, ModContainer container) {
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
         ITEMS.register(bus);
         RECIPES.register(bus);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);
+        NeoForge.EVENT_BUS.addListener(Infection::onDamage);
+        NeoForge.EVENT_BUS.addListener(Infection::tickVillager);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Infection::onKill);
+        NeoForge.EVENT_BUS.addListener(SuppressantItem::interact);
         NeoForge.EVENT_BUS.addListener(CivilianAlerts::onDamage);
         NeoForge.EVENT_BUS.addListener(SurvivalNeeds::tick);
         container.registerConfig(ModConfig.Type.COMMON, AfterfallConfig.SPEC);

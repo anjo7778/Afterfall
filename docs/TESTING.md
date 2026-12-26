@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 20 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 23 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -42,6 +42,10 @@ The isolated GameTest server sets the vanilla time-since-rest stat on a mock ser
 - Rejoin while exhausted, change dimensions and rewind world time. Check the vanilla time-since-rest statistic and the personal report. Only the district report should require Overworld reception. Compare a full sleep, an interrupted bed visit and a death. The vanilla stat determines the result.
 - Set `fatigueMinutes = 0` and restart. Recheck food, wounds and normal sprint cost. Disable the preview separately to verify the command and all additional costs are gone.
 - With no thirst provider, check the report omits water. Repeat without a provider on NeoForge 21.1.262 before adding Thirst Was Taken 2 from isolated PR #10. Check exactly one water reading at 0, 14 and 20, and none when disabled. PR #8 is for the two older alternatives only. Verify drinking, untreated water, HUD agreement, rejoin, death and server restart before selecting a dependency.
+
+## Alpha 1 exposure and suppression
+
+With both preview switches on, check a shield block, a single swipe, escaping a grab and a follow-up hit from the same zombie. Compare armor at full and low durability. Test bleeding during close and ranged kills. Check `/afterfall status` after a bandage, a dose, a repeat dose, a real quit and rejoin, and suppression expiry. Test villager treatment and conversion, a fresh life after death, and obtaining supplies after district closure. Verify both switches separately and test the Contagion trial in its own profile.
 
 ## Infection candidate checks before integration
 

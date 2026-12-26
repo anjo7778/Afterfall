@@ -45,5 +45,16 @@
   "message.afterfall.dispatch.full": "Make room in your inventory. No supplies were spent.",
   "message.afterfall.dispatch.police": "Police dispatch • A village golem is responding.",
   "message.afterfall.dispatch.hospital": "Hospital dispatch • One field bandage issued.",
-  "message.afterfall.dispatch.military": "Military supply • One cooked beef ration issued."
+  "message.afterfall.dispatch.military": "Military supply • One cooked beef ration issued.",
+  "item.afterfall.suppressant": "Field Suppressant",
+  "message.afterfall.infection.clear": "No active infection.",
+  "message.afterfall.infection.patient": "%s • %s",
+  "message.afterfall.infection.grab": "Grabbed! Break away or knock it back before it bites.",
+  "message.afterfall.infection.scratch": "scratch",
+  "message.afterfall.infection.deep_scratch": "deep scratch",
+  "message.afterfall.infection.blood": "blood exposure",
+  "message.afterfall.infection.bite": "bite",
+  "message.afterfall.infection.exposed": "Infected by %s! Craft a field suppressant with paper, charcoal and sugar. Check /afterfall status.",
+  "message.afterfall.infection.active": "Infected • %s seconds until critical. Use a field suppressant to pause progression.",
+  "message.afterfall.infection.paused": "Suppressed for %s seconds • %s seconds remain on the infection clock."
 }

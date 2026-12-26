@@ -15,6 +15,12 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 7. Use `/afterfall status` in any dimension to check food, fatigue and active bleeding. Only the Overworld has district reception. By default you get tired after 20 minutes of vanilla time since rest. After 40 minutes, sprinting costs extra food. Sleep to recover. Set `fatigueMinutes` to change the time per stage, or 0 to disable fatigue. The value is measured in game ticks at 20 TPS.
 8. Water appears only if the server already has compatible, enabled hydration data for your player. The base preview does not install a thirst mod.
 
+### Infection preview
+
+Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagion out of this profile. A grab slows you briefly. Break away or knock the zombie back to avoid a follow-up bite in the next three seconds. Bleeding while making a close melee kill also risks exposure. Inspect your condition with `/afterfall status`.
+
+Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
+
 ### Request district support
 
 In Survival or Adventure, point at an Overworld bell within four blocks and run `/afterfall status`. Open chat again without looking away and click a blue service. You can also type the command below. No operator permissions are required.
@@ -27,7 +33,7 @@ In Survival or Adventure, point at an Overworld bell within four blocks and run 
 
 Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
 
-Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Hospitals, dedicated staff and infection are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
+Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Dedicated facilities and staff are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 
 ## Development scope
 

@@ -29,6 +29,7 @@ class AfterfallMetadataTest {
     @Test
     void unfinishedAlphasDefaultOff() {
         assertFalse(AfterfallConfig.ALPHA1_OUTBREAK.getDefault());
+        assertFalse(AfterfallConfig.INFECTION.getDefault());
         assertFalse(AfterfallConfig.ALPHA2_UTILITIES.getDefault());
         assertFalse(AfterfallConfig.ALPHA3_WORLDGEN.getDefault());
         assertFalse(AfterfallConfig.ALPHA4_SETTLEMENTS.getDefault());

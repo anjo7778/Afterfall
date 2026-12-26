@@ -7,3 +7,4 @@ printf '%s\n' 'alpha1Outbreak = true' 'infection = true' > build/alpha1ClientChe
 printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' > build/alpha1ClientCheck/options.txt
 xvfb-run -a ./gradlew runClient -Palpha1ClientCheck "$@" --no-daemon --no-configuration-cache | tee build/alpha1-client.log
 grep -F 'AF_CLIENT PASS saved and rejoined' build/alpha1-client.log
+grep -F 'AF_PROFILE seconds=' build/alpha1-client.log

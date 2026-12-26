@@ -11,6 +11,13 @@
 
 For performance readings, use F3 with VSync off, an unlimited frame limit, and a full-size window, and record the scene and settings. Results so far are in [PHASE0.md](PHASE0.md). Do not commit mod JARs.
 
+### Target hardware and frame times
+
+1. Launch `.\gradlew runClient -Palpha1Profile` in PowerShell. Start with a copy of a populated Overworld save. Keep the seed, time, weather, resolution, render and simulation distances, JVM memory, camera route and mob population comparable. Record hardware, shader name and preset, resource pack and GUI scale.
+2. Warm up the scene. Run `/afterfallprofile` and walk a repeatable 60-second route past a bell, occupied shelter and nearby zombies. Avoid pausing and changing dimensions, which discard a sample. Use `/afterfallprofile cancel` if the scene changes. Repeat three times on fresh copies with the preview off, then with it enabled. Repeat on the intended shader and 64× profile.
+3. Record the complete `AF_PROFILE seconds=` line from `run/client/logs/latest.log`. Compare mean FPS with the 60 FPS target and 40 FPS fallback. Check p95, p99 and worst frame intervals in milliseconds. `over25ms` counts intervals slower than 40 FPS and `below30FPS` counts those above 1/30 second. `over50ms` is a subset of both. These are frame counts and can overlap. Divide by the total frame count for comparable percentages.
+4. Peak sampled heap covers Java memory sampled every quarter second. Integrated TPS uses server ticks over the same period. On a remote connection it is unavailable, and flags describe the local config. Measure the regular server separately. The eight-second software client sample in CI exercises the recorder without satisfying hardware acceptance.
+
 ### GameTest batch placement
 
 To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. Only this development build includes TestBatchChunks. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit from the first server tick fails a stalled batch even if no tickets appear. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.

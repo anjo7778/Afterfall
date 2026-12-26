@@ -51,6 +51,7 @@ public final class ClientSurvivalCheck {
     private static int start;
     private static long startedAt;
     private static volatile int fps;
+    private static boolean profileStarted;
 
     private ClientSurvivalCheck() {}
 
@@ -59,6 +60,11 @@ public final class ClientSurvivalCheck {
         var client = Minecraft.getInstance();
         fps = client.getFps();
         if (client.getOverlay() != null) return;
+        if (stage == Stage.PLAYING && !profileStarted) {
+            require(ClientSceneProfile.begin(8), "begin frame sample");
+            profileStarted = true;
+        }
+        if (stage == Stage.LEAVE) require(ClientSceneProfile.finished(), "incomplete frame sample");
         if (stage == Stage.TITLE && client.screen instanceof TitleScreen title) {
             stage = Stage.GENERATING;
             LogUtils.getLogger().info("AF_CLIENT creating disposable survival world");

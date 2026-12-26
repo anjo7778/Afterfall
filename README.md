@@ -43,6 +43,12 @@ Responders must be within 16 blocks of the bell. Sleeping, trading or frightened
 
 Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Dedicated facilities and staff are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 
+### Measure performance on your PC
+
+Launch `.\gradlew runClient -Palpha1Profile` from PowerShell. Load a test save and enter `/afterfallprofile`. Play for 60 seconds without pausing. The result appears in chat and in `run/client/logs/latest.log` under `AF_PROFILE`. Use `/afterfallprofile cancel` to discard a sample. This client-only command is available in the profiling build. The normal client launch and distributed mod do not run the recorder.
+
+Compare the same route before and after enabling the preview. See [TESTING.md](docs/TESTING.md) for the settings to record and how to interpret slow frames.
+
 ## Development scope
 
 Core goals for 1.0: an early-outbreak survival loop, zombies, scavenging and injuries, military/civilian presence, functional utilities, vehicles, survivor squads, and guided NPC settlement planning/construction using reusable building blueprints and delegated officers. The full scope and technical feasibility require validation through prototypes. No new brainstormed features should be treated as approved commitments without an explicit roadmap decision.

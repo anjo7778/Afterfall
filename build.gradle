@@ -183,6 +183,11 @@ idea {
     }
 }
 
+// The optional recorder never opens a world. Only the separate CI harness does.
+if (providers.gradleProperty('alpha1Profile').isPresent() || providers.gradleProperty('alpha1ClientCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/profile/java'
+}
+
 // Explicit development-only check. Ordinary builds exclude all acceptance sources.
 if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/acceptance/java'

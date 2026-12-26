@@ -43,8 +43,7 @@ public final class TreatmentGameTest {
                     .setValue(BlockStateProperties.AXIS, Direction.Axis.Y));
             rig.motor(y, true);
         }
-        level.setBlockAndUpdate(base.above(8), WaterRig.state("create:fluid_pipe")
-                .setValue(BlockStateProperties.UP, true).setValue(BlockStateProperties.DOWN, true));
+        level.setBlockAndUpdate(base.above(8), WaterRig.verticalPipe());
         for (var side : Direction.Plane.HORIZONTAL) {
             level.setBlockAndUpdate(pool.relative(side), Blocks.GLASS.defaultBlockState());
         }

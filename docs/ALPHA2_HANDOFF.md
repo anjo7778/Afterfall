@@ -363,6 +363,31 @@ The checks reconcile the full 500 mB at grade 3 and the full 800 FE supply. A se
 
 Two fresh worlds passed all 47 required GameTests in 52s and 45s. Look for `AF_BOUNDARY PASS` in each log.
 
+## Default physics follow-up on the vertical lines
+
+[CI on c1488e1](https://github.com/anjo7778/Afterfall/actions/runs/51964200365) passed. These checks use the audited external jars with default Pipes n Physics 3.2.1 settings. They supersede the earlier interpretation of the gravity deficit.
+
+```powershell
+.\gradlew.bat runGameTestServer -Palpha2Balance -Palpha2Physics -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --offline --max-workers=1
+```
+
+The former gravity fixture inherited four open horizontal connections. The provider graph showed two handlers, a junction and four open ends. On consecutive settling ticks those side edges carried 4 and 69 mB in total. At age 380 the Spout held 927 mB and the open-end handlers held the other 73 mB. This accounts for the live volume. The earlier restart trace omitted those handlers, so it cannot establish whether that buffered water persisted.
+
+The corrected fixture sets all six faces explicitly. The straight pipe delivered 1000 mB to the Spout with no side inventory. Four 250 mB bottles, an empty attempt and a final 250 mB refill and draw passed. The comparison deliberately retains the old junction next to the straight run. The test counts each existing open-end handler once. The intake buffer reading overlaps that inventory.
+
+With one dry suction pipe between a finite source and an upward pump, the generated server config specifies 0.25 blocks of head per RPM and a dry suction fraction of 0.1. The pump starts at age 40. At age 380 the pipe store was empty on every line.
+
+| RPM | Source mB | Tank mB | Open end mB |
+| --- | ---: | ---: | ---: |
+| 16 and 32 | 1000 | 0 | 0 |
+| 48 and 64 | 0 | 937 | 63 |
+| 128 | 0 | 984 | 16 |
+| 256 | 0 | 999 | 1 |
+
+The two low speeds reported `CREST`. At 64 RPM the provider reported 16 blocks of supplied head. Higher speeds primed the line but did not deliver a full bucket. Open-end persistence, recoverability and repeated fills remain open. The 16 RPM finite intake still requires two complete 1000 mB draws with source grade. Keep that gate red until it passes.
+
+The default run passed the geometry check and 46/47 required tests overall. Only `finiteSurfaceIntake` failed. The same suite with the isolated `-Palpha2ZeroPipeVolume` control passed 47/47. The separate default `waterBalance` command above passed both server processes. At shutdown the moving line held 319 mB in the source, 250 in the pipe and 431 in the destination. At the end of the second process all three destinations held exactly 1000 mB each. No provider default, loader pin, packaging or release gate changed.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default uphill delivery and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, cross-chunk gravity flow, unsurveyed player progression and distributed FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

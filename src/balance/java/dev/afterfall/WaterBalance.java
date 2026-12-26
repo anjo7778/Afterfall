@@ -8,7 +8,6 @@ import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -39,8 +38,7 @@ public final class WaterBalance {
             level.setBlockAndUpdate(pipe.below(3), WaterRig.state("create:depot"));
             level.setBlockAndUpdate(pipe.below(), WaterRig.state(id.equals("tank") ? "create:fluid_tank" : "create:spout"));
             level.setBlockAndUpdate(pipe.above(), WaterRig.state("create:fluid_tank"));
-            level.setBlockAndUpdate(pipe, WaterRig.state("create:fluid_pipe")
-                    .setValue(BlockStateProperties.UP, true).setValue(BlockStateProperties.DOWN, true));
+            level.setBlockAndUpdate(pipe, WaterRig.verticalPipe());
             if (source(level).fill(ShelterInlet.pure(1000), FluidAction.EXECUTE) != 1000) {
                 throw new IllegalStateException("Supply rejected");
             }

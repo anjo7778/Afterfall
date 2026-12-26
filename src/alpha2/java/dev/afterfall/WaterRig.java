@@ -24,6 +24,13 @@ record WaterRig(ServerLevel level, BlockPos base) {
         return block.defaultBlockState();
     }
 
+    static BlockState verticalPipe() {
+        return state("create:fluid_pipe")
+                .setValue(BlockStateProperties.UP, true).setValue(BlockStateProperties.DOWN, true)
+                .setValue(BlockStateProperties.NORTH, false).setValue(BlockStateProperties.SOUTH, false)
+                .setValue(BlockStateProperties.WEST, false).setValue(BlockStateProperties.EAST, false);
+    }
+
     private IFluidHandler port(int height, Direction face) {
         var handler = level.getCapability(Capabilities.FluidHandler.BLOCK, base.above(height), face);
         if (handler == null) throw new IllegalStateException("Missing port " + height + " " + face);

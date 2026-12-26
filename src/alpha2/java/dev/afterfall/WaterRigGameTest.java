@@ -44,8 +44,7 @@ public final class WaterRigGameTest {
         level.setBlockAndUpdate(depot, WaterRig.state("create:depot"));
         level.setBlockAndUpdate(depot.above(2), WaterRig.state("create:spout"));
         level.setBlockAndUpdate(depot.above(4), WaterRig.state("create:fluid_tank"));
-        level.setBlockAndUpdate(depot.above(3), WaterRig.state("create:fluid_pipe")
-                .setValue(BlockStateProperties.UP, true).setValue(BlockStateProperties.DOWN, true));
+        level.setBlockAndUpdate(depot.above(3), WaterRig.verticalPipe());
         var tank = level.getCapability(Capabilities.FluidHandler.BLOCK, depot.above(4), Direction.DOWN);
         var spout = level.getCapability(Capabilities.FluidHandler.BLOCK, depot.above(2), Direction.UP);
         var items = level.getCapability(Capabilities.ItemHandler.BLOCK, depot, Direction.UP);

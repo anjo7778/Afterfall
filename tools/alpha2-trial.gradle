@@ -29,13 +29,16 @@ if (boundary) {
     }) throw new GradleException('Run the boundary GameTest with Create and Thirst alone')
     sourceSets.main.java.srcDir 'src/alpha2boundary/java'
 }
-if (powerTrial) {
-    hashes['createaddition-1.7.2.jar'] = '71e9c3ac39089e72c1e47a129a44e41eb55efc9534eecfdead8da8fb64313414'
+def balance = providers.gradleProperty('alpha2Balance').isPresent()
+if (balance || powerTrial) {
     def create = new File(external, 'create-1.21.1-6.0.10.jar')
     if (MessageDigest.getInstance('SHA-256').digest(create.bytes).encodeHex().toString() != hashes[create.name]) {
         throw new GradleException('Unexpected mechanical crafting dependency')
     }
     dependencies { compileOnly files(create) }
+}
+if (powerTrial) {
+    hashes['createaddition-1.7.2.jar'] = '71e9c3ac39089e72c1e47a129a44e41eb55efc9534eecfdead8da8fb64313414'
     sourceSets.main.java.srcDir 'src/alpha2power/java'
 }
 // The test seeds thirst only in a disposable mock player. Runtime still uses the verified mods folder.
@@ -91,12 +94,13 @@ tasks.withType(JavaExec).configureEach {
                 || (powerTrial && (!log.contains('AF_HYDRO PASS') || !log.contains('AF_CRAFT PASS')
                     || !log.contains('AF_METAL PASS') || !log.contains('AF_ASSEMBLY PASS')))
                 || (boundary && !log.contains('AF_BOUNDARY PASS'))
-                || !log.contains("All ${(powerTrial || boundary) ? 47 : 46} required tests passed")) throw new GradleException('Missing trial evidence')
+                || (balance && !log.contains('AF_GEOMETRY PASS'))
+                || !log.contains("All ${(powerTrial || boundary || balance) ? 47 : 46} required tests passed")) throw new GradleException('Missing trial evidence')
     }
 }
 
-def balance = providers.gradleProperty('alpha2Balance').isPresent()
 if (balance) {
+    if (powerTrial) throw new GradleException('Run the balance trial separately from the power provider')
     def physics = new File(external, 'pipesnphysics-3.2.1.jar')
     if (!hashes.containsKey(physics.name) ||
             MessageDigest.getInstance('SHA-256').digest(physics.bytes).encodeHex().toString() != hashes[physics.name]) {

@@ -37,8 +37,7 @@ public final class IntakeGameTest {
                 .setValue(BlockStateProperties.FACING, Direction.UP));
         world.setBlockAndUpdate(pool.above(2).east(), WaterRig.state("create:cogwheel")
                 .setValue(BlockStateProperties.AXIS, Direction.Axis.Y));
-        world.setBlockAndUpdate(pool.above(), WaterRig.state("create:fluid_pipe")
-                .setValue(BlockStateProperties.UP, true).setValue(BlockStateProperties.DOWN, true));
+        world.setBlockAndUpdate(pool.above(), WaterRig.verticalPipe());
         var tank = world.getCapability(Capabilities.FluidHandler.BLOCK, pool.above(3), Direction.DOWN);
         var source = Blocks.WATER.defaultBlockState();
         world.setBlockAndUpdate(pool, source);

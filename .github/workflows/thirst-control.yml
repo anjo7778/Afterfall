@@ -1,0 +1,27 @@
+name: Thirst trial loader control
+on:
+  pull_request:
+    branches: [codex/alpha1-outbreak-clock]
+permissions:
+  contents: read
+jobs:
+  loader-control:
+    if: github.head_ref == 'codex/alpha1-thirst2-trial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check the same Alpha 1 base with just the loader changed
+        run: |
+          chmod +x ./gradlew
+          ./gradlew build runGameTestServer -Pneo_version=21.1.262 --no-daemon
+      - name: Check save and rejoin without a water provider
+        run: |
+          bash tools/alpha1-client-check.sh -Pneo_version=21.1.262
+          grep -F 'water=OptionalInt.empty' build/alpha1-client.log

@@ -160,6 +160,23 @@ The [engine scheduler](https://github.com/StaticFX/create-pipes-n-physics/blob/v
 
 The trial now requires `AF_DISTRICT_RACE PASS` and all 41 GameTests. Both Create + Thirst alone and the zero-volume physics control passed 41/41. Two Survival mock players used two powered inlets through the empty-hand block interaction on a disposable GameTest server. With 1,250 mB left in one real district ledger, serialized requests in the same tick delivered 1,000 and 250 mB. The second inlet kept 750 FE. Retrying before and after draining could neither refill it nor charge it again. The outbreak preview flag was restored. This covers server ordering only. Two remote clients remain untested.
 
+## Finite surface intake
+
+[CI for 7969683](https://github.com/anjo7778/Afterfall/actions/runs/51940353987) passed. The separate trial now requires `AF_INTAKE PASS` and 42 GameTests.
+
+A glass-lined cell holds a single Minecraft water source, with no adjacent source to regenerate it. A Create open pipe, upward Mechanical Pump and Fluid Tank sit above it. Only the water block is placed. A Creative Motor drives the pump through a cogwheel. The test compares Thirst's sample at the source with the explicit purity component on tank water. Missing purity fails even if the configured fallback would match.
+
+| Tick | Source | Raw tank | Action after reading |
+| ---: | --- | ---: | --- |
+| 40 | Full | 0 | Start motor |
+| 280 | Dry | 1,000 mB | Leave pump running |
+| 420 | Dry | 1,000 mB | Stop motor, withdraw 1,000 mB and replace source |
+| 580 | Full | 0 | Restart motor |
+| 860 | Dry | 1,000 mB | Leave pump running |
+| 940 | Dry | 1,000 mB | End test |
+
+Create and Thirst alone and the zero-volume physics control each passed 42/42 on NeoForge 21.1.262. Both runs delivered two 1,000 mB batches of grade 1 freshwater. This checks a placed source block and raw storage only. The grade 2 filter fixture remains separate. Default pipe conservation is still blocked.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test natural intake, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, continuous intake through treatment, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

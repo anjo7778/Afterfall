@@ -3,6 +3,8 @@ Minecraft 1.21.1 • NeoForge 21.1.235 • Java 21 • Alpha 1 base 39a75ff
 
 Use Afterfall-ThirdPerson.jar as the only Afterfall jar in a separate test profile. Keep the client and server versions the same. Back up saves before switching. Existing worn clothing attachments keep their identifiers. The old G screen and the remove command have been retired.
 
+[Original Roxy concept art](reference/roxy-concept.png) shows the front and back of her outfit, hair, accessories and facial expressions.
+
 ## Play as Roxy
 
 Press **E** in Survival. With an empty cursor, click the face in the upper left of the character preview. Click it again to return to your usual skin. You can also use `/afterfall skin roxy` and `/afterfall skin default`. This selection belongs to your character. It survives reloading a save and respawning. Switching models keeps all worn items in place and leaves your account skin unchanged.

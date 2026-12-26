@@ -55,6 +55,9 @@ public final class ClientSurvivalCheck {
     private static Zombie north;
     private static Zombie south;
     private static double originX;
+    private static double originZ;
+    private static int trackingTicks;
+    private static volatile int leg;
     private static int retreatStart;
     private static volatile boolean moving;
     private static BlockPos cache;
@@ -82,7 +85,7 @@ public final class ClientSurvivalCheck {
         }
         if (stage == Stage.EVADE && client.player != null) {
             client.options.keyUse.setDown(false);
-            client.player.setYRot(90);
+            client.player.setYRot(leg == 1 ? 180 : 90);
             client.player.setXRot(0);
             client.options.keyUp.setDown(moving);
             return;
@@ -163,25 +166,44 @@ public final class ClientSurvivalCheck {
             stage = Stage.AID;
         } else if (stage == Stage.AID && firstAid.check(player)) {
             originX = player.getX();
+            originZ = player.getZ();
+            leg = trackingTicks = 0;
             north = spawnHusk(player, -2);
             south = spawnHusk(player, 2);
             retreatStart = player.tickCount;
             stage = Stage.EVADE;
         } else if (stage == Stage.EVADE) {
-            require(player.tickCount - retreatStart < 240 && player.isAlive() && Wounds.remaining(player) == 0,
+            require(player.tickCount - retreatStart < 420 && player.isAlive() && Wounds.remaining(player) == 0,
                     "retreat timeout or new wound");
             if (!moving) {
                 if (north.getTarget() != player || south.getTarget() != player) return;
                 moving = true;
             }
-            if (originX - player.getX() < 20) return;
+            // Once both acquire the player, even a single missed server tick breaks the streak.
             for (var mob : java.util.List.of(north, south)) {
-                require(mob.isAlive() && mob.getTarget() == player && mob.hasLineOfSight(player)
-                        && originX + 8 - mob.getX() >= 6, "lost pursuit during retreat");
+                require(mob.isAlive() && mob.getTarget() == player && mob.hasLineOfSight(player),
+                        "lost sight or target on retreat leg " + leg + " after " + trackingTicks + " ticks");
             }
-            LogUtils.getLogger().info("AF_RETREAT targets=2 west={} northTravel={} southTravel={} ticks={}",
-                    originX - player.getX(), originX + 8 - north.getX(), originX + 8 - south.getX(),
-                    player.tickCount - retreatStart);
+            trackingTicks++;
+            double west = originX - player.getX();
+            double northward = originZ - player.getZ();
+            if (leg == 0 && west >= 20) {
+                require(originX + 8 - north.getX() >= 6 && originX + 8 - south.getX() >= 6,
+                        "neither pursuit route may stall");
+                LogUtils.getLogger().info("AF_RETREAT targets=2 west={} northTravel={} southTravel={} ticks={}",
+                        west, originX + 8 - north.getX(), originX + 8 - south.getX(), player.tickCount - retreatStart);
+                leg = 1;
+            } else if (leg == 1 && northward >= 16) {
+                leg = 2;
+            }
+            if (leg != 2 || west < 40) return;
+            require(trackingTicks >= 240 && northward >= 16, "short retreat");
+            require(originX + 8 - north.getX() >= 18 && originX + 8 - south.getX() >= 18
+                    && originZ - 2 - north.getZ() >= 5 && originZ + 2 - south.getZ() >= 5,
+                    "pursuers did not follow both axes");
+            LogUtils.getLogger().info("AF_PURSUIT targets=2 turns=2 tracked={} west={} north={} first=({}, {}) second=({}, {})",
+                    trackingTicks, west, northward, originX + 8 - north.getX(), originZ - 2 - north.getZ(),
+                    originX + 8 - south.getX(), originZ + 2 - south.getZ());
             north.discard();
             south.discard();
             north = south = null;

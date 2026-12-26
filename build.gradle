@@ -195,7 +195,7 @@ if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
 }
 
 // Continue only on copies of the field and workshop saves.
-def workshop = providers.gradleProperty('alpha1Renewal').isPresent() || providers.gradleProperty('alpha1Resupply').isPresent()
+def workshop = ['alpha1Renewal', 'alpha1Resupply', 'alpha1Orchard'].any { providers.gradleProperty(it).isPresent() }
 if (workshop) {
     apply from: 'tools/alpha1-renewal.gradle'
 }

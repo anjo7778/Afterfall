@@ -25,6 +25,7 @@ Current repository state: the 1.21.1 NeoForge migration was pushed at `4ac9dcc` 
 
 - Platform is Minecraft 1.21.1, NeoForge, and Java 21. Forge 1.20.1 and DeceasedCraft 5.11.23 are not the target.
 - The project is a curated pack plus an integration mod. Prefer an existing 1.21.1 NeoForge mod over new Afterfall code when the audit says it fits.
+- Plan external integrations with Zombie Awareness (Alpha 1), Create (Alpha 2), and Point Blank and Immersive Vehicles (Alpha 5). Install each separately and use supported interfaces. See the [reuse audit](REUSE_AUDIT.md#planned-external-integrations) for test results and outstanding checks before selecting pack versions.
 - SCP content is out of the project. That includes SCP Foundation, MTF, Chaos Insurgency, DCP, IBCD, anomalies, and containment Sites, in 1.0 and after 1.0. Do not add them back as optional expansions.
 - Ordinary military bases, police, hospitals, quarantine facilities, and outbreak-related medical research are in scope.
 - Settlements are guided. NPCs follow development plans, building priorities, and construction stages. They adapt to shortages, threats, and supplies. They do not freely improvise a city, and they do not receive a fully automatic "place a town hall and walk away" design unless a later reviewed change says so.
@@ -85,6 +86,7 @@ Every alpha and the beta must meet these before it is called done:
 
 - [ ] Day 1 of an outbreak, then a gradual regional collapse. Early areas still have functioning civilian institutions.
 - [ ] Police, hospitals, and limited military remnants are present and finite. They are not an endless faction war.
+- [ ] Integrate Zombie Awareness with CoroUtil for detection, hearing and pursuit. Keep Afterfall’s local noise listener disabled when Zombie Awareness loads. Test a single disturbance with and without the mod, then repeat with Point Blank gunfire in Alpha 5.
 - [ ] Zombies use basic vision, hearing, pursuit, and horde behavior. No cliff-seeking and no explosion ragdoll recovery.
 - [ ] Player needs: food, water, fatigue, infection, and injuries.
 - [ ] Test Thirst Was Taken 2 alone as the thirst provider. Verify its API before adapting the read-only personal report. Check drinking by grade, HUD, rejoin and world reload on client and dedicated server. Keep one thirst bar and one drain. Without the mod, omit hydration cleanly.
@@ -107,7 +109,7 @@ A later research path could use records recovered from several clinics, an opera
 
 ## Alpha 2 — Utilities and engineering
 
-**State:** proposed. Blocked on Phase 0. Prefer Create or another audited 1.21.1 mod over a second power grid.
+**State:** proposed. Use Create for machinery, manufacturing, pumps, fluid storage and automation. Connect Afterfall shelter controls to verified interfaces.
 
 - [ ] Generators, solar panels, batteries, and electricity.
 - [ ] Use Create for pumping and storage, Thirst Was Taken 2 for filtration and purity, and Create Pipes n Physics for gravity-fed distribution. Follow the shelter test below.
@@ -239,13 +241,13 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 
 ## Alpha 5 — Military equipment, vehicles, and logistics
 
-**State:** proposed. Blocked on Phase 0. Weapons and vehicles stay on audited mods unless a measured gap remains.
+**State:** proposed. Plan separate integrations for Point Blank and Immersive Vehicles. Verify each on its own before testing both together.
 
-- [ ] Detailed firearms and attachments, physical magazines, ammunition, and reload handling, through a supported API or data pack.
+- [ ] Connect Point Blank firearms, attachments and weapon animations to Afterfall’s armory. Check physical magazines, ammunition, reload handling and NPC firing against the selected build’s supported interfaces.
 - [ ] Modular uniforms, helmets, plate carriers, pouches, armor plates, and localized injuries.
 - [ ] NPC loadouts, equipment storage, resupply, and an automated armory.
 - [ ] Keep crafting and magazine filling separate across all three scales. Preserve manual inventory refills. Filling consumes compatible ammunition already in stock. Sort returned magazines by type and remaining contents, queue refills and return ready magazines to squad storage. Test quartermaster shortage alerts, NPC collection and Create transfers without losing item data.
-- [ ] Player-driven civilian and military vehicles, with fuel, repair, and cargo.
+- [ ] Connect player-driven civilian and military vehicles from Immersive Vehicles to settlement fuel, maintenance and cargo supplies. Test driving, repair and cargo persistence after a server restart.
 - [ ] Basic defensive turrets.
 - [ ] Radios and squad communication.
 - [ ] No NPC drivers and no autonomous convoys.
@@ -277,7 +279,7 @@ Phase 0, then Alpha 1, then Alpha 2 and Alpha 3 in either order, then Alpha 4, t
 
 These are unanswered. Do not invent an answer in code.
 
-- Which 1.21.1 weapon mod, vehicle mod, and city generator survive a clean client and dedicated server launch together?
+- Which builds of Zombie Awareness, Create, Point Blank and Immersive Vehicles run together with the city generator on a 1.21.1 client and dedicated server?
 - Which Colony Autopilot planner components can run without MineColonies?
 - What FPS, TPS, and memory numbers are acceptable for one loaded settlement and one simulated distant settlement?
 

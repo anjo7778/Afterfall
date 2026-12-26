@@ -171,9 +171,32 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 
 - [ ] Treat these as initial balance targets. Keep the endgame upgrade outside the Alpha 2 exit criteria. Persist distinct fluid identities for greywater, residual and concentrate across tanks, pipes, containers and reloads. Block mixing, dilution and routing through other machines from resetting a stage. Round recovered mB down and keep the remainder in the waste stream.
 - [ ] Test 1,000 mB at settlement scale. The first pass returns 900 mB and leaves 100 mB residual. The second returns 50 mB and leaves 50 mB concentrate. Verify the cap across split batches, blocked outputs, restarts and attempts to reprocess concentrate.
-- [ ] Provide sealed collection and automated removal via Create. Keep a disposal option when byproduct storage is full so demand for recycled goods cannot permanently stall sanitation. Require a player-selected overflow policy. Stop safely by default.
+- [ ] Provide sealed collection and automated removal via Create. Keep a disposal option when byproduct storage is full so demand for recycled goods cannot permanently stall sanitation. Use Balanced by default for new controllers and saves without a mode. Preserve explicit settings on upgrade.
 
-**Design option for playtesting:** use the existing recycler to turn eligible greywater concentrate into stabilized mineral filler for non-structural paving and pipe repairs. Make this an optional substitute for common filler. Allow a powered disposal job with a consumable cost when there is no demand. Neither route produces water. Exclude hazardous waste and prevent recycling finished items back into more filler.
+### Concentrate recycling and disposal
+
+- [ ] Use the existing recycler and sealed Create inputs. Track the source through transfers and saves. Only eligible greywater concentrate can yield materials. Reject hazardous or unknown inputs. Define source-specific game recipes with bounded yields. A batch cannot be spent twice. Neither recycling nor disposal returns water. Prevent profitable loops through finished items.
+
+| Recovered material | Optional recipe uses |
+| --- | --- |
+| Mineral filler | Concrete substitutes, paving, construction mixes and pipe repairs |
+| Recovered salts | Industrial crafting and maintenance supplies |
+| Stabilized sludge | Non-structural bricks and road foundations |
+| Recovered fibers | Insulation and composite materials |
+| Mineral compounds | Ceramic parts and industrial consumables |
+
+- [ ] Expose stock targets, queued output, current mode, costs and pause reasons in the controller and settlement terminal. Count reserved deliveries toward targets. Keep disposal separate from ordinary inventory clearing. Only process incoming concentrate, never stored products.
+
+| Mode | Behavior |
+| --- | --- |
+| **Balanced (default)** | Fill outstanding requests and stock deficits first. Send surplus concentrate to paid disposal when targets are met or no eligible output fits. |
+| Maximum recovery | Recover all eligible materials. Wait for space instead of disposing. |
+| Maintain stock | Produce only to configured targets, then hold concentrate until demand returns. |
+| Disposal | Skip material recovery and run paid disposal directly. |
+| Emergency | Prioritize clearing the return line to keep water treatment running. Defer optional recovery until the backlog clears, then restore the previous mode. |
+
+- [ ] Charge energy, consumables and maintenance wear for disposal in every mode. If no valid job can run, retain the input, pause safely and alert the operator. Never silently delete waste.
+- [ ] Test default selection, each mode, emergency restoration, full storage, renewed demand, concurrent Create transfers, loss of power or consumables, save/reload and source restrictions. Verify that Balanced resumes recovery when demand returns and charges exactly once per disposal job.
 
 **Exit:** one shelter can lose and restore power and clean water without a custom simulation of every pipe on the server.
 

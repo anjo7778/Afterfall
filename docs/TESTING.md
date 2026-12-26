@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 10 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 13 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -35,6 +35,15 @@ The survival GameTests temporarily toggle the preview inside the dedicated GameT
 - On a fresh stack, hold Use for 40 ticks. Verify the cooldown, item display, sound/visual feedback, offhand use and no charge at full health without bleeding. Try both Survival and Creative.
 - Combine shears and one white carpet. Confirm one bandage and one point of tool wear. Test nearly broken shears and shift crafting.
 - Check village house, mineshaft and shipwreck supply chests. Empty a chest, unload its chunk, return, then save, quit and reopen. Verify that the inventory remains empty. The automated test exercises chest serialization separately from this live chunk lifecycle.
+
+## Alpha 1 local civilian response
+
+The server tests check that direct damage signals nearby villagers, pauses cleric care, and respects cooldown, distance and silence. A separate test checks that a witness enters the vanilla hide activity with no zombie in sight. Reaching shelter in real buildings still needs a playtest.
+
+- In a disposable Overworld village with the preview enabled, stand within 16 blocks of a villager attacked by a zombie. Verify a local action-bar warning and distinguish a child, an adult and a cleric. Confirm a second attack within 10 seconds does not spam warnings.
+- Verify idle witnesses with a reachable shelter react. Compare a blocked path, a village without a bed, a trading cleric and an active raid. A warning should not interrupt an existing trade or overwrite panic.
+- While the cleric is alerted, request treatment with empty hands while crouching. Check health and district stock. Both should remain unchanged. Remove the threat and repeat once the cleric has calmed down. Expect exactly one charge when treatment succeeds.
+- Try a silent victim and a listener outside the 16-block radius. Repeat with the preview disabled. Observe vanilla responses separately from Afterfall's calls.
 
 ## Legacy: Minecraft 1.20.1 Forge
 

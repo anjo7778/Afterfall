@@ -9,6 +9,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -38,6 +39,23 @@ public final class SurvivalGameTest {
             if (isolated) flag.set(previous);
         }
         helper.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty", batch = "afterfall_shelter", timeoutTicks = 80)
+    public static void civilianEntersVanillaShelterActivity(GameTestHelper helper) {
+        // Isolate the downstream brain behavior from the damage source. No zombie is
+        // present for the listener to see, so ordinary monster detection cannot pass it.
+        var caller = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+        caller.setSilent(false);
+        var witness = helper.spawn(EntityType.VILLAGER, 0, 1, 0);
+        helper.assertTrue(!witness.getBrain().isActive(Activity.HIDE), "already hiding before warning");
+        CivilianAlerts.warn(helper.getLevel(), caller);
+        caller.discard();
+        helper.succeedWhen(() -> {
+            helper.assertTrue(witness.getBrain().isActive(Activity.HIDE), "vanilla hiding did not start");
+            witness.discard();
+        });
     }
 
     @PrefixGameTestTemplate(false)

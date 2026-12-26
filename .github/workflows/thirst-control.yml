@@ -1,0 +1,40 @@
+name: Thirst trial loader control
+on:
+  pull_request:
+    branches: [codex/alpha1-outbreak-clock]
+permissions:
+  contents: read
+jobs:
+  loader-control:
+    if: github.head_ref == 'codex/alpha1-thirst2-trial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select the base used to build this exact trial merge
+        env:
+          TRIAL_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The event's base.sha can still point at the old branch point.
+          test "$(git rev-parse HEAD^2)" = "$TRIAL_SHA"
+          git checkout --detach HEAD^1
+          git log -1 --format='AF_CONTROL base=%H'
+          test -f tools/alpha1-client-check.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check the same Alpha 1 base with just the loader changed
+        run: |
+          chmod +x ./gradlew
+          ./gradlew build -Pneo_version=21.1.262 --no-daemon
+      - name: Run the same server fixtures without the water provider
+        timeout-minutes: 5
+        run: ./gradlew runGameTestServer -Palpha1GameTestCheck -Pneo_version=21.1.262 --no-daemon
+      - name: Check save and rejoin without a water provider
+        run: |
+          bash tools/alpha1-client-check.sh -Pneo_version=21.1.262
+          grep -F 'water=OptionalInt.empty' build/alpha1-client.log

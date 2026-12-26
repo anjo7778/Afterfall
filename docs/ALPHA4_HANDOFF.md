@@ -103,8 +103,44 @@ This was an automated integrated Survival client. It supplied three emeralds and
 
 ### Remaining work
 
-Transfers currently grant membership and release duty. Recruits stay near the point of hire without escort, settlement travel, autonomous duties or squad behavior. The existing responder class still depends on the Alpha 1 and personnel flags for AI. New civilian recruitment still uses the temporary vanilla path. The fee, availability criteria and permanent vacancies are preview choices. Next test real multiplayer contention and decide death, conversion, officer reassignment, service loss and save recovery rules. Separate entity, settlement and player saves have no cross-file crash transaction. Earlier roadmap gates remain open.
+At the finite recruitment milestone, transfers granted membership and released duty. The next section adds player-issued orders. The existing responder class still depends on the Alpha 1 and personnel flags for AI. New civilian recruitment still uses the temporary vanilla path. The fee, availability criteria and permanent vacancies are preview choices. Next test real multiplayer contention and decide death, conversion, officer reassignment, service loss and save recovery rules. Separate entity, settlement and player saves have no cross-file crash transaction. Earlier roadmap gates remain open.
 
 Final dedicated logs and integrated client evidence are in B:\Dev\Evidence\af4-npc\personnel-14016848670432897791.
 
 Normal build passed 28/28 JUnit tests. The gameplay JAR excludes both restart fixtures and the client check.
+
+## Squad commands for recruited police and relief soldiers
+
+Starting point [f125fc5](https://github.com/anjo7778/Afterfall/actions/runs/51939023100). The three preview switches remain off by default. Enable `alpha1Outbreak`, `emergencyPersonnel` and `alpha4Settlements`, then recruit an available officer or relief soldier. Use an empty hand on your recruit or type `/afterfall squad` for help. No operator permission required.
+
+Each command applies to your available recruited guards within 16 blocks of you in the Overworld. The response gives the number who accepted. Orders do not propagate to unloaded or distant guards. Reissue the order when they are back in range.
+
+| Command | Behavior |
+| --- | --- |
+| `/afterfall squad follow` | Cancel combat and walk to the owner, stopping within two blocks. Pause if the owner is absent, dead, spectating, in another dimension or beyond 24 blocks. Resume when close again. |
+| `/afterfall squad hold` | Cancel pursuit, stand at the current block and walk back after displacement. Ignore threats. |
+| `/afterfall squad defend` | Guard the current block, engage visible zombie threats within the role's radius (police 4, soldier 9), then return. |
+
+Orders use vanilla movement and the existing melee goal. Follow refreshes paths at most twice a second. Threat acquisition is staggered once a second using the existing capped zombie search. Return paths require a loaded anchor within 24 blocks. There is no teleport, chunk ticket or offline simulation. Obstacles and collisions can separate guards. Defend is a stationary order, without player targeting or general hostile-mob targeting.
+
+The server checks each entity against the matching survivor role and player-owned settlement. Faction membership, another owner, civilian roles, bell personnel and unavailable responders fail closed. The optional AfterfallSquadV1 entity tag stores mode, issuer and anchor. A missing or invalid order leaves the guard idle. The settlement ledger remains the permission source during execution. The saved order survives temporary gate changes. No changes to the ledger format.
+
+### Dedicated restart and ownership checks
+
+Run `./gradlew alpha4RestartCheck -Palpha4RestartCheck --max-workers=1 --no-parallel --no-daemon --no-configuration-cache` in a disposable checkout. This uses scripted players, a stationary husk and two transferred responders from the real deployment system. The fixture places its leader in the level and moves that player between two destinations. It never teleports guards.
+
+The initial run caught a conflict with the rescue alarm. The recruitment safety hold blocked Defend even for transferred guards. Recruitment still respects alerts. Recruited guards now accept orders during a warning while unsuppressed infection and other duty restrictions still pause action. The regression requires both guards to be alerted before issuing Defend.
+
+- Port 58546. A rival and an owner outside command range both received zero. Police and soldier held for 45 ticks without moving or attacking. A rival could not override Defend. A real melee hit reduced the husk to 13.112 health at fixture tick 73. Both guards reached within three blocks of the simulated owner at two successive destinations in 55 ticks total. The owner then disconnected from the level. Follow survived unload.
+- Port 50208. Both entities retained Follow while Alpha 4 was disabled. A new order was rejected and the ledger stayed byte-identical.
+- Port 50262. Both guards reopened with Follow. The owner switched to Defend and both retained that order across chunk unload and reload. Original identity, membership, gear, finite staffing and existing checkpoint assertions passed throughout. No order was given to the medic or rescue worker.
+
+Unit tests additionally check each role, rival and faction ownership, unassigned and unknown IDs, all mode/issuer/anchor round trips and missing or malformed data. This does not cover two real network clients racing to issue orders.
+
+### Integrated client check
+
+Run the staff client command above with both client and staff properties. The automated Survival client on seed 7211 hired the generated officer and relief soldier. It sent all three squad commands through the player connection. Each reply confirmed two guards. The integrated server verified both Defend orders and the issuer. The fixture supplied the emeralds and positioned the player. Movement and melee were verified separately on the dedicated server. Concurrent load caused a lag warning during world generation. This is functional evidence only.
+
+Local evidence is in B:\Dev\Evidence\af4-npc\squad-11424422903337004432. Next test remote multiplayer, obstacles, active combat across dimension changes and long-running pathfinding cost before expanding behaviors. No roadmap gate changed.
+
+Normal build passed 31/31 unit tests. The gameplay JAR includes SquadOrder and excludes the client and restart fixtures.

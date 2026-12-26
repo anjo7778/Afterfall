@@ -77,6 +77,7 @@ public final class Responder extends AbstractVillager {
     }
 
     final Role role;
+    private SquadOrder squadOrder;
     private BlockPos post;
     private long nextAlarm;
     private long alertUntil;
@@ -123,6 +124,25 @@ public final class Responder extends AbstractVillager {
         return bell.equals(post);
     }
 
+    boolean availableForOrders() {
+        return post == null && role.defenseRange > 0 && isAlive() && !isBaby() && !isNoAi() && !isSleeping()
+                && !isPassenger() && !isVehicle() && !Infection.offDuty(this);
+    }
+
+    SquadOrder order() {
+        return squadOrder;
+    }
+
+    void order(SquadOrder next) {
+        stopOrderActions();
+        squadOrder = next;
+    }
+
+    void stopOrderActions() {
+        if (getTarget() != null) setTarget(null);
+        getNavigation().stop();
+    }
+
     boolean canTransfer() {
         return (role == Role.POLICE || role == Role.SOLDIER)
                 && level() instanceof ServerLevel level && !isPassenger() && !isVehicle()
@@ -159,6 +179,10 @@ public final class Responder extends AbstractVillager {
     @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
+        if (squadOrder != null && level() instanceof ServerLevel serverLevel) {
+            squadOrder.tick(serverLevel, this);
+            return;
+        }
         // Limit the search to one small local query a second, staggered by entity id.
         if ((tickCount + getId()) % 20 != 0 || !(level() instanceof ServerLevel level)) return;
         if (!onDuty()) {
@@ -198,6 +222,10 @@ public final class Responder extends AbstractVillager {
             }
             if (AfterfallConfig.ALPHA4_SETTLEMENTS.get() && (role == Role.POLICE || role == Role.SOLDIER)) {
                 if (SettlementData.resolve(this).flatMap(SettlementRoster.Survivor::settlement).isPresent()) {
+                    if (SettlementData.canCommand(player.getUUID(), this)) {
+                        player.sendSystemMessage(Component.translatable("message.afterfall.squad.help"));
+                        return InteractionResult.CONSUME;
+                    }
                     player.sendSystemMessage(Component.translatable("message.afterfall.recruit.member"));
                     return InteractionResult.CONSUME;
                 }
@@ -211,6 +239,7 @@ public final class Responder extends AbstractVillager {
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        if (squadOrder != null) squadOrder.save(tag);
         if (post != null) tag.putLong(POST, post.asLong());
         // Persist absolute server ticks. Reopening the save must not clear or extend an alarm.
         long now = level().getGameTime();
@@ -224,6 +253,7 @@ public final class Responder extends AbstractVillager {
         long now = level().getGameTime();
         alertUntil = Math.min(tag.getLong(ALERT), now + CivilianAlerts.SHELTER_TICKS);
         nextAlarm = Math.min(tag.getLong(ALARM), now + CivilianAlerts.WARNING_INTERVAL);
+        squadOrder = tag.contains(POST) ? null : SquadOrder.load(tag);
         if (tag.contains(POST, Tag.TAG_LONG)) {
             post = BlockPos.of(tag.getLong(POST));
             restrictTo(post, 5);

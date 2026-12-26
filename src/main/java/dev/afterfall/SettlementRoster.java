@@ -84,6 +84,13 @@ final class SettlementRoster {
         return Optional.ofNullable(people.get(id));
     }
 
+    boolean canCommand(UUID player, UUID id, Role role) {
+        Survivor survivor = people.get(id);
+        if (survivor == null || role == Role.CIVILIAN || survivor.role() != role) return false;
+        Settlement home = homes.get(survivor.settlement().orElse(null));
+        return home != null && home.kind() == Owner.PLAYER && home.owner().equals(player);
+    }
+
     List<Survivor> survivors() {
         return List.copyOf(people.values());
     }

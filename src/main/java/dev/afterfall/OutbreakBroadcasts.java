@@ -20,6 +20,7 @@ final class OutbreakBroadcasts {
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("afterfall")
                 .requires(source -> source.getEntity() instanceof ServerPlayer && AfterfallConfig.ALPHA1_OUTBREAK.get())
+                .then(SquadOrder.commands())
                 .then(EmergencyDispatch.commands())
                 .then(Commands.literal("status").executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();

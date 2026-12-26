@@ -70,6 +70,17 @@ final class SettlementData extends SavedData {
         return liveData(villager).flatMap(data -> data.roster.survivor(villager.getUUID()));
     }
 
+    static boolean canCommand(UUID player, Responder guard) {
+        Role role = switch (guard.role) {
+            case POLICE -> Role.POLICE;
+            case SOLDIER -> Role.MILITARY;
+            default -> null;
+        };
+        if (role == null) return false;
+        var data = liveData(guard).orElse(null);
+        return data != null && data.roster.canCommand(player, guard.getUUID(), role);
+    }
+
     static boolean register(Villager villager, Role role, Skills skills, Needs needs, Personality personality) {
         return liveData(villager).map(data -> data.register(villager.getUUID(), role, skills, needs, personality))
                 .orElse(false);

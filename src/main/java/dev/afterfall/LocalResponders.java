@@ -99,6 +99,11 @@ final class LocalResponders {
         return closest(guard, nearby(level, guard.getBoundingBox().inflate(range), guard.position(), range), range);
     }
 
+    static Zombie threat(ServerLevel level, Mob guard, int range, BlockPos anchor) {
+        var center = Vec3.atCenterOf(anchor);
+        return closest(guard, nearby(level, new AABB(anchor).inflate(range), center, range), range);
+    }
+
     private static List<Zombie> nearby(ServerLevel level, AABB area, Vec3 center, int range) {
         var infected = new ArrayList<Zombie>(THREATS);
         level.getEntities(EntityTypeTest.forClass(Zombie.class), area,

@@ -43,6 +43,10 @@ public final class RecruitmentClientCheck {
     private static volatile UUID target;
     private static volatile int replies;
     private static volatile boolean verified;
+    private static final String[] ORDERS = {"follow", "hold", "defend"};
+    private static volatile boolean recruited;
+    private static int sent;
+    private static volatile int confirmed;
     private static int clicks;
     private static int aimTicks;
     private static int ticks;
@@ -97,7 +101,17 @@ public final class RecruitmentClientCheck {
             if (STAFF && (!(level.getEntity(target) instanceof Responder staff) || staff.onDuty()
                     || staff.hasRestriction())) throw new IllegalStateException("AF4 responder remained on duty");
             if (hires + 1 == HIRES) {
-                verified = true;
+                if (!STAFF) verified = true;
+                else if (confirmed == ORDERS.length) {
+                    for (var member : data.survivors()) {
+                        if (!(level.getEntity(member.id()) instanceof Responder guard) || guard.order() == null
+                                || guard.order().mode() != SquadOrder.Mode.DEFEND
+                                || !guard.order().issuer().equals(player.getUUID())) {
+                            throw new IllegalStateException("AF4 command not applied to guard");
+                        }
+                    }
+                    verified = true;
+                } else recruited = true;
             } else {
                 target = null;
                 hires++;
@@ -116,6 +130,14 @@ public final class RecruitmentClientCheck {
                 throw new IllegalStateException("Unexpected recruitment reply " + text.getKey());
             }
             replies++;
+        } else if (event.getMessage().getContents() instanceof TranslatableContents text
+                && text.getKey().startsWith("message.afterfall.squad.")) {
+            if (confirmed >= sent || !text.getKey().equals("message.afterfall.squad." + ORDERS[confirmed])
+                    || !text.getArgs()[0].toString().equals("2")) {
+                throw new IllegalStateException("AF4 unexpected order response " + event.getMessage().getString());
+            }
+            LogUtils.getLogger().info("AF4 order reply {}", event.getMessage().getString());
+            confirmed++;
         }
     }
 
@@ -140,6 +162,10 @@ public final class RecruitmentClientCheck {
             mc.disconnect(new TitleScreen());
             LogUtils.getLogger().info("AF4 CLIENT PASS uses={} hires={} settlements=1 emeralds={}", clicks, HIRES, 3 - HIRES);
             mc.stop();
+            return;
+        }
+        if (recruited && sent == confirmed && sent < ORDERS.length) {
+            player.connection.sendCommand("afterfall squad " + ORDERS[sent++]);
             return;
         }
         if (!player.getMainHandItem().is(Items.EMERALD) || clicks != replies || clicks >= (hires + 1) * 2) return;

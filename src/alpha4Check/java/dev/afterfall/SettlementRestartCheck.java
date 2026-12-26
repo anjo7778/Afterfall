@@ -29,6 +29,7 @@ public final class SettlementRestartCheck {
     private static final int PASS = Integer.getInteger("afterfall.alpha4Pass", 0);
     private static final Villager[] previous = new Villager[3];
     private static final PersonnelRestartCheck personnel = new PersonnelRestartCheck(pos(0).north(4));
+    private static final SquadRestartCheck squad = new SquadRestartCheck(pos(0).north(4));
     private static int ticks;
     private static int released;
     private static int reloaded;
@@ -75,6 +76,7 @@ public final class SettlementRestartCheck {
                 personnel.deploy(level);
             }
             if (!present(level)) return;
+            if (!squad.ready(level, PASS)) return;
             verify(level, false);
             force(level, false);
             released = ticks;
@@ -89,6 +91,7 @@ public final class SettlementRestartCheck {
             force(level, true);
             reloaded = ticks;
         } else if (ticks - reloaded >= 40 && present(level)) {
+            squad.check(level, PASS == 3 ? SquadOrder.Mode.DEFEND : SquadOrder.Mode.FOLLOW);
             verify(level, true);
             force(level, false);
             LogUtils.getLogger().info("AF4 PASS {} three distinct villagers restored at tick {}", PASS, ticks);

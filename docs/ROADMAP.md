@@ -111,7 +111,42 @@ A later research path could use records recovered from several clinics, an opera
 - [ ] Salvage, recycling, mining, and basic manufacturing.
 - [ ] Shortages fail gracefully. Machines stop. They do not delete inventories.
 
+### Machine families and three scales
+
+Plan all three scales for each family. Reuse audited equipment where it fits. Build one working shelter loop first, then expand capacity. These are design targets, not 21 separate implementations required for Alpha 2.
+
+| Family | Field · portable, manual or fire | Workshop · powered, queued jobs | Settlement · fixed, bulk operation |
+| --- | --- | --- | --- |
+| Generation | Carry generator | Towable generator | Industrial generator bank |
+| Freshwater filtration | Hand pump filter | Cartridge rack | Treatment plant |
+| Distillation | Camp still | Electric distiller | Distillation plant with external tanks |
+| Water reclamation | Hand-operated greywater kit | Powered recovery unit | Central reclamation plant |
+| Recycling | Salvage bench | Powered recycler | Sorting and recovery line |
+| Ammo crafting (Alpha 5) | Crafting case | Crafting workstation | Assembly line |
+| Magazine filling (Alpha 5) | Loading kit | Multi-slot filling station | Armory refill cabinets |
+
+- [ ] Keep field equipment usable without Create logistics. Workshop machines accept manual loading and external connections. Settlement machines expose bulk ports and maintenance access. Share processing rules across scales. Tune throughput, storage, noise, heat, energy and wear separately. Require safe shutdown before moving equipment.
+- [ ] Use yellow for generators, blue for water, orange for salvage and olive for armory equipment. Show fill levels, activity, faults and wear through gauges, lights, moving parts and accessible text. Distinguish wastewater lines with explicit markings.
+- [ ] Use one controller per multiblock. Other blocks provide structure and ports. Pause safely on lost power, missing supplies, full outputs, damage or unloaded parts. Preserve work and inventory through repairs, restart and reassembly. Benchmark idle and busy facilities.
+
+### Create automation contract
+
+- [ ] **Alpha 2 foundation.** Give every applicable workshop and settlement port a sided NeoForge item, fluid or energy interface. Use green/orange for item input/output, blue/cyan for fluid input/output, yellow for FE and red for controls. Label direction and accepted contents. Keep ports independent of the GUI. Use the same job and inventory rules for players, NPCs and automation.
+- [ ] **Prove the interfaces early.** Test a hopper and Create belt with funnels feeding a recycler and extracting sorted outputs. Test pumps, pipes and tanks on a water machine. Verify mechanical arms directly or through a supported depot or chest. Test FE batteries and cables separately. Require a verified converter for rotational power. Record supported versions and any adapter needed.
+- [ ] **Later automation.** Add manual, assigned-worker, automatic and redstone operation, comparator monitoring, stock targets and emergency priorities. Reserve output space before accepting a job. Test partial transfers, full buffers, conflicting pulls, power cuts and reloads without duplication or loss. Automation covers processing and delivery. Construction stays manual.
+
+### Shared building services
+
+Use the same networks in homes, hospitals, bases, factories and player-built bunkers. Advanced modular bunker generation remains deferred.
+
+- [ ] Route mains through service corridors, covered ducts and vertical shafts with access panels. Branch by floor or department through manifolds, meters, isolation valves and breakers. A broken or closed branch affects downstream equipment only. Identify faults locally and let players isolate and repair a section.
+- [ ] Feed a switchboard from generators, solar and batteries. Prioritize medical equipment, pumps and ventilation over general lighting and industrial loads. Test battery takeover, load shedding and restart. Route air from a ventilation room through ducts. Flag fan failures and defer detailed air simulation.
+- [ ] Connect the central warehouse to department buffers. Start with manual delivery. Add NPC hauling, then Create sorting, belts and freight lifts where supported. Kitchens request food, clinics request supplies and workshops request materials. Report shortages without spawning stock.
+- [ ] Provide a management terminal for population, generation and demand, battery charge, fuel, water by grade, estimated time remaining at recent consumption, ventilation, machine status and faults. Support rationing, department priorities and circuit shutdown. Show unknown estimates when data is insufficient.
+
 ### Water distribution
+
+- [ ] Allow source adapters for wells, surface water, rain, municipal supply, stored reserves and later player-delivered tanks. Preserve source quality. Route seawater only to verified desalination. Use distribution pumps where gravity cannot supply a floor. Connect kitchens, sinks, showers, laundry, clinics, workshops, living quarters and emergency reserves. Meter use per draw, running interval or completed cycle.
 
 Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.github.io/ThirstWasTaken2/docs/integrations/create) of Create 6.0.10 and Create Pipes n Physics 3.2.1. Record the exact Thirst Was Taken 2 build, dependencies, licenses and hashes before testing. These are integration targets, not pack pins.
 
@@ -119,6 +154,12 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 - [ ] **Shelter supply.** Pump treated water into an elevated Fluid Tank. Feed lower taps by gravity through Create Pipes n Physics. Verify a Spout fills bottles with the stored grade before connecting custom taps. Withdraw real volumes for drinking, hygiene and later NPC use. Charge once per successful draw and refuse empty or unsafe drinking requests.
 - [ ] **District supply.** Track service availability, quality and finite reserves per district. Transfer municipal water through a metered shelter inlet. Debit only the amount accepted. Simulate distant networks without force-loading city pipes. A district outage stops imports. Local treatment and existing reserves remain usable.
 - [ ] **Acceptance test.** Compare Create with and without Pipes n Physics. Trace each grade from intake to bottle. Test mixed-grade rejection, blocked outlets and saltwater. Cut pump power and municipal supply. Verify lower taps drain only the elevated reserve, then stop. Restore power and confirm refill. Repeat across chunk unloads, restart and simultaneous player draws. Check volume, purity, server tick cost and client behavior before pinning.
+
+### Water reclamation and reuse
+
+- [ ] Give eligible sinks, showers and laundry a separate greywater return. Route it through a collection tank and recovery unit into a dedicated non-potable tank for compatible cleaning and industrial uses. Keep sewage, medical waste and industrial effluent out of this loop. Drinking and consumed recipe water produce no automatic return.
+- [ ] Represent greywater and reclaimed water distinctly from drinking water. Reject them at taps, bottle fillers and medical inputs. Check alternate routes through Create tanks, drains, spouts and containers. If a transfer loses water identity, block it until an adapter is verified. Any future potable recovery must pass a separate validated treatment step.
+- [ ] Require work or power, filter service and a place for residual waste. Recovered volume plus rejects and losses must equal collected input. Never return more than the fixture used. Keep makeup water necessary. Stop collection safely when return storage is full. Test repeated reuse, cross-connections, full tanks, outages and reloads. Example test only: at 80% recovery, 1,000 mB collected yields 800 mB reusable and 200 mB rejected.
 
 **Exit:** one shelter can lose and restore power and clean water without a custom simulation of every pipe on the server.
 
@@ -140,6 +181,7 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 
 **State:** proposed. Blocked on Phase 0 and on the reuse audit. Do not port MineColonies or Colony Autopilot code until the license decision in `docs/REUSE_AUDIT.md` is explicit.
 
+- [ ] Assign utility operators, maintenance workers and haulers. Use metered water and warehouse stock for NPC needs. Test department requests, rationing, failed deliveries and terminal alerts during a blackout.
 - [ ] Recruit survivors. Roles, needs, and personalities are saved.
 - [ ] Civilian, police, and military NPCs have different skills. They are not one mob with a renamed texture.
 - [ ] Squad commands and basic combat intelligence.
@@ -159,6 +201,7 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 - [ ] Detailed firearms and attachments, physical magazines, ammunition, and reload handling, through a supported API or data pack.
 - [ ] Modular uniforms, helmets, plate carriers, pouches, armor plates, and localized injuries.
 - [ ] NPC loadouts, equipment storage, resupply, and an automated armory.
+- [ ] Keep crafting and magazine filling separate across all three scales. Preserve manual inventory refills. Filling consumes compatible ammunition already in stock. Sort returned magazines by type and remaining contents, queue refills and return ready magazines to squad storage. Test quartermaster shortage alerts, NPC collection and Create transfers without losing item data.
 - [ ] Player-driven civilian and military vehicles, with fuel, repair, and cargo.
 - [ ] Basic defensive turrets.
 - [ ] Radios and squad communication.

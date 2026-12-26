@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "WSW",
+    "WFW",
+    " W "
+  ],
+  "key": {
+    "W": {
+      "item": "minecraft:green_wool"
+    },
+    "S": {
+      "item": "minecraft:string"
+    },
+    "F": {
+      "item": "minecraft:rabbit_hide"
+    }
+  },
+  "result": {
+    "id": "afterfall:fir_nordic_knit",
+    "count": 1
+  }
+}

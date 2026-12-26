@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:yellow_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:turnout_jacket",
+      "afterfall:station_tee",
+      "afterfall:turnout_pants",
+      "afterfall:rescue_boots"
+    ]
+  }
+}

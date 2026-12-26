@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:magenta_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:berry_down_coat",
+      "afterfall:cranberry_knit",
+      "afterfall:plum_snow_pants",
+      "afterfall:mulberry_boots"
+    ]
+  }
+}

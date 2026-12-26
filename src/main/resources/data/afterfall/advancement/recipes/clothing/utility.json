@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:orange_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:high_vis_vest",
+      "afterfall:mechanic_shirt",
+      "afterfall:workshop_trousers",
+      "afterfall:steel_toe_boots"
+    ]
+  }
+}

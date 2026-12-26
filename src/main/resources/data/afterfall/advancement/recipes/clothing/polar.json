@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:blue_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:polar_anorak",
+      "afterfall:glacier_zip_knit",
+      "afterfall:avalanche_pants",
+      "afterfall:glacier_boots"
+    ]
+  }
+}

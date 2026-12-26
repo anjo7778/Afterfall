@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:gray_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:tundra_duffel",
+      "afterfall:heather_cable_knit",
+      "afterfall:charcoal_cords",
+      "afterfall:lined_lace_boots"
+    ]
+  }
+}

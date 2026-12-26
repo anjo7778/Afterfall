@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:cyan_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:clinic_coat",
+      "afterfall:scrub_top",
+      "afterfall:scrub_pants",
+      "afterfall:clinic_clogs",
+      "afterfall:teal_hoodie"
+    ]
+  }
+}

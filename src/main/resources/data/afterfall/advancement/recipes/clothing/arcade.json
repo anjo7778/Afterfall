@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:purple_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:neon_windbreaker",
+      "afterfall:pixel_heart_tee",
+      "afterfall:wide_leg_jeans",
+      "afterfall:neon_runners"
+    ]
+  }
+}

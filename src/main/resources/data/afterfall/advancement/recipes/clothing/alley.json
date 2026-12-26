@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:black_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:alley_jacket",
+      "afterfall:ash_crop_top",
+      "afterfall:strap_cargos",
+      "afterfall:midnight_high_tops"
+    ]
+  }
+}

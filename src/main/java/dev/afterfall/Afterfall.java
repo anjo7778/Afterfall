@@ -29,6 +29,7 @@ public final class Afterfall {
             () -> new SimpleCraftingRecipeSerializer<>(ClothSalvage::new));
 
     public Afterfall(IEventBus bus, ModContainer container) {
+        RoxyWardrobe.register(bus);
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
         ITEMS.register(bus);

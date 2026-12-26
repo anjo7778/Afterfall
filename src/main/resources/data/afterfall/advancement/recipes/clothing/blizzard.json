@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:white_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:blizzard_puffer",
+      "afterfall:lake_thermal",
+      "afterfall:ice_bib_pants",
+      "afterfall:frost_boots"
+    ]
+  }
+}

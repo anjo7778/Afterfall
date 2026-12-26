@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:brown_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:expedition_gilet",
+      "afterfall:sandstone_shirt",
+      "afterfall:safari_shorts",
+      "afterfall:desert_boots"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:pink_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:wrap_cardigan",
+      "afterfall:rose_camisole",
+      "afterfall:studio_leggings",
+      "afterfall:ballet_flats"
+    ]
+  }
+}

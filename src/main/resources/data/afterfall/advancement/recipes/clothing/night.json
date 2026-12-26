@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:black_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:black_trench",
+      "afterfall:onyx_turtleneck",
+      "afterfall:belted_trousers",
+      "afterfall:lace_up_boots"
+    ]
+  }
+}

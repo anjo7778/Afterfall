@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:gray_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:herringbone_overcoat",
+      "afterfall:merino_rollneck",
+      "afterfall:pinstripe_trousers",
+      "afterfall:chelsea_boots"
+    ]
+  }
+}

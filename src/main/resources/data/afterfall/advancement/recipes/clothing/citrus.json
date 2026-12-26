@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:yellow_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:lemon_bolero",
+      "afterfall:daisy_cami",
+      "afterfall:buttercup_skort",
+      "afterfall:daisy_flats"
+    ]
+  }
+}

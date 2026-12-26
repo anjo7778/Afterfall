@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:black_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:field_vest",
+      "afterfall:camo_shirt",
+      "afterfall:field_pants",
+      "afterfall:combat_boots",
+      "afterfall:cargo_pants"
+    ]
+  }
+}

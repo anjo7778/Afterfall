@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:cyan_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:tide_pool_vest",
+      "afterfall:rip_curl_tee",
+      "afterfall:lagoon_boardshorts",
+      "afterfall:reef_shoes"
+    ]
+  }
+}

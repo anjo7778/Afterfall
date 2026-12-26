@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:green_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:garden_apron",
+      "afterfall:fern_blouse",
+      "afterfall:cuffed_chinos",
+      "afterfall:garden_clogs"
+    ]
+  }
+}

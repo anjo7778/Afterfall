@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:light_blue_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:washed_denim_jacket",
+      "afterfall:cloud_tank",
+      "afterfall:stonewash_jeans",
+      "afterfall:ivory_plimsolls"
+    ]
+  }
+}

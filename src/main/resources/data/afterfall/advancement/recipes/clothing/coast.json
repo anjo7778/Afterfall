@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:pink_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:sunset_overshirt",
+      "afterfall:coral_tank",
+      "afterfall:denim_shorts",
+      "afterfall:canvas_slip_ons"
+    ]
+  }
+}

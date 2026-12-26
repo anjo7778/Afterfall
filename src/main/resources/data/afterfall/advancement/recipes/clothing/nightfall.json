@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:black_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:nightfall_tech_parka",
+      "afterfall:carbon_thermal",
+      "afterfall:storm_cargos",
+      "afterfall:night_patrol_boots"
+    ]
+  }
+}

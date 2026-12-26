@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:brown_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:linen_field_shirt",
+      "afterfall:sand_rib_tank",
+      "afterfall:oasis_cargo_shorts",
+      "afterfall:cork_sandals"
+    ]
+  }
+}

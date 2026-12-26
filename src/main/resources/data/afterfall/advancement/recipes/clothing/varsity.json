@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:red_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:varsity_jacket",
+      "afterfall:campus_tee",
+      "afterfall:indigo_jeans",
+      "afterfall:court_sneakers",
+      "afterfall:racing_jacket",
+      "afterfall:high_tops"
+    ]
+  }
+}

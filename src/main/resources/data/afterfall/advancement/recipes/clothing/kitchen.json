@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:white_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:chef_whites",
+      "afterfall:kitchen_tee",
+      "afterfall:check_trousers",
+      "afterfall:kitchen_clogs"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:magenta_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:fringe_vest",
+      "afterfall:sunburst_tank",
+      "afterfall:patchwork_shorts",
+      "afterfall:festival_boots"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:yellow_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:welding_apron",
+      "afterfall:heavy_work_shirt",
+      "afterfall:reinforced_pants",
+      "afterfall:metatarsal_boots"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:red_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:courier_shell",
+      "afterfall:dispatch_tee",
+      "afterfall:messenger_cargos",
+      "afterfall:pedal_sneakers"
+    ]
+  }
+}

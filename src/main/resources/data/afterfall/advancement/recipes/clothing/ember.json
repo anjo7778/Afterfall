@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:orange_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:ember_ski_shell",
+      "afterfall:firelight_fleece",
+      "afterfall:lava_ski_pants",
+      "afterfall:buckle_ski_boots"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:lime_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:cycling_shell",
+      "afterfall:race_jersey",
+      "afterfall:cycling_shorts",
+      "afterfall:clip_in_shoes"
+    ]
+  }
+}

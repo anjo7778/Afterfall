@@ -16,6 +16,7 @@ final class SurvivalNeeds {
     }
 
     static void second(ServerPlayer player) {
+        Comfort.second(player);
         if (!AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         Wounds.second(player);
         int interval = AfterfallConfig.FATIGUE_MINUTES.get();
@@ -44,6 +45,7 @@ final class SurvivalNeeds {
         if (state != Fatigue.OFF) {
             line.append(Component.translatable("message.afterfall.rest." + state.name().toLowerCase(Locale.ROOT)));
         }
-        return line;
+        var r=Comfort.read(player);
+        return line.append(Component.literal(" • "+r.label()+" (warmth +"+r.warmth()+")"));
     }
 }

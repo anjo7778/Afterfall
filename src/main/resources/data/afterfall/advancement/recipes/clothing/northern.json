@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:light_gray_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:silver_shearling",
+      "afterfall:porcelain_sweater",
+      "afterfall:slate_wool_trousers",
+      "afterfall:sheepskin_boots"
+    ]
+  }
+}

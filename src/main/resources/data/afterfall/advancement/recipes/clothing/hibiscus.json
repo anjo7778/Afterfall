@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:red_wool"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "afterfall:hibiscus_camp_shirt",
+      "afterfall:pearl_rib_tank",
+      "afterfall:frayed_cutoffs",
+      "afterfall:hibiscus_espadrilles"
+    ]
+  }
+}

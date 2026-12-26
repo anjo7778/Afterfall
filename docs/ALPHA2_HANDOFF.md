@@ -211,6 +211,21 @@ While closed, another import was refused and a 250 mB draw succeeded. Reopening 
 
 An initial single delayed check encountered an unexpected reload. The final probe schedules all observations up front and restarts its wait on any intervening load. Both controls passed 44/44. Create + Thirst observed absence over ticks 10–50 and 60–100. With zero-volume physics the intervals were 20–60 and 70–110. Default physics failures remain open.
 
+## Active treatment unload and limited FE supply
+
+[CI for 5b5b3cf](https://github.com/anjo7778/Afterfall/actions/runs/51945905475) passed. The opt-in server trial now requires `AF_TREATMENT_UNLOAD PASS` and 45 GameTests. Both Create + Thirst and the zero-volume physics control passed 45/45.
+
+`TreatmentUnloadGameTest.treatmentRecovery` places the 500 mB grade 2 rig in one remote chunk. A finite NeoForge EnergyStorage outside the chunk starts at 800 FE and can send at most 4 FE per tick to the inlet's west port. The test stops sending and releases its ticket during treatment with untreated water upstream and Pure water already in the inlet. It waits for the old inlet to detach and the chunk to remain absent for 40 ticks. Before supplying more FE it requires a new inlet and exact agreement with the detached machines' final contents, including explicit fluid grades.
+
+| Control | Detached → restored ticks | Raw tank | Filter input | Pure output | Inlet | Inlet FE | External FE |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create + Thirst | 80 → 120 | 356 | 8 | 112 | 24 | 208 | 568 |
+| Zero-volume physics | 37 → 77 | 412 | 58 | 0 | 30 | 30 | 740 |
+
+Water quantities are mB. On the second run, the inlet took another 10 mB between ticket release and actual unload, consuming 10 FE. The checkpoint uses the final detached state. After 350 more ticks both runs had 500 mB of Pure water, 300 FE in the inlet and an empty supply. One 500 mB draw succeeded and the next 1 mB failed.
+
+The external store lives in the test harness. This covers a limited FE feed under load. Creative Motors still drive the pumps. Survival generation, cables, battery persistence, machines split across chunk boundaries and default physics remain unverified by this test.
+
 ## Open gates
 
-Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, chunk unload during active treatment, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.
+Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test renewable pools, other biomes, uphill priming with default physics, automatic grade sorting, concurrent remote players, treatment spanning multiple chunks, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

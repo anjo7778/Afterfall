@@ -40,8 +40,12 @@ record WaterRig(ServerLevel level, BlockPos base) {
                 : Blocks.AIR.defaultBlockState());
     }
 
-    @SuppressWarnings("unchecked")
     void install() {
+        install(true);
+    }
+
+    @SuppressWarnings("unchecked")
+    void install(boolean seedCharge) {
         level.setBlockAndUpdate(base, ShelterInlet.BLOCK.get().defaultBlockState());
         level.setBlockAndUpdate(base.above(4), state("create:fluid_tank"));
         level.setBlockAndUpdate(base.above(2), state("thirstwastaken2:sand_filter"));
@@ -55,8 +59,10 @@ record WaterRig(ServerLevel level, BlockPos base) {
         raw.set((DataComponentType<Integer>) BuiltInRegistries.DATA_COMPONENT_TYPE.get(
                 ResourceLocation.parse("thirstwastaken2:water_purity")), 2);
         require(port(4, Direction.DOWN).fill(raw, EXECUTE) == 500, "source rejected water");
-        require(level.getCapability(Capabilities.EnergyStorage.BLOCK, base, Direction.WEST)
-                .receiveEnergy(800, false) == 800, "FE disabled");
+        if (seedCharge) {
+            require(level.getCapability(Capabilities.EnergyStorage.BLOCK, base, Direction.WEST)
+                    .receiveEnergy(800, false) == 800, "FE disabled");
+        }
         level.setBlockAndUpdate(base.west(), Blocks.REDSTONE_BLOCK.defaultBlockState());
         motor(3, true);
     }

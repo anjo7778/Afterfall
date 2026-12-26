@@ -18,7 +18,7 @@ import net.neoforged.neoforge.event.VanillaGameEvent;
 /** Investigate a position. Only vanilla targeting can turn an investigation into pursuit. */
 final class ZombieHearing {
     private static final int GROUP_LIMIT = 8;
-    private static final Map<ServerLevel, Long> nextNoise = new WeakHashMap<>();
+    private static final Map<ServerLevel, NoiseWindow> noises = new WeakHashMap<>();
     private static final Map<Zombie, Long> nextRoute = new WeakHashMap<>();
 
     private ZombieHearing() {}
@@ -42,8 +42,7 @@ final class ZombieHearing {
 
     static int investigate(ServerLevel level, Vec3 point, int range) {
         long now = level.getGameTime();
-        if (now < nextNoise.getOrDefault(level, 0L)) return 0;
-        nextNoise.put(level, now + 5);
+        if (!noises.computeIfAbsent(level, ignored -> new NoiseWindow()).admit(point, range, now)) return 0;
         var group = new ArrayList<Zombie>(GROUP_LIMIT);
         level.getEntities(EntityTypeTest.forClass(Zombie.class), new AABB(point, point).inflate(range),
                 mob -> eligible(mob, point, range, now), group, GROUP_LIMIT);

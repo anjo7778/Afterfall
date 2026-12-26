@@ -39,10 +39,11 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, AID, EVADE, STOP, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, PASSED }
+    private enum Stage { TITLE, GENERATING, AID, EVADE, STOP, PLAYING, CRAFT, LEAVE, REOPEN, LOADING, RENEW, OBSERVE, CRITICAL, RESPAWNING, RECOVERED, COMBAT, PASSED }
     private static volatile Stage stage = Stage.TITLE;
     private static ClientFirstAid firstAid;
     private static ClientFieldSupply supply;
+    private static ClientCombat combat;
     private static UUID originalPlayer;
     private static int renewalStart;
     private static int renewedAt;
@@ -71,6 +72,10 @@ public final class ClientSurvivalCheck {
         var client = Minecraft.getInstance();
         fps = client.getFps();
         if (client.getOverlay() != null) return;
+        if (stage == Stage.COMBAT) {
+            combat.input(client);
+            return;
+        }
         if (stage == Stage.AID) {
             firstAid.input(client);
             return;
@@ -122,6 +127,7 @@ public final class ClientSurvivalCheck {
                             .getOrThrow(WorldPresets.FLAT).createWorldDimensions(), title);
         } else if (stage == Stage.LEAVE || stage == Stage.PASSED) {
             boolean done = stage == Stage.PASSED;
+            client.options.keyUse.setDown(false);
             stage = Stage.REOPEN;
             client.level.disconnect();
             client.disconnect(new TitleScreen());
@@ -284,6 +290,9 @@ public final class ClientSurvivalCheck {
                     "death reset the resident");
             LogUtils.getLogger().info("AF_RESPAWN healthy, day=9, resident treated, chest empty, water={}",
                     Hydration.read(player));
+            combat = new ClientCombat(player);
+            stage = Stage.COMBAT;
+        } else if (stage == Stage.COMBAT && combat.check(player)) {
             stage = Stage.PASSED;
         }
     }

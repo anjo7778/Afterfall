@@ -17,7 +17,7 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 
 ### Noise and pursuit
 
-In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closing a container or breaking a block can draw them from 18 blocks. Explosions reach 24. A group investigates the last sound position. Vanilla vision and combat take over when it finds a target. Walking lets you move quietly. The listener skips Creative, Spectator and profiles with Zombie Awareness.
+In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closing a container or breaking a block can draw them from 18 blocks. Explosions reach 24. A group investigates the last sound position. Vanilla vision and combat take over when it finds a target. Walking lets you move quietly. Separate sounds can alert different groups at the same time. For five ticks, the local listener ignores repeats within four blocks unless the new sound carries farther. It handles up to eight searches in that window. The listener skips Creative, Spectator and profiles with Zombie Awareness.
 
 ### Infection preview
 

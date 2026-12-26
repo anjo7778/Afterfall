@@ -55,12 +55,17 @@ public final class NoiseGameTest {
             helper.assertTrue(!zombie.hasLineOfSight(player), "open sight before sound");
             group.add(zombie);
         }
+        // A second listener is too close to investigate the first noise. It must still
+        // react to a different player closing a container across the wall in the same tick.
+        var other = helper.spawn(EntityType.HUSK, 19, 1, 6);
+        other.goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
+        other.setPersistenceRequired();
         // Ground navigation cannot start until the spawned mobs have landed.
-        helper.runAfterDelay(5, () -> investigate(helper, player, point, group));
+        helper.runAfterDelay(5, () -> investigate(helper, player, point, group, other));
     }
 
     private static void investigate(GameTestHelper helper, Player player,
-                                    BlockPos point, ArrayList<Zombie> group) {
+                                    BlockPos point, ArrayList<Zombie> group, Zombie other) {
         var level = helper.getLevel();
         helper.assertTrue(group.stream().allMatch(Zombie::onGround), "zombies have not landed");
         helper.assertTrue(!player.isCreative() && !player.isSpectator(), "mock is not in Survival");
@@ -81,7 +86,16 @@ public final class NoiseGameTest {
             helper.assertTrue(routes == 3 && group.stream().allMatch(z -> z.getTarget() == null),
                     "expected three investigations without a combat target, got " + routes);
             helper.assertTrue(ZombieHearing.investigate(level, point.getCenter(), 18) == 0, "duplicate search");
+            helper.assertTrue(other.onGround() && other.getNavigation().isDone(), "nearby listener moved too early");
+            var second = helper.makeMockPlayer(GameType.SURVIVAL);
+            var opposite = helper.absolutePos(new BlockPos(3, 1, 6));
+            second.moveTo(opposite.getX() + 0.5, opposite.getY(), opposite.getZ() + 0.5);
+            level.gameEvent(second, GameEvent.CONTAINER_CLOSE, opposite);
+            helper.assertTrue(!other.getNavigation().isDone() && other.getTarget() == null,
+                    "first player muted the second player's noise across the wall");
+            LogUtils.getLogger().info("AF_HEARING simultaneous sources=2 paths=4");
         } finally {
+            other.discard();
             flag.set(old);
         }
         // A detached player can produce sound but is not in the targeting list.

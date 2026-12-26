@@ -128,6 +128,38 @@ With Create and Thirst only, the remote trial repeated both municipal imports ac
 
 The standard NeoForge 21.1.235 build passed 20/20 unit tests and 35/35 packaged GameTests. The JAR contained no trial classes, guards or nested JARs. SHA-256 6d1bdeb4146a44bf41535f8af2cec0fbd391a3bacb0e1508a5b06ca135b71cd8.
 
+## Bounded gravity and restart reproduction
+
+The [10e991c CI run](https://github.com/anjo7778/Afterfall/actions/runs/51937439905) passed build and development GameTests. The following trials are separate from CI.
+
+With the same verified external jars, run the default case first. Append `-Palpha2ZeroPipeVolume` for the diagnostic control. Each run uses a fresh world, two dedicated server processes and no player or dispensing. Each process stops at tick 160 and has a 240-second timeout.
+
+```powershell
+.\gradlew.bat waterBalance -Palpha2Balance -Palpha2Physics -Palpha1GameTestCheck '-Pneo_version=21.1.262' '-Palpha2Trial=../trial' --no-configuration-cache --max-workers=1
+```
+
+Read `balance-1.log` and `balance-2.log` under the printed trial profile. The three lines each get 1,000 mB of Pure water once. Columns below are measured after the physics update with default pipe storage.
+
+| Destination | Pass / tick | Source | Pipe | Destination mB | Total mB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Spout | 1 / 26 | 0 | 197 | 803 | 1,000 |
+| Spout | 1 / 27 | 0 | 131 | 865 | 996 |
+| Spout | 1 / 28 | 0 | 0 | 927 | 927 |
+| Tank | 1 / 22 | 0 | 188 | 812 | 1,000 |
+| Tank | 1 / 23 | 0 | 122 | 874 | 996 |
+| Tank | 1 / 24 | 0 | 0 | 936 | 936 |
+| Late Spout | 1 / 160 | 526 | 198 | 276 | 1,000 |
+| Late Spout | 2 / 1 | 484 | 198 | 318 | 1,000 |
+| Late Spout | 2 / 17 | 0 | 0 | 927 | 927 |
+
+At reload before the first update, the late line still held 526 + 198 + 276 mB. Its urgent check cleared on tick 1. Both settled lines retained their deficits. All three stayed short through the second tick 160 with no urgent check pending. Two fresh default runs matched on all 536 trace rows after stripping log prefixes (230 before restart and 306 after). The control delivered 1,000 mB to each destination. Default `waterBalance` fails on conservation and the four-bottle test remains strict.
+
+The [engine scheduler](https://github.com/StaticFX/create-pipes-n-physics/blob/v3.2.1/src/main/java/de/devin/pipesnphysics/engine/EngineTickHandler.java) exposes urgent work only. The trace samples before and after the server post-tick handler. It counts actual stored fluid once and reports proposed transfers and per-edge movement separately. A value of -1 means no current cached solve. On Spout ticks 27 and 28, proposed transfer totals were zero and edge movement was 66 and 131 mB while the Spout gained 62 each tick. The same pattern occurs with the tank. This isolates a discrepancy during pipe emptying without any Afterfall inlet, municipal debit or bottle interaction. Exact upstream cause remains open. Check the [settling path](https://github.com/StaticFX/create-pipes-n-physics/blob/v3.2.1/src/main/java/de/devin/pipesnphysics/engine/flow/SettlingRun.java) and destination acceptance before considering adoption.
+
+### Same-tick municipal draws
+
+The trial now requires `AF_DISTRICT_RACE PASS` and all 41 GameTests. Both Create + Thirst alone and the zero-volume physics control passed 41/41. Two Survival mock players used two powered inlets through the empty-hand block interaction on a disposable GameTest server. With 1,250 mB left in one real district ledger, serialized requests in the same tick delivered 1,000 and 250 mB. The second inlet kept 750 FE. Retrying before and after draining could neither refill it nor charge it again. The outbreak preview flag was restored. This covers server ordering only. Two remote clients remain untested.
+
 ## Open gates
 
 Resolve the default-volume discrepancy and default-client missing-class failure before considering Pipes n Physics. The stationary-tank and zero-volume experiments are separate. Neither clears the licensing issue. Test natural intake, automatic grade sorting, concurrent remote players, chunk unload, live district transitions, survival crafting and FE supply. Balance reserves and measure idle and busy cost. No pack pin, release approval or Alpha 2 exit claim.

@@ -65,11 +65,23 @@ tasks.withType(JavaExec).configureEach {
                 || !log.contains('AF_SPOUT tick=820') || !log.contains('AF_METER PASS')
                 || !log.contains('AF_DRINK PASS') || !log.contains("AF_GRAVITY enabled=${hashes.size() == 3} tick=1160")
                 || !log.contains('AF_GRADES PASS') || !log.contains('AF_TAP PASS')
-                || !log.contains('All 40 required tests passed')) throw new GradleException('Missing trial evidence')
+                || !log.contains('AF_DISTRICT_RACE PASS')
+                || !log.contains('All 41 required tests passed')) throw new GradleException('Missing trial evidence')
     }
 }
 
-tasks.register('waterRestart') {
+def balance = providers.gradleProperty('alpha2Balance').isPresent()
+if (balance) {
+    def physics = new File(external, 'pipesnphysics-3.2.1.jar')
+    if (!hashes.containsKey(physics.name) ||
+            MessageDigest.getInstance('SHA-256').digest(physics.bytes).encodeHex().toString() != hashes[physics.name]) {
+        throw new GradleException('Balance requires the verified physics trial')
+    }
+    dependencies { compileOnly files(physics) }
+    sourceSets.main.java.srcDir 'src/balance/java'
+}
+
+tasks.register(balance ? 'waterBalance' : 'waterRestart') {
     dependsOn {
         ['runServer', 'runClient'].collect { name ->
             def run = tasks.getByName(name)
@@ -118,7 +130,7 @@ soundCategory_master:0.0
             def args = ['-Xmx2G']
             args.addAll(spec.jvmArguments.get())
             spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
-            args.addAll(["-Dafterfall.waterPass=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(["-Dafterfall.${balance ? 'balancePass' : 'waterPass'}=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
             args.addAll(spec.args)
             args.addAll(extra)
             def argFile = new File(dir, 'java.args')
@@ -127,6 +139,35 @@ soundCategory_master:0.0
                     .directory(dir).redirectErrorStream(true).redirectOutput(log)
             spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
             process.start()
+        }
+        if (balance) {
+            // Keep the first failure visible, but always run the second pass to measure persistence.
+            def deficits = []
+            for (int pass : [1, 2]) {
+                def log = new File(base, "balance-${pass}.log")
+                def process = launch('runServer', server, pass, log, [])
+                try {
+                    if (!process.waitFor(240, TimeUnit.SECONDS) || process.exitValue() != 0
+                            || !log.text.contains("AF_BALANCE completed ${pass}")) {
+                        throw new GradleException("Balance server failed: ${log}")
+                    }
+                    def samples = log.readLines().findAll { it.contains("AF_BALANCE pass=${pass} ") }
+                    for (def id : ['spout', 'tank', 'moving']) {
+                        def rows = samples.findAll { it.contains(" line=${id} ") }
+                        def end = rows.find { it.contains('tick=160 phase=after ') }
+                        if (!end) throw new GradleException("Incomplete trace: ${log}")
+                        println end
+                        def loss = rows.find { !it.contains(' total=1000 ') }
+                        if (loss) deficits.add(loss)
+                        else if (pass == 2 && !end.contains(' bottom=1000 ')) deficits.add(end)
+                    }
+                } finally {
+                    if (process.isAlive()) process.destroyForcibly()
+                }
+            }
+            if (deficits) throw new GradleException("Volume mismatch: ${deficits}")
+            println 'AF_BALANCE PASS both processes'
+            return
         }
         for (int pass : [1, 2]) {
             def sLog = new File(base, "server-${pass}.log")

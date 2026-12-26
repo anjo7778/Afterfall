@@ -19,7 +19,9 @@ if (profile == 'awareness') {
             content { includeGroup 'curse.maven' }
         }
     }
+    sourceSets.main.java.srcDir new File(harness, 'single/runtime')
     dependencies {
+        compileOnly 'curse.maven:zombie-awareness-237754:5731744'
         localRuntime 'curse.maven:zombie-awareness-237754:5731744'
         localRuntime 'curse.maven:coroutil-237749:7796187'
     }

@@ -7,7 +7,7 @@ permissions:
 jobs:
   sound:
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 348cdba3ad8ea4c08c680750452ddc1a5e8d4f81
+          ref: 5c0620777b7371ead601c2fa478a4bddc2d5e3be
           path: core
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -38,4 +38,31 @@ jobs:
           grep -F "AF_SINGLE end profile=$PROFILE" single.log
           if grep 'IntegratedServer for invalid dist' single.log; then
             echo '::warning::Dedicated distribution check failed. Keep the awareness build unpinned.'
+          fi
+
+      - name: Check pursuit, remote orders, infection and restart with Zombie Awareness
+        if: matrix.profile == 'awareness'
+        working-directory: core
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          mkdir -p build/alpha1ClientCheck/config/zombieawareness
+          cp ../trial-root/trial/zombieawareness/MobLists.toml build/alpha1ClientCheck/config/zombieawareness/
+          bash tools/alpha1-client-check.sh -PsingleProfile=awareness -Palpha1TrialConfig=../trial-root/trial
+          test "$(grep -Fc 'AF_PROVIDER ready dedicated=false' build/alpha1-client.log)" -ge 2
+          for pass in 1 2 3 4; do
+            grep -hF "AF_PROVIDER ready dedicated=true pass=$pass " build/alpha1-server-*/*.log
+          done
+      - name: Report dedicated load problems separately from gameplay
+        if: always() && matrix.profile == 'awareness'
+        working-directory: core
+        run: |
+          shopt -s nullglob
+          logs=(build/alpha1-server-*/server-*.log build/alpha1-server-*/village-*.log)
+          if (( ${#logs[@]} )); then
+            grep -HE 'AF_PROVIDER|IntegratedServer for invalid dist|MixinIntegratedServer|MobLists.toml is not correct' "${logs[@]}" || true
+            if grep -qF 'IntegratedServer for invalid dist' "${logs[@]}"; then
+              echo '::warning::The regular development server also tried to load the client IntegratedServer class. Keep this provider isolated.'
+            fi
           fi

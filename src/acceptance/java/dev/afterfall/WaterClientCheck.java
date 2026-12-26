@@ -5,13 +5,16 @@ import com.thirstwastaken2.api.ThirstApi;
 import com.thirstwastaken2.data.ThirstData;
 import com.thirstwastaken2.data.ThirstManager;
 import net.minecraft.client.Minecraft;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Isolated client companion to the base check. The check reconnects to the same save once. */
@@ -20,6 +23,8 @@ public final class WaterClientCheck {
     private static volatile int displayed = -1;
     private static volatile int sessions;
     private static volatile int observedSession;
+    private static volatile boolean respawned;
+    private static volatile boolean observedRespawn;
     private static int waterLayers;
     private static boolean verifiedDrainOnHud;
 
@@ -37,6 +42,16 @@ public final class WaterClientCheck {
         if (++waterLayers != 1) throw new IllegalStateException("AF_WATER duplicate provider layer in one frame");
         displayed = ThirstApi.thirst(player);
         observedSession = sessions;
+        observedRespawn = respawned;
+    }
+
+    @SubscribeEvent
+    public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || event.isEndConquered()) return;
+        if (sessions != 2 || respawned || !ThirstManager.get(player).equals(ThirstData.full())) {
+            throw new IllegalStateException("AF_WATER unexpected state on respawn " + ThirstManager.get(player));
+        }
+        respawned = true;
     }
 
     @SubscribeEvent
@@ -44,7 +59,7 @@ public final class WaterClientCheck {
         var server = event.getServer();
         if (server.isDedicatedServer() || server.getPlayerList().getPlayers().isEmpty()) return;
         var player = server.getPlayerList().getPlayers().getFirst();
-        if (player.tickCount == 20) {
+        if (!respawned && player.tickCount == 20) {
             sessions++;
             if (sessions == 2 && !verifiedDrainOnHud) {
                 throw new IllegalStateException("AF_WATER disconnected before verifying depletion");
@@ -64,7 +79,13 @@ public final class WaterClientCheck {
                     }
                     LogUtils.getLogger().info("AF_WATER grade={} thirst={} reserve={}",
                             grade, after.thirst(), after.quenched());
+                    // Dirty-water poison can change health in the later, independent bandage check.
+                    player.removeAllEffects();
                 }
+                // Stow the last empty bottle before the shared chest-to-hotbar check.
+                if (!player.getInventory().getItem(9).isEmpty()) throw new IllegalStateException("Occupied test slot");
+                player.getInventory().setItem(9, player.getMainHandItem());
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             }
         }
         // Provide two pending costs at once. Let the provider's normal player ticks spend
@@ -84,11 +105,13 @@ public final class WaterClientCheck {
             }
         }
         if (player.tickCount == 90 || (sessions == 1 && player.tickCount == 340)) {
-            int expected = sessions == 1 && player.tickCount == 90 ? 14 : 13;
+            int expected = respawned ? ThirstData.MAX : (sessions == 1 && player.tickCount == 90 ? 14 : 13);
             int reading = Hydration.read(player).orElse(-1);
-            LogUtils.getLogger().info("AF_WATER connection={} HUD session={} value={} report={}",
-                    sessions, observedSession, displayed, reading);
-            if (reading != expected || displayed != reading || sessions != observedSession) {
+            LogUtils.getLogger().info("AF_WATER connection={} HUD session={} value={} report={} respawned={} reserve={}",
+                    sessions, observedSession, displayed, reading, respawned, ThirstManager.get(player).quenched());
+            if (reading != expected || displayed != reading || sessions != observedSession
+                    || observedRespawn != respawned
+                    || (respawned && ThirstManager.get(player).quenched() != ThirstData.full().quenched())) {
                 throw new IllegalStateException("AF_WATER client layer and server hydration differ");
             }
             if (sessions == 1 && player.tickCount == 340) verifiedDrainOnHud = true;

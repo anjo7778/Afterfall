@@ -2,8 +2,11 @@ package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
 import com.thirstwastaken2.api.ThirstApi;
+import com.thirstwastaken2.data.HealthRegen;
 import com.thirstwastaken2.data.ThirstData;
 import com.thirstwastaken2.data.ThirstManager;
+import com.thirstwastaken2.effect.ThirstEffects;
+import com.thirstwastaken2.effect.WaterSickness;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -12,7 +15,11 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.neoforged.fml.ModList;
@@ -22,6 +29,42 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 public final class WaterGradeTrialGameTest {
     private WaterGradeTrialGameTest() {}
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void dirtyWaterAndFirstAid(GameTestHelper helper) {
+        var level = helper.getLevel();
+        helper.assertTrue(level.getServer() instanceof GameTestServer, "isolated trial only");
+        var preview = AfterfallConfig.ALPHA1_OUTBREAK;
+        boolean previous = preview.get();
+        try {
+            preview.set(true);
+            for (int grade = 0; grade <= 3; grade++) {
+                var player = helper.makeMockPlayer(GameType.SURVIVAL);
+                ThirstManager.set(player, ThirstData.full());
+                // Force the provider's worst roll. This checks consequences, not probability.
+                WaterSickness.drink(player, grade, Difficulty.NORMAL, () -> 0.0F);
+                boolean dirty = grade < 2;
+                helper.assertTrue(player.hasEffect(ThirstEffects.UPSET_STOMACH) == dirty
+                        && player.hasEffect(MobEffects.POISON) == dirty
+                        && HealthRegen.blocksFoodHeal(player) == dirty, "illness policy for grade " + grade);
+                player.setHealth(10);
+                var zombie = EntityType.ZOMBIE.create(level);
+                Wounds.injure(player, player.damageSources().mobAttack(zombie), 3);
+                helper.assertTrue(Wounds.remaining(player) > 0, "expected bleeding");
+                var bandage = new ItemStack(Afterfall.BANDAGE.get());
+                bandage.finishUsingItem(level, player);
+                helper.assertTrue(bandage.isEmpty() && player.getHealth() == 12 && Wounds.remaining(player) == 0
+                        && player.hasEffect(ThirstEffects.UPSET_STOMACH) == dirty
+                        && player.hasEffect(MobEffects.POISON) == dirty, "first aid crossed effects at grade " + grade);
+                LogUtils.getLogger().info("AF_WATER forced grade={} foodHealBlocked={} bandage=10->12 bleeding=0",
+                        grade, dirty);
+            }
+        } finally {
+            preview.set(previous);
+        }
+        helper.succeed();
+    }
 
     @SuppressWarnings("removal")
     @PrefixGameTestTemplate(false)

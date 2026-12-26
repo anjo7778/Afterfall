@@ -1,0 +1,35 @@
+import java.time.Duration
+
+// Keep normal-terrain testing isolated from other profiles and existing client saves.
+if (['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1GameTestCheck', 'alpha1Profile'].any {
+    providers.gradleProperty(it).isPresent()
+}) {
+    throw new GradleException('Run -Palpha1FieldCheck without other test profiles.')
+}
+sourceSets.main.java.srcDir 'src/field/java'
+def fieldDir = layout.buildDirectory.dir('alpha1FieldCheck').get().asFile
+runs.client.workingDirectory fieldDir
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(35)
+    systemProperty 'afterfall.fieldWater', providers.gradleProperty('alpha1FieldWater').isPresent()
+    doFirst {
+        def config = new File(fieldDir, 'config')
+        config.mkdirs()
+        new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
+        new File(fieldDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        if (!new File(fieldDir, 'logs/latest.log').getText('UTF-8').contains('AF_FIELD PASS saved and rejoined, bulletins=9')) {
+            throw new GradleException('Survival route ended without the reload check')
+        }
+    }
+}

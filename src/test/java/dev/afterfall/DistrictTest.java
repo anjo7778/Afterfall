@@ -35,6 +35,18 @@ class DistrictTest {
     }
 
     @Test
+    void isolationCanStartAndEndBetweenDawnReports() {
+        // Seed 3770. One casualty on Day 3, then three more late on Day 4.
+        District d = District.at(52, 34);
+        assertEquals(District.Stage.OPEN, d.report(3770L, 3, 1, 0).stage());
+        assertEquals(District.Stage.STRAINED, d.report(3770L, 4, 1, 0).stage());
+        assertEquals(District.Stage.STRAINED, d.report(3770L, 4, 2, 0).stage());
+        assertEquals(District.Stage.ISOLATED, d.report(3770L, 4, 3, 0).stage());
+        assertEquals(District.Stage.ISOLATED, d.report(3770L, 4, 4, 0).stage());
+        assertEquals(District.Stage.OFFLINE, d.report(3770L, 5, 4, 0).stage());
+    }
+
+    @Test
     void localLossesAdvancePressureAndSpendingCanExhaustAidBeforeClosure() {
         District d = new District(0, 0);
         assertEquals(d.report(0, 4, 0, 0), d.report(0, 1, 3, 0));

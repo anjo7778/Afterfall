@@ -194,6 +194,13 @@ if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
 }
 
+// Opt-in Survival route in a fresh, normally generated world.
+if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
+    apply from: 'tools/alpha1-field.gradle'
+} else if (providers.gradleProperty('alpha1FieldWater').isPresent()) {
+    throw new GradleException('Use -Palpha1FieldWater only with -Palpha1FieldCheck.')
+}
+
 // The runner's chunk margin and stall guard are absent from the released mod.
 if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/gametest/java'

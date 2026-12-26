@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -28,12 +29,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
-import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -41,8 +42,11 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, PLAYING, LEAVE, REOPEN, LOADING, PASSED }
+    private enum Stage { TITLE, GENERATING, AID, PLAYING, LEAVE, REOPEN, LOADING, CRITICAL, RESPAWNING, RECOVERED, PASSED }
     private static volatile Stage stage = Stage.TITLE;
+    private static ClientFirstAid firstAid;
+    private static UUID originalPlayer;
+    private static int respawnDeadline;
     private static UUID resident;
     private static Zombie pursuer;
     private static BlockPos cache;
@@ -60,7 +64,18 @@ public final class ClientSurvivalCheck {
         var client = Minecraft.getInstance();
         fps = client.getFps();
         if (client.getOverlay() != null) return;
+        if (stage == Stage.AID) {
+            firstAid.input(client);
+            return;
+        }
+        if (stage == Stage.CRITICAL && client.screen instanceof DeathScreen && client.player != null) {
+            stage = Stage.RESPAWNING;
+            client.player.respawn();
+            client.setScreen(null);
+            return;
+        }
         if (stage == Stage.PLAYING && !profileStarted) {
+            client.options.keyUse.setDown(false);
             require(ClientSceneProfile.begin(8), "begin frame sample");
             profileStarted = true;
         }
@@ -96,9 +111,20 @@ public final class ClientSurvivalCheck {
         MinecraftServer server = event.getServer();
         if (server.isDedicatedServer() || server.getPlayerList().getPlayers().isEmpty()) return;
         var player = server.getPlayerList().getPlayers().getFirst();
+        if (stage == Stage.CRITICAL || stage == Stage.RESPAWNING || stage == Stage.RECOVERED) {
+            require(server.getTickCount() < respawnDeadline, "infection death or respawn timed out at " + stage);
+        }
         if (player.tickCount < 100) return;
         if (stage == Stage.GENERATING) {
-            prepare(player);
+            var level = player.serverLevel();
+            require(Infection.enabled() && RegionalOutbreak.get(level).day() == 1, "Day 1 profile");
+            require(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival mode");
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
+            cache = player.blockPosition().offset(0, 0, 2);
+            firstAid = new ClientFirstAid(player, cache);
+            stage = Stage.AID;
+        } else if (stage == Stage.AID && firstAid.check(player)) {
+            pursuit(player);
             start = server.getTickCount();
             startedAt = System.nanoTime();
             stage = Stage.PLAYING;
@@ -136,43 +162,49 @@ public final class ClientSurvivalCheck {
             stage = Stage.LEAVE;
         } else if (stage == Stage.LOADING) {
             verify(player);
+            originalPlayer = player.getUUID();
+            ClientFirstAid.bite(player);
+            int remaining = Infection.reserve(player) + Infection.remaining(player);
+            require(remaining > 1 && remaining <= Infection.DOSE + Infection.ONSET, "invalid saved countdown");
+            for (int i = 1; i < remaining; i++) Infection.second(player);
+            require(player.isAlive() && Infection.reserve(player) == 0 && Infection.remaining(player) == 1,
+                    "countdown before terminal tick");
+            // The regular player tick must inflict the final damage. Let vanilla show its death screen.
+            respawnDeadline = server.getTickCount() + 400;
+            stage = Stage.CRITICAL;
+        } else if (stage == Stage.RECOVERED) {
+            var level = player.serverLevel();
+            var data = RegionalOutbreak.get(level);
+            require(player.isAlive() && Wounds.remaining(player) == 0 && Infection.remaining(player) == 0
+                    && Infection.reserve(player) == 0, "old illness resumed after respawn");
+            require(data.day() == 9 && data.report(level.getSeed(), District.at(bell.getX(), bell.getZ())).stage()
+                    == District.Stage.OFFLINE, "death reset district");
+            require(level.getBlockEntity(cache) instanceof ChestBlockEntity chest && chest.isEmpty()
+                    && chest.getLootTable() == null, "death replenished chest");
+            require(level.getEntity(resident) instanceof Villager patient && Infection.reserve(patient) > 0,
+                    "death reset the resident");
+            LogUtils.getLogger().info("AF_RESPAWN healthy, day=9, resident treated, chest empty, water={}",
+                    Hydration.read(player));
             stage = Stage.PASSED;
         }
     }
 
-    private static void prepare(ServerPlayer player) {
+    @SubscribeEvent
+    public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || stage != Stage.RESPAWNING) return;
         var level = player.serverLevel();
-        require(Infection.enabled() && RegionalOutbreak.get(level).day() == 1, "Day 1 profile");
-        require(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "survival mode");
-        level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, level.getServer());
-        cache = player.blockPosition().offset(0, 0, 2);
-        level.setBlockAndUpdate(cache, Blocks.CHEST.defaultBlockState());
-        var chest = (ChestBlockEntity) level.getBlockEntity(cache);
-        for (long seed = 1; seed <= 32; seed++) {
-            chest.clearContent();
-            chest.setLootTable(BuiltInLootTables.VILLAGE_PLAINS_HOUSE, seed);
-            chest.unpackLootTable(player);
-            if (chest.countItem(Afterfall.BANDAGE.get()) > 0) break;
-        }
-        for (int slot = 0; slot < chest.getContainerSize(); slot++) {
-            if (chest.getItem(slot).is(Afterfall.BANDAGE.get())) {
-                player.setItemInHand(InteractionHand.MAIN_HAND, chest.removeItem(slot, 1));
-                break;
-            }
-        }
-        chest.clearContent();
-        chest.setChanged();
-        require(player.getMainHandItem().is(Afterfall.BANDAGE.get()), "scavenging");
-        var zombie = EntityType.ZOMBIE.create(level);
-        zombie.moveTo(player.getX(), player.getY(), player.getZ() + 1);
-        zombie.setNoAi(true);
-        require(level.addFreshEntity(zombie), "zombie spawn");
-        Infection.grab(player, zombie, level.getGameTime());
-        player.hurt(level.damageSources().mobAttack(zombie), 4);
-        zombie.discard();
-        require(Wounds.remaining(player) > 0 && Infection.remaining(player) > 0, "exposure");
-        Afterfall.BANDAGE.get().finishUsingItem(player.getMainHandItem(), level, player);
-        require(Wounds.remaining(player) == 0 && Infection.reserve(player) == 0, "bandage treated infection");
+        // Check before the periodic sender can mask a missing bulletin marker.
+        require(!event.isEndConquered() && player.isAlive() && originalPlayer.equals(player.getUUID())
+                && !OutbreakBroadcasts.deliver(player, RegionalOutbreak.get(level), level.getSeed()),
+                "new life repeated bulletin or changed player");
+        require(Wounds.remaining(player) == 0 && Infection.remaining(player) == 0 && Infection.reserve(player) == 0,
+                "respawn copied per-life medical data");
+        LogUtils.getLogger().info("AF_RESPAWN terminal infection, new life, no duplicate bulletin");
+        stage = Stage.RECOVERED;
+    }
+
+    private static void pursuit(ServerPlayer player) {
+        var level = player.serverLevel();
         // Leave the target selector and navigation to the game. Spawn the resident only afterwards.
         pursuer = EntityType.ZOMBIE.create(level);
         pursuer.moveTo(player.getX() + 7, player.getY(), player.getZ());

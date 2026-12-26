@@ -8,3 +8,5 @@ printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus
 xvfb-run -a ./gradlew runClient -Palpha1ClientCheck "$@" --no-daemon --no-configuration-cache | tee build/alpha1-client.log
 grep -F 'AF_CLIENT PASS saved and rejoined' build/alpha1-client.log
 grep -F 'AF_PROFILE seconds=' build/alpha1-client.log
+grep -F 'AF_FIRST_AID retryTicks=' build/alpha1-client.log
+grep -F 'AF_RESPAWN healthy, day=9' build/alpha1-client.log

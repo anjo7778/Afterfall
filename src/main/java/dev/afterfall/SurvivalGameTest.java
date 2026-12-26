@@ -150,8 +150,10 @@ public final class SurvivalGameTest {
             player.setHealth(10);
             bandage.use(player.level(), player, InteractionHand.MAIN_HAND);
             helper.assertTrue(player.isUsingItem() && stack.getCount() == 2, "charged before use finished");
-            player.stopUsingItem();
-            helper.assertTrue(Wounds.remaining(player) == 59, "interrupted treatment worked");
+            player.releaseUsingItem();
+            helper.assertTrue(!player.isUsingItem() && !player.getCooldowns().isOnCooldown(bandage)
+                    && player.getHealth() == 10 && Wounds.remaining(player) == 59 && stack.getCount() == 2,
+                    "interruption changed health, wound, stack or cooldown");
 
             player.getFoodData().setFoodLevel(13);
             var restored = helper.makeMockPlayer(GameType.SURVIVAL);

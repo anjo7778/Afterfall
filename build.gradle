@@ -194,8 +194,9 @@ if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
 }
 
-// Continue a closed copy of the bite save without touching the field world.
-if (providers.gradleProperty('alpha1Renewal').isPresent()) {
+// Continue only on copies of the field and workshop saves.
+def workshop = providers.gradleProperty('alpha1Renewal').isPresent() || providers.gradleProperty('alpha1Resupply').isPresent()
+if (workshop) {
     apply from: 'tools/alpha1-renewal.gradle'
 }
 
@@ -209,7 +210,7 @@ if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
 }
 
 // These drivers act on the connected player's controls. Keep them out of packaged mods.
-if (providers.gradleProperty('alpha1FieldCheck').isPresent() || providers.gradleProperty('alpha1Renewal').isPresent()) {
+if (providers.gradleProperty('alpha1FieldCheck').isPresent() || workshop) {
     gradle.taskGraph.whenReady { graph ->
         if (graph.hasTask(tasks.named('jar').get())) {
             throw new GradleException('Run the field route separately from packaging.')

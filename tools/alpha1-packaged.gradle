@@ -11,7 +11,8 @@ if (profiles.any { providers.gradleProperty(it).isPresent() }) {
 // Reuse the ordinary batch margin without putting its classes in the gameplay JAR.
 def guardClasses = tasks.register('compileAfterfallGuard', JavaCompile) {
     source 'src/gametest/java', 'src/packaged/java'
-    classpath = sourceSets.main.compileClasspath
+    // The test-only crowd scenario toggles the public outbreak flag. At runtime only the installed JAR supplies it.
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output
     javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
     destinationDirectory = layout.buildDirectory.dir('alpha1-guard/classes')
 }
@@ -31,7 +32,8 @@ tasks.withType(JavaExec).configureEach {
     doFirst {
         def artifact = packageJar.get().archiveFile.get().asFile
         def probes = project.fileTree('src') {
-            include 'acceptance/**/*.java', 'field/**/*.java', 'dedicated/**/*.java', 'profile/**/*.java', 'gametest/**/*.java', 'packaged/**/*.java'
+            include 'acceptance/**/*.java', 'field/**/*.java', 'encounter/**/*.java', 'renewal/**/*.java',
+                    'dedicated/**/*.java', 'profile/**/*.java', 'gametest/**/*.java', 'packaged/**/*.java'
         }
         new JarFile(artifact).withCloseable { jar ->
             probes.visit { source ->
@@ -57,10 +59,13 @@ tasks.withType(JavaExec).configureEach {
         def loaded = lines.any { it.contains('Found mod file "' + artifact.name + '"') && it.contains('mods folder locator') }
         def passed = lines.find { line ->
             def count = line =~ /All (\d+) required tests passed/
-            count.find() && count.group(1).toInteger() >= 34
+            count.find() && count.group(1).toInteger() >= 35
         }
         if (!lines.any { it.contains('AF_TEST_CHUNKS centerCount=') }) {
             throw new GradleException("Missing test guard in ${workingDir}")
+        }
+        if (!lines.any { it.contains('AF_CROWD listeners=25 paths=8,8,16,24,24 targets=0') }) {
+            throw new GradleException("Missing standalone crowd response in ${workingDir}")
         }
         if (!loaded || !passed || !lines.any { it.contains('AF_HEARING simultaneous sources=2 paths=4') }) {
             throw new GradleException("Missing packaged mod or completed Afterfall tests in ${workingDir}")

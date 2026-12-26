@@ -2,24 +2,34 @@ import java.nio.file.Files
 import java.time.Duration
 
 // Continue only on a fresh copy. Never open the retained field save for writing.
-def id = providers.gradleProperty('alpha1Renewal').get()
-if (!(id ==~ /field-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/)) {
+def garden = providers.gradleProperty('alpha1Resupply').isPresent()
+if (garden && providers.gradleProperty('alpha1Renewal').isPresent()) {
+    throw new GradleException('Start either the workshop or the garden on its own.')
+}
+def id = providers.gradleProperty(garden ? 'alpha1Resupply' : 'alpha1Renewal').get()
+if (garden && !(id ==~ /renewal-[0-9]{1,20}/)) {
+    throw new GradleException('Specify the completed renewal directory name.')
+}
+if (!garden && !(id ==~ /field-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/)) {
     throw new GradleException('Specify the Day 9 field save name from the bite route.')
 }
 if (['alpha1Profile', 'alpha1ClientCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
      'alpha1DedicatedCheck', 'alpha1FieldCheck'].any { providers.gradleProperty(it).isPresent() }) {
     throw new GradleException('Use the field renewal profile alone.')
 }
-sourceSets.main.java.srcDir 'src/renewal/java'
-def original = layout.buildDirectory.dir("alpha1FieldCheck/saves/${id}").get().asFile
+sourceSets.main.java {
+    srcDir 'src/renewal/java'
+    exclude(garden ? '**/FieldRenewal.java' : '**/FieldResupply.java')
+}
+def original = layout.buildDirectory.dir(garden ? "${id}/saves/journey" : "alpha1FieldCheck/saves/${id}").get().asFile
 def isolated = layout.buildDirectory.dir('alpha1Renewal').get().asFile
 runs.client.workingDirectory isolated
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
-    timeout = Duration.ofMinutes(10)
+    timeout = Duration.ofMinutes(garden ? 24 : 10)
     doFirst {
         if (!new File(original, 'level.dat').isFile()) throw new GradleException('Missing retained field save.')
-        def run = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'renewal-').toFile()
+        def run = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), garden ? 'resupply-' : 'renewal-').toFile()
         workingDir run
         logger.lifecycle("AF_WORKSHOP disposable copy ${run}")
         def world = new File(run, 'saves/journey')
@@ -43,7 +53,8 @@ autoJump:false
     }
     doLast {
         def log = new File(workingDir, 'logs/latest.log')
-        if (!log.getText('UTF-8').contains('AF_WORKSHOP PASS')) {
+        def marker = garden ? 'AF_GARDEN PASS' : 'AF_WORKSHOP PASS'
+        if (!log.getText('UTF-8').contains(marker)) {
             throw new GradleException('Missing post-closure renewal evidence.')
         }
     }

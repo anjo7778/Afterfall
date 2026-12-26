@@ -162,7 +162,7 @@ final class WorkshopControls {
                 distribute(Items.SUGAR, 2);
                 distribute(Items.CHARCOAL, 3);
             }
-            if (result == Items.WOODEN_PICKAXE) distribute(Items.STICK, 5, 8);
+            if (result == Items.WOODEN_PICKAXE || result == Items.WOODEN_HOE) distribute(Items.STICK, 5, 8);
         }
         return false;
     }

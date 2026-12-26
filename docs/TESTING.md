@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 34 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer -Palpha1GameTestCheck` | `All 35 required tests passed :)` including the crowd check. Omitting the property runs 34 without the test guard. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -24,15 +24,17 @@ With Zombie Awareness absent, `NoiseGameTest.investigateBehindCover` uses two de
 
 After integrated respawn the fixture equips an iron sword and shield. Two husks approach one at a time on open ground. Each shield impact permits one fully charged client attack on a crosshair hit. Require `AF_COMBAT wins=2`, four or more blocks per fight, two server-credited husk kills, at least eight points of sword wear and no injury or infection. The server tracks shield impacts via the shield item usage stat. The damage-blocked stat stayed at zero on the pinned build. Random spawns remain disabled. Repeat in populated terrain with naturally acquired equipment before drawing balance conclusions.
 
+With `-Palpha1GameTestCheck` or `-Palpha1PackagedCheck`, require `AF_CROWD listeners=25 paths=8,8,16,24,24 targets=0`. On tick 500 of the same placement batch, the guard scenario spawns 25 mixed zombies, husks and zombie villagers behind a wall. After landing, two detached Survival players five blocks apart emit container-close events in a single tick. One close starts eight routes, its duplicate adds none and the second source adds eight. At the first position a larger explosion event adds eight and its duplicate adds none. One mob remains idle and no mob receives a combat target. This sends an event without blast damage. It measures the immediate count of navigation paths, without testing arrival, sustained pursuit, network load or performance. The separate #7 comparison uses its own fixture.
+
 ### GameTest batch placement
 
 To reproduce the CI test server run, use `./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon`. This development build includes TestBatchChunks in the loose mod classes. Record the random test origin and AF_TEST_CHUNKS counts. It adds one chunk around the initial test tickets and removes the added tickets at shutdown. A 4,000-tick limit from the first server tick fails a stalled batch even if no tickets appear. A line with blank slots in the progress display means tests still await startup. Never treat a partial batch as successful. Repeat without the property to compare the standard runner.
 
 ### Packaged JAR on the GameTest server
 
-Run `./gradlew runGameTestServer -Palpha1PackagedCheck --no-daemon --no-configuration-cache` by itself. The Alpha 1 outbreak PR runs it after the ordinary server suite. It builds the gameplay JAR without the client, dedicated, profiling or chunk guard sources and rejects mixed profiles. The task removes loose project output from the launch classpath, clears MOD_CLASSES and puts the JAR in a fresh `build/alpha1-packaged-*/mods` directory. A separate `afterfall-test-guard.jar` supplies the same test-only chunk margin and deadline. Keep this helper out of packs.
+Run `./gradlew runGameTestServer -Palpha1PackagedCheck --no-daemon --no-configuration-cache` by itself. The Alpha 1 outbreak PR runs it after the ordinary server suite. It builds the gameplay JAR without the client, dedicated, profiling or chunk guard sources and rejects mixed profiles. The task removes loose project output from the launch classpath, clears MOD_CLASSES and puts the JAR in a fresh `build/alpha1-packaged-*/mods` directory. A separate `afterfall-test-guard.jar` supplies the same test-only chunk margin, deadline and crowd scenario. Keep this helper out of packs.
 
-Require the mods-folder discovery line for the gameplay JAR, `AF_TEST_CHUNKS`, the two-source hearing regression, all 34 or more required tests passing and `AF_PACKAGE PASS`. The packaged test uses NeoGradle's GameTest runtime. A production NeoForge installation with a remote client and a retained save needs separate validation.
+Require the mods-folder discovery line for the gameplay JAR, `AF_TEST_CHUNKS`, the two-source hearing regression, the `AF_CROWD` marker, all 35 or more required tests passing and `AF_PACKAGE PASS`. The packaged test uses NeoGradle's GameTest runtime. A production NeoForge installation with a remote client and a retained save needs separate validation.
 
 ## Normal terrain from spawn through closure
 
@@ -63,6 +65,15 @@ After the successful bite run has ended, replace `field-<uuid>` in `./gradlew ru
 - Require an infected Survival player on Day 9 with under 500 seconds left, no active protection, only scavenged food and a closed home district with no hospital calls left. The client must leave the house and walk down the hill. All crafting, mining, smelting, movement and item use go through client controls and ordinary menus. No tick acceleration on this trip.
 - Salvage the oak and stone gable near (54, 64, −8). Craft a wooden pickaxe, furnace and two worktables. Use two of seven logs to make charcoal. Carry the second table along the surveyed forest trail. Harvest cane near (192, 63, −119), leaving a planted root. Craft three paper and two sugar, then two field suppressants. Take one.
 - Require the observed infection to match elapsed player ticks since departure, then freeze while protection declines. Check the actual mining and crafting statistics, spare dose and remaining plant. The client leaves and reopens the same copy. After 100 connected ticks require the same player, inventory, spare, active infection, protection less elapsed seconds, and surviving root. Check `AF_WORKSHOP renewed`, `AF_WORKSHOP PASS` and a successful build. Keep the copied save and log. This scenario is sensitive to terrain, drops and ordinary mobs. Record failures separately. This test does not measure blind exploration.
+
+### Post-closure crops, fuel and a third dose
+
+After the workshop client exits, run `./gradlew runClient -Palpha1Resupply=renewal-<number> --no-daemon --no-configuration-cache` using the exact `renewal-...` name printed by that successful run. Supply only the directory name. The garden driver copies its closed `saves/journey` into a new `build/resupply-*` and opens only the copy. Keep the client focused. The workshop and garden drivers are mutually exclusive, separate from CI and excluded from normal packaging.
+
+- Require seed 3770, Day 9, Survival, the home district offline, a planted cane root without an upper block, 13 potatoes, the last paper, one spare dose and both active infection and protection. Keep natural mob spawning, daylight and random tick speed 3. No hydration trial in this checkout.
+- Craft a wooden hoe, chop four birch logs, till the bank, plant three potatoes and enclose the player in eight planks. During this stationary wait only, run up to 1,600 loaded server ticks per burst. No time jumps, crop edits, extra growth ticks or stock grants. When protection expires the player can take the spare. Require a mature potato, cane regrowth above the root and enough remaining protection for the next leg, with harvest starting in daylight. Abort on death, lost crops or failure to finish within 70,500 ticks.
+- Open the shelter, harvest one mature potato plant, replant it and cut regrown cane above the root. Mine eight stone under the shelter with the workshop pickaxe. Climb out by placing blocks underfoot, make a furnace and burn two oak planks to turn the remaining birch log into charcoal and bake one potato. Use sugar from the new cane, charcoal and the last paper for the third crafted dose across the two trips.
+- Check `AF_GARDEN harvest`, `AF_GARDEN saved`, `AF_GARDEN PASS` and a successful build. The server checks production statistics, inventory, elapsed infection and protection, the three plantings and root. Reload the same copy for 100 player ticks and check the identity, complete inventory, plots and timers again. Preserve failures separately. Growth, item drops, contact and survival can vary. The route uses surveyed terrain, a known stone seam and remaining workshop supplies. It does not establish an indefinite supply of paper, wood or treatment.
 
 ## Disposable client check
 

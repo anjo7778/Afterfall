@@ -21,6 +21,7 @@ public final class WaterClientCheck {
     private static volatile int sessions;
     private static volatile int observedSession;
     private static int waterLayers;
+    private static boolean verifiedDrainOnHud;
 
     private WaterClientCheck() {}
 
@@ -45,16 +46,24 @@ public final class WaterClientCheck {
         var player = server.getPlayerList().getPlayers().getFirst();
         if (player.tickCount == 20) {
             sessions++;
+            if (sessions == 2 && !verifiedDrainOnHud) {
+                throw new IllegalStateException("AF_WATER disconnected before verifying depletion");
+            }
             if (sessions == 1) {
-                for (int grade = 0; grade <= 3; grade++) {
+                int[] expectedReserve = { 0, 1, 2, 4 };
+                for (int grade = 0; grade < expectedReserve.length; grade++) {
                     ThirstManager.set(player, new ThirstData(8, 0, 0.0F, true));
                     var water = ThirstApi.waterBottle(grade);
                     player.setItemInHand(InteractionHand.MAIN_HAND, water);
                     var glass = water.finishUsingItem(player.level(), player);
                     player.setItemInHand(InteractionHand.MAIN_HAND, glass);
-                    if (!glass.is(Items.GLASS_BOTTLE) || ThirstApi.thirst(player) != 14) {
-                        throw new IllegalStateException("AF_WATER failed at grade " + grade);
+                    var after = ThirstManager.get(player);
+                    if (!glass.is(Items.GLASS_BOTTLE) || glass.getCount() != 1
+                            || after.thirst() != 14 || after.quenched() != expectedReserve[grade]) {
+                        throw new IllegalStateException("AF_WATER failed at grade " + grade + " " + after);
                     }
+                    LogUtils.getLogger().info("AF_WATER grade={} thirst={} reserve={}",
+                            grade, after.thirst(), after.quenched());
                 }
             }
         }
@@ -82,6 +91,7 @@ public final class WaterClientCheck {
             if (reading != expected || displayed != reading || sessions != observedSession) {
                 throw new IllegalStateException("AF_WATER client layer and server hydration differ");
             }
+            if (sessions == 1 && player.tickCount == 340) verifiedDrainOnHud = true;
         }
     }
 }

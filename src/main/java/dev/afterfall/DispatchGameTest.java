@@ -63,11 +63,12 @@ public final class DispatchGameTest {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty")
+    @GameTest(template = "dispatch")
     public static void bellContactRequiresSightAndPreview(GameTestHelper helper) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated server required");
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
-        var local = new BlockPos(0, 1, 0);
+        var local = new BlockPos(4, 1, 7);
+        helper.setBlock(local.below(), Blocks.STONE);
         helper.setBlock(local, Blocks.BELL);
         var bell = helper.absolutePos(local);
         var flag = AfterfallConfig.ALPHA1_OUTBREAK;
@@ -77,7 +78,10 @@ public final class DispatchGameTest {
             flag.set(false);
             helper.assertTrue(EmergencyDispatch.contact(player) == null, "preview off");
             flag.set(true);
-            helper.assertTrue(bell.equals(EmergencyDispatch.contact(player)), "could not contact nearby bell");
+            helper.assertTrue(helper.getLevel().getBlockState(bell).is(Blocks.BELL), "bell fixture absent");
+            helper.assertTrue(bell.equals(EmergencyDispatch.contact(player)), "expected " + bell
+                    + " hit " + player.pick(4, 1, false).getLocation() + " from " + player.getEyePosition()
+                    + " reach " + player.blockInteractionRange() + " creative " + player.getAbilities().instabuild);
             player.setYRot(180);
             helper.assertTrue(EmergencyDispatch.contact(player) == null, "stale link after turning away");
             player.moveTo(bell.getX() + 0.5, bell.getY() + 0.5 - player.getEyeHeight(), bell.getZ() - 5.5, 0, 0);
@@ -125,15 +129,18 @@ public final class DispatchGameTest {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty")
+    @GameTest(template = "dispatch")
     public static void patrolOnlyDirectsAnIdleLocalGuard(GameTestHelper helper) {
         var level = helper.getLevel();
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var data = new RegionalOutbreak();
-        var bell = helper.absolutePos(new BlockPos(0, 1, 0));
-        var guard = helper.spawn(EntityType.IRON_GOLEM, 0, 1, 0);
-        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+        var bell = helper.absolutePos(new BlockPos(4, 1, 4));
+        var guard = helper.spawn(EntityType.IRON_GOLEM, 2, 1, 4);
+        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 6, 1, 4);
         try {
+            helper.assertTrue(!guard.isNoAi(), "guard AI disabled");
+            helper.assertTrue(guard.canAttack(zombie), "guard would refuse this target");
+            helper.assertTrue(guard.hasLineOfSight(zombie), "fixture obstructs sight");
             guard.setPlayerCreated(true);
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, POLICE).equals("no_patrol")
                     && guard.getTarget() == null && !data.isDirty(), "commandeered player golem");

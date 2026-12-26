@@ -4,6 +4,8 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 ## Current Alpha 1 work
 
+- [Actions 51874507684](https://github.com/anjo7778/Afterfall/actions/runs/51874507684) on b172d42 passed the build but failed the bell contact and golem assignment tests (17/19 passed). The initial one-block template placed actors together and the eye ray outside the room. The follow-up uses a 9×6×9 dispatch template with supported bell, separated actors and explicit sight and targeting checks. Keep checking the latest PR #6 run.
+
 - 2026-12-25. Resumed PR #6 at 514b7a6, [build and 15/15 GameTests](https://github.com/anjo7778/Afterfall/actions/runs/51873160601). Reviewed roadmap blob 7228a2932320be54a9b578a1d1994c4a3d26b704 before adding the dispatch status note. Trials #7–9 remain separate. No release gate changed.
 - DistrictService, EmergencyDispatch, RegionalOutbreak, OutbreakBroadcasts and en_us add finite Overworld bell requests behind alpha1Outbreak. DispatchV1 is an optional compound on v1 district records. Older entries start with zero calls spent. Invalid counts or incomplete compounds disable regional gameplay. Older builds would drop the counters on resave. Use disposable test worlds and do not downgrade them.
 - README, TESTING and REUSE_AUDIT cover the limits and temporary reuse of vanilla staff. DispatchGameTest, DistrictServiceTest and the extended OutbreakGameTest cover stocks, failures, targeting and storage. A local Java 21 assertion sweep checked 729,000 combinations of district, service, prior usage, losses and day. Local Gradle distribution download was unreachable. See PR #6 for the current Java 21 build and server evidence.

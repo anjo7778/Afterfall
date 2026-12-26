@@ -7,6 +7,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
@@ -75,28 +76,43 @@ public final class CureAccessTrialGameTest {
         log.info("AF_CURE milk=still_infected stabilizer={} -> {} immunity=false", before, after);
         helper.assertTrue(after > before, "no extension");
 
+        // Cross the original deadline after a save. An extended icon alone would
+        // not prove that the provider's own fatal countdown moved with it.
+        var saved = patient.saveWithoutId(new CompoundTag());
+        var restored = helper.makeMockPlayer(GameType.SURVIVAL);
+        restored.load(saved.copy());
+        for (int i = 0; i < 42 && restored.isAlive(); i++) restored.tick();
+        helper.assertTrue(restored.isAlive() && restored.hasEffect(infection) && !restored.hasEffect(immunity),
+                "stabilization did not survive reload and the initial deadline");
+        log.info("AF_CURE restored_past_deadline alive=true infected=true remaining={}",
+                restored.getEffect(infection).getDuration());
+
         var awkward = PotionContents.createItemStack(Items.POTION, Potions.AWKWARD);
         var potion = level.potionBrewing().mix(new ItemStack(ingredient), awkward);
         var extended = level.potionBrewing().mix(new ItemStack(Items.REDSTONE), potion.copy());
         helper.assertTrue(!ItemStack.isSameItemSameComponents(awkward, potion)
                 && !ItemStack.isSameItemSameComponents(potion, extended), "expected both brewing paths");
-        var lock = new TrialLock(patient, immunity);
+        var lock = new TrialLock(restored, immunity);
         NeoForge.EVENT_BUS.register(lock);
         try {
             potion.copy().finishUsingItem(level, patient);
-            extended.copy().finishUsingItem(level, patient);
             patient.tick();
+            helper.assertTrue(patient.hasEffect(immunity) && !patient.hasEffect(infection),
+                    "research lock leaked to a different player");
+            potion.copy().finishUsingItem(level, restored);
+            extended.copy().finishUsingItem(level, restored);
+            restored.tick();
             log.info("AF_CURE before_unlock blocked={} infected={} immune={}", lock.blocked,
-                    patient.hasEffect(infection), patient.hasEffect(immunity));
-            helper.assertTrue(lock.blocked == 2 && patient.hasEffect(infection) && !patient.hasEffect(immunity),
+                    restored.hasEffect(infection), restored.hasEffect(immunity));
+            helper.assertTrue(lock.blocked == 2 && restored.hasEffect(infection) && !restored.hasEffect(immunity),
                     "early cure bypassed the trial lock");
         } finally {
             NeoForge.EVENT_BUS.unregister(lock);
         }
-        potion.finishUsingItem(level, patient);
-        patient.tick();
-        log.info("AF_CURE after_unlock infected={} immune={}", patient.hasEffect(infection), patient.hasEffect(immunity));
-        helper.assertTrue(!patient.hasEffect(infection) && patient.hasEffect(immunity), "unlock did not restore cure");
+        potion.finishUsingItem(level, restored);
+        restored.tick();
+        log.info("AF_CURE after_unlock infected={} immune={}", restored.hasEffect(infection), restored.hasEffect(immunity));
+        helper.assertTrue(!restored.hasEffect(infection) && restored.hasEffect(immunity), "unlock did not restore cure");
         helper.succeed();
     }
 }

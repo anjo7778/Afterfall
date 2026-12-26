@@ -26,7 +26,11 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // Add here additional repositories if required by some of the dependencies below.
+    // Isolated trial only. Limit the additional repository to CurseMaven coordinates.
+    maven {
+        url = uri('https://www.cursemaven.com')
+        content { includeGroup 'curse.maven' }
+    }
 }
 
 base {
@@ -75,6 +79,8 @@ runs {
     // By default, the server will crash when no gametests are provided.
     // The gametest system is also enabled by default for other run configs under the /test command.
     gameTestServer {
+        // Keep the trial profile out of the user's normal server and client directories.
+        workingDirectory project.layout.buildDirectory.dir("afterfallTrial").get().asFile
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
     }
 
@@ -103,6 +109,10 @@ dependencies {
     // And its provides the option to then use net.minecraft as the group, and one of; client, server or joined as the module name, plus the game version as version.
     // For all intends and purposes: You can treat this dependency as if it is a normal library you would use.
     implementation "net.neoforged:neoforge:${neo_version}"
+
+    compileOnly 'curse.maven:zombie-awareness-237754:5731744'
+    localRuntime 'curse.maven:zombie-awareness-237754:5731744'
+    localRuntime 'curse.maven:coroutil-237749:7796187'
 
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -181,4 +191,13 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+// This generated config is used only by the isolated GameTest server.
+def prepareTrial = tasks.register('prepareTrialMobList', Copy) {
+    from 'trial/zombieawareness/MobLists.toml'
+    into layout.buildDirectory.dir('afterfallTrial/config/zombieawareness')
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn prepareTrial
 }

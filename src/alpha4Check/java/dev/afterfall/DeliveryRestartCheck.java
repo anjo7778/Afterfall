@@ -4,6 +4,7 @@ import static dev.afterfall.ConstructionRestartCheck.command;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -21,6 +22,9 @@ final class DeliveryRestartCheck {
     private static final BlockPos WALL = new BlockPos(4013, -60, 4002);
     private static final BlockPos SHELTER = WALL.west(6);
     private static final UUID OWNER = new UUID(42, 2);
+    private static final UUID RIVAL = new UUID(42, 99);
+    private static final UUID OTHER_HOME = new UUID(41, 99);
+    private static final BlockPos CONTESTED = WALL.east(1);
     private FakePlayer owner;
     private int blocked;
     private int ticks;
@@ -36,8 +40,19 @@ final class DeliveryRestartCheck {
             owner.moveTo(WALL.south(7), 0, 0);
             level.addNewPlayer(owner);
             if (pass == 3) {
+                require(data.found(OTHER_HOME, SettlementRoster.Owner.PLAYER, RIVAL,
+                        WALL.getX(), WALL.getZ(), Optional.empty()), "second settlement");
+                var rival = new FakePlayer(level, new GameProfile(RIVAL, "Rival"));
+                level.addNewPlayer(rival);
+                ConstructionRestartCheck.aim(rival, CONTESTED);
+                require(command(rival, "queue barricade") == 1, "rival wins first claim");
                 ConstructionRestartCheck.aim(owner, WALL);
+                require(command(owner, "queue barricade") == 0 && data.settlement(home).queue().isEmpty(),
+                        "partial overlap must lose");
+                require(command(rival, "cancel 1") == 1, "release claim");
                 require(command(owner, "queue barricade") == 1, "approval");
+                require(command(rival, "queue barricade") == 0 && data.settlement(OTHER_HOME).queue().isEmpty(),
+                        "owner wins second claim");
                 ConstructionRestartCheck.aim(owner, SHELTER);
                 require(command(owner, "queue shelter") == 1, "second approval");
                 owner.moveTo(WALL.south(7), 0, 0);
@@ -57,14 +72,41 @@ final class DeliveryRestartCheck {
                 worker.getBrain().eraseMemory(MemoryModuleType.HEARD_BELL_TIME);
                 require(command(owner, "delegate") == 1 && command(owner, "work") == 0, "assignment");
                 require(command(owner, "pause") == 1 && command(owner, "delegate") == 1, "pause and restart");
-                var rival = new FakePlayer(level, new GameProfile(new UUID(42, 99), "Rival"));
-                require(command(rival, "pause") == 0, "ownership");
+                var approved = data.settlement(home);
+                var funded = data.depot(approved);
+                ConstructionRestartCheck.aim(rival, SHELTER.east(2));
+                require(command(rival, "queue shelter") == 0, "queued second footprint");
+                ConstructionRestartCheck.aim(rival, WALL.west(3));
+                require(command(rival, "queue barricade") == 1, "adjacent site");
+                rival.moveTo(WALL.south(7), 0, 0);
+                require(command(rival, "pause") == 0 && command(rival, "withdraw") == 0,
+                        "foreign depot access");
+                rival.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COBBLESTONE, 3));
+                require(command(rival, "supply") == 1 && rival.getMainHandItem().isEmpty()
+                        && command(rival, "delegate") == 0, "foreign worker access");
+                require(command(rival, "cancel 1") == 1 && data.depot(data.settlement(OTHER_HOME)).stone() == 3,
+                        "other owner cancellation");
+                require(data.settlement(home) == approved && data.depot(approved) == funded
+                        && funded.worker().orElseThrow().equals(worker.getUUID()), "cross-owner mutation");
+                level.removePlayerImmediately(rival, Entity.RemovalReason.DISCARDED);
+                LogUtils.getLogger().info("AF4 two owners contested claims both ways, distinct stock at one depot");
                 level.setBlockAndUpdate(WALL, Blocks.GLASS.defaultBlockState());
                 return false;
             }
             require(depot.carrying() && depot.stone() == 2 && depot.worker().orElseThrow().equals(worker.getUUID())
                     && Construction.completed(site) == 1 && level.getBlockState(WALL).is(Blocks.GLASS)
                     && level.getBlockState(WALL.west()).is(Blocks.COBBLESTONE), "in-flight restart");
+            var rival = new FakePlayer(level, new GameProfile(RIVAL, "Rival"));
+            rival.moveTo(WALL.south(7), 0, 0);
+            level.addNewPlayer(rival);
+            require(command(rival, "withdraw") == 1 && rival.getMainHandItem().is(Items.COBBLESTONE)
+                    && rival.getMainHandItem().getCount() == 3 && data.depot(data.settlement(OTHER_HOME)) == null,
+                    "other owner refund");
+            rival.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            require(command(rival, "withdraw") == 0 && command(rival, "cancel 1") == 0
+                    && data.depot(site) == depot && data.settlement(home) == site, "foreign cargo after restart");
+            level.removePlayerImmediately(rival, Entity.RemovalReason.DISCARDED);
+            LogUtils.getLogger().info("AF4 other owner withdrew only own 3 after restart, reservation unchanged");
             worker.setNoAi(true);
             level.removeBlock(WALL, false);
             owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK, 7));

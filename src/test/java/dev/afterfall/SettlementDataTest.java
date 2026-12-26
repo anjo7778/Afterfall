@@ -110,6 +110,42 @@ class SettlementDataTest {
         assertTrue(data.deliverySites().isEmpty());
     }
 
+    @Test
+    void twoOwnersShareDepotCoordinatesButNeverCargoOrWorkers() {
+        var data = new SettlementData();
+        var stone = Construction.Material.COBBLESTONE;
+        for (int n = 1; n <= 2; n++) {
+            assertTrue(data.found(id(n), Owner.PLAYER, id(n + 10), 0, 0, Optional.empty()));
+            assertTrue(data.register(id(n + 20), Role.CIVILIAN, new Skills(3, 0, 0),
+                    new Needs(1, 2, 3), Personality.BOLD));
+            assertTrue(data.recruit(id(n + 20), id(n)));
+            var site = data.settlement(id(n));
+            var job = new Construction.Order(id(n + 30), Construction.Plan.BARRICADE_V1, n * 3, 0, 0);
+            if (n == 2) {
+                assertFalse(data.enqueue(site, new Construction.Order(job.id(), job.plan(), 5, 0, 0)));
+                assertSame(site, data.settlement(id(n)));
+            }
+            assertTrue(data.enqueue(site, job));
+            site = data.settlement(id(n));
+            var trip = new Depot(0, 0, 0, 3, 0, 0, Optional.of(id(n + 20)), true);
+            if (n == 2) assertFalse(data.update(site, null, data.depot(data.settlement(id(1)))));
+            assertTrue(data.update(site, null, trip));
+        }
+        var reopened = SettlementData.load(data.save(new CompoundTag(), null), null);
+        var first = reopened.settlement(id(1));
+        var second = reopened.settlement(id(2));
+        var cargo = reopened.depot(first);
+        var other = reopened.depot(second);
+        assertFalse(reopened.deliver(first, other, () -> fail("wrong cargo")));
+        assertFalse(reopened.update(second, other, cargo));
+        assertTrue(reopened.deliver(first, cargo, () -> true));
+        assertSame(other, reopened.depot(second));
+        assertTrue(reopened.cancel(second, 0));
+        assertEquals(other.assign(Optional.empty()), reopened.depot(second));
+        assertEquals(cargo.delivered(stone), reopened.depot(first));
+        assertEquals(1, Construction.completed(reopened.settlement(id(1))));
+    }
+
     private static void assertBlocked(CompoundTag tag) {
         var blocked = SettlementData.load(tag, null);
         assertTrue(blocked.survivors().isEmpty());

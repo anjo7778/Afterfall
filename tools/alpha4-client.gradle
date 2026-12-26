@@ -9,7 +9,10 @@ tasks.withType(JavaExec).configureEach {
     def staff = providers.gradleProperty('alpha4StaffCheck').isPresent()
     systemProperty 'afterfall.alpha4StaffCheck', staff
     def construction = providers.gradleProperty('alpha4BuildCheck').isPresent()
-    if (construction && staff) throw new GradleException('Choose either civilian construction or staff orders.')
+    def delivery = providers.gradleProperty('alpha4DeliveryCheck').isPresent()
+    if (delivery && construction) throw new GradleException('Choose manual or delegated construction.')
+    systemProperty 'afterfall.alpha4DeliveryCheck', delivery
+    if ((construction || delivery) && staff) throw new GradleException('Choose either civilian construction or staff orders.')
     systemProperty 'afterfall.alpha4BuildCheck', construction
     timeout = Duration.ofMinutes(5)
     doFirst {

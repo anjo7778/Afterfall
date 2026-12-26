@@ -183,6 +183,14 @@ idea {
     }
 }
 
+// Optional server-side arrival preparation. The client benchmark stays outside the JAR.
+if (providers.gradleProperty('alpha3Arrival').isPresent()) {
+    sourceSets.main.java.srcDir 'src/alpha3/java'
+    tasks.named('jar') {
+        archiveClassifier = 'arrival-trial'
+    }
+}
+
 // The optional recorder never opens a world. Only the separate CI harness does.
 if (providers.gradleProperty('alpha1Profile').isPresent() || providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/profile/java'

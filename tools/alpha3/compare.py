@@ -19,6 +19,23 @@ def block_name(entry, include_states):
     return name
 
 
+def read_chunk(world, x, z, regions, *, statuses=("minecraft:full",)):
+    path = world / f"region/r.{x // 32}.{z // 32}.mca"
+    if path not in regions:
+        regions[path] = path.read_bytes()
+    region = regions[path]
+    index = 4 * (x % 32 + 32 * (z % 32))
+    start = int.from_bytes(region[index:index + 3], "big") * 4096
+    if not start or region[start + 4] != 2:
+        raise ValueError(f"Missing or non-zlib chunk {x},{z}")
+    size = int.from_bytes(region[start:start + 4], "big")
+    raw = zlib.decompress(region[start + 5:start + 4 + size])
+    chunk = nbtlib.File.parse(io.BytesIO(raw))
+    if (chunk["xPos"], chunk["zPos"]) != (x, z) or chunk["Status"] not in statuses:
+        raise ValueError(f"Incomplete chunk {x},{z}")
+    return chunk
+
+
 def sample(world, site="calvale", include_states=False, containers=None, entities=None):
     seed, center_x, center_z = SITES[site]
     if int(nbtlib.load(world / "level.dat")["Data"]["WorldGenSettings"]["seed"]) != seed:
@@ -26,19 +43,7 @@ def sample(world, site="calvale", include_states=False, containers=None, entitie
     blocks, loot, regions = {}, [], {}
     for x in range(center_x - 2, center_x + 3):
         for z in range(center_z - 2, center_z + 3):
-            path = world / f"region/r.{x // 32}.{z // 32}.mca"
-            if path not in regions:
-                regions[path] = path.read_bytes()
-            region = regions[path]
-            index = 4 * (x % 32 + 32 * (z % 32))
-            start = int.from_bytes(region[index:index + 3], "big") * 4096
-            if not start or region[start + 4] != 2:
-                raise ValueError(f"Missing or non-zlib chunk {x},{z}")
-            size = int.from_bytes(region[start:start + 4], "big")
-            raw = zlib.decompress(region[start + 5:start + 4 + size])
-            chunk = nbtlib.File.parse(io.BytesIO(raw))
-            if (chunk["xPos"], chunk["zPos"], chunk["Status"]) != (x, z, "minecraft:full"):
-                raise ValueError(f"Incomplete chunk {x},{z}")
+            chunk = read_chunk(world, x, z, regions)
             for entity in chunk["block_entities"]:
                 if entities is not None:
                     entities.append(entity)

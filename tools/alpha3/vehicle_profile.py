@@ -12,7 +12,7 @@ BASE = {
 }
 
 
-def stage(source, destination, download=False):
+def stage(source, destination, download=False, *, simulated=False):
     if destination.exists():
         raise FileExistsError(f"Choose a new trial directory, refusing {destination}")
     jars = {}
@@ -23,6 +23,8 @@ def stage(source, destination, download=False):
         jars[name] = data
 
     releases = json.loads(Path(__file__).with_name("vehicle-mods.json").read_text())
+    if simulated:
+        releases.extend(json.loads(Path(__file__).with_name("simulated-mods.json").read_text()))
     for entry in releases:
         url = entry["url"]
         parts = urlsplit(url)
@@ -39,8 +41,8 @@ def stage(source, destination, download=False):
         if hashlib.sha512(data).hexdigest() != entry["sha512"]:
             raise ValueError(f"SHA-512 mismatch: {name}")
         jars[name] = data
-    if len(jars) != 5:
-        raise ValueError("Expected ZCT, Create, both vehicle providers and RPL")
+    if len(jars) != (7 if simulated else 5):
+        raise ValueError("Unexpected number of vehicle profile dependencies")
     destination.mkdir()
     mods = destination / "mods"
     mods.mkdir()
@@ -55,5 +57,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path, help="Directory with official ZCT, Create and optionally add-on JARs")
     parser.add_argument("destination", type=Path, help="New empty trial root to create (parent must exist)")
     parser.add_argument("--download", action="store_true", help="Fetch missing add-ons from pinned Modrinth releases")
+    parser.add_argument("--simulated", action="store_true", help="Also stage Create Aeronautics and Sable")
     args = parser.parse_args()
-    stage(args.source, args.destination, args.download)
+    stage(args.source, args.destination, args.download, simulated=args.simulated)

@@ -3,10 +3,37 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
-from compare import sample
+from compare import read_chunk, sample
 
 
-def verify(reference, trial):
+def verify_links(world):
+    """The 15x15 visit also reaches two groups of Create redstone links."""
+    expected = {
+        (1867, 68, 6790): ("FrequencyFirst", "throttle_lever"),
+        (1868, 69, 6788): ("FrequencyFirst", "throttle_lever"),
+        (1865, 70, 6789): ("FrequencyFirst", "directional_gearshift"),
+        (1703, 69, 6898): ("FrequencyFirst", "white_symmetric_sail"),
+        (1703, 69, 6900): ("FrequencyFirst", "white_symmetric_sail"),
+        (1701, 71, 6898): ("FrequencyLast", "white_symmetric_sail"),
+        (1701, 71, 6900): ("FrequencyLast", "white_symmetric_sail"),
+    }
+    regions = {}
+    for x, z in {(x // 16, z // 16) for x, _, z in expected}:
+        # These two border chunks may still be protochunks just outside the ticket square.
+        border = read_chunk(world, x, z, regions, statuses=("minecraft:initialize_light", "minecraft:full"))
+        for entity in border["block_entities"]:
+            pos = tuple(int(entity[key]) for key in "xyz")
+            if pos in expected and entity["id"] == "create:redstone_link":
+                field, item = expected[pos]
+                stack = entity.get(field, {})
+                if stack.get("id") == "simulated:" + item and int(stack.get("count", 0)) == 1:
+                    del expected[pos]
+    if expected:
+        raise ValueError(f"Missing Simulated link items at {list(expected)}")
+    print("PASS seven Simulated frequency stacks")
+
+
+def verify(reference, trial, *, visit=False):
     _, expected_loot = sample(reference, "military")
     entities = []
     _, loot = sample(trial / "world", "military", entities=entities)
@@ -35,10 +62,11 @@ def verify(reference, trial):
         raise ValueError(f"Unexpected vehicle data in the 25 sampled chunks: {counts}")
 
     log = (trial / "logs/latest.log").read_text(encoding="utf-8", errors="replace")
-    required = ("MILITARY READY chunks=25", "All dimensions are saved", " (railways)",
+    marker = " joined the game" if visit else "MILITARY READY chunks=25"
+    required = (marker, "All dimensions are saved", " (railways)",
                 " (createbigcannons)", " (ritchiesprojectilelib)")
     if any(marker not in log for marker in required):
-        raise ValueError("Missing mod list, military generation or clean shutdown evidence")
+        raise ValueError("Missing mod list, military run or clean shutdown evidence")
     errors = [line for line in log.splitlines() if any(
         token in line for token in ("/ERROR]", "/FATAL]", "Tried to load invalid item",
                                     "Unknown registry key", "No component with type"))]

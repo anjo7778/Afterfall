@@ -2,7 +2,7 @@
 
 December 26, 2026 · Early compatibility work only. Keep Phase 0 and Alpha 1 review gates and the roadmap exit criteria open. No pack pin or changes to gameplay, structures, saves in use or default configuration. No fallback trial.
 
-For the vehicle fix and fresh trial setup see [Vehicle dependency trial](#vehicle-dependency-trial). Earlier results below document the missing-provider controls.
+For the extended vehicle dependencies and measured performance options see [Arrival performance trial](#arrival-performance-trial). For the original vehicle fix and fresh trial setup see [Vehicle dependency trial](#vehicle-dependency-trial). Earlier results below document the missing-provider controls.
 
 ## Reproduce the environment
 
@@ -157,3 +157,72 @@ The two fresh runs agreed on all 25 chunks at Y 48–159, including block proper
 Local evidence includes militaryIL.txt, militaryLM.txt and militaryIOld.txt plus fullVehiclesL, fullVehiclesM and fullVehiclesOld logs, scans and CSVs. Fresh samples completed in 16.394 and 18.922 seconds at 61.2% and 81.7% mean shared CPU with peak sampled JVM RSS of 1775 and 1622 MiB. Other jobs were active, so these timings do not establish a speedup.
 
 A matching loopback spectator client (fullVClient) connected to a restart of a disposable fullVehiclesL copy (fullVView). At (1835.5, 77, 6912.5) the first two 100-tick samples still lacked the target chunk. Samples 300–600 saw the Create depot at (1836, 70, 6923). The server reported the cartridge stack with its power component. Vehicle rendering was visible in view-400.png. The client and server both exited 0 with no ERROR or FATAL entries. Optional mixin warnings remain. The join logged a 2077 ms server backlog under 93.8% mean shared CPU. The post-visit comparison retained all 29 loot assignments and both sampled areas, with 54 water-to-bubble-column changes elsewhere. See militaryLView.txt. This was a render and persistence test, not a driving, balance or production performance test.
+
+## Arrival performance trial
+
+Based on [f4f1caf](https://github.com/anjo7778/Afterfall/commit/f4f1cafd1e62689943bcbcc8e2c6e3e96ef5cbd1). This is an opt-in dedicated server experiment for a known arrival point. Keep it out of the default pack and use a disposable save. Preparation generates and saves terrain around the target. It leaves all city, vehicle and building settings in place. The original 25 full military chunks come from the unopened fullVehiclesL fixture. The surrounding area still needs generation. This tests a cold server restart and a new player arriving near a known base.
+
+### Operator procedure
+
+1. Build with `gradlew.bat -Palpha3Arrival jar` and use the classified `arrival-trial` JAR in place of the ordinary Afterfall JAR on the isolated server, or add `src/alpha3/java` to the trial development sources. Stage the seven mods from the extended profile below on both sides and keep the no-TaCZ overlay on the server. Do not install two Afterfall JARs.
+2. For this fixture pass `-Dafterfall.prepareArrival=7211,1835,6912` to the **game JVM** before launch. Bind the trial to 127.0.0.1. The fields are numeric world seed, block X and block Z. An optional fourth field sets a radius from 1 through 7 chunks. The default of 4 matches the tested server view. The server must detect ZCT and the same seed. Without this property preparation is dormant. The normal build excludes it entirely.
+3. Wait for `STAGE READY chunks=81` before connecting. The vanilla Done message is too early. The trial uses 9×9 non-forced, full-chunk region tickets ordered from the center outward. Each server tick checks resident chunks without waiting, allows up to two new requests and caps outstanding requests at eight. It skips dispatch after a gap over 100 ms. There is no synchronous forceload, player movement hook, chunk rewrite or change to the watchdog.
+4. An early login or a 240-second preparation timeout releases requested tickets on the next available tick. Once ready, the server holds them for up to 300 seconds or until five seconds after the first login. Confirm `STAGE released 81 tickets (player handoff)`. It runs once per dedicated process. Remove the property and restart to opt out. This moves some work before login. It cannot bound a single tick already blocked by the engine, accelerate arbitrary travel or make admin searches safe under load.
+
+Use [arrival-jvm.args](../tools/alpha3/arrival-jvm.args) only to repeat the generational ZGC runs on Java 21. Pass `@PATH/arrival-jvm.args` to each game JVM before its main class, without another collector selection. Allow memory headroom for both processes and compare against G1 on the same host. The file sets no heap, priority or global JVM defaults.
+
+### Benchmark procedure
+
+- Make separate copies of the unopened fixture for each run. Keep the server and client on loopback. Use the same heap, CPU allocation and priority across each pair. The measured runs used the development classpath, two active processors per game JVM, 3 GiB heap maximum each, Java Flight Recorder profile settings on both sides, server view 4 and simulation 5. Keep ZCT warmupRadius 2500 and generateVehicles true.
+- In a throwaway source copy include [ArrivalFrames.java](../tools/alpha3/ArrivalFrames.java) beside FrameWindow for the development client only. Set `-Dafterfall.arrivalFrames=true` on that client. The observer stops this loopback client after three 15-second windows. Use a fresh client directory, 854×480, 30 FPS cap, VSync off, view 4 and simulation 5.
+- In the server console use `gamerule spawnRadius 0`, `setworldspawn 1835 79 6912` and `defaultgamemode spectator` on the disposable copy. Launch the control client without server preparation, or launch after READY on the prepared server. On login use `tp @a 1835.5 77 6912.5 0 29`. After ten seconds run `data get block 1836 70 6923` and `tick query`, then repeat the tick query twenty seconds later. After the client exits, save, flush and stop.
+- Run the commands below against stopped directories. Specify the tested radius after `--prepared`. Omit that pair for the control. Arrival time runs from the first connected client frame with a player and level to the first observed depot block. It excludes client startup and does not measure completion of all meshes. Over 50 ms counts individual frame intervals. The comparison reports **all** state changes, including normal water simulation.
+
+```text
+python tools/alpha3/arrival_report.py SERVER CLIENT --prepared 4 --simulated --reference fullVehiclesL/world
+python tools/alpha3/compare.py fullVehiclesL/world SERVER/world --site military --states
+```
+
+### Wider vehicle coverage
+
+The original five-mod profile covers the first base sample. Expanding preparation to radius 7 exposed seven missing item errors in fullPerfD. Four white symmetric sails, two throttle levers and a directional gearshift referenced the `simulated` namespace. Honey glue entities were also skipped. The smaller radius can still encounter that warning. Do not use radius as a workaround for missing content.
+
+For the extended profile add `--simulated` to **both** vehicle_profile.py commands above. The first can use `--download` and the second can reuse the first directory's mods. This stages the five original files plus two SHA-512 checked releases from [simulated-mods.json](../tools/alpha3/simulated-mods.json). Install them consistently on server and client before generating the area.
+
+- [Create Aeronautics 1.3.2](https://modrinth.com/mod/create-aeronautics/version/44pLdPGg) includes Create Simulated. The bundled component requires NeoForge ≥21.1.228, Create ≥6.0.10, Flywheel ≥1.0.6 and Sable 2.x. Flywheel 1.0.6 comes from the existing Create file. The 1.3.3 archive requires NeoForge ≥21.1.247, above this project's 21.1.235.
+- [Sable 2.0.7](https://modrinth.com/mod/sable/version/vmXpTRHT) requires NeoForge ≥21.1.228. The two projects add gameplay and physics systems. Respect the Simulated Project License and Sable's PolyForm Shield 1.0.0 license. No binaries or redistribution clearance included.
+
+Radius 7 in fullPerfG generated the same two outer chunks (106,431) and (116,424) as D. These were saved at initialize_light, one chunk beyond the full area. The `--prepared 7` check verifies seven specific redstone link positions, frequency slots, item IDs and counts. D failed all seven. G preserved all seven, had four saved honey glue entities in the regional scan and no skipped Simulated entities. Two Create andesite door block-entity warnings at the edge occurred in both D and G. No door patch or old-save repair attempted. The original 25-chunk comparison still requires full chunks.
+
+### Measurements
+
+These were sequential 45-second visits with shared host CPU sampled about every two seconds during the visit. Peak server RSS in MiB covers the entire run. The letter is the suffix of the local fullPerf directory. A and B used idle priority. D through I used below-normal priority with the same two-processor JVM limit. Client and server used the same collector per row.
+
+| Run | Mods | GC | Prepared chunks / seconds | Host CPU | Depot seconds | FPS | Frames >50 ms | Worst ms | Server RSS |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 5 | G1 | none | 99.0% | 26.636 | 17.4 | 178/786 | 3588.8 | 1808 |
+| E | 5 | G1 | none | 89.6% | 7.939 | 29.1 | 27/1312 | 324.3 | 1760 |
+| F | 5 | ZGC | 81 / 11.179 | 62.5% | 1.049 | 29.6 | 4/1331 | 295.4 | 3045 |
+| G | 7 | G1 | 225 / 21.217 | 78.8% | 0.959 | 26.9 | 66/1212 | 1215.7 | 1902 |
+| H | 7 | G1 | none | 61.5% | 9.050 | 29.2 | 20/1315 | 241.3 | 1977 |
+| I | 7 | ZGC | 81 / 9.404 | 67.2% | 0.489 | 29.4 | 7/1326 | 489.5 | 3226 |
+| J | 7 | G1 | 81 / 9.708 | 47.9% | 0.547 | 29.4 | 5/1323 | 547.3 | 1957 |
+
+B timed out at 240 seconds after issuing 54 of 225 tickets. All 54 were released. The host was repeatedly saturated, the idle-priority JVM received little CPU time and a 44.4-second backlog was logged. A thread snapshot after the backlog showed a worker waiting on a storage check. It cannot establish what blocked the earlier tick. D took 57.856 seconds to prepare 225 chunks but failed the item checks and is excluded. The timeout and watchdog remain enabled.
+
+A had two backlog warnings. Its flight recording showed active generation workers, the ZCT sampler and concurrent warmup. Server GC pauses during the visit totaled 2.79 seconds with a 1.57-second maximum. The client had only one 106 ms GC pause. The 3.59-second frame therefore remains unexplained by client GC alone. Likewise G had a 2.27-second login backlog despite fast depot delivery. Its longest client GC pause was 147 ms. The worst frame reached 1.22 seconds. Client execution samples include biome lookups and texture work. They do not identify the cause of a long wait.
+
+In the extended profile H and I both had zero backlog warnings. I's longest gap between preparation ticks was 897 ms. H's three frame p99 measurements were 155.7, 47.4 and 42.8 ms. I's were 54.0, 39.8 and 40.3 ms. All seven intervals over 50 ms in I occurred in the first window. The worst one coincided with initial depot delivery and was longer than H's worst. Server and client peak GC pauses fell from 139.7 and 129.5 ms in H to under 0.02 ms each in I, with no logged allocation stall. I used 1249 MiB more peak server RSS.
+
+J repeated the same 81-chunk preparation with the default G1 collector. Its longest preparation tick gap was 998 ms. There were no backlog warnings, and its three client frame p99s were 58.3, 38.5 and 39.0 ms. All five slow frames occurred in the first window. The worst coincided with first depot receipt, while the largest recorded client GC pause was 19.7 ms. Server tick p99 in the three 100-tick queries during and just after the visit was 41.2, 11.4 and 93.9 ms. This is partial mitigation. There is still a visible initial hitch and occasional long server ticks.
+
+For a known arrival point, start further testing with the extended profile, radius 4 and G1. It had comparable arrival time to ZGC with lower memory use. H to J moved about ten seconds of work before login, reduced the wait for the target block and improved frame p99. Preparation adds startup work and does not demonstrate a shorter total start-to-play time. J ran under lighter load. These single visits cannot establish a production speedup or a universal collector choice.
+
+Across all seven measured visits, the post-stop scan preserved all 29 loot positions, IDs and seeds, both sampled areas including all 13,248 vehicle-area states, 68 plated copycats, two loaded depots, one chute filter and six mounts. The only changed states in the original 25 chunks were 54 water blocks becoming bubble columns in every run. All seven visits saved, shut down and exited normally on both sides. E and F still skipped four glue entities each. G through J used the extended profile with zero skipped Simulated entities or game errors.
+
+### Verification and remaining work
+
+- Classified and default JARs built offline in sequence. Only the classified JAR contains ArrivalPreparation. Neither includes ArrivalFrames. The ordinary test task reran with all 20 tests passing. These test results cover the default code. The game visits used the development classpath. The previous [branch CI](https://github.com/anjo7778/Afterfall/actions/runs/51939316046) passed at f4f1caf. PR #6 remains open at ebf4c2d.
+- The report rejected a missing or expired handoff, the wrong radius, missing cartridge, missing depot, partial frame windows, wrong observer mode, missing save and game errors. The extended profile rejected missing add-ons and an existing destination. The earlier fullVehiclesL and fullVehiclesM state comparison still matched 25/25.
+- Local evidence includes the fullPerf server and matching Client directories with perf.jfr, perf-gc.log and game logs, the per-run sampler CSVs, arrival-comparison.txt, linksG.txt and militaryfullPerf reports. Build logs are arrival-trial.txt, arrival-regular.txt and arrival-tests.txt. No running trial processes are needed.
+- Keep release gates open. Repeat the H, I and J cases under controlled load and trace the initial client frame, including first chunk rendering and upload. Test ordinary traversal into fresh terrain, a larger city and multiplayer separately. This experiment leaves the global generation cost, extreme shared-load stalls and admin command watchdog cases unresolved.

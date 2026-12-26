@@ -41,13 +41,21 @@ public final class SurvivalNeedsGameTest {
     public static void sprintCostFollowsVanillaRestStat(GameTestHelper helper) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer,
                 "use the isolated GameTest server for this config test");
-        var player = helper.makeMockServerPlayerInLevel();
+        // Create broadcasts train and conveyor state on login. A vanilla mock connection has
+        // no negotiated NeoForge channels. This stat test needs a ServerPlayer, not a login.
+        var player = ModList.get().isLoaded("create")
+                ? new net.neoforged.neoforge.common.util.FakePlayer(helper.getLevel(),
+                        new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "rest-test"))
+                : helper.makeMockServerPlayerInLevel();
         var flag = AfterfallConfig.ALPHA1_OUTBREAK;
         var minutes = AfterfallConfig.FATIGUE_MINUTES;
         boolean previous = flag.get();
         int interval = minutes.get();
         try {
             player.setGameMode(GameType.SURVIVAL);
+            // Vanilla's test player hardcodes isCreative() to true even after setGameMode.
+            helper.assertTrue(player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+                    && !player.getAbilities().invulnerable, "expected survival");
             var food = player.getFoodData();
             food.setFoodLevel(13);
             var report = SurvivalNeeds.report(player);
@@ -83,6 +91,8 @@ public final class SurvivalNeedsGameTest {
             player.getStats().setValue(player, rest, 0);
             SurvivalNeeds.second(player);
             player.setGameMode(GameType.CREATIVE);
+            helper.assertTrue(player.gameMode.getGameModeForPlayer() == GameType.CREATIVE
+                    && player.getAbilities().invulnerable, "expected creative");
             player.getStats().setValue(player, rest, 2400);
             player.setSprinting(true);
             SurvivalNeeds.second(player);

@@ -1,0 +1,138 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+// Isolated development runs only. No trial binaries in the build or runtime classpath.
+if (neo_version != '21.1.262' || !providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
+    throw new GradleException('Use the documented trial loader and GameTest guard')
+}
+if (['alpha1DedicatedCheck', 'alpha1ClientCheck', 'alpha1PackagedCheck', 'alpha1FieldCheck', 'alpha1Profile']
+        .any { providers.gradleProperty(it).isPresent() }) {
+    throw new GradleException('Run the water trial separately from other profiles')
+}
+tasks.named('jar') { doFirst { throw new GradleException('Do not package the water trial') } }
+sourceSets.main.java.srcDir 'src/alpha2/java'
+def external = file(providers.gradleProperty('alpha2Trial').get())
+def hashes = [
+    'create-1.21.1-6.0.10.jar': 'ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a',
+    'ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar': 'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75'
+]
+if (providers.gradleProperty('alpha2Physics').isPresent()) {
+    hashes['pipesnphysics-3.2.1.jar'] = '931daa5e3a1defd1fa8ade2e42f081fc84c01d3f2378d9e835ea6667443255df'
+}
+def fresh = {
+    def parent = layout.buildDirectory.dir('water-trials').get().asFile
+    parent.mkdirs()
+    Files.createTempDirectory(parent.toPath(), 'run-').toFile()
+}
+def seed = { dir ->
+    def mods = new File(dir, 'mods')
+    mods.mkdirs()
+    hashes.each { name, hash ->
+        def jar = new File(external, name)
+        if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() != hash) {
+            throw new GradleException("Unexpected trial file: ${name}")
+        }
+        Files.copy(jar.toPath(), new File(mods, name).toPath())
+    }
+    def config = new File(dir, 'config')
+    config.mkdirs()
+    new File(config, 'afterfall-common.toml').text = 'alpha2Utilities=true\n'
+}
+
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    doFirst {
+        def base = fresh()
+        seed(base)
+        workingDir base
+    }
+    doLast {
+        def log = new File(workingDir, 'logs/latest.log').text
+        if (!log.contains('AF_RIG tick=400') || !log.contains("AF_INLET PASS create=true physics=${hashes.size() == 3}")
+                || !log.contains('All 36 required tests passed')) throw new GradleException('Missing trial evidence')
+    }
+}
+
+tasks.register('waterRestart') {
+    dependsOn {
+        ['runServer', 'runClient'].collect { name ->
+            def run = tasks.getByName(name)
+            run.taskDependencies.getDependencies(run)
+        }
+    }
+    doLast {
+        def base = fresh()
+        println "AF_WATER profile ${base}"
+        def server = new File(base, 'server')
+        def client = new File(base, 'client')
+        [server, client].each { seed(it) }
+        int port
+        new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { port = it.localPort }
+        new File(server, 'server.properties').text = """server-ip=127.0.0.1
+server-port=${port}
+online-mode=false
+enforce-secure-profile=false
+level-seed=7211
+level-type=minecraft:flat
+generate-structures=false
+view-distance=4
+simulation-distance=5
+max-players=1
+"""
+        new File(client, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+        def launch = { String taskName, File dir, int pass, File log, List extra ->
+            def spec = tasks.getByName(taskName)
+            def args = ['-Xmx2G']
+            args.addAll(spec.jvmArguments.get())
+            spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
+            args.addAll(["-Dafterfall.waterPass=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+            args.addAll(spec.args)
+            args.addAll(extra)
+            def argFile = new File(dir, 'java.args')
+            argFile.setText(args.collect { '"' + it.toString().replace('\\', '\\\\').replace('"', '\\"') + '"' }.join('\n'), 'UTF-8')
+            def process = new ProcessBuilder(spec.javaLauncher.get().executablePath.asFile.absolutePath, '@java.args')
+                    .directory(dir).redirectErrorStream(true).redirectOutput(log)
+            spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
+            process.start()
+        }
+        for (int pass : [1, 2]) {
+            def sLog = new File(base, "server-${pass}.log")
+            def cLog = new File(base, "client-${pass}.log")
+            Process s = null
+            Process c = null
+            try {
+                s = launch('runServer', server, pass, sLog, [])
+                int polls = 0
+                while (s.isAlive() && !sLog.text.contains('AF_WATER ready') && ++polls < 240) Thread.sleep(500)
+                if (!s.isAlive() || polls >= 240) throw new GradleException("Server startup failed: ${sLog}")
+                c = launch('runClient', client, pass, cLog,
+                        ['--width', '854', '--height', '480', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                polls = 0
+                while (s.isAlive() && c.isAlive() && ++polls < 360) {
+                    if (new File(client, 'crash-reports').isDirectory()) break
+                    c.waitFor(500, TimeUnit.MILLISECONDS)
+                }
+                if (!c.waitFor(10, TimeUnit.SECONDS) || c.exitValue() != 0 || !cLog.text.contains("AF_WATER client PASS ${pass}")
+                        || !s.waitFor(60, TimeUnit.SECONDS) || s.exitValue() != 0 || !sLog.text.contains("AF_WATER server PASS ${pass}")) {
+                    throw new GradleException("Water pass ${pass} failed in ${base}")
+                }
+            } finally {
+                [c, s].findAll { it != null && it.isAlive() }.each {
+                    it.destroy()
+                    if (!it.waitFor(10, TimeUnit.SECONDS)) it.destroyForcibly()
+                }
+                [sLog, cLog].findAll { it.isFile() }.each { log ->
+                    log.readLines().findAll { it.contains('AF_WATER') || it.contains('AF_RIG') }.each { println it }
+                }
+            }
+        }
+    }
+}

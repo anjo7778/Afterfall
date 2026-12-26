@@ -23,29 +23,53 @@ Java 21 and Minecraft 1.21.1. Modrinth downloads were checked against each publi
 
 Follow the [provider integration guide](https://whoisnighter.github.io/ThirstWasTaken2/docs/integrations/create). The [1.13.0 NeoForge bridge](https://github.com/whoisnighter/ThirstWasTaken2/blob/e9b710c11f59a43496e296cf4ac618eaf19b94ea/src/main/neoforge/java/com/thirstwastaken2/neoforge/WaterFluids.java) uses fluid data components. Revalidate the component schema before changing versions. Use NeoForge sided IFluidHandler and IEnergyStorage. No third-party code or assets copied.
 
-## Verification and reproduction
+## Initial inlet checks on b8253b5
 
 Use separate build directories for each profile. Do not run the ordinary build with the development GameTest flag. That combination left TestBatchChunks in a local artifact and the packaging guard correctly rejected it. The fresh `runGameTestServer -Palpha1PackagedCheck --no-configuration-cache` run retained the guard and passed 35/35 on NeoForge 21.1.235. Local tested artifact SHA-256 `5ef598972d4e0373f583f42a96cde11246f9194639bf41af0c8a139f4d2c40e9`.
 
 - Baseline 21.1.235, Java 21. Run `gradlew build`, then `gradlew runGameTestServer -Palpha1GameTestCheck`. All 20 unit tests and 35 required GameTests passed. With no provider this exercises disabled mode, sided ports, simulated energy, rejection of unmarked water and missing provider behavior only.
-- Combined trial, 21.1.262. The inlet passed, then the full suite crashed in the Alpha 1 mock login path. Create's railway sync sent `create:sync_edge_group` during sprintcostfollowsvanillareststat and a later `create:clientbound_chain_conveyor` payload also failed. Keep the full compatibility gate open. Reproduce with a negotiated client connection before considering integration.
-- For an isolated comparison, create a disposable checkout with just Create and Thirst in a fresh control world's mods directory. Add Pipes n Physics only in a second fresh world. Use the following external Gradle init script in the checkout's parent, with the worlds beside the checkout. Run `gradlew runGameTestServer -Palpha1GameTestCheck -I ../focus.gradle "-Pneo_version=21.1.262" -PafProfile=control --no-configuration-cache` and repeat with `-PafProfile=combined`. Require AF_INLET PASS and check both boolean fields. This excludes unrelated GameTests for diagnosis only. Do not publish this profile or replace CI with it.
+- Combined trial, 21.1.262. The inlet passed, then the full suite crashed in the Alpha 1 mock login path. Create's railway sync sent `create:sync_edge_group` during sprintcostfollowsvanillareststat and a later `create:clientbound_chain_conveyor` payload also failed. See the follow-up below for the mock fix and remote trial.
 
-```groovy
-beforeProject { p ->
-    p.layout.buildDirectory.set(p.file('../trial-build'))
-    p.afterEvaluate {
-        def profile = p.findProperty('afProfile')
-        p.runs.gameTestServer.workingDirectory p.file("../${profile}-world")
-        p.sourceSets.main.java.exclude { f ->
-            f.name.endsWith('GameTest.java') && f.name != 'ShelterInletGameTest.java'
-        }
-    }
-}
+The original inlet-only tests with and without gravity passed 1/1 with Create present, first with physics=false and then physics=true. The test offers 1,500 mB against 500 FE, drains 250 mB after cutoff, saves and recreates the block entity, then draws the remaining 250 mB once. After restoration the buffer fills, refuses overflow, transfers 1,000 mB to a real Create tank, verifies grade 3 and takes back 100 mB against 100 FE. The tank retains 900 mB.
+
+## Physical water line and login investigation
+
+[Push CI for b8253b5](https://github.com/anjo7778/Afterfall/actions/runs/51930330179) passed compilation and development GameTests. Packaging and client steps were skipped by the existing workflow conditions. Alpha 1 moved to ebf4c2d during this work with a documentation-only change. Keep the utilities branch separate.
+
+The earlier combined failure was a mock connection problem. The only vanilla mock server login was in the rest-stat test. Create's train login hook attempted to send `create:sync_edge_group` to an unnegotiated client. The server later failed on `create:clientbound_chain_conveyor`. With Create installed, the stat test now uses a NeoForge FakePlayer with a real server stat counter and no login. It still exercises every original assertion and explicitly checks both game modes. Without Create, the original mock login remains. All 35 tests passed together with all three mods before adding the physical test. The independent remote trial below tests actual login.
+
+### Reproduce in an isolated checkout
+
+Use Java 21 on a separate disposable profile. Put the exact JARs above in an external directory such as `../trial`. The script verifies file hashes before local installation. Pipes n Physics is optional and only loaded with `-Palpha2Physics`. Do not redistribute the files. Run these commands sequentially. Do not switch profiles while a server or client is still running. During the first client launch a concurrent Gradle profile removed the compiled classes, causing ClothSalvage and MedicalLoot class loading failures.
+
+```powershell
+$trial = @('-Palpha1GameTestCheck', '-Pneo_version=21.1.262', '-Palpha2Trial=../trial', '--no-configuration-cache', '--no-daemon', '--max-workers=2')
+.\gradlew.bat runGameTestServer waterRestart @trial
+.\gradlew.bat runGameTestServer -Palpha2Physics @trial
 ```
 
-Both isolated runs passed 1/1 with Create present, first with physics=false and then physics=true. The test offers 1,500 mB against 500 FE, drains 250 mB after cutoff, saves and recreates the block entity, then draws the remaining 250 mB once. After restoration the buffer fills, refuses overflow, transfers 1,000 mB to a real Create tank, verifies grade 3 and takes back 100 mB against 100 FE. The tank retains 900 mB.
+This profile adds only disposable tests, uses fresh worlds below `build/alpha2-trial/water-trials` and prevents JAR packaging. The restart task launches a loopback-only dedicated server and a real client twice, sharing the trial save across passes. It requires a graphical session. No trial files are resolved on standard builds.
+
+### Measurements
+
+The vertical rig seeds 500 mB of grade 2 freshwater in a Create Fluid Tank above a Mechanical Pump, a Thirst Sand Filter, a second Mechanical Pump and the inlet. Creative motors drive the pumps via cogwheels. The only FE input is a one-time 800 FE charge. Filter and pump ticks move all water. The fixture samples the source, both filter chambers, the inlet and charge. It requires the sum to stay at 500 mB and exactly one FE per accepted mB.
+
+The first open-line test with Pipes n Physics failed the expectation of zero transfer with the lower motor absent. Gravity moved 237 mB. Motor shutdown alone cannot serve as isolation. The revised test closes the inlet with redstone while the upper pump runs, opens it at tick 160, then starts the lower motor at tick 240. It checks for opposite behaviors with and without gravity before requiring complete delivery.
+
+| Checkpoint | Create + Thirst | Same with Pipes n Physics |
+| --- | --- | --- |
+| Tick 160, service closed | 500 mB filtered, 0 stored, 800 FE | 500 mB filtered, 0 stored, 800 FE |
+| Tick 240, open with lower motor off | 500 mB filtered, 0 stored, 800 FE | 263 mB filtered, 237 stored, 563 FE |
+| Tick 400, lower motor running | 0 mB filtered, 500 Pure stored, 300 FE | 0 mB filtered, 500 Pure stored, 300 FE |
+
+These measurements describe one short vertical fixture. The two runs each include the complete baseline suite plus the water rig. The motor is a creative test supply. It does not establish the feasibility of a survival generator or a rotational-to-FE converter. There is no water source block or custom pipe simulation.
+
+The dedicated control used Create and Thirst without Pipes n Physics. Both real client connections verified the inlet, two pumps, filter and tank in the remote world. After full delivery the server removed both motors, saved and exited. A fresh server process reopened the same save with 500 mB of grade 3 water and 300 FE, verified the missing motors, drained two 250 mB Pure portions through the outlet API and refused another mB. Both clients and servers exited successfully. The client checks synchronized block identities. Volume, grade and draws are server assertions. No player drank a bottle.
+
+### Packaging regression check
+
+The initial added assertion used isCreative(), which the vanilla mock overrides to always return true. The final test checks the server game mode and invulnerability together in both modes. All 20 unit tests and 35 packaged GameTests passed on 21.1.235. The local JAR SHA-256 was `76e8037123afcf0edaed8f3d0dced2cbf76d839ed98fa60c4e6639baddcfa6a7`. Inspection found no water trial classes, guard classes or nested JARs. The control client and restart ran before this assertion-only correction. Their fixture and gameplay code are unchanged.
 
 ## Open gates
 
-Next test a real pump, Sand Filter and elevated tank feeding a lower Spout with a real client. Confirm grade at the bottle and account for source depletion. Repeat with and without gravity, cut rotation and district imports independently, test simultaneous draws, chunk unload and dedicated restart. Add finite district metering and check FE supply, survival access and idle/busy performance. The redstone fixture models intake isolation only. Capability transfers do not demonstrate gravity, municipal service or a complete shelter. No Alpha 2 exit claim.
+Test the elevated clean reservoir, Spout and bottle output, concurrent player draws, source depletion from a natural intake, all grade transitions, salt diversion, chunk unload and a gravity-enabled remote restart. Add finite district metering, survival access, FE supply and idle/busy measurements. Redstone models intake isolation only. No municipal integration, mod pin, license clearance or Alpha 2 exit claim.

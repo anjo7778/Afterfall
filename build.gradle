@@ -13,6 +13,10 @@ tasks.named('wrapper', Wrapper).configure {
     distributionType = Wrapper.DistributionType.BIN
 }
 
+if (providers.gradleProperty('alpha2Trial').isPresent()) {
+    layout.buildDirectory.set(layout.projectDirectory.dir('build/alpha2-trial'))
+}
+
 version = mod_version
 group = mod_group_id
 
@@ -213,6 +217,10 @@ if (providers.gradleProperty('alpha1PackagedCheck').isPresent()) {
 // The loopback client and dedicated server share only a disposable save between passes.
 if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
     apply from: 'tools/alpha1-dedicated.gradle'
+}
+
+if (providers.gradleProperty('alpha2Trial').isPresent()) {
+    apply from: 'tools/alpha2-trial.gradle'
 }
 
 tasks.named('jar') {

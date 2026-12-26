@@ -12,8 +12,10 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 4. A direct zombie hit dealing at least one heart of damage can start a bleeding wound. Check `/afterfall status` for the remaining time. A cleric can stop the bleeding even at full health.
 5. Find field bandages in village house, abandoned mineshaft and shipwreck supply chests. You can also combine one white carpet and shears in the crafting grid. Hold Use for two seconds to stop bleeding and restore up to one heart. A successful bandage has a five-second cooldown.
 6. Listen for local distress calls. An injured villager can warn you and nearby villagers of a zombie attack. First aid resumes once the cleric feels safe, provided the district still has supplies.
+7. Use `/afterfall status` in any dimension to check food, fatigue and active bleeding. Only the Overworld has district reception. By default you get tired after 20 minutes of vanilla time since rest. After 40 minutes, sprinting costs extra food. Sleep to recover. Set `fatigueMinutes` to change the time per stage, or 0 to disable fatigue. The value is measured in game ticks at 20 TPS.
+8. Water appears only if the server already has compatible, enabled hydration data for your player. The base preview does not install a thirst mod.
 
-Existing worlds start on their current day. Service closures survive time rewinds. Use a test world. This preview covers bleeding only. Hospitals, dedicated staff and infection are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
+Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Hospitals, dedicated staff and infection are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 
 ## Development scope
 

@@ -5,7 +5,7 @@
 | Check | Command | Pass |
 | --- | --- | --- |
 | Build and unit tests | `./gradlew build` | `BUILD SUCCESSFUL`. GitHub Actions runs this on every push. |
-| Server GameTests | `./gradlew runGameTestServer` | `All 13 required tests passed :)`. GitHub Actions runs this on every push. |
+| Server GameTests | `./gradlew runGameTestServer` | `All 15 required tests passed :)`. GitHub Actions runs this on every push. |
 | Dedicated server | `./gradlew runServer` | `Done` in the log, with Afterfall in the mod list |
 | Windows client | `.\gradlew runClient` | A world opens, and `run/client/logs/latest.log` lists Afterfall |
 
@@ -24,6 +24,15 @@ Use a disposable Overworld with commands enabled. Keep both hands empty for aid.
 5. In a fresh district on Day 1, let zombies kill villagers on Easy to avoid conversions. Each recorded zombie kill advances local pressure by one day. After eight losses the district must be offline. Check that another district is unaffected. Observe conversions separately on Hard.
 6. Sleep through a night, then use `/time add 48000`. Expect one latest report per change. No district should offer care by Day 9. Rewind with `/time set 0` and confirm closed districts stay closed. Travel to the Nether, advance a day, and verify local reports resume on return.
 7. Record FPS, TPS, tick time and memory in the same scene with the flag off and on. Repeat with the intended shaders and 64× resources when available.
+
+## Alpha 1 personal needs
+
+The isolated GameTest server sets the vanilla time-since-rest stat on a mock server player. It checks sprint cost before and after each switch, at the exhaustion threshold, after resetting rest, and in Creative. The hydration format test checks missing, disabled, invalid and valid readings. The pure Java tests cover the timing of both warnings. None of these simulates a real night of sleep.
+
+- Set `alpha1Outbreak = true` and `fatigueMinutes = 1` in a disposable profile. In Survival, sleep and check `/afterfall status` at wake, after 60 seconds and after 120 seconds at 20 TPS. Expect Rested, Tired and Exhausted, with one warning at each transition. Compare food cost while sprinting and walking. Test Creative, Spectator, riding and standing still.
+- Rejoin while exhausted, change dimensions and rewind world time. Check the vanilla time-since-rest statistic and the personal report. Only the district report should require Overworld reception. Compare a full sleep, an interrupted bed visit and a death. The vanilla stat determines the result.
+- Set `fatigueMinutes = 0` and restart. Recheck food, wounds and normal sprint cost. Disable the preview separately to verify the command and all additional costs are gone.
+- With no thirst provider, check the report omits water. Use the isolated PR #8 profiles separately for provider checks. Verify drinking, untreated water, HUD agreement, rejoin, death and server restart before selecting a dependency.
 
 ## Alpha 1 wounds and scavenging
 

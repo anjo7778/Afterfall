@@ -11,6 +11,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.AABB;
@@ -34,7 +36,10 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class RecruitmentClientCheck {
     private static final BlockPos BELL = new BlockPos(-935, 64, -459);
-    private static boolean started;
+    private static final boolean STAFF = Boolean.getBoolean("afterfall.alpha4StaffCheck");
+    private static final int HIRES = STAFF ? 2 : 1;
+    private static volatile boolean started;
+    private static volatile int hires;
     private static volatile UUID target;
     private static volatile int replies;
     private static volatile boolean verified;
@@ -56,26 +61,47 @@ public final class RecruitmentClientCheck {
         }
         if (ticks < 80) return;
         if (target == null) {
-            for (var v : level.getEntitiesOfClass(Villager.class, new AABB(BELL).inflate(72))) {
-                if (v.getVillagerData().getProfession() != VillagerProfession.NONE || !LocalResponders.safe(level, v)) continue;
+            for (var v : level.getEntitiesOfClass(AbstractVillager.class, new AABB(BELL).inflate(72))) {
+                if (STAFF) {
+                    var expected = hires == 0 ? Responder.Role.POLICE : Responder.Role.SOLDIER;
+                    if (!(v instanceof Responder staff) || staff.role != expected || !staff.canTransfer()) continue;
+                } else if (!(v instanceof Villager civilian)
+                        || civilian.getVillagerData().getProfession() != VillagerProfession.NONE
+                        || !LocalResponders.safe(level, v)) continue;
                 for (var dir : Direction.Plane.HORIZONTAL) {
-                    var pos = v.blockPosition().relative(dir);
-                    if (!level.isEmptyBlock(pos) || !level.isEmptyBlock(pos.above())
-                            || !level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP)) continue;
-                    player.teleportTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
-                    target = v.getUUID();
-                    LogUtils.getLogger().info("AF4 generated adult {} at {}", target, v.blockPosition());
-                    return;
+                    for (int dy : new int[]{0, 1, -1}) {
+                        var pos = v.blockPosition().relative(dir).above(dy);
+                        var ground = level.getBlockState(pos.below());
+                        if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                                || !level.isEmptyBlock(pos.above())
+                                || (!ground.is(Blocks.DIRT_PATH) && !ground.isFaceSturdy(level, pos.below(), Direction.UP))) {
+                            continue;
+                        }
+                        player.teleportTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+                        target = v.getUUID();
+                        LogUtils.getLogger().info("AF4 generated {} {} at {}", v.getType(), target, v.blockPosition());
+                        return;
+                    }
                 }
             }
-        } else if (replies == 2) {
+        } else if (replies == (hires + 1) * 2) {
             var data = SettlementData.get(event.getServer()).orElseThrow();
-            if (data.survivors().size() != 1 || data.settlements().size() != 1
+            var saved = data.survivors().getLast();
+            var expected = !STAFF ? SettlementRoster.Role.CIVILIAN
+                    : hires == 0 ? SettlementRoster.Role.POLICE : SettlementRoster.Role.MILITARY;
+            if (data.survivors().size() != hires + 1 || data.settlements().size() != 1
                     || !data.settlements().getFirst().owner().equals(player.getUUID())
-                    || !data.survivors().getFirst().id().equals(target)
-                    || !data.survivors().getFirst().settlement().orElseThrow().equals(data.settlements().getFirst().id())
-                    || player.getMainHandItem().getCount() != 2) throw new IllegalStateException("AF4 invalid result");
-            verified = true;
+                    || !saved.id().equals(target) || saved.role() != expected || !saved.skills().equals(expected.initial)
+                    || !saved.settlement().orElseThrow().equals(data.settlements().getFirst().id())
+                    || player.getMainHandItem().getCount() != 2 - hires) throw new IllegalStateException("AF4 invalid result");
+            if (STAFF && (!(level.getEntity(target) instanceof Responder staff) || staff.onDuty()
+                    || staff.hasRestriction())) throw new IllegalStateException("AF4 responder remained on duty");
+            if (hires + 1 == HIRES) {
+                verified = true;
+            } else {
+                target = null;
+                hires++;
+            }
         }
     }
 
@@ -84,7 +110,8 @@ public final class RecruitmentClientCheck {
         if (event.getMessage().getContents() instanceof TranslatableContents text
                 && text.getKey().startsWith("message.afterfall.recruit.")) {
             LogUtils.getLogger().info("AF4 reply {}", event.getMessage().getString());
-            String expected = replies == 0 ? "founded" : "member";
+            if (replies >= clicks) throw new IllegalStateException("AF4 extra reply for " + clicks + " inputs");
+            String expected = replies == 0 ? "founded" : replies == 2 ? "joined" : "member";
             if (!text.getKey().equals("message.afterfall.recruit." + expected)) {
                 throw new IllegalStateException("Unexpected recruitment reply " + text.getKey());
             }
@@ -107,23 +134,24 @@ public final class RecruitmentClientCheck {
         }
         var player = mc.player;
         if (target == null || mc.level == null || player == null || mc.screen != null) return;
-        if (verified && player.getMainHandItem().getCount() == 2) {
+        if (verified && player.getMainHandItem().getCount() == 3 - HIRES) {
             mc.options.keyShift.setDown(false);
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
-            LogUtils.getLogger().info("AF4 CLIENT PASS two uses, one civilian, one settlement, 2/3 emeralds left");
+            LogUtils.getLogger().info("AF4 CLIENT PASS uses={} hires={} settlements=1 emeralds={}", clicks, HIRES, 3 - HIRES);
             mc.stop();
             return;
         }
-        if (!player.getMainHandItem().is(Items.EMERALD) || clicks != replies || clicks >= 2) return;
+        if (!player.getMainHandItem().is(Items.EMERALD) || clicks != replies || clicks >= (hires + 1) * 2) return;
         mc.options.keyShift.setDown(true);
-        for (var v : mc.level.getEntitiesOfClass(Villager.class, player.getBoundingBox().inflate(4))) {
+        for (var v : mc.level.getEntitiesOfClass(AbstractVillager.class, player.getBoundingBox().inflate(4))) {
             if (!v.getUUID().equals(target)) continue;
             player.lookAt(EntityAnchorArgument.Anchor.EYES, v.getEyePosition());
             if (player.isShiftKeyDown() && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() == v
                     && ++aimTicks >= 4) {
                 KeyMapping.click(mc.options.keyUse.getKey());
                 clicks++;
+                LogUtils.getLogger().info("AF4 Use {} on {}", clicks, target);
                 aimTicks = 0;
             }
         }

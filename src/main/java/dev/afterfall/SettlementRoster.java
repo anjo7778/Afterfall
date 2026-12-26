@@ -101,10 +101,17 @@ final class SettlementRoster {
 
     // Resolve the destination before mutating either map. Never guess between two owned sites.
     Offer offer(UUID player, UUID id, int x, int z) {
+        return offer(player, id, x, z, Role.CIVILIAN);
+    }
+
+    Offer offer(UUID player, UUID id, int x, int z, Role source) {
+        Objects.requireNonNull(source);
         Objects.requireNonNull(player);
         Objects.requireNonNull(id);
         Survivor person = people.get(id);
         if (person != null && person.settlement().isPresent()) return Offer.MEMBER;
+        // Legacy villagers can already have trained profiles. Uniformed personnel must match their type.
+        if (source != Role.CIVILIAN && person != null && person.role() != source) return Offer.UNAVAILABLE;
         Settlement destination = null;
         for (Settlement site : homes.values()) {
             if (site.kind() != Owner.PLAYER || !site.owner().equals(player)) continue;
@@ -113,7 +120,7 @@ final class SettlementRoster {
         }
         if (person == null) {
             Personality[] traits = Personality.values();
-            person = new Survivor(id, Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
+            person = new Survivor(id, source, source.initial, new Needs(0, 0, 0),
                     traits[Math.floorMod(id.hashCode(), traits.length)], Optional.empty());
         }
         boolean founding = destination == null;

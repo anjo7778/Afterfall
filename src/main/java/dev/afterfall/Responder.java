@@ -123,6 +123,20 @@ public final class Responder extends AbstractVillager {
         return bell.equals(post);
     }
 
+    boolean canTransfer() {
+        return (role == Role.POLICE || role == Role.SOLDIER)
+                && level() instanceof ServerLevel level && !isPassenger() && !isVehicle()
+                && LocalResponders.safe(level, this) && RegionalOutbreak.get(level).posted(district());
+    }
+
+    // Absence of the existing post tag survives reload, including with settlements switched off.
+    // The district's one-time deployment stays spent. Keep this entity, its UUID and its gear.
+    void leavePost() {
+        post = null;
+        clearRestriction();
+        getNavigation().stop();
+    }
+
     boolean onDuty() {
         if (!enabled() || !isAlive() || isBaby() || isSleeping() || isNoAi() || post == null
                 || !(level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
@@ -177,6 +191,18 @@ public final class Responder extends AbstractVillager {
         if (!level().isClientSide && !enabled()) return InteractionResult.PASS;
         if (!player.getItemInHand(hand).isEmpty()) return InteractionResult.PASS;
         if (!level().isClientSide && enabled()) {
+            // The client may try the empty offhand after a main-hand offer, even on the last emerald.
+            if (hand == InteractionHand.OFF_HAND && player.isShiftKeyDown() && AfterfallConfig.ALPHA4_SETTLEMENTS.get()
+                    && (player.getMainHandItem().isEmpty() || player.getMainHandItem().is(Items.EMERALD))) {
+                return InteractionResult.PASS;
+            }
+            if (AfterfallConfig.ALPHA4_SETTLEMENTS.get() && (role == Role.POLICE || role == Role.SOLDIER)) {
+                if (SettlementData.resolve(this).flatMap(SettlementRoster.Survivor::settlement).isPresent()) {
+                    player.sendSystemMessage(Component.translatable("message.afterfall.recruit.member"));
+                    return InteractionResult.CONSUME;
+                }
+                if (canTransfer()) player.sendSystemMessage(Component.translatable("message.afterfall.recruit.transfer"));
+            }
             player.sendSystemMessage(Component.translatable("message.afterfall.staff." + (onDuty() ? role.id : "unavailable")));
         }
         return InteractionResult.sidedSuccess(level().isClientSide);

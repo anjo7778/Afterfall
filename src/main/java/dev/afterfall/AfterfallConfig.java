@@ -28,6 +28,7 @@ public final class AfterfallConfig {
         ALPHA3_WORLDGEN = builder.define("alpha3Worldgen", false);
         ALPHA4_SETTLEMENTS = builder
                 .comment("Crouch and use an emerald with an empty offhand on a safe unemployed adult villager.",
+                        "With emergency personnel active, hiring a free officer or soldier permanently vacates their post.",
                         "The first hire starts your settlement. Each successful Survival hire costs one emerald.")
                 .define("alpha4Settlements", false);
         ALPHA5_LOGISTICS = builder.define("alpha5Logistics", false);

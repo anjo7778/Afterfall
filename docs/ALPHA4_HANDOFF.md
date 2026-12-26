@@ -43,7 +43,7 @@ These are scripted, stationary vanilla villagers at X 4008 and 12008, Z 4008. Pl
 
 The original baseline used loopback ports 56066, 51206 and 51246. Unload ticks were 61, 62 and 62. Reload checks passed at ticks 101, 105 and 102. Logs are in B:\Dev\Evidence\af4-npc\restart-8044751668696045333. The initial script failed before launch on Groovy filename interpolation. The first complete run used the default flat preset fallback. The verified rerun supplies explicit terrain layers and logged no server errors.
 
-## Playable recruitment
+## Civilian recruitment baseline (7968f4a)
 
 The [1a678b4 workflow](https://github.com/anjo7778/Afterfall/actions/runs/51934749048) passed 35/35 server GameTests before this change. PR #6 remains open. This slice uses existing Afterfall safety checks and vanilla villagers without importing Colony Autopilot or adding dependencies.
 
@@ -52,7 +52,7 @@ The [1a678b4 workflow](https://github.com/anjo7778/Afterfall/actions/runs/519347
 3. Crouch with emeralds in the main hand and an empty offhand, then Use on the villager. Success costs one emerald in Survival. Creative keeps its stack. Ordinary trading, paper inspection, suppressant use and empty-hand medical care keep their gestures.
 4. The first hire founds a player settlement at the villager's X/Z with no active project. Further hires join the owner's single player settlement. Repeated offers and poaching attempts fail without charging. If several player sites already exist, the offer fails until destination selection is implemented.
 
-A new hire starts as a civilian with civilian skills, zero unmet needs and a personality derived from the entity UUID. Existing unassigned profiles keep their saved role, skills, needs and personality. Active Alpha 1 responders are excluded. Police and military profiles still need their own playable sources. This establishes membership only. Villagers retain vanilla movement and jobs. No forced following, blocks, supply sim or automatic staffing.
+A new hire starts as a civilian with civilian skills, zero unmet needs and a personality derived from the entity UUID. Existing unassigned profiles keep their saved role, skills, needs and personality. The civilian baseline excluded responders. See the finite personnel update below. This establishes membership only. Villagers retain vanilla movement and jobs. No forced following, blocks, supply sim or automatic staffing.
 
 ### Scripted dedicated regression
 
@@ -69,3 +69,42 @@ This automated check supplied three emeralds and teleported the player to the vi
 Evidence is under B:\Dev\Evidence\af4-npc\recruit-2749981330284593152. Next check two connected players racing to recruit one survivor, repeat with Alpha 1 medical and danger conditions, then settle death, conversion and job rules before adding commands or autonomous work. Earlier phase gates stay open.
 
 Normal local build passed 27/27 unit tests. The gameplay JAR includes Recruitment and excludes both Alpha 4 acceptance fixtures.
+
+## Finite police and military recruitment
+
+Based on the [7968f4a civilian milestone](https://github.com/anjo7778/Afterfall/actions/runs/51936579099). No changes to PR #6 or its base. This branch reuses Afterfall's own ResponseTeam, Responder, LocalResponders and district history. No external code or new dependency.
+
+Enable `alpha4Settlements`, `alpha1Outbreak` and `emergencyPersonnel` in a disposable world. All default off. Find a staffed village bell while services are operating. Use an empty hand to check the post, then crouch and Use with an emerald in the main hand and an empty offhand. A successful Survival offer costs one emerald. **Taking an officer or soldier permanently vacates that post.** There is no dismissal or replacement mechanism yet. The bell loses the corresponding officer dispatch or relief ration service.
+
+| Existing personnel | Settlement role | Construction | Policing | Combat | Retained equipment |
+| --- | --- | ---: | ---: | ---: | --- |
+| Police officer | Police | 2 | 7 | 4 | Wooden sword |
+| Relief soldier | Military | 2 | 3 | 8 | Iron sword |
+
+The original custom entity stays in the world with its UUID, uniform and gear. It stops navigating to the post. The existing post tag is absent on the next save, so the vacancy persists even with settlements subsequently disabled. The district deployment stays spent. Saved matching specialist profiles retain their training, needs and personality. Incompatible profiles are rejected without payment. Ordinary unemployed villagers still enter as civilians. Their temporary recruitment path does not create police or soldiers.
+
+The server checks live identity, range and sight, the role, enabled services, posted district, loaded bell, duty status, target, alerts and nearby threats. Sleeping, disabled AI, riding, passengers and unsuppressed infection also block transfers. Medic and rescue roles remain reserved. Duplicate and rival offers cannot move the survivor or charge again. Commit and payment happen on the server thread. No save schema change.
+
+### Scripted dedicated server
+
+The one-worker `alpha4RestartCheck -Palpha4RestartCheck` profile now enables personnel, outbreak and infection. On a flat world it placed a bell and called the production one-time team deployment. FakePlayer interactions tested refusal with AI disabled, a live target or unsuppressed infection. After suppression, two successful transfers cost exactly two emeralds. The same owner and a competing simulated player retried without paying. Medic and rescue offers failed. The existing civilian fixture also ran, for five total survivors and three sites.
+
+Three sequential JVMs used loopback ports 55299, 58467 and 58046. All three observed chunk unload and restored the four custom entities at tick 102. The same officer (c75b744d-db9b-4251-9425-ff731e6fc7e9) and soldier (8509986a-ff73-4c8a-84bc-2e27755a3fd9) kept their gear, lost their post restrictions and stayed off duty. Their matching roles, skills and player settlement were checked on both enabled passes. The middle disabled pass left the ledger byte-identical. No replacement team spawned and the medic and rescue worker kept their posts. The two existing construction checkpoints resumed.
+
+### Integrated Survival client
+
+Run `./gradlew runClient -Palpha4ClientCheck -Palpha4StaffCheck --no-daemon --no-parallel --max-workers=1 --no-configuration-cache` separately from other profiles. Omit the second property for the civilian scenario.
+
+The first personnel client attempt timed out. An empty offhand interaction after the emerald offer sent an extra membership reply. The responder now ignores that follow-up. The client fails on excess replies. The dedicated fixture also checks the offhand result directly.
+
+On seed 7211 the rerun used the generated police officer at (-938, 64, -459) and relief soldier at (-934, 62, -460). Four Use inputs produced exactly four replies. The officer founded a settlement, the next offer was refused, the soldier joined that settlement and the fourth offer was refused. Both sides ended with one of three emeralds. Server checks matched both targeted IDs, expected skills and roles, one player owner and no continuing duty or post restriction.
+
+This was an automated integrated Survival client. It supplied three emeralds and teleported the player to the village and beside each target. The normal personnel system deployed the team. The test did not spawn or immobilize guards or write membership. The restart fixture above used different entities and simulated players. World generation logged a lag warning under concurrent load. No performance claim.
+
+### Remaining work
+
+Transfers currently grant membership and release duty. Recruits stay near the point of hire without escort, settlement travel, autonomous duties or squad behavior. The existing responder class still depends on the Alpha 1 and personnel flags for AI. New civilian recruitment still uses the temporary vanilla path. The fee, availability criteria and permanent vacancies are preview choices. Next test real multiplayer contention and decide death, conversion, officer reassignment, service loss and save recovery rules. Separate entity, settlement and player saves have no cross-file crash transaction. Earlier roadmap gates remain open.
+
+Final dedicated logs and integrated client evidence are in B:\Dev\Evidence\af4-npc\personnel-14016848670432897791.
+
+Normal build passed 28/28 JUnit tests. The gameplay JAR excludes both restart fixtures and the client check.

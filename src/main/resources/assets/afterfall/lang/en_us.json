@@ -80,6 +80,8 @@
   "role.afterfall.police": "Police officer",
   "role.afterfall.military": "Soldier",
   "message.afterfall.recruit.ineligible": "Approach a safe, awake, unemployed adult who is free to talk.",
+  "message.afterfall.recruit.transfer": "Crouch and offer one emerald with your other hand empty to recruit me. My post will stay vacant.",
+  "message.afterfall.recruit.busy": "Only available police officers and relief soldiers at a working post can join.",
   "message.afterfall.recruit.founded": "%s joined you. Your settlement starts here.",
   "message.afterfall.recruit.joined": "%s joined your settlement.",
   "message.afterfall.recruit.member": "I already belong to a settlement.",

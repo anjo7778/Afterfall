@@ -45,6 +45,29 @@ class SettlementRosterTest {
         assertEquals(2, roster.settlements().size());
     }
 
+    @Test
+    void uniformedOffersUseTheirOwnSkillsAndRejectConflictingProfiles() {
+        var roster = new SettlementRoster();
+        assertEquals(Offer.FOUNDED, roster.offer(id(1), id(2), 7, 9, Role.POLICE));
+        assertEquals(Offer.JOINED, roster.offer(id(1), id(3), 5, 8, Role.MILITARY));
+        var officer = roster.survivor(id(2)).orElseThrow();
+        var soldier = roster.survivor(id(3)).orElseThrow();
+        assertEquals(Role.POLICE, officer.role());
+        assertEquals(Role.POLICE.initial, officer.skills());
+        assertEquals(Role.MILITARY, soldier.role());
+        assertEquals(Role.MILITARY.initial, soldier.skills());
+        assertEquals(officer.settlement(), soldier.settlement());
+        assertEquals(Offer.MEMBER, roster.offer(id(4), id(2), 5, 8, Role.POLICE));
+        var trained = new Survivor(id(5), Role.POLICE, new Skills(3, 9, 6),
+                new Needs(55, 40, 70), Personality.BOLD, Optional.empty());
+        assertTrue(roster.register(trained));
+        assertEquals(Offer.UNAVAILABLE, roster.offer(id(4), id(5), 7, 9, Role.MILITARY));
+        assertEquals(trained, roster.survivor(id(5)).orElseThrow());
+        assertEquals(1, roster.settlements().size());
+        assertEquals(Offer.JOINED, roster.offer(id(1), id(5), 7, 9, Role.POLICE));
+        assertEquals(trained.join(officer.settlement().orElseThrow()), roster.survivor(id(5)).orElseThrow());
+    }
+
     static UUID id(int n) {
         return new UUID(0, n);
     }

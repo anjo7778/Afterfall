@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.Items;
@@ -21,15 +22,19 @@ final class Recruitment {
                 || !AfterfallConfig.ALPHA4_SETTLEMENTS.get() || event.getHand() != InteractionHand.MAIN_HAND
                 || !player.isShiftKeyDown() || !player.getMainHandItem().is(Items.EMERALD)
                 || !player.getOffhandItem().isEmpty() || !player.isAlive() || player.isSpectator()
-                || !(event.getTarget() instanceof Villager villager) || villager.getType() != EntityType.VILLAGER
+                || !(event.getTarget() instanceof AbstractVillager villager)
+                || (!(villager instanceof Responder) && villager.getType() != EntityType.VILLAGER)
                 || villager.level() != level) return;
+        if (villager instanceof Responder && !Responder.enabled()) return;
 
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.CONSUME);
-        if (!player.canInteractWithEntity(villager, 0) || !player.hasLineOfSight(villager)
-                || villager.getVillagerData().getProfession() != VillagerProfession.NONE
-                || !LocalResponders.safe(level, villager)) {
-            player.sendSystemMessage(Component.translatable("message.afterfall.recruit.ineligible"));
+        boolean reachable = player.canInteractWithEntity(villager, 0) && player.hasLineOfSight(villager);
+        if (!reachable || (villager instanceof Villager civilian
+                && (civilian.getVillagerData().getProfession() != VillagerProfession.NONE
+                    || !LocalResponders.safe(level, civilian)))) {
+            player.sendSystemMessage(Component.translatable(villager instanceof Responder
+                    ? "message.afterfall.recruit.busy" : "message.afterfall.recruit.ineligible"));
             return;
         }
         var result = SettlementData.offer(villager, player.getUUID());
@@ -41,6 +46,8 @@ final class Recruitment {
                 var role = Component.translatable("role.afterfall." + survivor.role().name().toLowerCase(Locale.ROOT));
                 player.sendSystemMessage(Component.translatable(key, role));
             }
+            case UNAVAILABLE -> player.sendSystemMessage(Component.translatable(villager instanceof Responder
+                    ? "message.afterfall.recruit.busy" : key));
             default -> player.sendSystemMessage(Component.translatable(key));
         }
     }

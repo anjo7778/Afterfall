@@ -13,6 +13,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
@@ -65,7 +66,7 @@ final class SettlementData extends SavedData {
     }
 
     /** Resolve on demand by vanilla UUID. Never retain entity references or create a replacement on load. */
-    static Optional<Survivor> resolve(Villager villager) {
+    static Optional<Survivor> resolve(AbstractVillager villager) {
         return liveData(villager).flatMap(data -> data.roster.survivor(villager.getUUID()));
     }
 
@@ -78,15 +79,26 @@ final class SettlementData extends SavedData {
         return liveData(villager).map(data -> data.recruit(villager.getUUID(), home)).orElse(false);
     }
 
-    static Offer offer(Villager villager, UUID player) {
+    static Offer offer(AbstractVillager villager, UUID player) {
         var data = liveData(villager).orElse(null);
         if (data == null) return Offer.UNAVAILABLE;
-        Offer result = data.roster.offer(player, villager.getUUID(), villager.getBlockX(), villager.getBlockZ());
-        if (result == Offer.FOUNDED || result == Offer.JOINED) data.setDirty();
+        Role role = Role.CIVILIAN;
+        if (villager instanceof Responder staff) {
+            if (data.roster.survivor(staff.getUUID()).flatMap(Survivor::settlement).isPresent()) return Offer.MEMBER;
+            if (!staff.canTransfer()) return Offer.UNAVAILABLE;
+            role = staff.role == Responder.Role.POLICE ? Role.POLICE : Role.MILITARY;
+        } else if (!(villager instanceof Villager)) {
+            return Offer.UNAVAILABLE;
+        }
+        Offer result = data.roster.offer(player, villager.getUUID(), villager.getBlockX(), villager.getBlockZ(), role);
+        if (result == Offer.FOUNDED || result == Offer.JOINED) {
+            data.setDirty();
+            if (villager instanceof Responder staff) staff.leavePost();
+        }
         return result;
     }
 
-    private static Optional<SettlementData> liveData(Villager villager) {
+    private static Optional<SettlementData> liveData(AbstractVillager villager) {
         if (!(villager.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || !villager.isAlive() || level.getEntity(villager.getUUID()) != villager) {
             return Optional.empty();

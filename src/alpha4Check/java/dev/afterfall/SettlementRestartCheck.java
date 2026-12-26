@@ -28,6 +28,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class SettlementRestartCheck {
     private static final int PASS = Integer.getInteger("afterfall.alpha4Pass", 0);
     private static final Villager[] previous = new Villager[3];
+    private static final PersonnelRestartCheck personnel = new PersonnelRestartCheck(pos(0).north(4));
     private static int ticks;
     private static int released;
     private static int reloaded;
@@ -69,7 +70,10 @@ public final class SettlementRestartCheck {
         }
         if (released == 0) {
             if (ticks < 60) return;
-            if (PASS == 1 && ticks == 60) seed(level);
+            if (PASS == 1 && ticks == 60) {
+                seed(level);
+                personnel.deploy(level);
+            }
             if (!present(level)) return;
             verify(level, false);
             force(level, false);
@@ -80,6 +84,7 @@ public final class SettlementRestartCheck {
                 require(previous[i].getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK, "wrong removal");
                 require(SettlementData.resolve(previous[i]).isEmpty(), "resolved detached villager");
             }
+            if (!personnel.unloaded(level)) return;
             LogUtils.getLogger().info("AF4 both chunks and villagers unloaded at tick {}", ticks);
             force(level, true);
             reloaded = ticks;
@@ -156,6 +161,7 @@ public final class SettlementRestartCheck {
     }
 
     private static void verify(ServerLevel level, boolean afterUnload) {
+        personnel.verify(level, PASS != 2, afterUnload);
         for (int i = 0; i < 3; i++) {
             var v = (Villager) level.getEntity(citizen(i));
             var nearby = level.getEntitiesOfClass(Villager.class, new AABB(pos(i)).inflate(2));
@@ -174,7 +180,7 @@ public final class SettlementRestartCheck {
                 continue;
             }
             var data = SettlementData.get(level.getServer()).orElseThrow();
-            require(data.survivors().size() == 3 && data.settlements().size() == 3, "ledger counts");
+            require(data.survivors().size() == 5 && data.settlements().size() == 3, "ledger counts");
             if (i == 2) {
                 var fresh = SettlementData.resolve(v).orElseThrow();
                 require(fresh.role() == Role.CIVILIAN && fresh.skills().equals(Role.CIVILIAN.initial), "new role");

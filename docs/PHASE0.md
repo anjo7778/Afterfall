@@ -63,7 +63,7 @@ No third-party gameplay mod is pinned. No mod JAR is committed.
 | --- | --- | --- | --- | --- |
 | Minecraft | 1.21.1 | — | Mojang, not redistributed | Required |
 | NeoForge | 21.1.235 | NeoForge | LGPL 2.1, from the published POM | Required. Depend only. Do not copy. |
-| Afterfall | 0.1.0-SNAPSHOT | NeoForge | All Rights Reserved | This mod |
+| Afterfall | 0.1.0-SNAPSHOT | NeoForge | GPL-3.0-only | This mod |
 
 Create, Lost Cities, weapon mods, and vehicle mods stay unselected. A public page is not a compatibility result. The reuse audit is in [REUSE_AUDIT.md](REUSE_AUDIT.md).
 

@@ -98,3 +98,7 @@ The 1.20.1 Forge roadmap on `main` is obsolete. Pull request #1 only removes SCP
 Use the Gradle wrapper. Confirm the selected NeoForge mod profile and Windows client actually launch; then add targeted tests and compatibility checks for each feature. Do not report successful builds or game tests without execution evidence.
 
 See `docs/ROADMAP.md` (proposed 1.21.1 plan, pending review), `docs/REUSE_AUDIT.md`, `docs/PHASE0.md`, `docs/HANDOFF.md`, and `docs/TESTING.md`.
+
+## License
+
+Afterfall is licensed under the [GNU General Public License version 3 only](LICENSE) (SPDX `GPL-3.0-only`). Third-party dependencies retain their own licenses. When distributing a build, include the license and applicable notices and provide the corresponding source for that build under GPLv3 section 6.

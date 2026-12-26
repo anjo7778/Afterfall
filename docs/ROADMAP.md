@@ -222,7 +222,7 @@ Start with the [documented NeoForge 1.21.1 combination](https://whoisnighter.git
 
 ## Alpha 4 — NPCs, autopilot, and settlements
 
-**State:** proposed. Blocked on Phase 0 and on the reuse audit. Do not port MineColonies or Colony Autopilot code until the license decision in `docs/REUSE_AUDIT.md` is explicit.
+**State:** proposed. Blocked on Phase 0. Colony Autopilot code can be adapted under [the reuse decision](REUSE_AUDIT.md). MineColonies integration remains open.
 
 - [ ] Assign utility operators, maintenance workers and haulers. Use metered water and warehouse stock for NPC needs. Test department requests, rationing, failed deliveries and terminal alerts during a blackout.
 - [ ] Recruit survivors. Roles, needs, and personalities are saved.
@@ -278,7 +278,7 @@ Phase 0, then Alpha 1, then Alpha 2 and Alpha 3 in either order, then Alpha 4, t
 These are unanswered. Do not invent an answer in code.
 
 - Which 1.21.1 weapon mod, vehicle mod, and city generator survive a clean client and dedicated server launch together?
-- Can settlement planning reuse behavior from Colony Autopilot without copying GPL-3.0 code into an All Rights Reserved mod?
+- Which Colony Autopilot planner components can run without MineColonies?
 - What FPS, TPS, and memory numbers are acceptable for one loaded settlement and one simulated distant settlement?
 
 Answered: the migration pins NeoForge 21.1.235. Kingdoms & Crowns has not been coded, so there is no repository to find.

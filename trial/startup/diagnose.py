@@ -1,4 +1,4 @@
-"""Inspect unmodified external releases and initialize a dedicated distribution without Afterfall."""
+"""Inspect unmodified external releases and probe dedicated class loading before the EULA stop."""
 import argparse
 import hashlib
 import json
@@ -91,6 +91,22 @@ def run_java(cwd, args, output, timeout):
             raise
 
 
+LOCAL_SETTINGS = "server-ip=127.0.0.1\nserver-port=0\n"
+
+
+def verify_stop(work, log):
+    # NeoForge checks agreement before forceSave(), even with --initSettings.
+    if "You need to agree to the EULA" not in log:
+        raise ValueError("Missing the expected pre-agreement stop")
+    eula = (work / "eula.txt").read_text()
+    if re.findall(r"(?m)^eula=(.*)$", eula) != ["false"]:
+        raise ValueError("Expected an unaccepted EULA")
+    if (work / "server.properties").read_text(encoding="latin1") != LOCAL_SETTINGS:
+        raise ValueError("Unexpected change to the preflight settings")
+    if (work / "world").exists() or "Starting Minecraft server on" in log:
+        raise ValueError("Unexpected world or listener")
+
+
 def boot(root, loader, profile, jars):
     expected = PROFILES[profile]
     work = root / profile
@@ -104,20 +120,16 @@ def boot(root, loader, profile, jars):
     name = "win_args.txt" if os.name == "nt" else "unix_args.txt"
     args = f"libraries/net/neoforged/neoforge/{loader}/{name}"
     settings = work / "server.properties"
-    settings.write_text("server-ip=127.0.0.1\nserver-port=0\n", encoding="ascii")
+    settings.write_text(LOCAL_SETTINGS, encoding="ascii")
     output = work / "console.log"
     run_java(work, ["-Xmx1G", f"@{args}", "--initSettings", "nogui"], output, 180)
     text = output.read_text(errors="replace")
-    if "level-name=world" not in settings.read_text(encoding="latin1") or not re.search(
-            r"(?m)^eula=false$", (work / "eula.txt").read_text()):
-        raise ValueError("Expected fresh settings and an unaccepted EULA")
-    if (work / "world").exists() or "Starting Minecraft server on" in text:
-        raise ValueError("Unexpected world or listener")
+    verify_stop(work, text)
     for line in text.splitlines():
-        if "IntegratedServer" in line or "Initialized '" in line or "/ERROR]" in line:
+        if "IntegratedServer" in line or "You need to agree to the EULA" in line or "/ERROR]" in line:
             print(line)
     result = classify(text, expected, loader)
-    print(f"AF_BOOT loader={loader} profile={profile} result={result} settings=true", flush=True)
+    print(f"AF_BOOT loader={loader} profile={profile} result={result} stage=pre-agreement", flush=True)
     return result
 
 
@@ -148,7 +160,7 @@ def main():
     if result != "no-signature-observed":
         print(f"::warning::Zombie Awareness {result} on {version} without Afterfall. Keep unpinned.")
     else:
-        print("AF_BOOT initialization alone is insufficient for pack approval.")
+        print("AF_BOOT early class loading alone is insufficient for pack approval.")
 
 
 if __name__ == "__main__":

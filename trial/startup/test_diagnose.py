@@ -1,10 +1,12 @@
+from contextlib import redirect_stdout
 import hashlib
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from diagnose import PROFILES, boot, classify, download
+from diagnose import LOCAL_SETTINGS, PROFILES, boot, classify, download, verify_stop
 
 
 BASE = "NeoForge 21.1.235 (neoforge)\nLaunching target 'forgeserver'\n"
@@ -17,6 +19,10 @@ MISSING = ("[main/WARN] @Mixin target net.minecraft.client.server.IntegratedServ
 
 
 class StartupChecks(unittest.TestCase):
+    def setUp(self):
+        # Never emit simulated diagnostic markers in the real workflow.
+        self.enterContext(redirect_stdout(StringIO()))
+
     def observe(self, log, profile="pair"):
         return classify(log, PROFILES[profile], "21.1.235")
 
@@ -52,6 +58,30 @@ class StartupChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 download(source.as_uri(), source.with_name("wrong"), "0" * 64)
 
+    def test_pre_agreement_stop(self):
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            settings = work / "server.properties"
+            settings.write_text(LOCAL_SETTINGS)
+            eula = work / "eula.txt"
+            eula.write_text("eula=false\n")
+            refusal = "You need to agree to the EULA"
+            verify_stop(work, refusal)
+            for log in ["", refusal + " Starting Minecraft server on"]:
+                with self.assertRaises(ValueError):
+                    verify_stop(work, log)
+            eula.write_text("invalid\n")
+            with self.assertRaises(ValueError):
+                verify_stop(work, refusal)
+            eula.write_text("eula=false\n")
+            settings.write_text("level-name=world\n")
+            with self.assertRaises(ValueError):
+                verify_stop(work, refusal)
+            settings.write_text(LOCAL_SETTINGS)
+            (work / "world").mkdir()
+            with self.assertRaises(ValueError):
+                verify_stop(work, refusal)
+
     def test_independent_directories_and_settings_only(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -66,9 +96,8 @@ class StartupChecks(unittest.TestCase):
                 self.assertIn("--initSettings", args)
                 self.assertFalse((cwd / "eula.txt").exists())
                 self.assertEqual(set(PROFILES[cwd.name]), {p.stem for p in (cwd / "mods").iterdir()})
-                (cwd / "server.properties").write_text("level-name=world\n")
                 (cwd / "eula.txt").write_text("eula=false\n")
-                output.write_text(logs[cwd.name])
+                output.write_text(logs[cwd.name] + "You need to agree to the EULA")
 
             with patch("diagnose.run_java", init):
                 for profile in PROFILES:

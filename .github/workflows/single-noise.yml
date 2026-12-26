@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    name: Dedicated settings without Afterfall (${{ matrix.loader }})
+    name: Dedicated class loading without Afterfall (${{ matrix.loader }})
     runs-on: ubuntu-latest
     timeout-minutes: 22
     strategy:
@@ -35,7 +35,7 @@ jobs:
           shopt -s nullglob
           for log in "$RUNNER_TEMP/init-$LOADER"/*/console.log; do
             echo "--- ${log%/console.log} ---"
-            grep -E 'NeoForge |CoroUtil |Zombie Awareness |Launching target|IntegratedServer|Initialized |/ERROR\]|/FATAL\]' "$log" || true
+            grep -E 'NeoForge |CoroUtil |Zombie Awareness |Launching target|IntegratedServer|You need to agree to the EULA|/ERROR\]|/FATAL\]' "$log" || true
           done
   sound:
     runs-on: ubuntu-latest

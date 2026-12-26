@@ -1,10 +1,10 @@
 package dev.afterfall;
 
-import static dev.afterfall.CleanJourney.*;
 import com.mojang.logging.LogUtils;
 import com.thirstwastaken2.api.ThirstApi;
 import com.thirstwastaken2.effect.ThirstEffects;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -19,6 +19,15 @@ import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 
 /** Observe real gameplay. Advance loaded ticks only while sheltered between trips. */
 final class WaterLedger {
+    static final boolean RAW = Boolean.getBoolean("afterfall.untreated");
+    static final BlockPos TABLE = new BlockPos(52, 64, -7);
+    static final BlockPos KILN = new BlockPos(41, 63, -5);
+    static final BlockPos DOOR = new BlockPos(54, 65, -10);
+
+    static void require(boolean ok, String reason) {
+        if (!ok) throw new IllegalStateException("AF_CLEAN " + reason);
+    }
+
     volatile boolean fetch;
     volatile int finished;
     private int ticks;
@@ -28,6 +37,7 @@ final class WaterLedger {
     private boolean sleeping;
     private long lastTime;
     private int nights;
+    private int bedStarts;
     private int filled;
     private int boiled;
     private int illnesses;
@@ -115,6 +125,11 @@ final class WaterLedger {
                 finalWater = water;
                 finalReserve = ThirstApi.quenched(p);
                 cargo = p.getInventory().save(new ListTag());
+                // Entering bed and advancing to dawn are different events. Check the exact dawn count
+                // from the observed clock jumps, and preserve the actual entry statistic on reload.
+                bedStarts = p.getStats().getValue(Stats.CUSTOM.get(Stats.SLEEP_IN_BED));
+                require(nights == 8 && bedStarts >= nights, "incomplete sleep history");
+                LogUtils.getLogger().info("AF_CLEAN nights={} bedStarts={}", nights, bedStarts);
                 verify(p);
                 return true;
             }
@@ -154,7 +169,7 @@ final class WaterLedger {
                 && stats.getValue(Stats.BLOCK_MINED.get(Blocks.COBBLESTONE)) == 8
                 && stats.getValue(Stats.BLOCK_MINED.get(Blocks.SAND)) == 3
                 && stats.getValue(Stats.ITEM_CRAFTED.get(Items.GLASS_BOTTLE)) == 3
-                && stats.getValue(Stats.CUSTOM.get(Stats.SLEEP_IN_BED)) == 8, "resource or sleep stats");
+                && stats.getValue(Stats.CUSTOM.get(Stats.SLEEP_IN_BED)) == bedStarts, "resource or sleep stats");
         require(world.getBlockState(TABLE).is(Blocks.CRAFTING_TABLE)
                 && world.getBlockEntity(KILN) instanceof FurnaceBlockEntity, "lost workshop");
         var box = (FurnaceBlockEntity) world.getBlockEntity(KILN);

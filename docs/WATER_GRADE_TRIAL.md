@@ -146,4 +146,33 @@ The [previous fountain run with meals](https://github.com/anjo7778/Afterfall/blo
 
 **Excluded runs.** During route development one player drowned retrieving sand. Other attempts stalled on displaced drops, an obstructed placement, loss of mining focus and a full-water refusal. One care check failed on two wheat seeds. The script now collects visible drops, swims out of the hole, clears grass, aims at the support, accepts incidental seeds and holds the first untreated bottle until thirsty. An earlier untreated run fell to 2 health by Day 6 and reached Day 8 with 1 health, 17 food, 10 water, four stomach episodes and one poisoning after nine drinks. Its wake-up position hid the door behind a wall. The route now steps around the corner. Exclude that run from reload counts.
 
-**Handoff.** The player survived this surveyed route with the preview switches enabled and the trial provider present. No natural infection or sustained fight was required. Next check a dedicated connection collecting and drinking safe water, inventory and grade across a restart, and a longer route that replaces fuel and food. Continue to hold the provider and loader change outside the pack.
+**Handoff.** The player survived this surveyed route with the preview switches enabled and the trial provider present. No natural infection or sustained fight was required. The dedicated follow-up is below. Check a longer route that replaces fuel and food next. Continue to hold the provider and loader change outside the pack.
+
+## Dedicated river supply and a carried bottle
+
+Use a graphical machine with Java 21. Run `./gradlew alpha1RiverServer -I tools/alpha1-river-server.gradle --no-configuration-cache --no-daemon` on this trial. For the current preview plus the trial provider, use the separate disposable #6 checkout and local `trial/water.gradle` described above. From that copy run
+
+```sh
+./gradlew alpha1RiverServer -I ../trial/water.gradle -I ../water-pr10/tools/alpha1-river-server.gradle '-Pneo_version=21.1.262' --no-configuration-cache --no-daemon
+```
+
+Keep focus on the client during mining. Each invocation creates a new `build/river-*` directory containing two pairs of logs, a client directory and a single server save. Preserve the directory before cleaning. No other journey flag is needed. The profile refuses combined scenarios. The one-player development server binds to 127.0.0.1 on an ephemeral port with offline login and spawn protection disabled. Do not use those settings for public play.
+
+- Start from an empty inventory as a non-operator on Normal, seed 3770, structures and mob spawning on, spawn radius zero. Use the same gathered materials and furnace as the integrated test. Only the daytime wait inside the house uses accelerated server ticks. The player sleeps through eight nights. The server validates each fill and drink. Require nine ordered bulletins, the offline shelter district, intact workshop and three returned bottles at the Day 9 check.
+- After closure, make one more trip for grade 1 water, boil it to grade 2 and carry it ten blocks back. Leave that bottle full. The server records an independent expectation in `before-stop.nbt`, then waits for the client to disconnect and stops. Neither the player nor the world is restored from that file.
+- Launch new server and client JVMs against the same save. At 100 connected ticks verify the UUID, inventory including bottle components, selected grade, furnace fuel and empty input/output, food, health, sleep count, Day 9 and closure. Allow at most one combined point of water and reserve loss. No bulletin may repeat. Drink the carried bottle and check hydration, reserve, absence of illness and the return of all three glass bottles. The client must see the reported values. Require `AF_RIVER client PASS` and `AF_RIVER server PASS` for **both** connections.
+
+### Local dedicated result
+
+December 26, 85edcd4 preview, Java 21, NeoForge 21.1.262 and the same verified 1.13.0 provider. A separate non-operator client connected twice. During 101,149 observed ticks through Day 9 the player drank ten grade 2 bottles, never dropped below 9 water and had no observed poisoning or stomach illness. Health and food stayed at 20. Six planks remained in the inventory and one in the furnace before the last trip.
+
+| Checkpoint | Water | Reserve | Glass bottles | Grade 2 bottles |
+| --- | ---: | ---: | ---: | ---: |
+| Day 9 after eight nights | 11 | 0 | 3 | 0 |
+| Back from the eleventh boil | 10 | 0 | 2 | 1 |
+| New server and client after 100 ticks | 10 | 0 | 2 | 1 |
+| After drinking the saved bottle | 16 | 2 | 3 | 0 |
+
+Nine bulletins arrived on the first connection and none on the second. Both JVM pairs exited successfully. The final statistics recorded three crafted bottles, eleven furnace potion outputs, twelve furnace interactions and two logouts. No HUD pixel check, public network, multiplayer load or long-term food and fuel test was performed.
+
+The first run reached Day 9 but stopped before restart. Both saves recorded nine bed entries across eight overnight transitions. The observer now requires exactly eight clock jumps from sleep, at least eight bed entries and the same entry count after restart. The original failure stays excluded. On the standalone branch an unguarded batch stalled with five fixtures unstarted at (−5772232, −59, 12081872). With the existing #6 GameTest-only margin, 18 extra chunks loaded and all 22 tests passed. The regular build passed 11 unit tests and retained its previous JAR hash. Three dry runs refused packaging, the untreated option and a second test profile. Keep the trial off the normal classpath.

@@ -31,7 +31,7 @@ public final class WaterAid {
         var world = player.serverLevel();
         var data = RegionalOutbreak.get(world);
         var district = District.at(BELL.getX(), BELL.getZ());
-        CleanJourney.require(!treated && CleanJourney.onAidTrip() && event.getResultStack().isEmpty()
+        WaterLedger.require(!treated && CleanJourney.onAidTrip() && event.getResultStack().isEmpty()
                 && data.posted(district) && data.remaining(world.getSeed(), district, DistrictService.HOSPITAL) == 1
                 && player.getCooldowns().isOnCooldown(Afterfall.BANDAGE.get()) && Wounds.remaining(player) == 0
                 && Infection.enabled(), "missing care or dispatch history");
@@ -74,10 +74,10 @@ public final class WaterAid {
                 if (a.walk(48.5, 0.5)) {
                     // Clearing grass above the dirt patch can drop wheat seeds. Keep them in the save.
                     var bag = p.getInventory();
-                    CleanJourney.require(treated, "bandage was not applied");
+                    WaterLedger.require(treated, "bandage was not applied");
                     for (int slot = 0; slot < bag.getContainerSize(); slot++) {
                         var stack = bag.getItem(slot);
-                        CleanJourney.require(stack.isEmpty() || stack.is(Items.WHEAT_SEEDS),
+                        WaterLedger.require(stack.isEmpty() || stack.is(Items.WHEAT_SEEDS),
                                 "unexpected supply after medical trip " + stack);
                     }
                     LogUtils.getLogger().info("AF_CLEAN returning seeds={}", bag.countItem(Items.WHEAT_SEEDS));

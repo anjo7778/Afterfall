@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import static dev.afterfall.WaterLedger.*;
 import com.mojang.logging.LogUtils;
 import com.thirstwastaken2.api.ThirstApi;
 import java.util.UUID;
@@ -31,17 +32,17 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** Seed 3770. Salvage the outer gable, collect river sand and carry water back to the house. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class CleanJourney {
-    static final boolean RAW = Boolean.getBoolean("afterfall.untreated");
-    static final BlockPos TABLE = new BlockPos(52, 64, -7);
-    static final BlockPos KILN = new BlockPos(41, 63, -5);
-    private static final BlockPos DOOR = new BlockPos(54, 65, -10);
+    private static final int PASS = Integer.getInteger("afterfall.riverPass", 0);
+    private static boolean stock;
+    private static boolean resume;
+    private static String verified;
     private static final BlockPos BED = new BlockPos(56, 65, -11);
     private static final String WORLD = "water-" + UUID.randomUUID();
     private static final WaterLedger ledger = new WaterLedger();
     private enum Step { TITLE, START, AID, HOUSE, LOGS, PLANKS, TABLE, PLACE, STICKS, PICK, WALL, TABLE_SIDE,
         MORE_WOOD, KILN, BANK, SAND, DRY, PLACE_KILN, GLASS, RETURN, BOTTLES, RIVER, FILL, HEAT, BOIL,
-        CARRY, DRINK, PORCH, ENTER, CLOSE, REST, EXIT, OUTSIDE, LEAVE, OPEN, LOAD, DONE }
-    private static volatile Step step = Step.TITLE;
+        CARRY, DRINK, PORCH, ENTER, CLOSE, REST, EXIT, OUTSIDE, LEAVE, OPEN, LOAD, DONE, WAIT }
+    private static volatile Step step = PASS == 1 ? Step.START : PASS == 2 ? Step.WAIT : Step.TITLE;
     private static int since;
     private static int column;
     private static int row;
@@ -55,10 +56,29 @@ public final class CleanJourney {
 
     @SubscribeEvent
     public static void message(ClientChatReceivedEvent.System event) {
-        if (!event.isOverlay() && event.getMessage().getContents() instanceof TranslatableContents text
+        if (event.isOverlay()) return;
+        if (PASS != 0) {
+            String line = event.getMessage().getString();
+            switch (line) {
+                case "AF_RIVER fetch" -> ledger.fetch = true;
+                case "AF_RIVER drank" -> {
+                    ledger.finished++;
+                    ledger.fetch = false;
+                }
+                case "AF_RIVER stock" -> {
+                    stock = true;
+                    ledger.fetch = true;
+                }
+                case "AF_RIVER resume" -> resume = true;
+                default -> {
+                    if (line.startsWith("AF_RIVER verified ")) verified = line;
+                }
+            }
+        }
+        if (event.getMessage().getContents() instanceof TranslatableContents text
                 && text.getKey().equals("message.afterfall.outbreak.header")) {
             int day = Integer.parseInt(text.getArgs()[0].toString());
-            require(day == bulletins + 1, "unexpected bulletin " + day);
+            require(PASS != 2 && day == bulletins + 1, "unexpected bulletin " + day);
             bulletins = day;
         }
     }
@@ -117,6 +137,26 @@ public final class CleanJourney {
         }
         var p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null || step == Step.LOAD || step == Step.OPEN) return;
+        if (PASS != 0 && verified != null) {
+            int water = ThirstApi.thirst(p);
+            int reserve = ThirstApi.quenched(p);
+            if (!verified.equals("AF_RIVER verified " + water + " " + reserve)) return;
+            require(p.isAlive() && mc.getSingleplayerServer() == null && bulletins == (PASS == 1 ? 9 : 0)
+                    && Hydration.read(p).orElse(-1) == water, "remote player, report or bulletin");
+            if (PASS == 1) {
+                require(stock && drinks >= 8 && drinks == ledger.finished && isClean(p.getMainHandItem())
+                        && p.getInventory().countItem(Items.GLASS_BOTTLE) == 2, "missing carried stock");
+            } else {
+                require(resume && p.getInventory().countItem(Items.POTION) == 0
+                        && p.getInventory().countItem(Items.GLASS_BOTTLE) == 3, "missing returned glass");
+            }
+            LogUtils.getLogger().info("AF_RIVER client PASS {} bulletins={} water={} reserve={} hp={} food={}",
+                    PASS, bulletins, water, reserve, p.getHealth(), p.getFoodData().getFoodLevel());
+            mc.level.disconnect();
+            mc.disconnect(new TitleScreen());
+            mc.stop();
+            return;
+        }
         if (step == Step.DONE || step == Step.LEAVE) {
             require(bulletins == 9 && drinks == ledger.finished, "missing bulletin or drink");
             boolean done = step == Step.DONE;
@@ -140,6 +180,13 @@ public final class CleanJourney {
                 "AF_CLEAN step={} ticks={} pos={} hand={} hit={} row={} column={} menu={}", step, t, p.position(),
                 p.getMainHandItem(), p.pick(4.4,1,false).getLocation(), row, column, p.containerMenu.getClass().getSimpleName());
         switch (step) {
+            case WAIT -> {
+                if (PASS == 2 && resume && a.count(Items.POTION) == 1 && a.select(Items.POTION)) {
+                    require(isClean(p.getMainHandItem()), "lost grade at restart");
+                    p.setXRot(-80);
+                    mc.options.keyUse.setDown(true);
+                }
+            }
             case START -> {
                 if (p.tickCount < 100 || mc.screen != null) return;
                 require(p.getInventory().isEmpty(), "starting inventory");
@@ -243,7 +290,7 @@ public final class CleanJourney {
                 if (a.select(Items.POTION) && a.walk(51.6, -6.1)) {
                     // The provider refuses untreated water at 20. Keep that bottle until the first ordinary deficit.
                     stored = RAW && drinks == 0;
-                    next(stored ? Step.PORCH : Step.DRINK);
+                    next(stock ? Step.WAIT : stored ? Step.PORCH : Step.DRINK);
                 }
             }
             case DRINK -> {
@@ -314,7 +361,7 @@ public final class CleanJourney {
         LogUtils.getLogger().info("AF_CLEAN next={} tick={} pos={}", to, since, Minecraft.getInstance().player.position());
     }
 
-    static void require(boolean ok, String reason) {
-        if (!ok) throw new IllegalStateException("AF_CLEAN " + reason);
+    private static boolean isClean(net.minecraft.world.item.ItemStack bottle) {
+        return bottle.is(Items.POTION) && !ThirstApi.isSalt(bottle) && ThirstApi.purity(bottle) == 2;
     }
 }

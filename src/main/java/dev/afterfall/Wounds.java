@@ -1,8 +1,12 @@
 package dev.afterfall;
 
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
@@ -12,6 +16,10 @@ final class Wounds {
     // Entity data survives logout but is intentionally not copied to a new life.
     private static final String KEY = "afterfall:bleeding_seconds_v" + SaveVersion.CURRENT;
     private static final int DURATION = 60;
+
+    // Some packs attribute a bullet directly to its shooter without the vanilla projectile tag.
+    private static final TagKey<DamageType> BULLETS =
+            TagKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("tacz", "bullets"));
 
     private Wounds() {}
 
@@ -26,7 +34,7 @@ final class Wounds {
     static boolean isContactHit(DamageSource source) {
         return source.getDirectEntity() != null && source.getDirectEntity() == source.getEntity()
                 && !source.is(DamageTypes.THORNS) && !source.is(DamageTypeTags.IS_PROJECTILE)
-                && !source.is(DamageTypeTags.IS_EXPLOSION);
+                && !source.is(DamageTypeTags.IS_EXPLOSION) && !source.is(BULLETS);
     }
 
     static void injure(Player player, DamageSource source, float damage) {

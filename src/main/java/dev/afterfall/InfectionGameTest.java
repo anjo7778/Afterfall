@@ -8,8 +8,11 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.ZombieVillager;
@@ -28,6 +31,16 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 public final class InfectionGameTest {
     private InfectionGameTest() {}
+
+    // Simulate just the optional tag on an otherwise ordinary direct hit. No registry changes.
+    private static DamageSource taggedBullet(DamageSource hit) {
+        return new DamageSource(hit.typeHolder(), hit.getDirectEntity()) {
+            @Override
+            public boolean is(TagKey<DamageType> tag) {
+                return "tacz:bullets".equals(tag.location().toString()) || super.is(tag);
+            }
+        };
+    }
 
     private static void preview(GameTestHelper helper, Runnable check) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated test only");
@@ -202,6 +215,18 @@ public final class InfectionGameTest {
                 helper.assertTrue(victim.hurt(reflected, 3) && victim.getHealth() < before
                         && Infection.remaining(victim) == 0, "Thorns completed a bite or caused no damage");
                 helper.assertTrue(Infection.consumeGrab(victim, zombie), "Thorns consumed the active grab");
+
+                var bullet = taggedBullet(sources.mobAttack(zombie));
+                helper.assertTrue(bullet.getDirectEntity() == zombie && bullet.getEntity() == zombie
+                        && !bullet.is(DamageTypeTags.IS_PROJECTILE), "wrong synthetic damage attribution");
+                Infection.grab(victim, zombie, level.getGameTime());
+                victim.invulnerableTime = 0;
+                before = victim.getHealth();
+                helper.assertTrue(victim.hurt(bullet, 3) && victim.getHealth() < before
+                        && Infection.remaining(victim) == 0 && Infection.consumeGrab(victim, zombie),
+                        "tagged bullet lost its damage or completed a bite");
+                LogUtils.getLogger().info("AF_BULLET PASS synthetic direct=1 damage=1 bite=0 grabPreserved=1");
+
                 Infection.grab(victim, zombie, level.getGameTime());
                 victim.invulnerableTime = 0;
                 helper.assertTrue(victim.hurt(sources.mobAttack(zombie), 4)
@@ -268,12 +293,15 @@ public final class InfectionGameTest {
             var arrow = sources.arrow(EntityType.ARROW.create(helper.getLevel()), player);
             var taggedShot = new DamageSource(arrow.typeHolder(), player);
             helper.assertTrue(Wounds.isContactHit(sources.playerAttack(player))
+                    && !Wounds.isContactHit(taggedBullet(sources.playerAttack(player)))
                     && !Wounds.isContactHit(sources.thorns(player))
                     && !Wounds.isContactHit(sources.explosion(player, player))
                     && !Wounds.isContactHit(arrow) && !Wounds.isContactHit(taggedShot),
                     "wrong blood splash contact classification");
             Wounds.injure(player, sources.thorns(zombie), 3);
             helper.assertTrue(Wounds.remaining(player) == 0, "Thorns started bleeding");
+            Wounds.injure(player, taggedBullet(sources.mobAttack(zombie)), 3);
+            helper.assertTrue(Wounds.remaining(player) == 0, "tagged bullet started melee bleeding");
             player.moveTo(zombie.getX() + 1.25, zombie.getY(), zombie.getZ());
             helper.assertTrue(zombie.hasLineOfSight(player), "bite fixture is obstructed");
             long now = helper.getLevel().getGameTime();

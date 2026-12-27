@@ -30,6 +30,10 @@ public final class FoodRestartGameTest {
     public static void foodHistory(GameTestHelper h) {
         var level = h.getLevel();
         h.assertTrue(level.getServer() instanceof GameTestServer, "Isolated server only");
+        if ("true".equals(System.getenv("AF_FOOD_SPLIT"))) {
+            FoodTransfer.run(h, System.getProperty("afterfall.foodBoot"));
+            return;
+        }
         level.setChunkForced(STORE.getX() >> 4, STORE.getZ() >> 4, true);
         level.getChunkAt(STORE);
         String phase = System.getProperty("afterfall.foodBoot");
@@ -128,13 +132,13 @@ public final class FoodRestartGameTest {
         }
     }
 
-    private static void save(BarrelBlockEntity store, ColdStorageExposure x) {
+    static void save(BarrelBlockEntity store, ColdStorageExposure x) {
         store.getPersistentData().putLongArray("Exposure", new long[]{x.startTick(), x.throughTick(),
                 x.warmTicks(), x.unknownTicks()});
         store.setChanged();
     }
 
-    private static ColdStorageExposure read(BarrelBlockEntity store) {
+    static ColdStorageExposure read(BarrelBlockEntity store) {
         long[] data = store.getPersistentData().getLongArray("Exposure");
         if (data.length != 4) throw new IllegalStateException("Missing exposure");
         return new ColdStorageExposure(data[0], data[1], data[2], data[3]);

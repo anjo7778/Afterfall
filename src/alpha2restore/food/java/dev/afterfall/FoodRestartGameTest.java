@@ -67,22 +67,29 @@ public final class FoodRestartGameTest {
                 var prior = read(store);
                 h.assertTrue(prior.warmTicks() == 40 && prior.unknownTicks() == 0 && prior.coldTicks() > 20,
                         "Forgot outage");
-                h.runAtTickTime(20, () -> {
+                // GameTestServer can restart its synthetic clock behind the saved observation.
+                long catchUp = Math.max(0L, prior.throughTick() - base);
+                LogUtils.getLogger().info("AF_FOOD restart base={} prior={} catchUp={}", base, prior, catchUp);
+                h.assertTrue(catchUp < 180, "Unexpected server clock rollback");
+                if (catchUp > 0) {
+                    h.assertTrue(prior.equals(prior.observe(base, prior.throughTick(), WARM)), "Rollback replay");
+                }
+                h.runAtTickTime(catchUp + 20, () -> {
                     stock(h, store, false);
                     level.setBlockAndUpdate(POWER, Blocks.REDSTONE_BLOCK.defaultBlockState());
                     stock(h, store, true);
                     h.assertTrue(prior.equals(read(store)), "Power rewrote history");
                 });
-                h.runAtTickTime(60, () -> {
+                h.runAtTickTime(catchUp + 60, () -> {
                     stock(h, store, true);
                     long now = level.getGameTime();
                     var x = read(store).observe(now - 40, now, WARM);
                     h.assertTrue(x.warmTicks() == 80 && x.coldTicks() == prior.coldTicks()
                             && x.unknownTicks() == now - 40 - prior.throughTick() && x.unknownTicks() >= 20,
-                            "Unobserved interval or powered warm delay lost");
+                            "Unobserved interval or powered warm delay lost: " + x + " prior=" + prior);
                     save(store, x);
                 });
-                h.runAtTickTime(100, () -> {
+                h.runAtTickTime(catchUp + 100, () -> {
                     var x = read(store);
                     x = x.observe(x.throughTick(), level.getGameTime(), COLD);
                     h.assertTrue(x.coldTicks() == prior.coldTicks() + 40 && x.warmTicks() == 80, "Recovery");

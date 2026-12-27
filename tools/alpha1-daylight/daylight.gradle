@@ -1,0 +1,30 @@
+import java.nio.file.Files
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
+    throw new GradleException('Only the isolated daylight job is supported')
+}
+sourceSets.main.java {
+    srcDir 'tools/alpha1-daylight'
+    srcDir 'src/gametest/java'
+    // Retain the existing batch chunk guard, without adding unrelated scenarios.
+    exclude '**/*GameTest.java', '**/guard/*Test.java'
+}
+tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    timeout = Duration.ofMinutes(4)
+    doFirst {
+        workingDir Files.createTempDirectory(new File(System.getenv('RUNNER_TEMP')).toPath(), 'daylight-').toFile()
+    }
+    doLast {
+        def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
+        for (def proof : ['AF_SUN_SITE vanilla=false direct=1 directEvents=0 hookEvents=4 admitted=2 vetoed=2',
+                          'AF_SUN_FIRE lava=2 fire=2 aspect=2 plain=2 extinguished=6',
+                          'All 2 required tests passed', 'Game test server shutting down', 'All dimensions are saved']) {
+            if (lines.count { it.contains(proof) } != 1) throw new GradleException("Missing or repeated evidence for ${proof}")
+        }
+    }
+}

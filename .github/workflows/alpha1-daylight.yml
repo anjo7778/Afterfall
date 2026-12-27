@@ -1,0 +1,27 @@
+name: Alpha 1 daylight mechanics
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-daylight.yml
+      - tools/alpha1-daylight/**
+
+permissions:
+  contents: read
+
+jobs:
+  daylight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run isolated placement, admission and fire controls
+        run: |
+          printf "\napply from: 'tools/alpha1-daylight/daylight.gradle'\n" >> build.gradle
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runGameTestServer

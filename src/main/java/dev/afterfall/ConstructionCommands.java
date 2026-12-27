@@ -71,6 +71,10 @@ final class ConstructionCommands {
                 && s.owner().equals(player.getUUID())).limit(2).toList();
         if (owned.size() != 1) return fail(player, "owner");
         var site = owned.getFirst();
+        if (data.disputed(site)) {
+            player.sendSystemMessage(Component.literal("Construction paused after an interrupted save. Stock is held because a delivery could not be verified."));
+            return 0;
+        }
         if (site.queue().isEmpty() && site.project().isPresent()) return fail(player, "legacy");
         if (operation != null) return transfer(player, data, site, operation);
         if (action == 0 && plan == null) describeDepot(player, data.depot(site));
@@ -167,8 +171,19 @@ final class ConstructionCommands {
                 && Math.hypot(player.getX() - s.x(), player.getZ() - s.z()) < 12).limit(2).toList();
         if (nearby.size() != 1) return fail(player, "camp");
         var site = nearby.getFirst();
+        if (data.disputed(site)) {
+            player.sendSystemMessage(Component.literal("Construction paused after an interrupted save. Stock is held because a delivery could not be verified."));
+            return 0;
+        }
         var stack = player.getMainHandItem();
         if (reclaim) {
+            var released = data.pendingReturn(site,player.getUUID());
+            if (released!=null && stack.isEmpty() && new BlockPos(released.x(),released.y(),released.z()).closerToCenterThan(player.position(),4)) {
+                if (!data.reclaimReturn(site,player.getUUID(),released)) return fail(player,"return");
+                player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Blocks.COBBLESTONE,released.stone()));
+                player.sendSystemMessage(Component.translatable(KEY + "returned",released.stone()));
+                return 1;
+            }
             var depot = data.depot(site);
             if (!stack.isEmpty() || depot == null || !CivilianDelivery.position(depot).closerToCenterThan(player.position(), 4)
                     || !data.reclaim(site, player.getUUID(), depot)) return fail(player, "return");

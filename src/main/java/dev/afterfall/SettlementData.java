@@ -98,11 +98,38 @@ final class SettlementData extends SavedData {
     private final SettlementRoster roster = new SettlementRoster();
     private boolean readable = true;
     private boolean placing;
+    private final CampSalvage salvage = new CampSalvage();
+
+    private void recoverIndependent(Settlement site) {
+        if (placing || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
+                || !roster.current(site)) return;
+        var depot=depot(site);
+        if (depot==null || !valid(site,depot)) return;
+        int through=receipts.uncertainThrough(site,depot);
+        if (through<=Construction.completed(site)) return;
+        var idle=Construction.cancel(site,0);
+        if (!roster.replace(site,idle)) return;
+        camps.put(idle,salvage.retire(site,camps.get(site),through,depot));
+        depots.remove(site.id());
+        receipts.retired(site);
+        setDirty();
+    }
+
+    private final DeliveryReceipts receipts = new DeliveryReceipts();
+
+    boolean disputed(Settlement site) { return receipts.held(site); }
+
+    void openReceipts(java.nio.file.Path directory) {
+        receipts.attach(directory, this, (site, depot) -> place(site, required(site), depot, () -> true, true));
+    }
     private final Map<UUID, Long> deferredDeaths = new LinkedHashMap<>();
 
     static Optional<SettlementData> get(MinecraftServer server) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return Optional.empty();
-        return fromStorage(server.overworld().getDataStorage());
+        var data = fromStorage(server.overworld().getDataStorage());
+        data.ifPresent(value -> value.openReceipts(server.getWorldPath(
+                net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data/afterfall_deliveries")));
+        return data;
     }
 
     /** Resolve on demand by vanilla UUID. Never retain entity references or create a replacement on load. */
@@ -358,9 +385,16 @@ final class SettlementData extends SavedData {
         var food = result.stock().presence(!loaded);
         var home = memberHome(id);
         if (autonomous && home != null && home.kind() == Owner.FACTION && home.owner().equals(id)) {
+            if (disputed(home)) {
+                recoverIndependent(home);
+                home=memberHome(id);
+            }
+            var stored=camps.get(home);
+            var collected=salvage.collect(home,stored);
+            if (stored!=collected) camps.put(home,collected);
             Integer observed = loaded && !safe && !Integer.valueOf(CampStock.DANGER).equals(survey)
                     ? Integer.valueOf(CampStock.UNSAFE) : survey;
-            if (camps.turn(roster, home, now, observed, food.bread() == 0, !loaded && distantSite, depot(home))) {
+            if (camps.turn(roster, home, now, observed, food.bread() == 0, !loaded && distantSite && !disputed(home), depot(home))) {
                 food = food.supply();
             }
         } else if (home != null && food.bread() == 0 && (autonomous || home.kind() == Owner.PLAYER)
@@ -373,12 +407,13 @@ final class SettlementData extends SavedData {
         if (distantSite && person.role() == Role.CIVILIAN && (!loaded || safe) && canWorkAway(id)) {
             var site = civilianHome(id);
             var depot = depot(site);
-            if (depot != null && (!governors.managed(site) || governors.permitted(site, who -> ration(who).unloaded()))
+            if (depot != null && !disputed(site) && (!governors.managed(site) || governors.permitted(site, who -> ration(who).unloaded()))
                     && (!camps.get(site).building() || (autonomous && camps.get(site).safe(now)))
                     && (!loaded || site.kind() == Owner.FACTION)
                     && depot.worker().filter(id::equals).isPresent()) {
                 var prepared = depot.prepare(site);
                 store(site.id(), prepared);
+                if (!loaded && prepared == depot && site.kind() == Owner.PLAYER) governors.prepareNext(site, depot);
                 if (prepared == depot && depot.prepared() == site.queue().getFirst().plan().cells.size()
                         - Construction.completed(site) && camps.get(site).building() && !loaded && autonomous) {
                     camps.put(site, camps.workshop.prepare(site, camps.get(site), now));
@@ -396,10 +431,21 @@ final class SettlementData extends SavedData {
     }
 
     boolean enqueue(Settlement site, Construction.Order order) {
+        if (disputed(site)) return false;
         return readable && !placing && !assigned(site) && changed(roster.replace(site, Construction.enqueue(site, order)));
     }
 
+    CampSalvage.SponsorReturn pendingReturn(Settlement site, UUID donor) {
+        return readable && roster.current(site) && site.kind()==Owner.FACTION ? salvage.available(site,donor) : null;
+    }
+
+    boolean reclaimReturn(Settlement site, UUID donor, CampSalvage.SponsorReturn expected) {
+        return changed(!placing && expected!=null && pendingReturn(site,donor)==expected
+                && salvage.collectReturn(site,donor,expected));
+    }
+
     boolean fundWall(Settlement site, Construction.Order order, Depot stock) {
+        if (disputed(site) || salvage.blocked(order)) return false;
         if (!readable || placing || site.kind() != Owner.FACTION || !site.queue().isEmpty()
                 || depot(site) != null || order.plan() != Construction.Plan.BARRICADE_V1
                 || stock.ready() || stock.sponsor().isEmpty() || !rations.containsKey(site.owner())) return false;
@@ -413,6 +459,7 @@ final class SettlementData extends SavedData {
         var stock = camps.get(site);
         var kit = camps.workshop.first(site);
         if (!readable || placing || !roster.current(site) || site.kind() != Owner.FACTION || stock.building()
+                || disputed(site) || salvage.blocked(order)
                 || !stock.safe(now) || !site.queue().isEmpty()
                 || (kit == null ? !stock.ready() || stock.plan() != order.plan()
                         : kit.plan() != order.plan() || !kit.id().equals(order.id()))
@@ -430,6 +477,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean reclaim(Settlement site, UUID donor, Depot expected) {
+        if (disputed(site)) return false;
         if (!readable || placing || expected == null || depot(site) != expected || site.kind() != Owner.FACTION
                 || expected.sponsor().filter(donor::equals).isEmpty()
                 || !roster.replace(site, Construction.cancel(site, 0))) return false;
@@ -438,6 +486,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean cancel(Settlement site, int index) {
+        if (disputed(site)) return false;
         if (!readable || placing || (site.kind() == Owner.FACTION && assigned(site))
                 || !roster.replace(site, Construction.cancel(site, index))) return false;
         governors.release(site, true);
@@ -490,6 +539,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean update(Settlement site, Depot before, Depot after) {
+        if (disputed(site)) return false;
         if (!readable || placing || !roster.current(site) || before != depot(site)
                 || before == after || !valid(site, after)) return false;
         if (before != null && !before.worker().equals(after.worker())) governors.release(site, true);
@@ -504,28 +554,30 @@ final class SettlementData extends SavedData {
 
     // NeoForge placement callbacks can re-enter the command handler. Never charge a stale step.
     boolean work(Settlement site, Construction.Material offered, BooleanSupplier place) {
-        return !assigned(site) && place(site, offered, null, place);
+        return !assigned(site) && place(site, offered, null, place, false);
     }
 
     boolean deliver(Settlement site, Depot trip, BooleanSupplier place) {
         return trip != null && trip == depot(site) && trip.ready() && roster.current(site)
                 && (!governors.managed(site) || governors.permitted(site, who -> true))
-                && place(site, required(site), trip, place);
+                && place(site, required(site), trip, place, false);
     }
 
-    private boolean place(Settlement site, Construction.Material offered, Depot trip, BooleanSupplier place) {
+    private boolean place(Settlement site, Construction.Material offered, Depot trip, BooleanSupplier place, boolean replay) {
+        if (disputed(site)) return false;
         if (!readable || placing || !roster.current(site) || site.queue().isEmpty()) return false;
         var next = Construction.next(site, site.project().orElseThrow(), offered);
         if (next == site) return false;
         placing = true;
         try {
-            if (!place.getAsBoolean() || !roster.replace(site, next)) return false;
+            if (!replay && !(trip == null ? place.getAsBoolean() : receipts.record(site, trip, place))) return false;
+            if (!roster.replace(site, next)) return false;
             if (trip != null) {
-                var remaining = trip.delivered(offered);
+                var remaining = replay ? trip.payRecorded(offered) : trip.delivered(offered);
                 if (next.queue().isEmpty() && camps.get(site).building()) camps.put(site, camps.get(site).finish());
                 boolean finished = governors.managed(site) && site.queue().size() != next.queue().size();
-                if (finished) governors.release(site, false);
-                store(site.id(), finished || next.queue().isEmpty() ? remaining.assign(Optional.empty()) : remaining);
+                if (finished) remaining = governors.finishHead(site, next, remaining, replay);
+                store(site.id(), next.queue().isEmpty() ? remaining.assign(Optional.empty()) : remaining);
             }
             return changed(true);
         } finally {
@@ -547,6 +599,7 @@ final class SettlementData extends SavedData {
         if (!readable) throw new IllegalStateException("Cannot overwrite unreadable settlement data");
         tag.putInt("Version", SaveVersion.CURRENT);
         camps.save(tag);
+        salvage.save(tag);
         origins.save(tag);
         governors.save(tag);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
@@ -585,6 +638,7 @@ final class SettlementData extends SavedData {
             data.camps.verifyOrders(data);
             data.origins.load(tag, data);
             data.governors.load(tag);
+            data.salvage.load(tag,data);
             return data;
         } catch (RuntimeException error) {
             LogUtils.getLogger().warn("Settlement data unavailable. Leaving original file untouched.", error);

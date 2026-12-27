@@ -80,9 +80,15 @@ record Depot(int x, int y, int z, int stone, int logs, int planks, Optional<UUID
         return new Depot(x, y, z, stone, logs, planks, worker, true, 0, sponsor);
     }
 
-    Depot delivered(Material material) {
-        if (!ready() || count(material) == 0) throw new IllegalStateException("No delivery");
+    // A successful delivery can outlive its worker assignment or in-flight flag on disk.
+    Depot payRecorded(Material material) {
+        if (count(material) < 1) throw new IllegalStateException("Receipt missing stock");
         return new Depot(x, y, z, stone, logs, planks, worker, false, Math.max(0, prepared - 1), sponsor)
                 .change(material, -1);
+    }
+
+    Depot delivered(Material material) {
+        if (!ready() || count(material) == 0) throw new IllegalStateException("No delivery");
+        return payRecorded(material);
     }
 }

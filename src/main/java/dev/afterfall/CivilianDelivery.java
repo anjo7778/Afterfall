@@ -39,7 +39,7 @@ final class CivilianDelivery {
         var ids = data.deliverySites();
         for (int i = 0; i < Math.min(8, ids.size()); i++) {
             var site = data.settlement(ids.get(Math.floorMod(tick / 10 * 8 + i, ids.size())));
-            if (data.assigned(site)) step(server.overworld(), data, site, data.depot(site));
+            if (!data.disputed(site) && data.assigned(site)) step(server.overworld(), data, site, data.depot(site));
         }
     }
 

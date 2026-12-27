@@ -1,0 +1,56 @@
+name: Alpha 4 settlement recovery
+on:
+  push:
+    branches: [codex/ci-alpha4-checks]
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run settlement tests with synthetic checkpoints
+        run: |
+          cp tools/alpha4-ci/*Test.java src/test/java/dev/afterfall/
+          bash gradlew test --no-daemon --no-configuration-cache --max-workers=2 \
+            --tests 'dev.afterfall.Camp*Test' --tests 'dev.afterfall.Governor*Test' \
+            --tests 'dev.afterfall.Settlement*Test' --tests 'dev.afterfall.Construction*Test' \
+            --tests dev.afterfall.DepotTest --tests dev.afterfall.DeliveryReceiptTest \
+            --tests dev.afterfall.MixedDeliveryTest --tests dev.afterfall.OwnerRecoveryTest \
+            --tests 'dev.afterfall.Refund*Test'
+      - name: Verify coverage and summarize
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          required = dict(MixedDeliveryTest=3, OwnerRecoveryTest=2, RefundOrderTest=8,
+                          RefundMigrationTest=6, CampSalvageTest=5, DeliveryReceiptTest=6,
+                          GovernorTest=5, GovernorAheadTest=4)
+          failed = False
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              for path in sorted(Path('build/test-results/test').glob('TEST-*.xml')):
+                  suite = ET.parse(path).getroot()
+                  name = suite.get('name').split('.')[-1]
+                  n = int(suite.get('tests'))
+                  bad = sum(int(suite.get(k)) for k in ('failures','errors','skipped'))
+                  expected = required.pop(name, n)
+                  failed |= n != expected or bad != 0
+                  line = f'{name} {n-bad}/{n}'
+                  print(line)
+                  print('- ' + line, file=summary)
+                  for case in suite.findall('testcase'):
+                      if len(case):
+                          print('  ' + case.get('name'))
+          if required or failed:
+              raise SystemExit(f'Check failed. Missing suites {sorted(required)}')
+          PY

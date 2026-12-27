@@ -72,6 +72,7 @@ final class Governor {
         if (!authorized(site, founder) || office(site) == null) return false;
         var depot = data.depot(site);
         if (managed(site) && !data.update(site, depot, depot.assign(Optional.empty()))) return false;
+        ahead.remove(site.id());
         offices.remove(site.id());
         data.setDirty();
         return true;
@@ -81,12 +82,14 @@ final class Governor {
     boolean removeOfficeOf(Settlement site, UUID citizen) {
         var current = office(site);
         if (current == null || !current.citizen().equals(citizen)) return false;
+        ahead.remove(site.id());
         offices.remove(site.id());
         return current.order() != null;
     }
 
     // Called in the same mutation as cancellation, direct worker changes or completion.
     void release(Settlement site, boolean override) {
+        ahead.remove(site.id());
         var old = office(site);
         if (old != null) offices.put(site.id(), new Office(old.citizen(), override ? Mode.PAUSED : old.mode(), null));
     }
@@ -111,6 +114,7 @@ final class Governor {
     Review review(Settlement site, Predicate<UUID> present) {
         var current = office(site);
         if (current == null) return new Review("no governor", null);
+        if (data.disputed(site)) return new Review("interrupted delivery, stock held", null);
         if (current.mode() == Mode.PAUSED) return new Review("paused", null);
         if (data.assigned(site) && !managed(site)) return new Review("player assignment", null);
         if (!ready(site, current.citizen(), present)) return new Review("governor unavailable or hungry", null);
@@ -143,6 +147,70 @@ final class Governor {
         return true;
     }
 
+    // Planning credit only. Both bills remain in the depot until live placements commit.
+    private record Ahead(Construction.Order target, int cells) {}
+    private final Map<UUID, Ahead> ahead = new LinkedHashMap<>();
+
+    private boolean fundedPair(Settlement site, Depot depot) {
+        if (depot == null || site.queue().size() < 2 || !managed(site)
+                || !office(site).order().equals(site.queue().getFirst().id())
+                || !shell(site.queue().get(1).plan()) || depot.worker().isEmpty()) return false;
+        var head = site.queue().getFirst().plan();
+        int built = Construction.completed(site);
+        if (depot.prepared() != head.cells.size() - built) return false;
+        for (var material : Construction.Material.values()) {
+            if (depot.count(material) < head.remaining(material, built)
+                    + site.queue().get(1).plan().remaining(material, 0)) return false;
+        }
+        return true;
+    }
+
+    // Called only from the assigned unloaded builder's successful ration step.
+    void prepareNext(Settlement site, Depot depot) {
+        if (!fundedPair(site, depot) || office(site).mode() != Mode.AUTO) return;
+        var target = site.queue().get(1);
+        var old = ahead.get(site.id());
+        int count = old != null && target.equals(old.target()) ? old.cells() : 0;
+        if (count < target.plan().cells.size()) ahead.put(site.id(), new Ahead(target, count + 1));
+    }
+
+    Depot finishHead(Settlement site, Settlement next, Depot remaining, boolean replay) {
+        var staged = ahead.remove(site.id());
+        var current = office(site);
+        if (staged != null && (replay || current.mode() == Mode.AUTO) && fundedPair(site, data.depot(site))
+                && !next.queue().isEmpty() && staged.target().equals(next.queue().getFirst())
+                && remaining.covers(next, staged.cells())) {
+            offices.put(site.id(), new Office(current.citizen(), current.mode(), staged.target().id()));
+            return new Depot(remaining.x(), remaining.y(), remaining.z(), remaining.stone(),
+                    remaining.logs(), remaining.planks(), remaining.worker(), false, staged.cells(), Optional.empty());
+        }
+        release(site, false);
+        return remaining.assign(Optional.empty());
+    }
+
+    private void saveNext(UUID site, CompoundTag row) {
+        var staged = ahead.get(site);
+        if (staged == null) return;
+        var order = staged.target();
+        row.putUUID("NextOrder", order.id());
+        row.putString("NextPlan", order.plan().key);
+        row.putIntArray("NextPlot", new int[]{order.x(), order.y(), order.z()});
+        row.putInt("NextCells", staged.cells());
+    }
+
+    private void loadNext(Settlement site, CompoundTag row) {
+        if (!row.hasUUID("NextOrder") || !row.contains("NextCells", Tag.TAG_INT)
+                || !fundedPair(site, data.depot(site))) return;
+        var order = site.queue().get(1);
+        int cells = row.getInt("NextCells");
+        if (order.id().equals(row.getUUID("NextOrder")) && order.plan().key.equals(row.getString("NextPlan"))
+                && java.util.Arrays.equals(row.getIntArray("NextPlot"), new int[]{order.x(), order.y(), order.z()})
+                && cells > 0 && cells <= order.plan().cells.size()) {
+            ahead.put(site.id(), new Ahead(order, cells));
+        }
+    }
+
+
     void save(CompoundTag tag) {
         if (offices.isEmpty()) return;
         var rows = new ListTag();
@@ -152,6 +220,7 @@ final class Governor {
             row.putUUID("Citizen", office.citizen());
             row.putString("Mode", office.mode().key);
             if (office.order() != null) row.putUUID("Order", office.order());
+            saveNext(site, row);
             rows.add(row);
         });
         tag.put("Governors", rows);
@@ -168,6 +237,7 @@ final class Governor {
             if (site == null || site.kind() != Owner.PLAYER || offices.putIfAbsent(site.id(), office) != null
                     || (order != null && (!data.assigned(site) || !order.equals(site.queue().getFirst().id())
                     || !shell(site.queue().getFirst().plan())))) throw new IllegalArgumentException("Invalid delegation");
+            loadNext(site, row);
         }
     }
 }

@@ -14,6 +14,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.FluidUtil;
+import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -68,6 +70,9 @@ public final class BlockedDepotGameTest {
         final BlockPos depot;
         IItemHandler items;
         IFluidHandler fluid;
+        // Keep the unrestricted provider reproducer available without the workflow opt-in.
+        final boolean metered = "true".equals(System.getenv("AF_DEPOT_METERED"));
+        final FluidTank source = new FluidTank(2250);
         int supplied;
         ItemStack exported=ItemStack.EMPTY;
         Count settled;
@@ -115,6 +120,11 @@ public final class BlockedDepotGameTest {
             if (!exported.isEmpty()) bottle(exported);
             var water=fluid.getFluidInTank(0);
             int left=water.getAmount();
+            if (metered) {
+                int reserve=2250-supplied;
+                h.assertTrue(source.getFluidAmount()==reserve && (reserve==0
+                        || FluidStack.matches(source.getFluid(),ShelterInlet.pure(reserve))), "source changed");
+            }
             h.assertTrue(water.isEmpty() || FluidStack.matches(water,ShelterInlet.pure(left)),"grade changed");
             var c=new Count(empty,held,buffered,dropped,exported.getCount(),left);
             maxDropped=Math.max(maxDropped,dropped);
@@ -154,7 +164,22 @@ public final class BlockedDepotGameTest {
             bottle(exported);
         }
 
+        // One isolated feed. Only the final glass can surrender its held slot to the result.
+        boolean sendDose() {
+            var held=items.getStackInSlot(0);
+            if (!held.is(Items.GLASS_BOTTLE) || !fluid.getFluidInTank(0).isEmpty()) return false;
+            boolean room=held.getCount()==1;
+            for (int i=1;i<items.getSlots();i++) room |= items.getStackInSlot(i).isEmpty();
+            if (!room) return false;
+            var dose=ShelterInlet.pure(250);
+            if (!FluidStack.matches(FluidUtil.tryFluidTransfer(fluid,source,250,false),dose)) return false;
+            h.assertTrue(FluidStack.matches(FluidUtil.tryFluidTransfer(fluid,source,250,true),dose),"short dose");
+            supplied+=250;
+            return true;
+        }
+
         void run() {
+            if (metered) h.assertTrue(source.fill(ShelterInlet.pure(2250),EXECUTE)==2250,"initial stock");
             h.assertTrue(ItemHandlerHelper.insertItem(items,glass(initial),false).isEmpty(),"glass rejected");
             census(0);
             for(int i=0;i<9;i++) {
@@ -162,8 +187,13 @@ public final class BlockedDepotGameTest {
                 h.runAtTickTime(tick,()->{
                     var before=census(tick);
                     h.assertTrue(before.filled()==index && before.remaining()==0,"early stall "+before);
-                    h.assertTrue(fluid.fill(ShelterInlet.pure(250),EXECUTE)==250,"dose rejected");
-                    supplied+=250;
+                    if (metered) {
+                        boolean sent=sendDose();
+                        h.assertTrue(sent==(initial==9 || index<8), "wrong feed decision "+before);
+                    } else {
+                        h.assertTrue(fluid.fill(ShelterInlet.pure(250),EXECUTE)==250,"dose rejected");
+                        supplied+=250;
+                    }
                 });
             }
             h.runAtTickTime(760,()->{
@@ -171,6 +201,12 @@ public final class BlockedDepotGameTest {
                 h.assertTrue(before.buffered()==8 && before.exported()==0,"incorrect buffer "+before);
                 if(initial==9) h.assertTrue(before.held()==1 && before.filled()==9,"ninth held "+before);
                 else h.assertTrue(before.held()==0 && (before.filled()==8 || before.filled()==9),"blocked "+before);
+                if (metered && initial==10) {
+                    h.assertTrue(before.empty()==2 && before.filled()==8 && before.remaining()==0
+                            && source.getFluidAmount()==250 && !sendDose() && before.equals(census(760)),
+                            "blocked retry changed custody");
+                    LogUtils.getLogger().info("AF_DEPOT blocked reserve=250 buffered=8 empty=2");
+                }
                 for(int slot=1;slot<items.getSlots();slot++) {
                     if (items.getStackInSlot(slot).isEmpty()) continue;
                     var preview=items.extractItem(slot,1,true);
@@ -183,6 +219,11 @@ public final class BlockedDepotGameTest {
                 var after=census(760);
                 h.assertTrue(after.exported()==1 && after.buffered()==7 && after.filled()==before.filled(),
                         "single release mismatch "+after);
+                if (metered && initial==10) {
+                    h.assertTrue(sendDose() && !sendDose() && source.getFluidAmount()==0,
+                            "expected one dose after export");
+                    h.assertTrue(census(760).remaining()==250,"dose failed to reach spout");
+                }
             });
             h.runAtTickTime(880,()->{
                 settled=census(880);
@@ -198,7 +239,8 @@ public final class BlockedDepotGameTest {
                 h.assertTrue(settled.equals(census(1060)),"lost stock or double export after reload");
                 LogUtils.getLogger().info("AF_DEPOT conserved initial={} maxDropped={}",initial,maxDropped);
                 h.assertTrue(maxDropped==0,"conserved but spilled Pure output "+maxDropped);
-                LogUtils.getLogger().info("AF_DEPOT PASS initial={}",initial);
+                if (metered) h.assertTrue(source.getFluidAmount()==0 && supplied==2250,"unspent source");
+                LogUtils.getLogger().info("AF_DEPOT PASS initial={} metered={}",initial,metered);
                 h.succeed();
             });
         }

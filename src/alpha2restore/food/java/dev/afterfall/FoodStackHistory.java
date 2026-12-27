@@ -26,7 +26,7 @@ final class FoodStackHistory {
     private static final ColdStorageExposure B = new ColdStorageExposure(100, 240, 60, 20);
     private static final String KEY = "afterfall:trial_exposure";
 
-    private static ItemStack lot(int count, ColdStorageExposure history) {
+    static ItemStack lot(int count, ColdStorageExposure history) {
         if (count == 0) return ItemStack.EMPTY;
         var food = new ItemStack(Items.BEEF, count);
         var data = new CompoundTag();

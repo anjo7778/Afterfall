@@ -30,6 +30,10 @@ public final class FoodRestartGameTest {
     public static void foodHistory(GameTestHelper h) {
         var level = h.getLevel();
         h.assertTrue(level.getServer() instanceof GameTestServer, "Isolated server only");
+        if ("true".equals(System.getenv("AF_FOOD_PARTIAL"))) {
+            PartialFoodTransfer.run(h, System.getProperty("afterfall.foodBoot"));
+            return;
+        }
         if ("true".equals(System.getenv("AF_FOOD_STACK"))) {
             FoodStackHistory.run(h, System.getProperty("afterfall.foodBoot"));
             return;

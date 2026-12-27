@@ -63,8 +63,14 @@ final class FoodStackHistory {
         }
         switch (phase) {
             case "outage" -> {
-                h.runAtTickTime(60, () -> check(h, 6, 0, 3, 0, 2, false));
-                h.runAtTickTime(120, () -> check(h, 6, 0, 3, 0, 2, false));
+                for (int t : new int[]{10, 30, 60, 90, 120, 150}) {
+                    h.runAtTickTime(t, () -> {
+                        int count = port(h, TARGET).getStackInSlot(0).getCount();
+                        h.assertTrue(count >= 4 && count <= 6, "Invalid hopper progress");
+                        check(h, count, 6 - count, 3, 0, 2, false);
+                    });
+                }
+                h.runAtTickTime(180, () -> check(h, 6, 0, 3, 0, 2, false));
             }
             case "return" -> {
                 h.runAtTickTime(20, () -> check(h, 6, 0, 3, 0, 2, false));
@@ -118,6 +124,8 @@ final class FoodStackHistory {
         h.assertTrue(a + ha == 6 && hb + b + rb == 5 && target.getSlots() == 27 && reserve.getSlots() == 27
                 && hopper.getSlots() == 5 && h.getLevel().getEntitiesOfClass(ItemEntity.class,
                         new AABB(TARGET).inflate(6)).isEmpty(), "Inventory or drop mismatch");
+        LogUtils.getLogger().info("AF_HOPPER cooldown={}", h.getLevel().getBlockEntity(HOPPER)
+                .saveWithFullMetadata(h.getLevel().registryAccess()).getInt("TransferCooldown"));
         LogUtils.getLogger().info("AF_STACK tick={} state={} target={} hopper={} / {} reserve={}",
                 h.getLevel().getGameTime(), h.getLevel().getBlockState(HOPPER), target.getStackInSlot(0),
                 hopper.getStackInSlot(0), hopper.getStackInSlot(1), reserve.getStackInSlot(0));

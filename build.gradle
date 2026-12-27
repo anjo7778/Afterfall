@@ -205,6 +205,41 @@ if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
     throw new GradleException('Use -Palpha1FieldWater only with -Palpha1FieldCheck.')
 }
 
+// Reuse the empty structure in a separate namespace so the second JVM only replays this fixture.
+if (providers.gradleProperty('alpha2ColdBoot').isPresent()) {
+    def phase = providers.gradleProperty('alpha2ColdBoot').get()
+    if (!(phase in ['write', 'read']) || gradle.startParameter.taskNames != ['runGameTestServer'] ||
+            providers.gradleProperty('alpha2Trial').isPresent()) {
+        throw new GradleException('Cold boot requires a standalone provider-free GameTest run')
+    }
+    sourceSets.main.java.srcDir 'src/alpha2coldboot/java'
+    tasks.named('processResources') {
+        from('src/main/resources/data/afterfall/structure/empty.nbt') {
+            into 'data/afterfall_cold/structure'
+        }
+    }
+    def profile = layout.buildDirectory.dir('inlet-restart').get().asFile
+    def metadata = new File(profile, 'world/level.dat')
+    tasks.withType(JavaExec).configureEach {
+        if (name != 'runGameTestServer') return
+        doFirst {
+            if (phase == 'write' ? !profile.mkdirs() : !metadata.isFile()) {
+                throw new GradleException('Expected a fresh write directory followed by a saved world')
+            }
+            workingDir profile
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_cold'
+            systemProperty 'afterfall.coldBoot', phase
+        }
+        doLast {
+            def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+            if (!metadata.isFile() || !log.contains("AF_COLD_BOOT ${phase} charge=537 pureMb=375") ||
+                    !log.contains('All 1 required tests passed')) {
+                throw new GradleException('Missing isolated inlet restart evidence')
+            }
+        }
+    }
+}
+
 // The runner's chunk margin and stall guard are absent from the released mod.
 if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/gametest/java'

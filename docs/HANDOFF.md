@@ -4,6 +4,12 @@ Branch `codex/alpha1-outbreak-clock` in [draft PR #6](https://github.com/anjo777
 
 December 26, PR #6 against Phase 0 at `5534fae`. Aligned the license and packaging sections in `build.gradle`, `gradle.properties`, this handoff and the reuse audit. Restored the executable bit on `gradlew`. The Alpha 1 profiles and the single JAR license entry are unchanged. Verified the combined file tree with Git. No local build or gameplay test for this change.
 
+### Exhausted sprinting and hydration
+
+December 26. The extra 0.25 food exhaustion for exhausted sprinting now goes directly to the food meter. Thirst Was Taken 2 mirrors the player exhaustion method, so the old call charged water a second time. Ordinary activity still uses that method. The interval, sprint and passenger checks, infection handling and disabled defaults are unchanged. This change adds no dependency.
+
+An isolated [PR #10](https://github.com/anjo7778/Afterfall/pull/10) comparison at `7541a1b` used Java 21, NeoForge 21.1.262 and Thirst 1.13.0. Of 70 inputs, only `SurvivalNeeds.java` changed between the two source sets. The control passed 22/23 GameTests. At the first fatigue sample the ordinary 0.25 pending thirst cost rose to 0.50. With the correction, all 23 passed. Food exhaustion reached 0.50 and then 0.75 while pending thirst stayed at 0.25. The fixture also checked the cap, invulnerability, disabling and restoring thirst, four drink grades, illness, boiling, glass, saved hydration data and reporting. Both servers saved and shut down. These are controlled samples. The provider trial excludes the infection callback present here. Combined gameplay, long-term drain and a restart with the provider remain separate checks.
+
 ## Current Alpha 1 work
 
 - December 26, [unsurveyed first-night travel](TESTING.md#first-night-on-an-unsurveyed-seed). Local Normal Survival on random seeds. The script moves by client controls, can search all directions for visible threats and may deliberately approach one. The server uses NeoForge's NATURAL spawn type, a continuous sight and target window for one UUID, both displacements and the player's walking statistics. Empty start, default spawn, natural enemies, no village coordinates or third-party providers. Loaded daytime ticks accelerated after gathering. Night travel and reload ran at normal speed.

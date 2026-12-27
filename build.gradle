@@ -213,6 +213,8 @@ if (providers.gradleProperty('alpha2ColdBoot').isPresent()) {
         throw new GradleException('Cold boot requires a standalone provider-free GameTest run')
     }
     sourceSets.main.java.srcDir 'src/alpha2coldboot/java'
+    // Keep the same one-chunk ticket margin and stall guard as the normal test server.
+    sourceSets.main.java.srcDir 'src/gametest/java'
     tasks.named('processResources') {
         from('src/main/resources/data/afterfall/structure/empty.nbt') {
             into 'data/afterfall_cold/structure'

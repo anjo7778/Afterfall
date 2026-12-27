@@ -125,6 +125,48 @@ public final class GovernorTerrainProof {
         return new ReturnTrip(h,d,p,check,stock,option,d.save(new CompoundTag(),null));
     }
 
+    private static SettlementData reload(SettlementData d) throws IOException {
+        var file=Path.of(System.getenv("A4_SURVEY_DIR")).resolve("clinic.dat");
+        var before=d.save(new CompoundTag(),null);
+        net.minecraft.nbt.NbtIo.writeCompressed(before,file);
+        var loaded=SettlementData.load(net.minecraft.nbt.NbtIo.readCompressed(file,
+                net.minecraft.nbt.NbtAccounter.unlimitedHeap()),null);
+        if (!before.equals(loaded.save(new CompoundTag(),null))) throw new IllegalStateException("clinic history changed");
+        return loaded;
+    }
+
+    private static void history(GameTestHelper h,SettlementData original,Player p,GovernorTerrain check,Depot stock)
+            throws IOException {
+        var l=h.getLevel();
+        var f=frame(13);
+        var answer=check.advise(l,p).orElseThrow().getFirst();
+        var area=answer.proposal().orElseThrow().lot();
+        h.assertTrue(check.decline(l,p,answer) && !check.decline(l,p,answer),"repeat refusal");
+        var d=reload(original);
+        var home=d.settlement(HOME);
+        var restored=new GovernorTerrain(d,home,f,layout(f));
+        var before=d.save(new CompoundTag(),null);
+        h.assertTrue(!restored.observe(l,null) && restored.advise(l,p).isEmpty()
+                && !restored.decline(l,p,answer) && before.equals(d.save(new CompoundTag(),null)),"stale clinic ticket");
+        var other=new Frame(new UUID(843,4),FOUNDER,DISTRICT,BASE,ANCHOR,f.bounds());
+        h.assertTrue(d.lots.withHistory(other,layout(f)).declined().isEmpty()
+                && !d.lots.reconsiderClinic(home,p,other,"clinic",area)
+                && !d.lots.reconsiderClinic(home,p,f,"other",area),"wrong home or need");
+        h.assertTrue(restored.observe(l,p) && restored.advise(l,p).orElseThrow().getFirst().result().equals("no_viable_lot"),
+                "lost refusal");
+        h.assertTrue(d.lots.reconsiderClinic(home,p,f,"clinic",area) && restored.advise(l,p).isEmpty(),
+                "reconsideration must invalidate the ticket");
+        var again=reload(d);
+        var site=again.settlement(HOME);
+        var fresh=new GovernorTerrain(again,site,f,layout(f));
+        l.setBlockAndUpdate(GAP,Blocks.AIR.defaultBlockState());
+        h.assertTrue(!fresh.observe(l,p) && fresh.advise(l,p).isEmpty(),"reconsideration bypassed road gap");
+        l.setBlockAndUpdate(GAP,Blocks.COBBLESTONE.defaultBlockState());
+        h.assertTrue(fresh.observe(l,p) && fresh.advise(l,p).orElseThrow().getFirst().equals(answer)
+                && site.queue().isEmpty() && site.project().isEmpty() && stock.equals(again.depot(site)),
+                "fresh clinic answer or charge");
+    }
+
     private static final BlockPos GAP=BASE.offset(7,-1,11);
     private record ReturnTrip(GameTestHelper h,SettlementData data,Player founder,GovernorTerrain check,
                               Depot stock,Proposal option,CompoundTag departure) {
@@ -178,6 +220,7 @@ public final class GovernorTerrainProof {
                         .proposal().orElseThrow().equals(option),"changed recommendation");
                 h.assertTrue(fresh.equals(data.save(new CompoundTag(),null)) && stock.equals(data.depot(site))
                         && site.queue().isEmpty() && site.project().isEmpty(),"duplicate order or charge");
+                history(h,data,founder,check,stock);
                 Files.createFile(Path.of(System.getenv("A4_SURVEY_DIR")).resolve("terrain"));
             } catch (IOException e) { throw new IllegalStateException(e); }
             finally { for (var c:List.of(FIRST,LAST)) l.setChunkForced(c.x,c.z,false); }

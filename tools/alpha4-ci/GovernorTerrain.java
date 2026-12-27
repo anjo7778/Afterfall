@@ -29,7 +29,7 @@ final class GovernorTerrain {
     }
 
     private List<BlockState> read(ServerLevel level,Player owner) {
-        if (!level.getServer().isSameThread() || owner.level()!=level || !frame.matches(site)
+        if (!level.getServer().isSameThread() || owner==null || owner.level()!=level || !frame.matches(site)
                 || data.settlement(site.id())!=site || !owner.getUUID().equals(frame.founder())
                 || !layout.matches(frame) || !GovernorSurvey.required(data,site)) return null;
         var b=layout.bounds();
@@ -59,10 +59,16 @@ final class GovernorTerrain {
     boolean observe(ServerLevel level,Player owner) {
         if (!level.getServer().isSameThread()) return false;
         active=null;
+        if (!layout.declined().isEmpty() || !layout.pending().isEmpty()) return false;
         observed=read(level,owner);
         if (observed==null) return false;
         active=data.reports.observe(level,site,owner,frame,layout);
         return active!=null;
+    }
+
+    boolean decline(ServerLevel level,Player owner,Answer answer) {
+        return advise(level,owner).filter(rows->rows.contains(answer)).isPresent()
+                && data.lots.declineClinic(level,site,owner,active,answer);
     }
 
     Optional<List<Answer>> advise(ServerLevel level,Player owner) {

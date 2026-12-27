@@ -48,13 +48,13 @@ final class GovernorLots {
     GovernorLots(SettlementData data) { this.data=data; }
 
     private boolean owner(Settlement home, Player player, Scope scope) {
-        return home!=null && home.id().equals(scope.home()) && home.kind()==SettlementRoster.Owner.PLAYER
+        return player!=null && home!=null && home.id().equals(scope.home()) && home.kind()==SettlementRoster.Owner.PLAYER
                 && player.level().dimension()==Level.OVERWORLD && home.owner().equals(player.getUUID())
                 && data.mutable(home);
     }
 
     private Outcome inspect(ServerLevel level, Settlement home, Player player, Scope scope, Choice choice) {
-        if (!owner(home,player,scope) || !GovernorSurvey.required(data,home)
+        if (scope.need().startsWith(CLINIC) || !owner(home,player,scope) || !GovernorSurvey.required(data,home)
                 || data.assigned(home) || !home.queue().isEmpty() || home.project().isPresent()) return Outcome.BLOCKED;
         if (!compatible(scope)) return Outcome.WAIT;
         var history=records.get(scope);
@@ -74,6 +74,42 @@ final class GovernorLots {
             case BLOCKED -> Outcome.BLOCKED;
             case CLEAR -> Outcome.PENDING;
         };
+    }
+
+    // Clinic advice uses only a refusal set. No shell, reservation or acceptance is stored here.
+    private static final String CLINIC="provisional:clinic_annex/";
+    private static Scope clinic(GovernorReports.Frame frame,String need) {
+        return frame.scope(CLINIC+need);
+    }
+
+    GovernorAnnex.Survey withHistory(GovernorReports.Frame frame, GovernorAnnex.Survey survey) {
+        var refused=new ArrayList<>(survey.declined());
+        for (var need:survey.needs()) {
+            var row=records.get(clinic(frame,need.id()));
+            if (row!=null) for (var area:row.refused)
+                refused.add(new GovernorAnnex.Refusal(frame.district(),need.id(),area));
+        }
+        return new GovernorAnnex.Survey(survey.district(),survey.bounds(),survey.home(),survey.width(),
+                survey.roads(),survey.occupied(),survey.hazards(),refused,survey.pending(),survey.needs(),
+                survey.complete(),survey.current());
+    }
+
+    boolean declineClinic(ServerLevel level,Settlement home,Player player,GovernorReports.Request ticket,
+                          GovernorAnnex.Answer selected) {
+        if (player==null || selected==null || selected.proposal().isEmpty()
+                || data.reports.advise(level,home,player,ticket).filter(rows->rows.contains(selected)).isEmpty())
+            return false;
+        var scope=clinic(ticket.frame(),selected.need().id());
+        var row=records.computeIfAbsent(scope,k->new History());
+        if (!row.refused.add(selected.proposal().get().lot())) return false;
+        row.latest=1; // v1 advisory history has no order revision
+        data.reports.invalidate(home.id());
+        data.setDirty();
+        return true;
+    }
+
+    boolean reconsiderClinic(Settlement site,Player owner,GovernorReports.Frame frame,String need,Box lot) {
+        return frame.matches(site) && reconsider(site,owner,clinic(frame,need),lot);
     }
 
     boolean compatible(Scope scope) {

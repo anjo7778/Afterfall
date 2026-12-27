@@ -82,7 +82,7 @@ final class GovernorReports {
     }
 
     private boolean eligible(ServerLevel level, Settlement site, Player owner, Frame frame) {
-        return level.getServer().isSameThread() && level.dimension()==Level.OVERWORLD && owner.level()==level
+        return level.getServer().isSameThread() && level.dimension()==Level.OVERWORLD && owner!=null && owner.level()==level
                 && frame.matches(site) && owner.getUUID().equals(frame.founder()) && owner.isAlive() && owner.mayBuild()
                 && data.mutable(site) && GovernorSurvey.required(data,site) && !data.disputed(site)
                 && site.queue().isEmpty() && site.project().isEmpty() && !data.assigned(site);
@@ -118,7 +118,7 @@ final class GovernorReports {
         if (prior!=null && prior.observation!=null && prior.frame.equals(frame)) invalidate(site.id());
         if (survey==null || !survey.matches(frame)) return null;
         var ticket=issue(level,site,owner,frame,ANNEX);
-        if (ticket!=null) states.get(site.id()).observation=survey;
+        if (ticket!=null) states.get(site.id()).observation=data.lots.withHistory(frame,survey);
         return ticket;
     }
 

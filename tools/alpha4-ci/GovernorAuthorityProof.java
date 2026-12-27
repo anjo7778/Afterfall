@@ -154,5 +154,57 @@ public final class GovernorAuthorityProof {
         var retry=cancelled.reports.issue(l,idle,p,FRAME,"safety");
         h.assertTrue(retry.sequence()==4 && cancelled.reports.review(l,idle,p,report(retry,1))==BLOCKED
                 && idle.queue().isEmpty(),"cancelled proposal resurrected");
+        absent(h,l,p,reload(d),current,choice);
+    }
+
+    private static void absent(GameTestHelper h,ServerLevel l,Player p,SettlementData d,Report report,
+                               GovernorLots.Choice choice) throws IOException {
+        var site=d.settlement(HOME);
+        var pos=FRAME.world(ANCHOR);
+        var stock=new Depot(pos.getX(),pos.getY(),pos.getZ(),3,0,0,Optional.empty(),false);
+        h.assertTrue(d.update(site,null,stock) && d.supply(FOUNDER,CITIZEN,0)
+                && d.governors.setMode(site,FOUNDER,Governor.Mode.AUTO)
+                && d.governors.dispatch(site,id->true),"assign governor");
+        d.presence(CITIZEN,true);
+        h.assertTrue(l.getPlayerByUUID(FOUNDER)==null && d.simulate(CITIZEN,200,false,false,true),"away");
+        var saved=reload(d);
+        var home=saved.settlement(HOME);
+        var trip=saved.depot(home);
+        var before=snapshot(saved);
+        h.assertTrue(trip.prepared()==1 && trip.stone()==3 && Construction.completed(home)==0
+                && home.queue().size()==1 && saved.lots.constraints(home).equals(java.util.List.of(choice))
+                && !saved.simulate(CITIZEN,200,false,false,true)
+                && saved.reports.approve(l,home,null,report,choice)==BLOCKED
+                && !GovernorCommands.canDeliver(l,saved,home,null,null)
+                && before.equals(snapshot(saved)),"reissued work or absent charge");
+        h.assertTrue(saved.governors.setMode(home,FOUNDER,Governor.Mode.PAUSED),"pause work");
+        var paused=reload(saved);
+        var stopped=paused.settlement(HOME);
+        h.assertTrue(paused.simulate(CITIZEN,400,false,false,true) && trip.equals(paused.depot(stopped))
+                && !paused.deliver(stopped,paused.depot(stopped),()->{throw new AssertionError("paused placement");}),
+                "pause lost on reload");
+        h.assertTrue(paused.governors.setMode(stopped,FOUNDER,Governor.Mode.AUTO),"resume work");
+        var road=ORIGIN.offset(6,2,6); // accepted road edge outside the default connector
+        l.setBlockAndUpdate(road,Blocks.BARREL.defaultBlockState());
+        var blocked=reload(paused);
+        var at=blocked.settlement(HOME);
+        var supply=blocked.depot(at);
+        h.assertTrue(GovernorSurvey.check(l,blocked,at,p,null,null,false)==GovernorSurvey.Result.BLOCKED
+                && l.getBlockState(road).is(Blocks.BARREL) && trip.equals(supply),"saved permission bypassed equipment");
+        l.removeBlock(road,false);
+        var order=at.queue().getFirst();
+        var cell=order.plan().cells.getFirst();
+        var target=ConstructionCommands.position(order,cell);
+        h.assertTrue(GovernorSurvey.check(l,blocked,at,p,null,null,false)==GovernorSurvey.Result.CLEAR
+                && blocked.deliver(at,supply,()->l.setBlockAndUpdate(target,ConstructionCommands.block(cell).defaultBlockState())),
+                "fresh placement");
+        var paid=reload(blocked);
+        var after=paid.settlement(HOME);
+        h.assertTrue(!paid.deliver(after,supply,()->{throw new AssertionError("replayed delivery");})
+                && !paid.simulate(CITIZEN,400,false,false,true)
+                && paid.reports.approve(l,after,p,report,choice)==BLOCKED
+                && paid.depot(after).stone()==2 && paid.depot(after).prepared()==0
+                && after.queue().equals(java.util.List.of(order)) && Construction.completed(after)==1
+                && l.getBlockState(target).is(ConstructionCommands.block(cell)),"lost progress or double charge");
     }
 }

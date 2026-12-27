@@ -52,6 +52,10 @@ public final class DepotRestartGameTest {
             if (PumpRecovery.ENABLED) PumpRecovery.install(level, DEPOT);
             if (AutoCollection.ENABLED) AutoCollection.install(level);
         }
+        if (SharedFeed.ENABLED) {
+            new SharedFeed(h).schedule(phase);
+            return;
+        }
         if (FullBarrel.ENABLED) {
             new FullBarrel(h).schedule(phase);
             return;

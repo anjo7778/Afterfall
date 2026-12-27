@@ -64,12 +64,20 @@ jobs:
             phases="block release verify"
             export AF_DEPOT_FULL=true AF_DEPOT_COLLECT=true AF_DEPOT_PUMP=false
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SharedFeed.java; then
+            phases="block release verify"
+            export AF_DEPOT_SHARED=true AF_DEPOT_FULL=false AF_DEPOT_COLLECT=false AF_DEPOT_PUMP=false
+          fi
           for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_DEPOT_FULL:-}" == true ]]; then
+          if [[ "${AF_DEPOT_SHARED:-}" == true ]]; then
+            for phase in block release verify; do
+              grep -F "AF_SHARED PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_DEPOT_FULL:-}" == true ]]; then
             for phase in block release verify; do
               grep -F "AF_FULL PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

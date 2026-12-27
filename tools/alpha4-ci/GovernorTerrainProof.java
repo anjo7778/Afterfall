@@ -1,0 +1,122 @@
+package dev.afterfall;
+
+import com.mojang.authlib.GameProfile;
+import dev.afterfall.GovernorAnnex.*;
+import dev.afterfall.GovernorReports.Frame;
+import dev.afterfall.GovernorSurvey.Box;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(Afterfall.MOD_ID)
+public final class GovernorTerrainProof {
+    private static final UUID HOME=new UUID(843,1), FOUNDER=new UUID(843,2), CITIZEN=new UUID(843,3);
+    private static final BlockPos BASE=new BlockPos(-112000,190,-112000), ANCHOR=new BlockPos(7,0,4);
+    private static final ChunkPos FIRST=new ChunkPos(BASE), LAST=new ChunkPos(BASE.south(24));
+    private static final String DISTRICT="example:paved";
+    private static final Box ROAD=new Box(1,9,13,13);
+
+    private static Frame frame(int right) {
+        return new Frame(HOME,FOUNDER,DISTRICT,BASE,ANCHOR,new Box(1,1,right,24));
+    }
+
+    private static Survey layout(Frame f) {
+        var s=f.scope("clinic");
+        return new Survey(DISTRICT,s.world(f.bounds()),s.world(new Box(1,1,13,8)),3,
+                List.of(new Road("paved",s.world(ROAD))),List.of(),List.of(),List.of(),Map.of(),
+                List.of(new Need("clinic","afterfall:clinic",1,1)),true,true);
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template="empty",timeoutTicks=900)
+    public static void pavedApproach(GameTestHelper h) {
+        h.assertTrue(h.getLevel().getServer() instanceof GameTestServer,"hosted only");
+        h.runAfterDelay(110,()->{
+            for (var c:List.of(FIRST,LAST)) h.assertTrue(h.getLevel().setChunkForced(c.x,c.z,true),"fixture ticket");
+            ready(h,0);
+        });
+    }
+
+    private static void ready(GameTestHelper h,int n) {
+        var l=h.getLevel();
+        if (!GovernorSurvey.complete(l,layout(frame(13)).bounds(),190,6) && n<300) {
+            h.runAfterDelay(2,()->ready(h,n+1));
+            return;
+        }
+        try {
+            h.assertTrue(n<300,"terrain timeout");
+            trial(h);
+            Files.createFile(Path.of(System.getenv("A4_SURVEY_DIR")).resolve("terrain"));
+        } catch (IOException e) { throw new IllegalStateException(e); }
+        finally { for (var c:List.of(FIRST,LAST)) l.setChunkForced(c.x,c.z,false); }
+        h.succeed();
+    }
+
+    private static void trial(GameTestHelper h) {
+        var l=h.getLevel();
+        var p=new Player(l,BASE,0,new GameProfile(FOUNDER,"RoadFounder")) {
+            public boolean isCreative(){return false;}
+            public boolean isSpectator(){return false;}
+        };
+        p.getAbilities().mayBuild=true;
+        var d=new SettlementData();
+        var f=frame(13);
+        var a=f.world(ANCHOR);
+        h.assertTrue(d.found(HOME,SettlementRoster.Owner.PLAYER,FOUNDER,a.getX(),a.getZ(),Optional.empty()),"home");
+        var site=d.settlement(HOME);
+        h.assertTrue(d.register(CITIZEN,SettlementRoster.Role.CIVILIAN,new SettlementRoster.Skills(3,2,1),
+                new SettlementRoster.Needs(0,0,0),SettlementRoster.Personality.BOLD)
+                && d.recruit(CITIZEN,HOME) && d.governors.appoint(site,FOUNDER,CITIZEN,0),"office");
+        for (int x=1;x<=13;x++) for (int z=1;z<=24;z++) {
+            l.setBlock(BASE.offset(x,-2,z),Blocks.STONE.defaultBlockState(),2);
+            l.setBlock(BASE.offset(x,-1,z),(ROAD.contains(x,z)?Blocks.COBBLESTONE:Blocks.DIRT).defaultBlockState(),2);
+        }
+        var saved=d.save(new CompoundTag(),null);
+        var extended=frame(96);
+        var partial=new GovernorTerrain(d,site,extended,layout(extended));
+        var far=BASE.east(96);
+        var forced=new HashSet<Long>(l.getForcedChunks());
+        h.assertTrue(!l.hasChunkAt(far) && !partial.observe(l,p) && !partial.observe(l,p)
+                && !l.hasChunkAt(far) && forced.equals(l.getForcedChunks())
+                && saved.equals(d.save(new CompoundTag(),null)),"partial district loaded or issued");
+        var check=new GovernorTerrain(d,site,f,layout(f));
+        h.assertTrue(check.observe(l,p),"clear district");
+        var option=check.advise(l,p).orElseThrow().getFirst().proposal().orElseThrow();
+        h.assertTrue(option.world().equals(BASE.offset(1,0,14)) && option.road().equals("paved")
+                && option.rotation()==180,"wrong door or floor");
+        var edits=Map.of(BASE.offset(7,0,17),Blocks.BARREL,BASE.offset(7,-2,16),Blocks.REDSTONE_BLOCK,
+                BASE.offset(7,0,11),Blocks.OAK_PLANKS,BASE.offset(7,-1,11),Blocks.DIRT,
+                BASE.offset(7,-1,16),Blocks.AIR);
+        for (var edit:edits.entrySet()) {
+            var pos=edit.getKey();
+            var old=l.getBlockState(pos);
+            var before=d.save(new CompoundTag(),null);
+            l.setBlockAndUpdate(pos,edit.getValue().defaultBlockState());
+            var equipment=l.getBlockEntity(pos);
+            h.assertTrue(edit.getValue()!=Blocks.BARREL || equipment!=null,"missing equipment");
+            h.assertTrue(check.advise(l,p).isEmpty() && !check.observe(l,p)
+                    && l.getBlockState(pos).is(edit.getValue()) && equipment==l.getBlockEntity(pos)
+                    && before.equals(d.save(new CompoundTag(),null)),"unsafe or destructive survey "+pos);
+            l.setBlockAndUpdate(pos,old);
+            h.assertTrue(check.advise(l,p).isEmpty() && check.observe(l,p)
+                    && check.advise(l,p).orElseThrow().getFirst().proposal().orElseThrow().equals(option),"fresh survey");
+        }
+        var moved=BASE.offset(4,-1,18);
+        l.setBlockAndUpdate(moved,Blocks.STONE.defaultBlockState());
+        h.assertTrue(check.advise(l,p).isEmpty(),"changed but otherwise valid terrain");
+        l.setBlockAndUpdate(moved,Blocks.DIRT.defaultBlockState());
+        h.assertTrue(check.advise(l,p).isEmpty() && check.observe(l,p),"stale advice revived");
+        h.assertTrue(d.governors.setMode(site,FOUNDER,Governor.Mode.PAUSED),"founder pause");
+        var paused=d.save(new CompoundTag(),null);
+        h.assertTrue(check.advise(l,p).isEmpty() && !check.observe(l,p) && paused.equals(d.save(new CompoundTag(),null))
+                && site.queue().isEmpty() && d.depot(site)==null && forced.equals(l.getForcedChunks()),"override or charge");
+    }
+}

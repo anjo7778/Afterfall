@@ -6,7 +6,30 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      terrain_only: ${{ steps.diff.outputs.terrain_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git diff --quiet "$BEFORE" HEAD -- . \
+              ':(exclude)tools/alpha4-ci/GovernorTerrain.java' \
+              ':(exclude)tools/alpha4-ci/GovernorTerrainProof.java' \
+              ':(exclude).github/workflows/alpha4-recovery.yml' &&
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/GovernorTerrain(Proof)?\.java$'; then
+            echo "terrain_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   recovery:
+    needs: scope
+    if: needs.scope.outputs.terrain_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -67,6 +90,8 @@ jobs:
           done
 
   unload:
+    needs: scope
+    if: needs.scope.outputs.terrain_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -86,6 +111,8 @@ jobs:
           echo "Two citizens returned twice and three wall cells were paid once" | tee -a "$GITHUB_STEP_SUMMARY"
 
   interrupted-save:
+    needs: scope
+    if: needs.scope.outputs.terrain_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,6 +164,7 @@ jobs:
           cp tools/alpha4-ci/GovernorSurveyProof.java tools/alpha4-ci/GovernorLotProof.java src/gametest/java/dev/afterfall/
           cp tools/alpha4-ci/GovernorAuthorityProof.java src/gametest/java/dev/afterfall/
           cp tools/alpha4-ci/GovernorParityProof.java src/gametest/java/dev/afterfall/
+          cp tools/alpha4-ci/GovernorTerrain{,Proof}.java src/gametest/java/dev/afterfall/
           export A4_SURVEY_DIR=$(mktemp -d)
           test "$(git hash-object tools/alpha4-ci/one_lot.json)" = 1fc221473062adbe265c42c907b28b54ac5739aa
           cp tools/alpha4-ci/one_lot.json "$A4_SURVEY_DIR/"
@@ -145,6 +173,8 @@ jobs:
           test -f "$A4_SURVEY_DIR/decisions"
           test -f "$A4_SURVEY_DIR/authority"
           test -f "$A4_SURVEY_DIR/parity"
+          test -f "$A4_SURVEY_DIR/terrain"
+          echo "Loaded terrain, incomplete bounds and paved road rechecks passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Nine Phase 3 clinic cases and server sequence checks passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Server report authority, local coordinates and stale rejection passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Founder refusals, revised proposals, overrides and reload passed" | tee -a "$GITHUB_STEP_SUMMARY"

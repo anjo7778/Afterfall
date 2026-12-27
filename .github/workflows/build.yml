@@ -2,6 +2,7 @@ name: NeoForge build
 on: [push, pull_request]
 jobs:
   build:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/ci-alpha3-zct'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -62,6 +63,6 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 167 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 173 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY

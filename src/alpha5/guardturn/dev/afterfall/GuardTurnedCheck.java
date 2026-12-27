@@ -61,6 +61,12 @@ public final class GuardTurnedCheck {
                     when + ": " + STOCK + " rounds became " + (stock + dropped() + held));
             helper.assertTrue(dropped() == ground && held == hand, when + ": dropped " + dropped() + ", in the hand " + held);
         }
+
+        /** For a guard that was replaced. Whatever its removed object still holds is lost, so its hand does not count. */
+        void recoverable(String when) {
+            int left = barrel.countItem(Items.PAPER) + dropped();
+            helper.assertTrue(left == STOCK, when + ": " + STOCK + " rounds became " + left);
+        }
     }
 
     /** The fault: turning is no death, so nothing dropped. */
@@ -71,6 +77,8 @@ public final class GuardTurnedCheck {
             Infection.second(scene.guard());
             var zombies = scene.near(Zombie.class);
             helper.assertTrue(scene.guard().isRemoved() && zombies.size() == 1, "did not turn once: " + zombies.size());
+            scene.recoverable("turned");
+            helper.assertTrue(scene.guard().getOffhandItem().isEmpty(), "the removed guard still holds rounds");
             scene.rounds(COLLECTED, 0, "turned");
             helper.assertTrue(zombies.getFirst().getOffhandItem().isEmpty(), "the zombie has rounds too");
             helper.assertTrue(GuardGoal.ledger(scene.barrel()).save().isEmpty(), "the depot still waits for the guard");

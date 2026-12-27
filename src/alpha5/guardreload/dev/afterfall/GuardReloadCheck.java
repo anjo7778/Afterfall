@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -38,7 +39,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * has to use the rounds in its hand, take nothing more, walk back and patrol all four corners.
  *
  * <p>The barrel is far enough from the bell that a guard which stays there cannot pass. Runs alone, because it leaves the
- * settings on. Needs a server at the normal tick rate, because TaCZ counts milliseconds.
+ * settings on. Needs {@link GuardReloadPace}, because TaCZ counts milliseconds and an unload needs spare time in a tick.
  */
 @GameTestHolder(Afterfall.MOD_ID)
 public final class GuardReloadCheck {
@@ -100,7 +101,7 @@ public final class GuardReloadCheck {
     }
 
     private void tick() {
-        helper.assertTrue(++waited < PATIENCE, "stuck while " + stage + ", " + state());
+        if (++waited >= PATIENCE) helper.fail("stuck while " + stage + ", " + chunk() + ", " + state());
         switch (stage) {
             case LOADING -> {
                 if (!level.areEntitiesLoaded(CHUNK.toLong()) || !level.isPositionEntityTicking(BELL)) return;
@@ -204,6 +205,14 @@ public final class GuardReloadCheck {
     private boolean unloaded() {
         return level.getChunkSource().getChunkNow(CHUNK.x, CHUNK.z) == null && barrel.isRemoved()
                 && guard.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK;
+    }
+
+    /** Each condition of an unload by itself, and how late the server is. A late server never finishes an unload. */
+    private String chunk() {
+        return "chunk loaded " + (level.getChunkSource().getChunkNow(CHUNK.x, CHUNK.z) != null)
+                + ", barrel removed " + (barrel != null && barrel.isRemoved())
+                + ", guard removed " + (guard == null ? null : guard.getRemovalReason())
+                + ", ms to the next tick " + (level.getServer().getNextTickTime() - Util.getNanos()) / 1_000_000;
     }
 
     private void returned(Responder back) {

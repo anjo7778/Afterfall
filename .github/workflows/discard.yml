@@ -1,0 +1,38 @@
+name: Guard conversion and pickup
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guarddiscard/**'
+      - 'tools/guard-discard-check.init.gradle'
+      - '.github/workflows/discard.yml'
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify conservation with correction and reproduce loss without it
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          check() {
+            ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/guard-discard-check.init.gradle -Palpha1GameTestCheck "$@" runGameTestServer
+          }
+          check 2>&1 | tee "$RUNNER_TEMP/fixed.log"
+          grep -F 'All 5 required tests passed' "$RUNNER_TEMP/fixed.log"
+          if [ -d run/gameTestServer ]; then mv run/gameTestServer run/fixed; fi
+          if check -Palpha5OldTurnFix 2>&1 | tee "$RUNNER_TEMP/control.log"; then exit 1; fi
+          grep -F '5 GAME TESTS COMPLETE' "$RUNNER_TEMP/control.log"
+          for test in aGuardPickedUpKeepsItsRounds aTurningGuardDoesNotAffectAnother; do
+            grep -Ei "$test failed .*put down: 64 rounds became 89" "$RUNNER_TEMP/control.log"
+          done
+          grep -Ei '(^|[^0-9])2 required tests failed' "$RUNNER_TEMP/control.log"

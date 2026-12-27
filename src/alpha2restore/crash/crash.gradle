@@ -1,0 +1,46 @@
+// Separate hosted-only profile. Only the dedicated GameTest child process may exit abnormally.
+rootProject { p ->
+    p.afterEvaluate {
+        def phase = p.findProperty('crashBoot')
+        if (!(phase in ['split', 'repair', 'resume', 'verify']) ||
+                p.gradle.startParameter.taskNames != ['runGameTestServer'] ||
+                System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('AF_CRASH_PROFILE') != 'hosted' ||
+                !System.getenv('RUNNER_TEMP') || p.neo_version != '21.1.262')
+            throw new GradleException('Expected hosted disposable crash profile')
+        ['gametest', 'alpha2restore/food', 'alpha2restore/crash'].each { dir ->
+            p.sourceSets.main.java.srcDir("src/${dir}/java")
+        }
+        p.tasks.named('processResources').configure {
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_crash/structure' }
+        }
+        def target = new File(System.getenv('RUNNER_TEMP'), 'food-crash')
+        def metadata = new File(target, 'world/level.dat')
+        def marker = new File(target, "cut-${phase}")
+        def expected = phase == 'split' ? 86 : phase == 'repair' ? 87 : 0
+        p.tasks.withType(JavaExec).configureEach { task ->
+            if (task.name != 'runGameTestServer') return
+            task.ignoreExitValue = expected != 0
+            doFirst {
+                if ((phase == 'split' ? !target.mkdirs() : !metadata.isFile()) || marker.exists())
+                    throw new GradleException('Wrong profile or stale marker')
+                workingDir target
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_crash'
+                systemProperty 'afterfall.crashBoot', phase
+            }
+            doLast {
+                def actual = task.executionResult.get().exitValue
+                if (actual != expected || !metadata.isFile())
+                    throw new GradleException("Expected ${expected} at ${phase}, got ${actual}")
+                if (expected != 0) {
+                    if (!marker.isFile() || marker.getText('UTF-8') != phase)
+                        throw new GradleException("Missing cut marker for ${phase}")
+                } else {
+                    def log = new File(target, 'logs/latest.log').getText('UTF-8')
+                    if (!log.contains("AF_CRASH PASS ${phase}") || !log.contains('All 1 required tests passed'))
+                        throw new GradleException("Missing recovery evidence for ${phase}")
+                }
+                println "AF_CRASH verified ${phase} exit=${actual}"
+            }
+        }
+    }
+}

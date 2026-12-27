@@ -28,13 +28,26 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split; then
             echo 'SPLIT_CHECK=true' >> "$GITHUB_ENV"
           fi
-          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food src/alpha2restore/split || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash; then
+            echo 'CRASH_CHECK=true' >> "$GITHUB_ENV"
+          fi
+          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food src/alpha2restore/split src/alpha2restore/crash || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
             echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Interrupt the disposable GameTest JVM and recover both chunk save orders
+        if: env.CRASH_CHECK == 'true'
+        env:
+          AF_CRASH_PROFILE: hosted
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          for phase in split repair resume verify; do
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              --init-script src/alpha2restore/crash/crash.gradle -Pneo_version=21.1.262 "-PcrashBoot=$phase"
+          done
       - name: Replay split chunk saves and interrupted recovery
         if: env.SPLIT_CHECK == 'true'
         run: |

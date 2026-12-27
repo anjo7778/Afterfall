@@ -1,6 +1,8 @@
 package dev.afterfall;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import dev.afterfall.CampStock.Good;
+import dev.afterfall.SettlementRoster.Settlement;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -9,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -25,8 +28,9 @@ final class CampLife {
     private CampLife() {}
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
-        var root = Commands.literal("camp").requires(s -> AfterfallConfig.ALPHA4_SETTLEMENTS.get());
-        for (String action : new String[]{"sponsor", "supply", "status"}) {
+        var root = Commands.literal("camp").requires(source -> source.getEntity() instanceof ServerPlayer
+                && AfterfallConfig.ALPHA4_SETTLEMENTS.get());
+        for (String action : new String[]{"sponsor", "supply", "status", "pantry", "history"}) {
             root.then(Commands.literal(action).executes(c -> run(c.getSource().getPlayerOrException(), action)));
         }
         for (String action : new String[]{"barricade", "reclaim"}) {
@@ -41,6 +45,32 @@ final class CampLife {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get() || level.dimension() != Level.OVERWORLD
                 || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || !player.isAlive()) return 0;
         var data = SettlementData.get(level.getServer()).orElse(null);
+        if (action.equals("history")) {
+            if (data == null) return fail(player, "no_history");
+            var record = data.origins.nearby(player.getX(), player.getZ(), 48);
+            if (record == null) return fail(player, "no_history");
+            var condition = Component.translatable(KEY + "history." + record.condition().name().toLowerCase(java.util.Locale.ROOT));
+            player.sendSystemMessage(Component.translatable(KEY + "history", record.day(), condition, record.people(),
+                    record.buildings(), record.trades()));
+            if (record.lost() > 0) player.sendSystemMessage(Component.translatable(KEY + "lost", record.lost()));
+            return 1;
+        }
+        if (action.equals("pantry")) {
+            if (data == null) return fail(player, "pantry_missing");
+            var nearby = data.settlements().stream().filter(site -> site.kind() == SettlementRoster.Owner.PLAYER
+                    && site.owner().equals(player.getUUID())
+                    && Math.hypot(site.x() - player.getX(), site.z() - player.getZ()) <= 16).toList();
+            if (nearby.size() != 1) return fail(player, "pantry_missing");
+            var site = nearby.getFirst();
+            var held = player.getMainHandItem();
+            if (!held.isEmpty()) {
+                if (!held.is(Items.BREAD) || !held.getComponentsPatch().isEmpty()
+                        || !data.deposit(site, player.getUUID(), level.getGameTime())) return fail(player, "pantry_full");
+                held.shrink(1);
+            }
+            player.sendSystemMessage(Component.translatable(KEY + "pantry", data.camps.bread(site)));
+            return 1;
+        }
         var eye = player.getEyePosition();
         double reach = player.entityInteractionRange();
         var ray = player.getViewVector(1).scale(reach);
@@ -72,6 +102,29 @@ final class CampLife {
                 && !player.getUUID().equals(home.owner()))) return fail(player, "supply");
         player.sendSystemMessage(Component.translatable(KEY + (home.kind() == SettlementRoster.Owner.FACTION
                 ? "independent" : "owned"), home.x(), home.z(), person.needs().hunger(), stock.bread()));
+        if (action.equals("status") && home.kind() == SettlementRoster.Owner.FACTION && data.assigned(home)) {
+            var order = home.queue().getFirst();
+            player.sendSystemMessage(Component.translatable(KEY + "progress", order.plan().key,
+                    Construction.completed(home), order.plan().cells.size()));
+        }
+        if (action.equals("status") && home.kind() == SettlementRoster.Owner.FACTION && CampExpansion.enabled(level)) {
+            var stores = data.camps.get(home);
+            player.sendSystemMessage(Component.translatable(KEY + "stores", stores.food(), stores.stone(),
+                    stores.timber(), stores.built(), stores.trades(),
+                    Component.translatable(KEY + (stores.safe(level.getGameTime()) ? "gathering" : "sheltering"))));
+            var kits = data.camps.workshop.kits(home);
+            if (!kits.isEmpty()) {
+                var next = kits.getFirst();
+                player.sendSystemMessage(Component.translatable(KEY + "kits", kits.size(), next.plan().key,
+                        next.prepared(), next.plan().cells.size()));
+            }
+            if (!stores.salvage().isEmpty()) {
+                player.sendSystemMessage(Component.translatable(KEY + "salvage",
+                        stores.count(Good.WATER), stores.count(Good.SEEDS), stores.count(Good.FIBER),
+                        stores.count(Good.HERBS), stores.count(Good.FUEL), stores.count(Good.METAL),
+                        stores.count(Good.SAND), stores.count(Good.CLAY)));
+            }
+        }
         if (data.assigned(home)) ConstructionCommands.describeDepot(player, data.depot(home));
         return 1;
     }
@@ -83,11 +136,38 @@ final class CampLife {
 
     static void leave(EntityLeaveLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
-                || !(event.getEntity() instanceof Villager v) || !level.getServer().isSameThread()) return;
+                || !(event.getEntity() instanceof AbstractVillager v) || !level.getServer().isSameThread()) return;
         // Tracking can end before the chunk manager sets UNLOADED_TO_CHUNK.
         var reason = v.getRemovalReason();
         boolean away = reason == Entity.RemovalReason.UNLOADED_TO_CHUNK || (reason == null && v.isAlive());
-        SettlementData.get(level.getServer()).ifPresent(data -> data.presence(v.getUUID(), away));
+        SettlementData.get(level.getServer()).ifPresent(data -> {
+            if (reason == Entity.RemovalReason.KILLED) data.residentKilled(v.getUUID(), level.getGameTime());
+            data.presence(v.getUUID(), away);
+            if (!away) data.stopTrading(v.getUUID(), level.getGameTime());
+        });
+    }
+
+    // Only a private world's own funded camp may keep working beyond the normal attendance radius.
+    // Use the same decision for ration ticks and placement ticks so work cannot advance twice.
+    enum Activity { LOCAL, REMOTE, PREPARE }
+
+    static Activity activity(ServerLevel level, Settlement site, Depot depot, Villager worker) {
+        var server = level.getServer();
+        if (depot == null || depot.sponsor().isEmpty() || site.kind() != SettlementRoster.Owner.FACTION
+                || !server.isSingleplayer() || server.isPublished()) return Activity.LOCAL;
+        var player = server.getPlayerList().getPlayer(depot.sponsor().orElseThrow());
+        if (player == null || !server.isSingleplayerOwner(player.getGameProfile()) || !player.isAlive()
+                || !player.mayBuild() || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) return Activity.LOCAL;
+        if (player.serverLevel() != level) return Activity.PREPARE;
+        var origin = CivilianDelivery.position(depot);
+        var order = site.queue().getFirst();
+        var cell = ConstructionCommands.position(order, order.plan().cells.get(Construction.completed(site)));
+        if (origin.closerToCenterThan(player.position(), 48) && cell.closerToCenterThan(player.position(), 48)) {
+            return Activity.LOCAL;
+        }
+        return worker != null && level.isPositionEntityTicking(worker.blockPosition())
+                && level.isPositionEntityTicking(origin) && level.isPositionEntityTicking(cell)
+                ? Activity.REMOTE : Activity.PREPARE;
     }
 
     static void tick(ServerTickEvent.Post event) {
@@ -97,25 +177,63 @@ final class CampLife {
         if (data == null) return;
         var level = server.overworld();
         long now = level.getGameTime();
+        boolean independent = CampExpansion.enabled(level);
+        if (independent) {
+            CampRecovery.tick(level, data);
+            CampGuard.watch(level, data, now);
+            CampExpansion.discover(level, data);
+        }
+        if (independent && server.getTickCount() % Governor.CADENCE == 0) {
+            for (var home : data.settlements()) GovernorCommands.dispatch(level, data, home);
+        }
+        // Pre-ration recruits retain their existing UUID and needs. Do not backdate food consumption.
+        if (now % Ration.INTERVAL < 20 && Responder.enabled()) {
+            for (var person : data.survivors()) {
+                if (person.role() != SettlementRoster.Role.CIVILIAN && data.ration(person.id()) == null
+                        && level.getEntity(person.id()) instanceof Responder guard && CampGuard.role(guard) == person.role()) {
+                    data.enroll(person.id(), now);
+                }
+            }
+        }
         for (var id : data.due(now)) {
             var entity = level.getEntity(id);
-            if (entity instanceof Villager v && v.isAlive()) {
-                data.simulate(id, now, true, !v.isNoAi() && !v.isInWall() && LocalResponders.safe(level, v));
+            var site = data.memberHome(id);
+            if (site == null) continue;
+            boolean autonomous = independent && site.kind() == SettlementRoster.Owner.FACTION;
+            if (data.uniformed(id) && (!Responder.enabled()
+                    || (site.kind() == SettlementRoster.Owner.FACTION && !independent))) continue;
+            boolean founder = autonomous && site.owner().equals(id);
+            var depot = data.depot(site);
+            boolean assigned = depot != null && depot.worker().filter(id::equals).isPresent();
+            if (entity instanceof Responder guard && guard.isAlive()) {
+                if (SettlementData.resolve(guard).filter(p -> p.role() == CampGuard.role(guard)).isEmpty()) continue;
+                boolean safe = guard.availableForOrders() && guard.getTarget() == null && !guard.alerted()
+                        && !guard.isInWall();
+                data.simulate(id, now, true, safe, false, autonomous, null);
+            } else if (entity instanceof Villager v && v.isAlive()) {
+                boolean safe = !v.isNoAi() && !v.isInWall() && LocalResponders.safe(level, v);
+                boolean prepare = assigned && !v.isPassenger() && activity(level, site, depot, v) == Activity.PREPARE;
+                Integer sources = founder ? CampExpansion.survey(level, site, v) : null;
+                if (data.simulate(id, now, true, safe, prepare, autonomous, sources) && founder && safe) {
+                    CampExpansion.plan(level, data, site, v);
+                }
             } else if (entity == null) {
-                var site = data.civilianHome(id);
-                var depot = data.depot(site);
-                boolean distant = depot != null && depot.worker().filter(id::equals).isPresent()
-                        && !level.hasChunkAt(CivilianDelivery.position(depot))
+                boolean distant = assigned && (!data.governors.managed(site) || GovernorCommands.permitted(level, data, site))
+                        && (activity(level, site, depot, null) == Activity.PREPARE
+                        || (!level.hasChunkAt(CivilianDelivery.position(depot))
                         && !level.hasChunkAt(new BlockPos(site.x(), 0, site.z()))
-                        && unloaded(level, site.queue().getFirst());
-                data.simulate(id, now, false, false, distant);
+                        && unloaded(level, site.queue().getFirst())));
+                boolean workshop = founder && depot == null && site.queue().isEmpty()
+                        && !level.hasChunkAt(new BlockPos(site.x(), 0, site.z()));
+                data.simulate(id, now, false, false, distant || workshop, autonomous, null);
             }
         }
     }
 
     private static boolean unloaded(ServerLevel level, Construction.Order order) {
         int radius = order.plan().depth / 2;
-        for (int dx : new int[]{-1, 1}) {
+        int halfWidth = order.plan().width / 2;
+        for (int dx : new int[]{-halfWidth, halfWidth}) {
             for (int dz : new int[]{-radius, radius}) {
                 if (level.hasChunkAt(new BlockPos(order.x() + dx, order.y(), order.z() + dz))) return false;
             }

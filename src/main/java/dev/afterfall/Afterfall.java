@@ -37,6 +37,18 @@ public final class Afterfall {
         LOOT.register(bus);
         ITEMS.register(bus);
         Responder.register(bus);
+        CampRecovery.TYPES.register(bus);
+        NeoForge.EVENT_BUS.addListener(CampRecovery::moved);
+        NeoForge.EVENT_BUS.addListener(CampArrival::watch);
+        NeoForge.EVENT_BUS.addListener(CampArrival::sent);
+        NeoForge.EVENT_BUS.addListener(CampArrival::unwatch);
+        NeoForge.EVENT_BUS.addListener(StartingFriends::newWorld);
+        NeoForge.EVENT_BUS.addListener(StartingFriends::login);
+        NeoForge.EVENT_BUS.addListener(StartingFriends::logout);
+        NeoForge.EVENT_BUS.addListener(StartingFriends::travel);
+        NeoForge.EVENT_BUS.addListener(StartingFriends::respawn);
+        NeoForge.EVENT_BUS.addListener(StartingFriends::tick);
+        NeoForge.EVENT_BUS.addListener(FriendEscort::tick);
         NeoForge.EVENT_BUS.addListener(CampLife::tick);
         NeoForge.EVENT_BUS.addListener(CampLife::leave);
         NeoForge.EVENT_BUS.addListener(CivilianDelivery::tick);

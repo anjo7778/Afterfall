@@ -11,6 +11,7 @@ public final class AfterfallConfig {
     public static final ModConfigSpec.BooleanValue ALPHA2_UTILITIES;
     public static final ModConfigSpec.BooleanValue ALPHA3_WORLDGEN;
     public static final ModConfigSpec.BooleanValue ALPHA4_SETTLEMENTS;
+    public static final ModConfigSpec.IntValue STARTING_FRIENDS;
     public static final ModConfigSpec.BooleanValue ALPHA5_LOGISTICS;
 
     static {
@@ -31,6 +32,8 @@ public final class AfterfallConfig {
                         "With emergency personnel active, hiring a free officer or soldier permanently vacates their post.",
                         "The first hire starts your settlement. Each successful Survival hire costs one emerald.")
                 .define("alpha4Settlements", false);
+        STARTING_FRIENDS = builder.comment("Starting friends for new private worlds with Alpha 4 enabled. -1 asks on arrival.")
+                .defineInRange("startingFriends", StartingParty.ASK, StartingParty.ASK, StartingParty.LIMIT);
         ALPHA5_LOGISTICS = builder.define("alpha5Logistics", false);
         SPEC = builder.build();
     }

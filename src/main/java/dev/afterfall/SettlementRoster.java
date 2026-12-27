@@ -146,6 +146,16 @@ final class SettlementRoster {
         return true;
     }
 
+    int population(UUID home) {
+        return (int) people.values().stream().filter(p -> p.settlement().filter(home::equals).isPresent()).count();
+    }
+
+    boolean removeResident(Survivor person) {
+        var home = person.settlement().map(homes::get).orElse(null);
+        return home != null && home.kind() == Owner.FACTION && !home.owner().equals(person.id())
+                && people.remove(person.id(), person);
+    }
+
     void needs(Survivor person, Needs needs) {
         people.replace(person.id(), person, new Survivor(person.id(), person.role(), person.skills(), needs,
                 person.personality(), person.settlement()));

@@ -45,17 +45,29 @@ final class CivilianDelivery {
 
     private static void step(ServerLevel level, SettlementData data, Settlement site, Depot depot) {
         var origin = position(depot);
-        if (!(level.getPlayerByUUID(depot.sponsor().orElse(site.owner())) instanceof ServerPlayer player)
-                || !player.isAlive() || !player.mayBuild() || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL
-                || !origin.closerToCenterThan(player.position(), 48) || !level.hasChunkAt(origin)
+        boolean autonomous = data.camps.get(site).building();
+        ServerPlayer player = level.getPlayerByUUID(depot.sponsor().orElse(site.owner())) instanceof ServerPlayer p ? p : null;
+        if (!level.hasChunkAt(origin)
                 || !(level.getEntity(depot.worker().orElseThrow()) instanceof Villager worker)
-                || worker.isNoAi() || worker.isPassenger() || !LocalResponders.safe(level, worker)) return;
+                || worker.isNoAi() || worker.isPassenger() || !CampExpansion.freeForWork(worker)
+                || !LocalResponders.safe(level, worker)) return;
         var order = site.queue().getFirst();
         int done = Construction.completed(site);
         var cell = order.plan().cells.get(done);
         var pos = ConstructionCommands.position(order, cell);
-        if (!level.hasChunkAt(pos) || !pos.closerToCenterThan(player.position(), 48)
-                || depot.count(cell.material()) == 0) return;
+        if (!level.hasChunkAt(pos) || depot.count(cell.material()) == 0) return;
+        boolean governed = data.governors.managed(site);
+        if (governed && !GovernorCommands.canDeliver(level, data, site, worker, player)) return;
+        if (autonomous) {
+            if (!CampExpansion.canBuild(level, data, site, worker, pos)) return;
+        } else {
+            if (player == null || !player.isAlive() || !player.mayBuild()
+                    || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) return;
+            if (!origin.closerToCenterThan(player.position(), 48) || !pos.closerToCenterThan(player.position(), 48)) {
+                if ((!governed && CampLife.activity(level, site, depot, worker) != CampLife.Activity.REMOTE)
+                        || worker.isInWall() || !data.canWorkAway(worker.getUUID())) return;
+            }
+        }
 
         if (!depot.ready()) {
             if (!origin.closerToCenterThan(worker.position(), 2) || !visible(level, worker, origin)) walk(worker, origin);
@@ -63,33 +75,47 @@ final class CivilianDelivery {
             return;
         }
 
-        if (!pos.closerToCenterThan(worker.position(), 3.5)
-                || worker.getBoundingBox().intersects(new AABB(pos)) || !visible(level, worker, pos)) {
+        // Upper courses are assembled from the edge of the NPC worksite.
+        boolean upper = (autonomous || governed) && cell.dy() >= 2;
+        if (!pos.closerToCenterThan(worker.position(), upper ? 6.0 : 3.5)
+                || worker.getBoundingBox().intersects(new AABB(pos)) || (!upper && !visible(level, worker, pos))) {
             // Approach from outside the footprint, alternating sides if a finished post blocks the view.
             int edge = order.plan().depth / 2 + 1;
-            int side = cell.dz() == 0 ? 1 : cell.dz();
+            int side = cell.dz() < 0 ? -1 : 1;
+            int across = order.plan().width / 2 + 1;
             var approach = switch ((int) ((level.getGameTime() / 100) % 4)) {
-                case 0 -> new BlockPos(order.x() - 2, order.y(), pos.getZ());
+                case 0 -> new BlockPos(order.x() - across, order.y(), pos.getZ());
                 case 1 -> new BlockPos(pos.getX(), order.y(), order.z() + side * edge);
-                case 2 -> new BlockPos(order.x() + 2, order.y(), pos.getZ());
+                case 2 -> new BlockPos(order.x() + across, order.y(), pos.getZ());
                 default -> new BlockPos(pos.getX(), order.y(), order.z() - side * edge);
             };
             if (level.hasChunkAt(approach)) walk(worker, approach);
             return;
         }
 
+        if (!level.getWorldBorder().isWithinBounds(pos) || !level.isEmptyBlock(pos)
+                || damaged(level, order, done) != null) return;
+        if (autonomous) {
+            if (data.deliver(site, depot, () -> CampExpansion.place(level, worker, pos, cell))) {
+                worker.swing(InteractionHand.MAIN_HAND, true);
+            }
+            return;
+        }
         var block = block(cell.material());
         var stack = new ItemStack(block);
-        if (!level.getWorldBorder().isWithinBounds(pos) || !level.mayInteract(player, pos)
-                || !player.mayUseItemAt(pos, Direction.UP, stack) || !level.isEmptyBlock(pos)
-                || damaged(level, order, done) != null) return;
+        if (!level.mayInteract(player, pos) || !player.mayUseItemAt(pos, Direction.UP, stack)) return;
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
         var context = new UseOnContext(level, player, InteractionHand.MAIN_HAND, stack, hit);
         if (data.deliver(site, depot, () -> stack.useOn(context).consumesAction()
                 && level.getBlockState(pos).is(block) && stack.isEmpty())) {
             worker.swing(InteractionHand.MAIN_HAND, true);
             if (done + 1 == order.plan().cells.size()) {
-                player.sendSystemMessage(Component.translatable("message.afterfall.build.done", order.plan().key));
+                if (site.kind() == SettlementRoster.Owner.FACTION) {
+                    player.sendSystemMessage(Component.translatable("message.afterfall.camp.done",
+                            site.x(), site.z(), order.plan().key));
+                } else {
+                    player.sendSystemMessage(Component.translatable("message.afterfall.build.done", order.plan().key));
+                }
             }
         }
     }

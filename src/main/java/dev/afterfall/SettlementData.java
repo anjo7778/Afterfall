@@ -92,6 +92,9 @@ final class SettlementData extends SavedData {
     private static final Codec<Map<UUID, Ration>> RATIONS = Codec.unboundedMap(ID, RATION);
     private final Map<UUID, Ration> rations = new LinkedHashMap<>();
 
+    final Governor governors = new Governor(this);
+    final CampMarket camps = new CampMarket();
+    final CampOrigins origins = new CampOrigins();
     private final SettlementRoster roster = new SettlementRoster();
     private boolean readable = true;
     private boolean placing;
@@ -140,6 +143,7 @@ final class SettlementData extends SavedData {
         Offer result = data.roster.offer(player, villager.getUUID(), villager.getBlockX(), villager.getBlockZ(), role);
         if (result == Offer.FOUNDED || result == Offer.JOINED) {
             data.setDirty();
+            data.enroll(villager.getUUID(), villager.level().getGameTime());
             if (villager instanceof Responder staff) staff.leavePost();
         }
         return result;
@@ -184,6 +188,102 @@ final class SettlementData extends SavedData {
         return changed(true);
     }
 
+    void stopTrading(UUID founder, long now) {
+        var site = civilianHome(founder);
+        if (site != null && site.owner().equals(founder) && camps.get(site).safe(now)) {
+            camps.close(site, now);
+            setDirty();
+        }
+    }
+
+    boolean establish(long seed, CampHistory.Site location, CampHistory.Past past, int x, int z, long now) {
+        var id = location.identity(seed, 0);
+        if (!readable || placing || now < 0 || origins.firstDay(seed, location) != 0 || settlement(id) != null
+                || settlements().stream().anyMatch(s -> Math.hypot(s.x() - x, s.z() - z) < 64)) return false;
+        var completed = new java.util.EnumMap<Construction.Plan, Integer>(Construction.Plan.class);
+        for (var plan : past.buildings()) completed.merge(plan, 1, Integer::sum);
+        if (past.stock().building() || !completed.equals(past.stock().growth().counts())) return false;
+        if (past.residents() == 0) return changed(origins.record(id, x, z, past));
+        for (int i = 1; i <= past.residents(); i++) {
+            if (roster.survivor(location.identity(seed, i)).isPresent()) return false;
+        }
+        if (!roster.foundCamp(id, location.identity(seed, 1), x, z)) return false;
+        var site = settlement(id);
+        for (int i = 1; i <= past.residents(); i++) {
+            var person = location.identity(seed, i);
+            if (i != 1) {
+                var traits = Personality.values();
+                roster.register(new Survivor(person, Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
+                        traits[Math.floorMod(person.hashCode(), traits.length)], Optional.of(id)));
+            }
+            rations.put(person, new Ration(0, now, false));
+        }
+        // The arrival transaction placed every paid building before registering this camp.
+        camps.put(site, past.stock().observe(past.residents(), null, now));
+        return changed(origins.record(id, x, z, past));
+    }
+
+    boolean foundIndependent(UUID founder, int x, int z, long now) {
+        if (!readable || placing || now < 0 || !roster.foundCamp(UUID.randomUUID(), founder, x, z)) return false;
+        rations.put(founder, new Ration(0, now, false));
+        return changed(true);
+    }
+
+    Settlement memberHome(UUID id) {
+        return roster.survivor(id).flatMap(Survivor::settlement).map(roster::settlement).orElse(null);
+    }
+
+    boolean uniformed(UUID id) {
+        return roster.survivor(id).filter(person -> person.role() != Role.CIVILIAN).isPresent();
+    }
+
+    void enroll(UUID id, long now) {
+        if (readable && !placing && now >= 0 && !rations.containsKey(id) && memberHome(id) != null) {
+            rations.put(id, new Ration(0, now, false));
+            setDirty();
+        }
+    }
+
+    boolean deposit(Settlement site, UUID owner, long now) {
+        if (!readable || placing || now < 0 || !roster.current(site) || !camps.deposit(site, owner)) return false;
+        for (var person : survivors()) {
+            if (person.settlement().filter(site.id()::equals).isPresent()) enroll(person.id(), now);
+        }
+        return changed(true);
+    }
+
+    boolean joinCamp(Settlement site, UUID id, long now) {
+        return joinCamp(site, id, now, Role.CIVILIAN);
+    }
+
+    boolean joinCamp(Settlement site, UUID id, long now, Role role) {
+        if (!readable || placing || !roster.current(site) || site.kind() != Owner.FACTION || now < 0) return false;
+        var stock = camps.get(site);
+        int residents = roster.population(site.id());
+        if (!stock.safe(now) || residents >= stock.growth().beds()
+                || stock.food() < Math.min(CampStock.Good.FOOD.cap, residents + 2)) return false;
+        // A full pantry can precede the next meal tick. Feed existing residents before admitting another.
+        if (role != Role.CIVILIAN && !CampGuard.vacancy(site, stock, survivors())) return false;
+        if (roster.survivors().stream().anyMatch(resident -> resident.settlement().filter(site.id()::equals).isPresent()
+                && resident.needs().hunger() >= Ration.MEAL)) return false;
+        var traits = Personality.values();
+        var person = new Survivor(id, role, role.initial, new Needs(0, 0, 0),
+                traits[Math.floorMod(id.hashCode(), traits.length)], Optional.of(site.id()));
+        if (!roster.register(person)) return false;
+        rations.put(id, new Ration(1, now, false));
+        camps.put(site, stock.feed().observe(residents + 1, null, now));
+        return changed(true);
+    }
+
+    void residentKilled(UUID id, long now) {
+        var site = memberHome(id);
+        if (!readable || placing || site == null || !camps.contains(site)
+                || !roster.removeResident(roster.survivor(id).orElseThrow())) return;
+        rations.remove(id);
+        camps.put(site, camps.get(site).observe(roster.population(site.id()), CampStock.DANGER, now));
+        setDirty();
+    }
+
     Settlement civilianHome(UUID id) {
         var person = roster.survivor(id).orElse(null);
         if (person == null || person.role() != Role.CIVILIAN) return null;
@@ -218,24 +318,56 @@ final class SettlementData extends SavedData {
                 .map(Map.Entry::getKey).toList();
     }
 
+    boolean canWorkAway(UUID id) {
+        return rations.containsKey(id) && roster.survivor(id).filter(s -> s.needs().hunger() < Ration.MEAL).isPresent();
+    }
+
     boolean simulate(UUID id, long now, boolean loaded, boolean safe) {
         return simulate(id, now, loaded, safe, false);
     }
 
     boolean simulate(UUID id, long now, boolean loaded, boolean safe, boolean distantSite) {
+        return simulate(id, now, loaded, safe, distantSite, false, null);
+    }
+
+    boolean simulate(UUID id, long now, boolean loaded, boolean safe, boolean distantSite,
+                     boolean autonomous, Integer survey) {
         var stock = rations.get(id);
         if (!readable || placing || stock == null || (!loaded && !stock.unloaded())) return false;
         var person = roster.survivor(id).orElseThrow();
         var result = stock.step(person.needs(), now, !loaded || safe);
         if (result.stock() == stock) return false;
-        rations.put(id, result.stock().presence(!loaded));
+        var food = result.stock().presence(!loaded);
+        var home = memberHome(id);
+        if (autonomous && home != null && home.kind() == Owner.FACTION && home.owner().equals(id)) {
+            Integer observed = loaded && !safe && !Integer.valueOf(CampStock.DANGER).equals(survey)
+                    ? Integer.valueOf(CampStock.UNSAFE) : survey;
+            if (camps.turn(roster, home, now, observed, food.bread() == 0, !loaded && distantSite, depot(home))) {
+                food = food.supply();
+            }
+        } else if (home != null && food.bread() == 0 && (autonomous || home.kind() == Owner.PLAYER)
+                && camps.takeMeal(home)) {
+            food = food.supply();
+        }
+        rations.put(id, food);
         roster.needs(person, result.needs());
         // Advance food and construction on the same clock so repeated observations cannot stage extra work.
-        if (!loaded && distantSite && result.needs().hunger() < 20) {
+        if (distantSite && person.role() == Role.CIVILIAN && (!loaded || safe) && canWorkAway(id)) {
             var site = civilianHome(id);
             var depot = depot(site);
-            if (depot != null && depot.worker().filter(id::equals).isPresent()) {
-                store(site.id(), depot.prepare(site));
+            if (depot != null && (!governors.managed(site) || governors.permitted(site, who -> ration(who).unloaded()))
+                    && (!camps.get(site).building() || (autonomous && camps.get(site).safe(now)))
+                    && (!loaded || site.kind() == Owner.FACTION)
+                    && depot.worker().filter(id::equals).isPresent()) {
+                var prepared = depot.prepare(site);
+                store(site.id(), prepared);
+                if (prepared == depot && depot.prepared() == site.queue().getFirst().plan().cells.size()
+                        - Construction.completed(site) && camps.get(site).building() && !loaded && autonomous) {
+                    camps.put(site, camps.workshop.prepare(site, camps.get(site), now));
+                }
+            } else if (depot == null && autonomous && !loaded && site.kind() == Owner.FACTION
+                    && site.owner().equals(id) && site.queue().isEmpty() && site.project().isEmpty()) {
+                camps.put(site, camps.workshop.prepare(site, camps.get(site), now));
             }
         }
         return changed(true);
@@ -259,6 +391,26 @@ final class SettlementData extends SavedData {
         return changed(true);
     }
 
+    boolean expand(Settlement site, Construction.Order order, int groundY, long now) {
+        var stock = camps.get(site);
+        var kit = camps.workshop.first(site);
+        if (!readable || placing || !roster.current(site) || site.kind() != Owner.FACTION || stock.building()
+                || !stock.safe(now) || !site.queue().isEmpty()
+                || (kit == null ? !stock.ready() || stock.plan() != order.plan()
+                        : kit.plan() != order.plan() || !kit.id().equals(order.id()))
+                || depot(site) != null || !canWorkAway(site.owner())
+                || Math.hypot(order.x() - site.x(), order.z() - site.z()) > stock.growth().radius()) return false;
+        var next = Construction.enqueue(site, order);
+        if (next == site || !roster.replace(site, next)) return false;
+        var plan = order.plan();
+        if (kit != null) camps.workshop.transfer(site, kit);
+        camps.put(site, kit == null ? stock.commit() : stock.activate(plan));
+        store(site.id(), new Depot(site.x(), groundY, site.z(), plan.remaining(Construction.Material.COBBLESTONE, 0),
+                plan.remaining(Construction.Material.OAK_LOG, 0), plan.remaining(Construction.Material.OAK_PLANKS, 0),
+                Optional.of(site.owner()), false, kit == null ? 0 : kit.prepared(), Optional.empty()));
+        return changed(true);
+    }
+
     boolean reclaim(Settlement site, UUID donor, Depot expected) {
         if (!readable || placing || expected == null || depot(site) != expected || site.kind() != Owner.FACTION
                 || expected.sponsor().filter(donor::equals).isEmpty()
@@ -270,6 +422,7 @@ final class SettlementData extends SavedData {
     boolean cancel(Settlement site, int index) {
         if (!readable || placing || (site.kind() == Owner.FACTION && assigned(site))
                 || !roster.replace(site, Construction.cancel(site, index))) return false;
+        governors.release(site, true);
         if (assigned(site)) store(site.id(), depot(site).assign(Optional.empty()));
         return changed(true);
     }
@@ -294,10 +447,13 @@ final class SettlementData extends SavedData {
         if (site == null
                 || Math.hypot((double) depot.x() - site.x(), (double) depot.z() - site.z()) > 32) return false;
         if (site.kind() == Owner.FACTION) {
-            if (depot.sponsor().isEmpty() || depot.worker().filter(site.owner()::equals).isEmpty()
-                    || site.queue().size() != 1 || site.queue().getFirst().plan() != Construction.Plan.BARRICADE_V1
-                    || depot.stone() != 3 - Construction.completed(site) || depot.logs() != 0 || depot.planks() != 0) {
-                return false;
+            var stock = camps.get(site);
+            if (stock.building() == depot.sponsor().isPresent() || depot.worker().filter(site.owner()::equals).isEmpty()
+                    || site.queue().size() != 1) return false;
+            var plan = site.queue().getFirst().plan();
+            if (plan != (stock.building() ? stock.plan() : Construction.Plan.BARRICADE_V1)) return false;
+            for (var material : Construction.Material.values()) {
+                if (depot.count(material) != plan.remaining(material, Construction.completed(site))) return false;
             }
         } else if (depot.sponsor().isPresent()) return false;
         if (depot.worker().isEmpty()) return true;
@@ -311,9 +467,14 @@ final class SettlementData extends SavedData {
         return site.queue().getFirst().plan().cells.get(Construction.completed(site)).material();
     }
 
+    boolean mutable(Settlement site) {
+        return readable && !placing && roster.current(site);
+    }
+
     boolean update(Settlement site, Depot before, Depot after) {
         if (!readable || placing || !roster.current(site) || before != depot(site)
                 || before == after || !valid(site, after)) return false;
+        if (before != null && !before.worker().equals(after.worker())) governors.release(site, true);
         store(site.id(), after);
         return changed(true);
     }
@@ -330,6 +491,7 @@ final class SettlementData extends SavedData {
 
     boolean deliver(Settlement site, Depot trip, BooleanSupplier place) {
         return trip != null && trip == depot(site) && trip.ready() && roster.current(site)
+                && (!governors.managed(site) || governors.permitted(site, who -> true))
                 && place(site, required(site), trip, place);
     }
 
@@ -342,7 +504,10 @@ final class SettlementData extends SavedData {
             if (!place.getAsBoolean() || !roster.replace(site, next)) return false;
             if (trip != null) {
                 var remaining = trip.delivered(offered);
-                store(site.id(), next.queue().isEmpty() ? remaining.assign(Optional.empty()) : remaining);
+                if (next.queue().isEmpty() && camps.get(site).building()) camps.put(site, camps.get(site).finish());
+                boolean finished = governors.managed(site) && site.queue().size() != next.queue().size();
+                if (finished) governors.release(site, false);
+                store(site.id(), finished || next.queue().isEmpty() ? remaining.assign(Optional.empty()) : remaining);
             }
             return changed(true);
         } finally {
@@ -359,6 +524,9 @@ final class SettlementData extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (!readable) throw new IllegalStateException("Cannot overwrite unreadable settlement data");
         tag.putInt("Version", SaveVersion.CURRENT);
+        camps.save(tag);
+        origins.save(tag);
+        governors.save(tag);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
         tag.put("Survivors", PERSON.listOf().encodeStart(NbtOps.INSTANCE, survivors()).getOrThrow());
         if (!depots.isEmpty()) tag.put("Depots", DEPOTS.encodeStart(NbtOps.INSTANCE, depots).getOrThrow());
@@ -378,18 +546,23 @@ final class SettlementData extends SavedData {
             for (Survivor person : people) {
                 if (!data.roster.register(person)) throw new IllegalArgumentException("Duplicate or orphan survivor");
             }
+            if (tag.contains("Rations")) {
+                RATIONS.parse(NbtOps.INSTANCE, tag.get("Rations")).getOrThrow().forEach((id, stock) -> {
+                    if (data.memberHome(id) == null) throw new IllegalArgumentException("Orphan ration");
+                    data.rations.put(id, stock);
+                });
+            }
+            data.camps.load(tag, data);
+            data.camps.workshop.load(tag, data);
             if (tag.contains("Depots")) {
                 DEPOTS.parse(NbtOps.INSTANCE, tag.get("Depots")).getOrThrow().forEach((id, depot) -> {
                     if (!data.valid(data.settlement(id), depot)) throw new IllegalArgumentException("Invalid depot");
                     data.store(id, depot);
                 });
             }
-            if (tag.contains("Rations")) {
-                RATIONS.parse(NbtOps.INSTANCE, tag.get("Rations")).getOrThrow().forEach((id, stock) -> {
-                    if (data.civilianHome(id) == null) throw new IllegalArgumentException("Orphan ration");
-                    data.rations.put(id, stock);
-                });
-            }
+            data.camps.verifyOrders(data);
+            data.origins.load(tag, data);
+            data.governors.load(tag);
             return data;
         } catch (RuntimeException error) {
             LogUtils.getLogger().warn("Settlement data unavailable. Leaving original file untouched.", error);

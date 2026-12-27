@@ -35,7 +35,8 @@ final class ConstructionCommands {
     private ConstructionCommands() {}
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
-        var build = Commands.literal("build").requires(source -> AfterfallConfig.ALPHA4_SETTLEMENTS.get());
+        var build = Commands.literal("build").requires(source -> source.getEntity() instanceof ServerPlayer
+                && AfterfallConfig.ALPHA4_SETTLEMENTS.get());
         build.executes(c -> run(c.getSource().getPlayerOrException(), null, 0));
         build.then(Commands.literal("status").executes(c -> run(c.getSource().getPlayerOrException(), null, 0)));
         for (var action : Action.values()) {
@@ -101,6 +102,10 @@ final class ConstructionCommands {
         var held = player.getMainHandItem();
         var level = player.serverLevel();
         if (operation == Action.PAUSE) {
+            if (!data.assigned(site) && data.governors.setMode(site, player.getUUID(), Governor.Mode.PAUSED)) {
+                player.sendSystemMessage(Component.literal("Governor paused."));
+                return 1;
+            }
             if (!data.assigned(site) || !data.update(site, before, before.assign(Optional.empty()))) {
                 return fail(player, "depot");
             }
@@ -259,7 +264,7 @@ final class ConstructionCommands {
             var prior = position(order, step);
             if (!level.hasChunkAt(prior) || (step.dy() == 0
                     && !level.getBlockState(prior.below()).isFaceSturdy(level, prior.below(), Direction.UP))
-                    || (i < done && !level.getBlockState(prior).is(block(step.material())))) {
+                    || (i < done && !level.getBlockState(prior).is(block(step)))) {
                 return prior;
             }
         }
@@ -280,6 +285,30 @@ final class ConstructionCommands {
 
     static BlockPos position(Order order, Cell cell) {
         return new BlockPos(order.x() + cell.dx(), order.y() + cell.dy(), order.z() + cell.dz());
+    }
+
+    static Block block(Cell cell) {
+        return switch (cell.symbol()) {
+            case 'V' -> Blocks.GLASS_PANE;
+            case 'B' -> Blocks.BARREL;
+            case 'S' -> Blocks.SMOKER;
+            case 'H' -> Blocks.HAY_BLOCK;
+            case 'K' -> Blocks.PUMPKIN;
+            case 'M' -> Blocks.MELON;
+            case 'D' -> Blocks.COMPOSTER;
+            case 'W' -> Blocks.WATER_CAULDRON;
+            case 'I' -> Blocks.IRON_BARS;
+            case 'U' -> Blocks.FURNACE;
+            case 'A' -> Blocks.ANVIL;
+            case 'T' -> Blocks.CRAFTING_TABLE;
+            case 'J' -> Blocks.LADDER;
+            case 'F' -> Blocks.OAK_FENCE;
+            case 'G' -> Blocks.OAK_FENCE_GATE;
+            case 'N' -> Blocks.WHITE_WOOL;
+            case 'R' -> Blocks.RED_WOOL;
+            case 'Q' -> Blocks.CARTOGRAPHY_TABLE;
+            default -> block(cell.material());
+        };
     }
 
     static Block block(Material material) {

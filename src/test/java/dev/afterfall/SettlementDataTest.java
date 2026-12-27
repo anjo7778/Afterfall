@@ -229,6 +229,161 @@ class SettlementDataTest {
     }
 
     @Test
+    void sponsoredWallFinishesOnceAcrossMidTripSaves(@TempDir Path dir) throws IOException {
+        var founder = id(101);
+        var payer = id(102);
+        var rival = id(103);
+        var order = new Construction.Order(id(104), Construction.Plan.BARRICADE_V1, 0, -60, -1);
+        var data = new SettlementData();
+        assertTrue(data.sponsor(founder, 0, 0, 0));
+        var home = data.civilianHome(founder);
+        var citizens = data.survivors();
+        var stock = new Depot(1, -60, 2, 3, 0, 0, Optional.of(founder), false, 0, Optional.of(payer));
+        assertTrue(data.fundWall(home, order, stock));
+
+        for (int placed = 0; placed < 3; placed++) {
+            var oldSite = data.settlement(home.id());
+            var before = data.depot(oldSite);
+            assertEquals(order.at(placed), oldSite.project().orElseThrow());
+            assertFalse(before.ready());
+            var trip = before.pickup(Construction.Material.COBBLESTONE);
+            assertTrue(data.update(oldSite, before, trip));
+            assertEquals(3 - placed, trip.stone());
+            assertTrue(trip.carrying());
+            assertEquals(Optional.of(payer), trip.sponsor());
+            assertEquals(Optional.of(founder), trip.worker());
+
+            var path = dir.resolve("trip-" + placed + ".dat");
+            NbtIo.writeCompressed(data.save(new CompoundTag(), null), path);
+            var loaded = SettlementData.load(NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap()), null);
+            var current = loaded.civilianHome(founder);
+            assertEquals(citizens, loaded.survivors());
+            assertEquals(oldSite, current);
+            var cargo = loaded.depot(current);
+            assertEquals(trip, cargo);
+
+            // Equal values from the previous server must not authorize a second placement or refund.
+            assertFalse(loaded.reclaim(current, rival, cargo));
+            assertFalse(loaded.reclaim(oldSite, payer, cargo));
+            assertFalse(loaded.reclaim(current, payer, trip));
+            assertFalse(loaded.deliver(oldSite, cargo, () -> fail("stale order")));
+            assertFalse(loaded.deliver(current, trip, () -> fail("stale cargo")));
+            assertFalse(loaded.deliver(current, cargo, () -> false));
+            assertSame(cargo, loaded.depot(current));
+            assertFalse(loaded.isDirty());
+
+            assertTrue(loaded.deliver(current, cargo, () -> {
+                assertFalse(loaded.reclaim(current, payer, cargo));
+                return true;
+            }));
+            assertFalse(loaded.deliver(current, cargo, () -> fail("replayed placement")));
+            assertFalse(loaded.reclaim(current, payer, cargo));
+            data = loaded;
+        }
+
+        var finalSave = data.save(new CompoundTag(), null);
+        assertFalse(finalSave.contains("Depots"));
+        var finished = SettlementData.load(finalSave, null);
+        assertEquals(citizens, finished.survivors());
+        assertEquals(home, finished.civilianHome(founder));
+        assertTrue(finished.deliverySites().isEmpty());
+        assertFalse(finished.reclaim(finished.civilianHome(founder), payer, null));
+    }
+
+    @Test
+    void distantCampRetainsOneFounderAndItsPartlyBuiltWallOnReturn() {
+        var data = new SettlementData();
+        var founder = id(111);
+        var payer = id(112);
+        assertTrue(data.sponsor(founder, 0, 0, 0));
+        var home = data.civilianHome(founder);
+        var wall = new Construction.Order(id(113), Construction.Plan.BARRICADE_V1, 0, 0, 3);
+        var stock = new Depot(0, 0, 0, 3, 0, 0, Optional.of(founder), false, 0, Optional.of(payer));
+        assertTrue(data.fundWall(home, wall, stock));
+        var start = data.civilianHome(founder);
+        var stone = Construction.Material.COBBLESTONE;
+        assertTrue(data.update(start, stock, stock.pickup(stone)));
+        assertTrue(data.deliver(start, data.depot(start), () -> true));
+
+        // Unload with the second block in transit. The distant tick reserves that same block.
+        var partial = data.civilianHome(founder);
+        var remaining = data.depot(partial);
+        assertTrue(data.update(partial, remaining, remaining.pickup(stone)));
+        data.presence(founder, true);
+        assertTrue(data.simulate(founder, 200, false, false, true));
+        var saved = data.save(new CompoundTag(), null);
+
+        var duplicate = saved.copy();
+        var citizens = duplicate.getList("Survivors", Tag.TAG_COMPOUND);
+        citizens.add(citizens.getCompound(0).copy());
+        assertBlocked(duplicate);
+        var rollback = saved.copy();
+        rollback.getList("Settlements", Tag.TAG_COMPOUND).getCompound(0).getCompound("Project").putInt("Completed", 0);
+        assertBlocked(rollback);
+
+        var loaded = SettlementData.load(saved, null);
+        loaded.presence(founder, false);
+        assertFalse(loaded.simulate(founder, 400, false, false, true));
+        assertEquals(data.survivors(), loaded.survivors());
+        var current = loaded.civilianHome(founder);
+        assertEquals(partial, current);
+        assertEquals(wall.at(1), current.project().orElseThrow());
+        var prepared = loaded.depot(current);
+        assertEquals(new Depot(0, 0, 0, 2, 0, 0, Optional.of(founder), false, 1, Optional.of(payer)), prepared);
+        assertTrue(loaded.deliver(current, prepared, () -> true));
+        assertFalse(loaded.deliver(current, prepared, () -> fail("replayed reservation")));
+        var resumed = loaded.civilianHome(founder);
+        assertEquals(wall.at(2), resumed.project().orElseThrow());
+        assertEquals(1, loaded.depot(resumed).stone());
+        assertFalse(loaded.depot(resumed).ready());
+    }
+
+    @Test
+    void partiallyLoadedCampPreparesOncePerSafeIntervalAndKeepsWorkAcrossSaves() {
+        var data = new SettlementData();
+        var founder = id(121);
+        var payer = id(122);
+        assertTrue(data.sponsor(founder, 0, 0, 0));
+        var site = data.civilianHome(founder);
+        var order = new Construction.Order(id(123), Construction.Plan.BARRICADE_V1, 0, 0, 3);
+        var stock = new Depot(0, 0, 0, 3, 0, 0, Optional.of(founder), false, 0, Optional.of(payer));
+        assertTrue(data.fundWall(site, order, stock));
+
+        // The founder remains loaded at the simulation edge. Danger pauses work.
+        assertTrue(data.simulate(founder, 200, true, false, true));
+        assertEquals(stock, data.depot(site));
+        assertTrue(data.simulate(founder, 400, true, true, true));
+        assertEquals(1, data.depot(site).prepared());
+        assertFalse(data.ration(founder).unloaded());
+
+        var restored = SettlementData.load(data.save(new CompoundTag(), null), null);
+        var active = restored.civilianHome(founder);
+        assertFalse(restored.simulate(founder, 400, true, true, true));
+        assertFalse(restored.simulate(founder, 599, true, true, true));
+        assertEquals(1, restored.depot(active).prepared());
+        assertTrue(restored.simulate(founder, 600, true, true, false));
+        assertEquals(1, restored.depot(active).prepared());
+
+        restored.presence(founder, true);
+        assertTrue(restored.simulate(founder, 800, false, false, true));
+        assertEquals(2, restored.depot(active).prepared());
+        var returned = SettlementData.load(restored.save(new CompoundTag(), null), null);
+        returned.presence(founder, false);
+        var home = returned.civilianHome(founder);
+        var ready = returned.depot(home);
+        assertEquals(2, ready.prepared());
+        assertEquals(3, ready.stone());
+        assertFalse(returned.deliver(home, ready, () -> false));
+        assertSame(ready, returned.depot(home));
+        assertTrue(returned.deliver(home, ready, () -> true));
+        var next = returned.civilianHome(founder);
+        assertEquals(order.at(1), next.project().orElseThrow());
+        assertEquals(new Depot(0, 0, 0, 2, 0, 0, Optional.of(founder), false, 1, Optional.of(payer)),
+                returned.depot(next));
+        assertEquals(returned.survivors(), restored.survivors());
+    }
+
+    @Test
     void distantWorkWaitsForMealAndNeverRestagesAPlacedCell() {
         var data = new SettlementData();
         assertTrue(data.found(id(91), Owner.PLAYER, id(92), 0, 0, Optional.empty()));

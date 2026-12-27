@@ -185,6 +185,7 @@ public final class Responder extends AbstractVillager {
         }
         // Limit the search to one small local query a second, staggered by entity id.
         if ((tickCount + getId()) % 20 != 0 || !(level() instanceof ServerLevel level)) return;
+        if (post == null && CampGuard.assigned(level, this)) return;
         if (!onDuty()) {
             standDown();
             return;

@@ -16,20 +16,25 @@ import net.minecraft.world.level.Level;
 
 /** One order per guard. The ledger remains authoritative for ownership, including after reload. */
 record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
-    enum Mode { FOLLOW, HOLD, DEFEND }
+    enum Mode { FOLLOW, HOLD, DEFEND, PATROL }
 
     private static final String KEY = "AfterfallSquadV1";
     private static final String MESSAGE = "message.afterfall.squad.";
 
+    private static boolean accessible(CommandSourceStack source) {
+        return source.getEntity() instanceof ServerPlayer && enabled();
+    }
+
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
-        var root = Commands.literal("squad").requires(source -> enabled())
+        var root = Commands.literal("squad").requires(SquadOrder::accessible)
                 .executes(context -> {
+                    if (!accessible(context.getSource())) return 0;
                     context.getSource().getPlayerOrException().sendSystemMessage(Component.translatable(MESSAGE + "help"));
                     return 1;
                 });
         for (Mode mode : Mode.values()) {
             String id = mode.name().toLowerCase(Locale.ROOT);
-            root.then(Commands.literal(id).executes(context -> {
+            root.then(Commands.literal(id).requires(SquadOrder::accessible).executes(context -> {
                 var player = context.getSource().getPlayerOrException();
                 int count = issue(player, mode);
                 player.sendSystemMessage(count == 0 ? Component.translatable(MESSAGE + "none")
@@ -74,9 +79,25 @@ record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
             return;
         }
 
+        boolean ready = mode != Mode.PATROL || SettlementData.get(level.getServer())
+                .filter(data -> data.canWorkAway(guard.getUUID())).isPresent();
+        guardPost(level, guard, anchor, duty(mode, ready));
+    }
+
+    static Mode duty(Mode requested, boolean ready) {
+        return requested == Mode.PATROL && !ready ? Mode.DEFEND : requested;
+    }
+
+    static void guardPost(ServerLevel level, Responder guard, BlockPos anchor, Mode mode) {
+        boolean defend = mode == Mode.DEFEND || mode == Mode.PATROL;
+        if (mode == Mode.PATROL && (!level.isPositionEntityTicking(anchor)
+                || !level.isPositionEntityTicking(guard.blockPosition()))) {
+            guard.stopOrderActions();
+            return;
+        }
         int range = guard.role.defenseRange;
         var target = guard.getTarget();
-        if (target != null && (mode != Mode.DEFEND || !(target instanceof Zombie) || !target.isAlive()
+        if (target != null && (!defend || !(target instanceof Zombie) || !target.isAlive()
                 || !anchor.closerToCenterThan(target.position(), range)
                 || !anchor.closerToCenterThan(guard.position(), range + 1) || !guard.hasLineOfSight(target))) {
             guard.stopOrderActions();
@@ -86,12 +107,16 @@ record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
             guard.stopOrderActions();
             return;
         }
-        if (mode == Mode.DEFEND && anchor.closerToCenterThan(guard.position(), range)) {
+        if (defend && anchor.closerToCenterThan(guard.position(), range)) {
             var threat = LocalResponders.threat(level, guard, range, anchor);
             if (threat != null) {
                 guard.setTarget(threat);
                 return;
             }
+        }
+        if (mode == Mode.PATROL) {
+            GuardPatrol.step(level, guard, anchor);
+            return;
         }
         if (!anchor.closerToCenterThan(guard.position(), 1.25)) {
             guard.getNavigation().moveTo(anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5, 1.0);

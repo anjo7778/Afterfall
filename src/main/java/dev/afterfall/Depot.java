@@ -14,7 +14,7 @@ record Depot(int x, int y, int z, int stone, int logs, int planks, Optional<UUID
     }
 
     Depot {
-        if (stone < 0 || stone > LIMIT * 3 || logs < 0 || logs > LIMIT * 8 || planks < 0 || planks > LIMIT * 9
+        if (stone < 0 || stone > 32 || logs < 0 || logs > LIMIT * 8 || planks < 0 || planks > 64
                 || prepared < 0 || (prepared > 0 && carrying)
                 || (worker.isEmpty() && (carrying || prepared > 0 || sponsor.isPresent()))) throw new IllegalArgumentException("Invalid delivery");
     }

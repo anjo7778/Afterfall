@@ -23,6 +23,8 @@ final class OutbreakBroadcasts {
                         || AfterfallConfig.ALPHA4_SETTLEMENTS.get()))
                 .then(CampLife.commands())
                 .then(ConstructionCommands.commands())
+                .then(GovernorCommands.commands())
+                .then(StartingFriends.commands())
                 .then(SquadOrder.commands())
                 .then(EmergencyDispatch.commands().requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()))
                 .then(Commands.literal("status").requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()).executes(context -> {

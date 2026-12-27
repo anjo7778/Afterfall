@@ -1,0 +1,60 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+
+// Only loaded with --init-script on the disposable hosted runner.
+rootProject { p ->
+    p.afterEvaluate {
+        def phase = p.findProperty('depotBoot')
+        def order = ['block', 'release', 'verify']
+        if (!order.contains(phase) || p.neo_version != '21.1.262' ||
+                p.gradle.startParameter.taskNames != ['runGameTestServer'] ||
+                p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') }) {
+            throw new GradleException('Standalone depot restart profile required')
+        }
+        def root = new File(System.getenv('RUNNER_TEMP'), 'depot-restart')
+        def target = new File(root, phase)
+        def providers = new File(System.getenv('RUNNER_TEMP'), 'providers')
+        def pin = { name, sha ->
+            def jar = new File(providers, name)
+            if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() != sha)
+                throw new GradleException("Unexpected release: ${name}")
+            return jar
+        }
+        def thirst = pin('ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar',
+                'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
+        def create = pin('create-1.21.1-6.0.10.jar',
+                'ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a')
+        p.dependencies.add('compileOnly', p.files(thirst))
+        ['gametest', 'alpha2', 'alpha2depot', 'alpha2depot/restart'].each { dir ->
+            p.sourceSets.main.java.srcDir("src/${dir}/java")
+        }
+        p.tasks.named('processResources').configure {
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_restart/structure' }
+        }
+        p.tasks.named('runGameTestServer').configure {
+            doFirst {
+                if (!target.mkdirs()) throw new GradleException('Expected fresh profile')
+                if (phase != 'block') {
+                    def prior = new File(root, order[order.indexOf(phase)-1] + '/world')
+                    if (!new File(prior, 'level.dat').isFile()) throw new GradleException('Missing previous world')
+                    p.copy {
+                        from prior
+                        into new File(target, 'world')
+                        exclude 'session.lock'
+                    }
+                }
+                def mods = new File(target, 'mods')
+                mods.mkdir()
+                [create, thirst].each { jar -> Files.copy(jar.toPath(), new File(mods, jar.name).toPath()) }
+                workingDir target
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_restart'
+                systemProperty 'afterfall.depotBoot', phase
+            }
+            doLast {
+                def log = new File(target, 'logs/latest.log').getText('UTF-8')
+                if (!log.contains("AF_DEPOT_RESTART PASS ${phase}") || !log.contains('All 1 required tests passed'))
+                    throw new GradleException("Missing restart evidence for ${phase}")
+            }
+        }
+    }
+}

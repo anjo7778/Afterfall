@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,7 +44,12 @@ jobs:
         env:
           AF_DEPOT_METERED: 'true'
         run: |
-          for phase in depot; do
+          if git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart; then
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
-              -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase"
+              -Pneo_version=21.1.262 -Palpha2WaterCheck=depot
+          fi
+          for phase in block release verify; do
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              --init-script src/alpha2depot/restart/depot.gradle \
+              -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done

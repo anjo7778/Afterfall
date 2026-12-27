@@ -64,6 +64,19 @@ public final class BlockedDepotGameTest {
         int filled(){return held+buffered+dropped+exported;}
     }
 
+    // One isolated feed. Only the final glass can surrender its held slot to the result.
+    static boolean sendDose(GameTestHelper h, IItemHandler items, IFluidHandler source, IFluidHandler fluid) {
+        var held=items.getStackInSlot(0);
+        if (!held.is(Items.GLASS_BOTTLE) || !fluid.getFluidInTank(0).isEmpty()) return false;
+        boolean room=held.getCount()==1;
+        for (int i=1;i<items.getSlots();i++) room |= items.getStackInSlot(i).isEmpty();
+        if (!room) return false;
+        var dose=ShelterInlet.pure(250);
+        if (!FluidStack.matches(FluidUtil.tryFluidTransfer(fluid,source,250,false),dose)) return false;
+        h.assertTrue(FluidStack.matches(FluidUtil.tryFluidTransfer(fluid,source,250,true),dose),"short dose");
+        return true;
+    }
+
     private static final class Rig {
         final GameTestHelper h;
         final int initial;
@@ -164,16 +177,8 @@ public final class BlockedDepotGameTest {
             bottle(exported);
         }
 
-        // One isolated feed. Only the final glass can surrender its held slot to the result.
         boolean sendDose() {
-            var held=items.getStackInSlot(0);
-            if (!held.is(Items.GLASS_BOTTLE) || !fluid.getFluidInTank(0).isEmpty()) return false;
-            boolean room=held.getCount()==1;
-            for (int i=1;i<items.getSlots();i++) room |= items.getStackInSlot(i).isEmpty();
-            if (!room) return false;
-            var dose=ShelterInlet.pure(250);
-            if (!FluidStack.matches(FluidUtil.tryFluidTransfer(fluid,source,250,false),dose)) return false;
-            h.assertTrue(FluidStack.matches(FluidUtil.tryFluidTransfer(fluid,source,250,true),dose),"short dose");
+            if (!BlockedDepotGameTest.sendDose(h, items, source, fluid)) return false;
             supplied+=250;
             return true;
         }

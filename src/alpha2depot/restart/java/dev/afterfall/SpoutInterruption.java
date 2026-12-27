@@ -11,18 +11,30 @@ import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 /** Use real tank and spout ports to interrupt a conversion. No timer or inventory edits on reload. */
 final class SpoutInterruption {
-    static void run(DepotRestartGameTest.Ports ports, String phase) {
-        var h = ports.h();
-        switch (phase) {
-            case "interrupt" -> {
+    static void schedule(net.minecraft.gametest.framework.GameTestHelper h, String phase) {
+        // Install every observation before the runner starts iterating its callback map.
+        var handles = new DepotRestartGameTest.Ports[1];
+        h.runAtTickTime(20, () -> {
+            var ports = DepotRestartGameTest.ports(h);
+            handles[0] = ports;
+            if (phase.equals("interrupt")) {
                 h.assertTrue(ports.source().fill(ShelterInlet.pure(250), EXECUTE) == 250, "Initial stock");
                 h.assertTrue(ItemHandlerHelper.insertItem(ports.items(), new ItemStack(Items.GLASS_BOTTLE, 2),
                         false).isEmpty(), "Initial glass");
                 ports.audit(2, 0, 0, 250, 0, 2, 250);
                 h.assertTrue(ports.send(), "First dose");
+            } else if (phase.equals("resume")) {
+                stalled(ports);
+            } else {
+                delivered(ports);
+            }
+        });
+        switch (phase) {
+            case "interrupt" -> {
                 boolean[] interrupted = {false};
                 for (int tick = 21; tick < 90; tick++) {
                     h.runAtTickTime(tick, () -> {
+                        var ports = handles[0];
                         if (interrupted[0]) return;
                         int remaining = processingTicks(ports);
                         if (remaining <= 5 || remaining >= 20) return;
@@ -35,14 +47,15 @@ final class SpoutInterruption {
                     });
                 }
                 h.runAtTickTime(120, () -> {
+                    var ports = handles[0];
                     h.assertTrue(interrupted[0], "Did not observe active processing");
                     stalled(ports);
                     DepotRestartGameTest.finish(h, phase);
                 });
             }
             case "resume" -> {
-                stalled(ports);
                 h.runAtTickTime(120, () -> {
+                    var ports = handles[0];
                     stalled(ports);
                     var preview = FluidUtil.tryFluidTransfer(ports.spout(), ports.source(), 125, false);
                     h.assertTrue(FluidStack.matches(preview, ShelterInlet.pure(125)), "Top-up preview");
@@ -52,6 +65,7 @@ final class SpoutInterruption {
                     ports.audit(2, 0, 0, 0, 250, 2, 250);
                 });
                 h.runAtTickTime(220, () -> {
+                    var ports = handles[0];
                     ports.audit(1, 1, 0, 0, 0, 2, 250);
                     var result = ports.items().extractItem(1, 1, false);
                     h.assertTrue(WaterRigGameTest.pureBottle(result) && result.getCount() == 1
@@ -60,13 +74,14 @@ final class SpoutInterruption {
                     delivered(ports);
                 });
                 h.runAtTickTime(320, () -> {
+                    var ports = handles[0];
                     delivered(ports);
                     DepotRestartGameTest.finish(h, phase);
                 });
             }
             case "confirm" -> {
-                delivered(ports);
                 h.runAtTickTime(140, () -> {
+                    var ports = handles[0];
                     delivered(ports);
                     DepotRestartGameTest.finish(h, phase);
                 });

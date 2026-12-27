@@ -50,13 +50,12 @@ public final class DepotRestartGameTest {
             level.setBlockAndUpdate(TANK, WaterRig.state("create:fluid_tank"));
             level.setBlockAndUpdate(BARREL, Blocks.BARREL.defaultBlockState());
         }
+        if ("interrupt".equals(phase) || "resume".equals(phase) || "confirm".equals(phase)) {
+            SpoutInterruption.schedule(h, phase);
+            return;
+        }
         h.runAtTickTime(20, () -> {
-            var ports = new Ports(h, level.getCapability(Capabilities.ItemHandler.BLOCK, DEPOT, Direction.UP),
-                    level.getCapability(Capabilities.ItemHandler.BLOCK, BARREL, Direction.UP),
-                    level.getCapability(Capabilities.FluidHandler.BLOCK, TANK, Direction.DOWN),
-                    level.getCapability(Capabilities.FluidHandler.BLOCK, SPOUT, Direction.UP));
-            h.assertTrue(ports.items != null && ports.items.getSlots() == 9 && ports.barrel != null
-                    && ports.source != null && ports.spout != null, "Missing persisted equipment");
+            var ports = ports(h);
             switch (phase) {
                 case "block" -> {
                     h.assertTrue(ports.source.fill(ShelterInlet.pure(2250), EXECUTE) == 2250, "Tank rejected stock");
@@ -104,10 +103,20 @@ public final class DepotRestartGameTest {
                         finish(h, phase);
                     });
                 }
-                case "interrupt", "resume", "confirm" -> SpoutInterruption.run(ports, phase);
                 default -> throw new IllegalStateException("Unknown boot");
             }
         });
+    }
+
+    static Ports ports(GameTestHelper h) {
+        var level = h.getLevel();
+        var ports = new Ports(h, level.getCapability(Capabilities.ItemHandler.BLOCK, DEPOT, Direction.UP),
+                level.getCapability(Capabilities.ItemHandler.BLOCK, BARREL, Direction.UP),
+                level.getCapability(Capabilities.FluidHandler.BLOCK, TANK, Direction.DOWN),
+                level.getCapability(Capabilities.FluidHandler.BLOCK, SPOUT, Direction.UP));
+        h.assertTrue(ports.items != null && ports.items.getSlots() == 9 && ports.barrel != null
+                && ports.source != null && ports.spout != null, "Missing persisted equipment");
+        return ports;
     }
 
     static void finish(GameTestHelper h, String phase) {

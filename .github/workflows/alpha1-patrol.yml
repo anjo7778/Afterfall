@@ -1,0 +1,40 @@
+name: Alpha 1 patrol world restart
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-patrol.yml
+      - tools/alpha1-patrol/**
+      - src/main/java/dev/afterfall/LocalResponders.java
+      - src/main/java/dev/afterfall/Responder.java
+      - src/main/java/dev/afterfall/ResponseTeam.java
+      - src/main/java/dev/afterfall/RegionalOutbreak.java
+      - src/main/java/dev/afterfall/EmergencyDispatch.java
+
+permissions:
+  contents: read
+
+jobs:
+  restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Create one disposable patrol world and stop cleanly
+        run: |
+          printf "\napply from: 'tools/alpha1-patrol/restart.gradle'\n" >> build.gradle
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -PpatrolPass=1 runServer
+          cd "$RUNNER_TEMP/patrol"
+          files=(patrol.expected world/level.dat world/data/afterfall_outbreak.dat world/entities/r.0.0.mca world/region/r.0.0.mca)
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > ../patrol.sha256
+      - name: Reopen the verified save in a fresh server process
+        run: |
+          (cd "$RUNNER_TEMP/patrol" && sha256sum --check ../patrol.sha256)
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -PpatrolPass=2 runServer

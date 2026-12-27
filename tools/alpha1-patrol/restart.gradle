@@ -1,0 +1,43 @@
+import java.time.Duration
+
+def pass = providers.gradleProperty('patrolPass').get()
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || !(pass in ['1', '2']) || gradle.startParameter.taskNames != ['runServer']) {
+    throw new GradleException('The patrol fixture requires the isolated hosted server job')
+}
+sourceSets.main.java.srcDir 'tools/alpha1-patrol'
+tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
+def root = new File(System.getenv('RUNNER_TEMP'), 'patrol')
+if (pass == '1') {
+    if (!root.mkdir()) throw new GradleException('Expected a fresh run directory')
+    new File(root, 'server.properties').text = '''server-ip=127.0.0.1
+server-port=0
+level-name=world
+level-seed=7211
+level-type=minecraft:flat
+generate-structures=false
+difficulty=normal
+view-distance=3
+simulation-distance=3
+max-players=1
+'''
+} else if (!new File(root, 'world/level.dat').isFile() || !new File(root, 'patrol.expected').isFile()) {
+    throw new GradleException('Refusing a fresh world for pass two')
+}
+
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runServer') return
+    timeout = Duration.ofMinutes(4)
+    systemProperty 'afterfall.patrolPass', pass
+    doFirst { workingDir root }
+    doLast {
+        def lines = new File(root, 'logs/latest.log').readLines('UTF-8')
+        def expected = pass == '1' ? 'AF_PATROL SAVED survivors=3 policeLeft=1'
+                : 'AF_PATROL REOPEN disk=4 survivors=3 missing=1 infected=1 resumed=1 policeLeft=1'
+        if (lines.count { it.contains('AF_PATROL ') } != 1 || !lines.any { it.trim().endsWith(expected) }
+                || !lines.any { it.contains('All dimensions are saved') }) {
+            throw new GradleException("Missing patrol proof or unclean shutdown on pass ${pass}")
+        }
+    }
+}

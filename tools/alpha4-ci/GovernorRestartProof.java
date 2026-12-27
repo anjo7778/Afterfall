@@ -220,6 +220,8 @@ public final class GovernorRestartProof {
         census(l,DEFENSE,BUILDER);
         verify(l,d,stage==1?0:1);
         require(!d.disputed(d.settlement(WALL)) && !d.disputed(d.settlement(CLINIC)),"stock dispute");
+        // Save the plots, never the harness tickets. The next process must acquire them anew.
+        for (var c:CHUNKS) require(l.setChunkForced(c.x,c.z,false),"release fixture ticket");
         server.saveEverything(false,true,true);
         files(world);
         require(ledger(world).equals(save(d)),"native save mismatch");
@@ -231,7 +233,7 @@ public final class GovernorRestartProof {
     public static void restart(GameTestHelper h) {
         h.assertTrue(h.getLevel().getServer() instanceof GameTestServer,"hosted only");
         h.runAfterDelay(90,()->{
-            for (var c:CHUNKS) require(h.getLevel().setChunkForced(c.x,c.z,true),"test ticket");
+            for (var c:CHUNKS) require(h.getLevel().setChunkForced(c.x,c.z,true),"unexpected saved ticket "+c);
             ready(h,0);
         });
     }

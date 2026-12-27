@@ -43,10 +43,16 @@ jobs:
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FoodStackHistory.java; then
             export AF_FOOD_STACK=true
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/TransitFoodTransfer.java; then
+            export AF_FOOD_TRANSIT=true
+          fi
           for phase in outage return verify; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
+          if [[ "${AF_FOOD_TRANSIT:-}" == true ]]; then
+            grep -F 'AF_FOOD PASS verify transit A=68 B=67 pending=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
+          fi
           if [[ "${AF_FOOD_PARTIAL:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify partial A=67 B=67 pending=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
           fi

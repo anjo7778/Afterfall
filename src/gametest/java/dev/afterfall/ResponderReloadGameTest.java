@@ -12,6 +12,7 @@ import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.level.block.Blocks;
@@ -139,9 +140,14 @@ public final class ResponderReloadGameTest {
             h.assertTrue(guard.getTarget() == threat && reopened.remaining(seed, home, POLICE) == 1,
                     "paid patrol did not resume once for free");
 
-            // A different UUID at the old position is outside autonomous police range.
+            // Reverse the order. The threat's chunk leaves before the officer is serialized.
+            threat.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            var parked = guard.saveWithoutId(new CompoundTag());
+            h.assertTrue(!threat.isAlive() && parked.hasUUID("AfterfallPatrolTargetV1")
+                    && threat.getUUID().equals(parked.getUUID("AfterfallPatrolTargetV1")),
+                    "officer lost a paid target when its chunk unloaded first");
             guard = reloadOfficer(h, guard);
-            threat.discard();
+            // A different UUID at the old position is outside autonomous police range.
             var other = h.spawnWithNoFreeWill(EntityType.HUSK, 4, 1, 7);
             try {
                 dutyCheck(guard);
@@ -156,10 +162,13 @@ public final class ResponderReloadGameTest {
                 h.assertTrue(Infection.suppress(guard) && reopened.dispatch(seed, home, POLICE, next::intercept)
                         && guard.getTarget() == other && reopened.remaining(seed, home, POLICE) == 0,
                         "new valid call failed to spend exactly once");
+                other.kill();
+                h.assertTrue(!guard.saveWithoutId(new CompoundTag()).contains("AfterfallPatrolTargetV1"),
+                        "dead target retained a paid reservation");
             } finally {
                 other.discard();
             }
-            LogUtils.getLogger().info("AF_ROSTER PASS survivors=3 replacement=0 resumed=1 lateJoin=1 repeat=0 infected=blocked newCall=1");
+            LogUtils.getLogger().info("AF_ROSTER PASS survivors=3 replacement=0 resumed=1 lateJoin=1 targetFirst=1 repeat=0 infected=blocked newCall=1");
             h.succeed();
         } finally {
             if (!threat.isRemoved()) threat.discard();

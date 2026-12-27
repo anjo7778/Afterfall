@@ -10,6 +10,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -22,6 +23,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -36,6 +38,7 @@ public final class PatrolRestart {
     private static final Path CHECKPOINT = Path.of("patrol.expected");
     private static final Properties expected = new Properties();
     private static final Set<UUID> disk = new HashSet<>();
+    private static UUID loadedOrder;
     private static int ticks;
     private static boolean finished;
 
@@ -68,6 +71,22 @@ public final class PatrolRestart {
         var entity = event.getEntity();
         if ((entity instanceof Responder || entity instanceof Husk) && AREA.contains(entity.position())) {
             require(event.loadedFromDisk() && disk.add(entity.getUUID()), "fresh or repeated entity on reopen");
+            if (entity instanceof Responder r && r.role == Responder.Role.POLICE) {
+                var state = r.saveWithoutId(new CompoundTag());
+                if (state.hasUUID("AfterfallPatrolTargetV1")) loadedOrder = state.getUUID("AfterfallPatrolTargetV1");
+                LogUtils.getLogger().info("AF_ORDER READ stored={}", loadedOrder != null);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void leaving(EntityLeaveLevelEvent event) {
+        if (PASS != 1 || !finished) return;
+        var entity = event.getEntity();
+        if (entity instanceof Responder r && r.role == Responder.Role.POLICE) {
+            var target = r.getTarget();
+            LogUtils.getLogger().info("AF_ORDER LEAVE officer={} threat={} alive={}", r.getRemovalReason(),
+                    target == null ? "missing" : target.getRemovalReason(), target != null && target.isAlive());
         }
     }
 
@@ -147,6 +166,7 @@ public final class PatrolRestart {
         int elapsed = Integer.parseInt(expected.getProperty("infection")) - Infection.remaining(medic);
         require(Infection.offDuty(medic) && !medic.onDuty() && elapsed >= 0 && elapsed <= ticks / 20 + 1
                 && LocalResponders.staff(level, BELL, true) == null, "infection or screening lost");
+        require(threat.getUUID().equals(loadedOrder), "missing paid order on entity load");
         require(LocalResponders.patrol(level, BELL) == null, "same police call offered twice");
         if (officer.getTarget() == null) return;
         require(officer.getTarget() == threat && officer.distanceToSqr(threat) > 16,

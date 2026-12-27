@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
@@ -214,12 +215,20 @@ public final class Responder extends AbstractVillager {
         return InteractionResult.sidedSuccess(level().isClientSide);
     }
 
+    private boolean keepPatrol() {
+        if (patrolTarget == null) return false;
+        if (pendingPatrol) return true;
+        if (!(getTarget() instanceof Zombie threat) || !patrolTarget.equals(threat.getUUID())) return false;
+        // Adjacent entity chunks can be saved in either order. Unloaded mobs report isAlive() false.
+        return threat.isAlive() || (threat.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK
+                && !threat.isDeadOrDying());
+    }
+
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         if (post != null) tag.putLong(POST, post.asLong());
-        if (patrolTarget != null && (pendingPatrol || (getTarget() instanceof Zombie threat
-                && threat.isAlive() && patrolTarget.equals(threat.getUUID())))) tag.putUUID(PATROL, patrolTarget);
+        if (keepPatrol()) tag.putUUID(PATROL, patrolTarget);
         // Persist absolute server ticks. Reopening the save must not clear or extend an alarm.
         long now = level().getGameTime();
         if (alertUntil > now) tag.putLong(ALERT, alertUntil);

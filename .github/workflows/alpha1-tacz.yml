@@ -46,3 +46,12 @@ jobs:
       - name: Same tick nearby AA-12s sharing a search window
         if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=near runGameTestServer
+      - name: Empty Glock and same-stack recovery
+        if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=empty runGameTestServer
+      - name: Cancel Glock trigger and fire again
+        if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=deny_trigger runGameTestServer
+      - name: Cancel AA-12 firing cycle and fire again
+        if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=deny_cycle runGameTestServer

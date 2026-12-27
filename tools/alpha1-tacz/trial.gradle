@@ -2,7 +2,7 @@ import java.nio.file.Files
 import java.time.Duration
 
 def shot = providers.gradleProperty('shot').get()
-if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || !(shot in ['glock_17', 'aa12', 'apart', 'near'])
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || !(shot in ['glock_17', 'aa12', 'apart', 'near', 'empty', 'deny_trigger', 'deny_cycle'])
         || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
     throw new GradleException('Only the dedicated hosted shot trial is supported')
 }
@@ -33,7 +33,22 @@ tasks.withType(JavaExec).configureEach {
             apart: 'spent=2 projectiles=11 paths=3 staff=2 requests=2/2 searches=2/2',
             near: 'spent=2 projectiles=20 paths=4 staff=1 requests=2/2 searches=1/1'
         ]
-        def proof = 'AF_SHOT PASS gun=' + shot + ' ' + expected[shot]
+        def refusals = [
+            empty: 'result=NO_AMMO triggers=0 cycles=0 cancelled=0 rounds=0/0',
+            deny_trigger: 'result=FORGE_EVENT_CANCEL triggers=1 cycles=0 cancelled=1 rounds=3/3',
+            deny_cycle: 'result=SUCCESS triggers=1 cycles=1 cancelled=1 rounds=3/3'
+        ]
+        def attempts = lines.findAll { it.contains('AF_REFUSED ') }
+        if (refusals.containsKey(shot)) {
+            def silent = 'AF_REFUSED case=' + shot + ' ' + refusals[shot] + ' posts=0 joins=0 requests=0/0'
+            if (attempts.size() != 1 || !attempts.first().trim().endsWith(silent)) {
+                throw new GradleException("Missing refusal proof for ${shot}")
+            }
+        } else if (attempts) {
+            throw new GradleException('Unexpected refused trigger in normal control')
+        }
+        def recovery = [empty: 'glock_17', deny_trigger: 'glock_17', deny_cycle: 'aa12']
+        def proof = 'AF_SHOT PASS gun=' + shot + ' ' + expected[recovery[shot] ?: shot]
         if (lines.count { it.contains('AF_SHOT PASS') } != 1 || !lines.any { it.trim().endsWith(proof) }
                 || !lines.any { it.contains('All 1 required tests passed') }
                 || !lines.any { it.contains('AF_TEST_CHUNKS centerCount=') }

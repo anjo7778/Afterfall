@@ -50,6 +50,34 @@ public final class NpcShot {
     private static long lastTick;
     static int requests, searches;
 
+    // A cancelled cycle still returns SUCCESS from shoot(). Only a paid post can start hearing.
+    private enum Refusal {
+        NONE(null, 0, 0), EMPTY(ShootResult.NO_AMMO, 0, 0),
+        TRIGGER(ShootResult.FORGE_EVENT_CANCEL, 1, 0), CYCLE(ShootResult.SUCCESS, 1, 1);
+
+        final ShootResult result;
+        final int triggers, cycles;
+
+        Refusal(ShootResult result, int triggers, int cycles) {
+            this.result = result;
+            this.triggers = triggers;
+            this.cycles = cycles;
+        }
+
+        static Refusal forCase(String name) {
+            return switch (name) {
+                case "empty" -> EMPTY;
+                case "deny_trigger" -> TRIGGER;
+                case "deny_cycle" -> CYCLE;
+                default -> NONE;
+            };
+        }
+    }
+
+    private final Refusal refusal;
+    private boolean recovering;
+    private int cancellations;
+
     private final Villager gunner;
     private final ItemStack issued, stick;
     private final IGunOperator operator;
@@ -81,13 +109,23 @@ public final class NpcShot {
     @SubscribeEvent
     public static void trigger(GunShootEvent e) {
         var shot = shooters.get(e.getShooter());
-        if (shot != null && e.getLogicalSide() == LogicalSide.SERVER) shot.triggers++;
+        if (shot == null || e.getLogicalSide() != LogicalSide.SERVER) return;
+        shot.triggers++;
+        if (!shot.recovering && shot.refusal == Refusal.TRIGGER) {
+            e.setCanceled(true);
+            shot.cancellations++;
+        }
     }
 
     @SubscribeEvent
     public static void cycle(GunFireEvent e) {
         var shot = shooters.get(e.getShooter());
-        if (shot != null && e.getLogicalSide() == LogicalSide.SERVER) shot.cycles++;
+        if (shot == null || e.getLogicalSide() != LogicalSide.SERVER) return;
+        shot.cycles++;
+        if (!shot.recovering && shot.refusal == Refusal.CYCLE) {
+            e.setCanceled(true);
+            shot.cancellations++;
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -108,7 +146,7 @@ public final class NpcShot {
         postTick = gunner.level().getGameTime();
         posts++;
         ShotListener.audit.observe(e, true, requests, ShotListener.staffRequests);
-        if (e.getGunItemStack() == issued && equipped() && rounds() == 2 && cycles == 1) paid++;
+        if (e.getGunItemStack() == issued && equipped() && rounds() == 2 && cycles == refusal.cycles + 1) paid++;
         // Join is cancellable and precedes the server's UUID check. Require both lookups.
         var level = (ServerLevel) gunner.level();
         for (var b : joins) {
@@ -133,7 +171,7 @@ public final class NpcShot {
         String name = System.getProperty("afterfall.shot");
         boolean apart = "apart".equals(name);
         boolean near = "near".equals(name);
-        h.assertTrue((apart || near || "glock_17".equals(name) || "aa12".equals(name))
+        h.assertTrue((apart || near || "glock_17".equals(name) || "aa12".equals(name) || Refusal.forCase(name) != Refusal.NONE)
                 && shooters.isEmpty() && level.getServer() instanceof GameTestServer
                 && level.players().isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                 && !AfterfallConfig.PERSONNEL.get(), "expected a clean NPC trial");
@@ -157,7 +195,10 @@ public final class NpcShot {
         } else {
             for (int z : new int[]{4, 5, 7, 8}) group.add(listener(h, 5, z));
         }
-        h.runAfterDelay(61, () -> first.fire(h, second, medics, group, name));
+        h.runAfterDelay(61, () -> {
+            if (first.refusal == Refusal.NONE) first.fire(h, second, medics, group, name);
+            else first.refuseThenFire(h, medics, group, name);
+        });
     }
 
     private static Responder medic(GameTestHelper h, int x, int z) {
@@ -178,19 +219,26 @@ public final class NpcShot {
 
     private NpcShot(GameTestHelper h, String name, int x, int z) {
         var level = h.getLevel();
-        boolean chamber = "glock_17".equals(name);
-        expected = chamber ? 1 : 10;
+        refusal = Refusal.forCase(name);
+        String weapon = switch (refusal) {
+            case NONE -> name;
+            case EMPTY, TRIGGER -> "glock_17";
+            case CYCLE -> "aa12";
+        };
+        expected = "glock_17".equals(weapon) ? 1 : 10;
+        int initial = refusal == Refusal.EMPTY ? 0 : 3;
+        boolean chamber = expected == 1 && initial > 0;
         gunner = h.spawn(EntityType.VILLAGER, x, 1, z);
         gunner.setNoAi(true);
         shooters.put(gunner, this);
-        var id = ResourceLocation.fromNamespaceAndPath("tacz", name);
+        var id = ResourceLocation.fromNamespaceAndPath("tacz", weapon);
         issued = GunItemBuilder.create().setId(id).setFireMode(FireMode.SEMI)
-                .setAmmoCount(chamber ? 2 : 3).setAmmoInBarrel(chamber)
+                .setAmmoCount(chamber ? initial - 1 : initial).setAmmoInBarrel(chamber)
                 .putAllVirtualAttachment(DefaultGunAttachments.defaults(id)).build(level.registryAccess());
         var gun = IGun.getIGunOrNull(issued);
         h.assertTrue(gun != null && id.equals(gun.getGunId(issued)) && gun.getFireMode(issued) == FireMode.SEMI
                 && !gun.useDummyAmmo(issued) && !gun.useInventoryAmmo(issued)
-                && gun.hasBulletInBarrel(issued) == chamber && rounds() == 3, "invalid initial loadout");
+                && gun.hasBulletInBarrel(issued) == chamber && rounds() == initial, "invalid initial loadout");
         stick = new ItemStack(Items.STICK);
         gunner.setItemSlot(EquipmentSlot.MAINHAND, stick);
         gunner.setItemSlot(EquipmentSlot.OFFHAND, issued);
@@ -199,12 +247,73 @@ public final class NpcShot {
         operator.draw(gunner::getOffhandItem);
     }
 
+    private void assertSilent(GameTestHelper h, List<Responder> medics, List<Husk> group) {
+        var gun = IGun.getIGunOrNull(issued);
+        boolean chamber = refusal == Refusal.TRIGGER;
+        int magazine = refusal == Refusal.EMPTY ? 0 : chamber ? 2 : 3;
+        h.assertTrue(equipped() && gunner.isAlive() && gun.getCurrentAmmoCount(issued) == magazine
+                && gun.hasBulletInBarrel(issued) == chamber, "refusal changed ammunition or equipment");
+        h.assertTrue(triggers == refusal.triggers && cycles == refusal.cycles && cancellations == refusal.triggers
+                && posts == 0 && paid == 0 && joins.isEmpty() && admitted == 0 && ids.isEmpty(),
+                "wrong refusal stage or unexpected shot");
+        h.assertTrue(ShotListener.audit.matches(0, 0, requests, ShotListener.staffRequests, ids.size(), 0)
+                && searches == 0 && ShotListener.staffSearches == 0 && ShotListener.paths == 0
+                && ShotListener.alerted == 0 && medics.stream().allMatch(m -> m.onDuty() && !m.alerted())
+                && group.stream().allMatch(m -> m.isAlive() && m.getTarget() == null && m.getNavigation().isDone()),
+                "refusal caused hearing or movement");
+    }
+
+    private void refuseThenFire(GameTestHelper h, List<Responder> medics, List<Husk> group, String name) {
+        var level = h.getLevel();
+        AfterfallConfig.ALPHA1_OUTBREAK.set(true);
+        AfterfallConfig.PERSONNEL.set(true);
+        boolean scheduled = false;
+        try {
+            var data = RegionalOutbreak.get(level);
+            var district = medics.getFirst().district();
+            var before = data.report(level.getSeed(), district);
+            int initial = rounds();
+            h.assertTrue(initial == (refusal == Refusal.EMPTY ? 0 : 3) && triggers == 0 && cycles == 0
+                    && equipped() && medics.getFirst().onDuty() && !medics.getFirst().alerted()
+                    && group.stream().allMatch(m -> m.onGround() && m.getTarget() == null
+                    && m.getNavigation().isDone() && !m.hasLineOfSight(gunner)), "invalid refusal setup");
+            var result = operator.shoot(() -> 0F, () -> -90F);
+            h.assertTrue(result == refusal.result, "wrong refusal result " + result);
+            assertSilent(h, medics, group);
+            h.runAfterDelay(20, () -> {
+                try {
+                    assertSilent(h, medics, group);
+                    h.assertTrue(before.equals(data.report(level.getSeed(), district)), "refusal changed supplies");
+                    LogUtils.getLogger().info("AF_REFUSED case={} result={} triggers={} cycles={} cancelled={} rounds={}/{} posts={} joins={} requests={}/{}",
+                            name, result, triggers, cycles, cancellations, initial, rounds(), posts,
+                            joins.size(), requests, ShotListener.staffRequests);
+                    if (refusal == Refusal.EMPTY) {
+                        // Controlled refill of the same empty Glock. This does not exercise a reload system.
+                        var gun = IGun.getIGunOrNull(issued);
+                        gun.setCurrentAmmoCount(issued, 2);
+                        gun.setBulletInBarrel(issued, true);
+                    }
+                    recovering = true;
+                } finally {
+                    if (!recovering) disable();
+                }
+                // Same operator, listeners and counters. A phantom cooldown must fail the control.
+                fire(h, null, medics, group, name);
+            });
+            scheduled = true;
+        } finally {
+            if (!scheduled) disable();
+        }
+    }
+
     private boolean ready() {
-        return equipped() && rounds() == 3 && triggers == 0 && cycles == 0 && joins.isEmpty() && posts == 0;
+        return equipped() && rounds() == 3 && triggers == refusal.triggers && cycles == refusal.cycles
+                && joins.isEmpty() && posts == 0 && (refusal == Refusal.NONE || recovering);
     }
 
     private void verify(GameTestHelper h, long tick) {
-        h.assertTrue(triggers == 1 && cycles == 1 && posts == 1 && paid == 1 && rounds() == 2
+        h.assertTrue(triggers == refusal.triggers + 1 && cycles == refusal.cycles + 1
+                && cancellations == refusal.triggers && posts == 1 && paid == 1 && rounds() == 2
                 && postTick == tick && equipped() && gunner.isAlive(), "trigger, timing, debit or offhand mismatch");
         h.assertTrue(joins.size() == expected && admitted == expected, "projectiles attributed to wrong NPC");
     }

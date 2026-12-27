@@ -94,6 +94,7 @@ final class SettlementData extends SavedData {
 
     final Governor governors = new Governor(this);
     final GovernorLots lots = new GovernorLots(this);
+    final GovernorReports reports = new GovernorReports(this);
     final CampMarket camps = new CampMarket();
     final CampOrigins origins = new CampOrigins();
     private final SettlementRoster roster = new SettlementRoster();
@@ -642,6 +643,7 @@ final class SettlementData extends SavedData {
         origins.save(tag);
         governors.save(tag);
         lots.save(tag);
+        reports.save(tag);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
         tag.put("Survivors", PERSON.listOf().encodeStart(NbtOps.INSTANCE, survivors()).getOrThrow());
         if (!depots.isEmpty()) tag.put("Depots", DEPOTS.encodeStart(NbtOps.INSTANCE, depots).getOrThrow());
@@ -687,6 +689,7 @@ final class SettlementData extends SavedData {
             data.origins.load(tag, data);
             data.governors.load(tag);
             data.lots.load(tag);
+            data.reports.load(tag);
             data.salvage.load(tag,data);
             return data;
         } catch (RuntimeException error) {

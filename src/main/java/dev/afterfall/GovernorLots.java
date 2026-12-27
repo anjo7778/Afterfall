@@ -56,10 +56,7 @@ final class GovernorLots {
     private Outcome inspect(ServerLevel level, Settlement home, Player player, Scope scope, Choice choice) {
         if (!owner(home,player,scope) || !GovernorSurvey.required(data,home)
                 || data.assigned(home) || !home.queue().isEmpty() || home.project().isPresent()) return Outcome.BLOCKED;
-        for (var key : records.keySet()) {
-            if (key.home().equals(scope.home()) && (!key.district().equals(scope.district())
-                    || !key.origin().equals(scope.origin()))) return Outcome.WAIT;
-        }
+        if (!compatible(scope)) return Outcome.WAIT;
         var history=records.get(scope);
         if (history!=null) {
             if (history.refused.stream().anyMatch(choice.lot()::overlaps)) return Outcome.REFUSED;
@@ -79,7 +76,18 @@ final class GovernorLots {
         };
     }
 
+    boolean compatible(Scope scope) {
+        return records.keySet().stream().noneMatch(key -> key.home().equals(scope.home())
+                && (!key.district().equals(scope.district()) || !key.origin().equals(scope.origin())));
+    }
+
     Outcome offer(ServerLevel level, Settlement home, Player player, Scope scope, Choice fresh) {
+        return publishReport(level,home,player,scope,fresh,null);
+    }
+
+    Outcome publishReport(ServerLevel level, Settlement home, Player player, Scope scope, Choice fresh,
+                          GovernorReports.Permit permit) {
+        if (!data.reports.authorized(scope,permit)) return Outcome.BLOCKED;
         var result=inspect(level,home,player,scope,fresh);
         if (result!=Outcome.PENDING) return result;
         var history=records.computeIfAbsent(scope,k->new History());
@@ -103,6 +111,7 @@ final class GovernorLots {
     boolean decline(Settlement home, Player player, Scope scope, Choice choice) {
         var history=records.get(scope);
         if (!owner(home,player,scope) || history==null || !choice.equals(history.pending)) return false;
+        data.reports.invalidate(home.id());
         history.refused.add(choice.lot());
         history.pending=null;
         data.setDirty();
@@ -112,11 +121,18 @@ final class GovernorLots {
     boolean reconsider(Settlement home, Player player, Scope scope, Box lot) {
         var history=records.get(scope);
         if (!owner(home,player,scope) || history==null || !history.refused.remove(lot)) return false;
+        data.reports.invalidate(home.id());
         data.setDirty();
         return true;
     }
 
     Outcome approve(ServerLevel level, Settlement home, Player player, Scope scope, Choice selected, Choice fresh) {
+        return acceptReport(level,home,player,scope,selected,fresh,null);
+    }
+
+    Outcome acceptReport(ServerLevel level, Settlement home, Player player, Scope scope, Choice selected, Choice fresh,
+                         GovernorReports.Permit permit) {
+        if (!data.reports.authorized(scope,permit)) return Outcome.BLOCKED;
         var history=records.get(scope);
         if (history==null || !selected.equals(history.pending) || !selected.equals(fresh)) return Outcome.BLOCKED;
         var result=inspect(level,home,player,scope,fresh);
@@ -128,6 +144,7 @@ final class GovernorLots {
     }
 
     void override(UUID home) {
+        data.reports.invalidate(home);
         records.forEach((scope,row)->{ if (scope.home().equals(home)) row.pending=null; });
     }
 

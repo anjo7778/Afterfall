@@ -78,7 +78,7 @@ final class GovernorSurvey {
         return roads;
     }
 
-    private static boolean complete(ServerLevel level, Box b, int y, int height) {
+    static boolean complete(ServerLevel level, Box b, int y, int height) {
         if (level.isOutsideBuildHeight(y-2) || level.isOutsideBuildHeight(y+height)
                 || !level.getWorldBorder().isWithinBounds(new BlockPos(b.left,y,b.north))
                 || !level.getWorldBorder().isWithinBounds(new BlockPos(b.right,y,b.south))) return false;

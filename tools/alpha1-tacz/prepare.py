@@ -22,7 +22,7 @@ source.write_text(text.replace(limiter, "NpcShot.requests++;\n        " + limite
 resources = Path("src/main/resources")
 with (resources / "npcshot.mixins.json").open("x") as out:
     json.dump(dict(required=True, minVersion="0.8", package="dev.afterfall.shotprobe",
-                   compatibilityLevel="JAVA_21", mixins=["ShotProbeMixin"]), out)
+                   compatibilityLevel="JAVA_21", mixins=["ShotProbeMixin", "ShotEquipmentMixin"]), out)
 with (resources / "META-INF/neoforge.mods.toml").open("a") as out:
     out.write('\n[[mixins]]\nconfig="npcshot.mixins.json"\n')
 with Path("build.gradle").open("a") as out:

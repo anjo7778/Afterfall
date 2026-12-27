@@ -178,6 +178,8 @@ public final class NpcShot {
                 h.runAfterDelay(2, () -> fire(h, operator, medic, group, name, expected));
                 return;
             }
+            LogUtils.getLogger().info("AF_PULL gun={} result={} triggers={} cycles={} posts={} rounds={}",
+                    name, result, triggers, cycles, posts, rounds());
             h.assertTrue(result == ShootResult.SUCCESS, "trigger rejected " + result);
             h.runAfterDelay(10, () -> {
                 try {

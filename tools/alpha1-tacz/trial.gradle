@@ -16,6 +16,8 @@ sourceSets.main.java {
     srcDir 'src/gametest/java'
     exclude '**/*GameTest.java', '**/guard/*Test.java'
 }
+// The headless server has no asset index argument. Avoid downloading client media.
+tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
 tasks.withType(JavaExec).configureEach {
     if (name != 'runGameTestServer') return
     timeout = Duration.ofMinutes(4)

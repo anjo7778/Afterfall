@@ -132,7 +132,7 @@ public final class GovernorRestartProof {
         var before=save(d);
         var check=new GovernorTerrain(d,care,CARE,layout());
         require(!check.observe(l,null) && !GovernorCommands.canDeliver(l,d,wall,null,null)
-                && !d.simulate(BUILDER,Math.min(stage-1,2)*200L,false,false,true)
+                && !d.simulate(BUILDER,400L,false,false,true)
                 && !d.deliver(wall,trip,()->{throw new AssertionError("paused replay");})
                 && before.equals(save(d)),"mutation without founder");
         var owner=founder(l,CARE);
@@ -142,11 +142,9 @@ public final class GovernorRestartProof {
             require(l.getBlockState(EDGE).isAir() && !d.governors.dispatch(wall,id->true),"duplicate assignment");
             return;
         }
-        require(d.simulate(BUILDER,400,false,false,true) && trip.equals(d.depot(wall)),"paused preparation");
         var world=l.getServer().getWorldPath(LevelResource.ROOT);
-        checkpoint(l,d,world);
         var prior=ledger(world);
-        for (var c:CHUNKS) require(l.setChunkForced(c.x,c.z,true),"reacquire test ticket");
+        require(GovernorSurvey.complete(l,DEFENSE.scope("bounds").world(DEFENSE.bounds()),182,3),"road not loaded");
         var player=founder(l,DEFENSE);
         require(d.governors.setMode(wall,FOUNDER,Governor.Mode.AUTO)
                 && l.getBlockState(EDGE).is(Blocks.OAK_PLANKS)
@@ -273,6 +271,9 @@ public final class GovernorRestartProof {
         if (stage==1) {
             require(d.settlements().isEmpty() && d.survivors().isEmpty(),"fresh world required");
             seed(l,d);
+            var reserved=d.depot(d.settlement(WALL));
+            require(d.simulate(BUILDER,400,false,false,true) && reserved.equals(d.depot(d.settlement(WALL))),
+                    "paused preparation");
             spawn(l,CARE,MEDIC);
             spawn(l,DEFENSE,BUILDER);
         } else {

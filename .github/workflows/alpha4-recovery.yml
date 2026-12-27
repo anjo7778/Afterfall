@@ -215,8 +215,11 @@ jobs:
               mapfile -t ledgers < <(find run -type f -name afterfall_settlements.dat)
               test "${#ledgers[@]}" -eq 1
               tickets="$(dirname "${ledgers[0]}")/chunks.dat"
-              test -f "$tickets" && test ! -L "$tickets"
-              mv -- "$tickets" "$A4_SURVEY_DIR/batch-$stage.dat"
+              # A halted child may never have flushed the test runner's chunk tickets.
+              if [ "$stage" -ne 2 ] || [ -e "$tickets" ]; then
+                test -f "$tickets" && test ! -L "$tickets"
+                mv -- "$tickets" "$A4_SURVEY_DIR/batch-$stage.dat"
+              fi
             fi
             echo "Native checkpoint, cut, recovery and replay check $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
           done

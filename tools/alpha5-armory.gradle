@@ -1,0 +1,10 @@
+// Opt-in playable build with the field magazine. No trial, crash or fixture class is compiled into it.
+sourceSets.main.java {
+    srcDir 'src/alpha5/java'
+    srcDir 'src/alpha5/armory/java'
+    // Only Armory is needed from src/alpha5/java. The others belong to the trials.
+    exclude 'dev/afterfall/LogisticsTrial.java', 'dev/afterfall/TrialMagazine.java'
+}
+sourceSets.main.resources.srcDir 'src/alpha5/armory/resources'
+// Keeps the ordinary JAR apart from this one.
+tasks.named('jar') { archiveClassifier = 'armory' }

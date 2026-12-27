@@ -1,0 +1,10 @@
+// Development only, passed with a second -I after alpha5-armory-check.init.gradle. Adds the magazine transfer GameTests,
+// so the first script keeps its queued test count. That script also turns the JAR task off.
+rootProject {
+    if (!providers.gradleProperty('alpha5Armory').isPresent())
+        throw new GradleException('Use this script together with -Palpha5Armory')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/armory/transfer'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

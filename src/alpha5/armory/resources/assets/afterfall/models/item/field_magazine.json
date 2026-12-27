@@ -1,0 +1,46 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#body",
+    "body": "minecraft:block/gray_concrete",
+    "base": "minecraft:block/black_concrete",
+    "round": "minecraft:block/gold_block"
+  },
+  "elements": [
+    {
+      "from": [6, 2, 5],
+      "to": [10, 14, 11],
+      "faces": {
+        "down": {"texture": "#body"},
+        "up": {"texture": "#body"},
+        "north": {"texture": "#body"},
+        "south": {"texture": "#body"},
+        "west": {"texture": "#body"},
+        "east": {"texture": "#body"}
+      }
+    },
+    {
+      "from": [5.5, 1, 4.5],
+      "to": [10.5, 3, 11.5],
+      "faces": {
+        "down": {"texture": "#base"},
+        "up": {"texture": "#base"},
+        "north": {"texture": "#base"},
+        "south": {"texture": "#base"},
+        "west": {"texture": "#base"},
+        "east": {"texture": "#base"}
+      }
+    },
+    {
+      "from": [7, 14, 5.5],
+      "to": [9, 15, 10.5],
+      "faces": {
+        "up": {"texture": "#round"},
+        "north": {"texture": "#round"},
+        "south": {"texture": "#round"},
+        "west": {"texture": "#round"},
+        "east": {"texture": "#round"}
+      }
+    }
+  ]
+}

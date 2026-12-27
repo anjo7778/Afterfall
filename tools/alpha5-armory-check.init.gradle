@@ -1,0 +1,10 @@
+// Development only, passed with -I. Adds the field magazine GameTests without changing build.gradle or the playable build.
+rootProject {
+    if (!providers.gradleProperty('alpha5Armory').isPresent())
+        throw new GradleException('Use this script together with -Palpha5Armory')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/armory/gametest'
+        // The tests must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

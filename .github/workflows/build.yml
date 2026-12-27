@@ -42,3 +42,34 @@ jobs:
             build/alpha1-server-*/client/afterfall-hud.png
           if-no-files-found: error
           retention-days: 7
+
+      - name: Supply requests and split deliveries (R and S)
+        timeout-minutes: 10
+        run: |
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/supply-requests-check.init.gradle -I tools/supply-orders-check.init.gradle test --tests dev.afterfall.SupplyRequestsTest --tests dev.afterfall.SupplyOrdersTest
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          for name, minimum in [('SupplyRequestsTest', 13), ('SupplyOrdersTest', 16)]:
+              suite = ET.parse(Path('build/test-results/test') / f'TEST-dev.afterfall.{name}.xml').getroot()
+              print(name, suite.attrib)
+              assert int(suite.get('tests')) >= minimum
+              assert all(int(suite.get(key)) == 0 for key in ('errors','failures','skipped'))
+          PY
+      - name: Check armory source isolation (W)
+        timeout-minutes: 5
+        run: ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/weapon-source-check.init.gradle -Palpha5Armory checkWeaponSources
+      - name: Field magazine GameTests (B)
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          if [ -d run/gameTestServer ]; then mv run/gameTestServer run/base-complete; fi
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/alpha5-armory-check.init.gradle -Palpha5Armory -Palpha1GameTestCheck runGameTestServer | tee "$RUNNER_TEMP/field.log"
+          grep -Ei 'All (4[2-9]|[5-9][0-9]|[1-9][0-9]{2,}) required tests passed' "$RUNNER_TEMP/field.log"
+      - name: Foreign magazine families and inventory transfers (T, T2, T3 and D)
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          if [ -d run/gameTestServer ]; then mv run/gameTestServer run/field-complete; fi
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/alpha5-armory-check.init.gradle -I tools/foreign-magazine-check.init.gradle -I tools/foreign-magazine-data-check.init.gradle -I tools/foreign-magazine-family-check.init.gradle -I tools/alpha5-transfer-check.init.gradle -Palpha5Armory -Palpha1GameTestCheck runGameTestServer | tee "$RUNNER_TEMP/foreign.log"
+          grep -Ei 'All (5[89]|[6-9][0-9]|[1-9][0-9]{2,}) required tests passed' "$RUNNER_TEMP/foreign.log"

@@ -1,0 +1,7 @@
+// Development only, passed with -I. Adds the draft rules for supply requests and their tests to the unit tests of the
+// ordinary build. Both are test sources, so no JAR can contain them.
+rootProject {
+    plugins.withId('java-library') {
+        sourceSets.test.java.srcDir 'src/alpha5/requests'
+    }
+}

@@ -1,0 +1,5 @@
+{
+  "item.afterfall.field_magazine": "Field Magazine",
+  "tooltip.afterfall.field_magazine.count": "Rounds: %s/%s",
+  "tooltip.afterfall.field_magazine.use": "Right-click with rounds to fill, with an empty cursor to unload."
+}

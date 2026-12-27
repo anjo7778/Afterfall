@@ -1,0 +1,10 @@
+// Development only, passed with a second -I after alpha5-armory-check.init.gradle. Adds the GameTests with the magazine
+// families seen on a server, so the other foreign magazine scripts keep their queued test counts. Needs no mod file.
+rootProject {
+    if (!providers.gradleProperty('alpha5Armory').isPresent())
+        throw new GradleException('Use this script together with -Palpha5Armory')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/armory/foreignfamilies'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

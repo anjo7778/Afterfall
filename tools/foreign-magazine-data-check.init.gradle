@@ -1,0 +1,10 @@
+// Development only, passed with a second -I after alpha5-armory-check.init.gradle. Adds the GameTests with the data layout
+// of TaCZ Magazines, so foreign-magazine-check.init.gradle keeps its queued test count. Needs no weapon mod file.
+rootProject {
+    if (!providers.gradleProperty('alpha5Armory').isPresent())
+        throw new GradleException('Use this script together with -Palpha5Armory')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/armory/foreigndata'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

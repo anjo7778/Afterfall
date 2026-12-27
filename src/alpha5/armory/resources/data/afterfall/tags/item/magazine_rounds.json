@@ -1,0 +1,6 @@
+{
+  "values": [
+    {"id": "tacz:ammo", "required": false},
+    {"id": "pointblank:ammo9mm", "required": false}
+  ]
+}

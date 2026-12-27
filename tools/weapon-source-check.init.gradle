@@ -1,0 +1,35 @@
+// Development only, passed with an additional -I. Reads the main sources selected for this build and stops before compiling if
+//  - two source folders contain the same class file name, such as two dev/afterfall/TaczHearing.java
+//  - more than one class outside the GameTests uses TaCZ's shot events, because one shot would then be reported twice
+//  - TaCZ and Point Blank code are compiled together
+// Changes no sources and no output. Knows nothing about finished JARs.
+rootProject {
+    plugins.withId('java-library') {
+        def java = sourceSets.main.java
+        def check = tasks.register('checkWeaponSources') {
+            doLast {
+                def files = java.files.findAll { it.name.endsWith('.java') }
+                def roots = java.srcDirs*.toPath()
+                def list = { found -> found.collect { "\n  ${it}" }.join('') }
+
+                def same = files.groupBy { file ->
+                    def root = roots.find { file.toPath().startsWith(it) }
+                    (root == null ? file.toPath() : root.relativize(file.toPath())).toString()
+                }.findAll { path, found -> found.size() > 1 }
+                if (same) throw new GradleException("The same class in several source folders:${list(same.values().flatten())}")
+
+                def using = { pattern -> files.findAll { it.getText('UTF-8') =~ pattern } }
+                def shots = using(/com\.tacz\.guns\.api\.event\.common\.(GunShootEvent|GunFireEvent|GunFirePostEvent|\*)/)
+                        .findAll { !it.name.endsWith('GameTest.java') }
+                if (shots.size() > 1) throw new GradleException("Select one TaCZ hearing adapter:${list(shots)}")
+
+                def tacz = using(/com\.tacz\./)
+                def fallback = using(/com\.vicmatskiv\.pointblank\./)
+                if (tacz && fallback)
+                    throw new GradleException("Build TaCZ and Point Blank separately:${list(tacz + fallback)}")
+                logger.lifecycle("Weapon sources: ${tacz.size()} TaCZ, ${fallback.size()} Point Blank, ${shots.size()} hearing adapter")
+            }
+        }
+        tasks.named('compileJava') { dependsOn check }
+    }
+}

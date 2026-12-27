@@ -219,6 +219,11 @@ tasks.named('jar') {
     from('LICENSE') { into 'META-INF' }
 }
 
+if (providers.gradleProperty('alpha5Armory').isPresent()) {
+    if (providers.gradleProperty('alpha5Trial').isPresent() || providers.gradleProperty('alpha5Connected').isPresent())
+        throw new GradleException('Build the playable armory without a trial profile')
+    apply from: 'tools/alpha5-armory.gradle'
+}
 if (providers.gradleProperty('alpha5Trial').isPresent()) apply from: 'tools/alpha5.gradle'
 if (providers.gradleProperty('alpha5Connected').isPresent()) {
     if (providers.gradleProperty('alpha5Trial').isPresent()) throw new GradleException('Select one Alpha 5 profile')

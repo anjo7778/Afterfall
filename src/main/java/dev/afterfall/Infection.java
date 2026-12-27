@@ -1,6 +1,8 @@
 package dev.afterfall;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.NbtOps;
@@ -30,6 +32,8 @@ final class Infection {
     private static final String MESSAGE = "message.afterfall.infection.";
     private record Grab(int attacker, long until) {}
     private static final Map<LivingEntity, Grab> grabs = new WeakHashMap<>();
+
+    private static final Set<Responder> turning = new HashSet<>();
 
     private Infection() {}
 
@@ -193,11 +197,43 @@ final class Infection {
         if (patient instanceof Villager villager) {
             turn(villager);
         } else if (patient instanceof Responder staff && staff.level() instanceof ServerLevel level) {
-            if (staff.convertTo(EntityType.ZOMBIE, false) != null && level.dimension() == Level.OVERWORLD) {
-                RegionalOutbreak.get(level).recordLoss(staff.district());
-            }
+            turn(staff, level);
         } else if (patient instanceof Player player) {
             player.hurt(player.damageSources().magic(), player.getMaxHealth() + player.getAbsorptionAmount());
+        }
+    }
+
+    private static void turn(Responder staff, ServerLevel level) {
+        // Mob.convertTo discards the responder even if a join listener rejects the zombie.
+        // Keep the original off duty at one second and allow a later retry after a veto.
+        if (!staff.isAddedToLevel() || !turning.add(staff)) return;
+        try {
+            var district = staff.district();
+            var turned = EntityType.ZOMBIE.create(level);
+            if (turned == null) return;
+            turned.copyPosition(staff);
+            turned.setBaby(staff.isBaby());
+            turned.setNoAi(staff.isNoAi());
+            turned.setCustomName(staff.getCustomName());
+            turned.setCustomNameVisible(staff.isCustomNameVisible());
+            turned.setInvulnerable(staff.isInvulnerable());
+            if (staff.isPersistenceRequired()) turned.setPersistenceRequired();
+            // Responder equipment stays out of the new zombie's inventory.
+            if (!level.addFreshEntity(turned)) return;
+            if (!turned.isAddedToLevel() || !turned.isAlive() || !staff.isAlive()
+                    || !staff.isAddedToLevel() || staff.level() != level || !offDuty(staff)) {
+                turned.discard();
+                return;
+            }
+            var vehicle = staff.getVehicle();
+            if (vehicle != null) {
+                staff.stopRiding();
+                turned.startRiding(vehicle, true);
+            }
+            staff.discard();
+            if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
+        } finally {
+            turning.remove(staff);
         }
     }
 

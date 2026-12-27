@@ -8,6 +8,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -67,11 +68,14 @@ public final class ResponderConversionGameTest {
             for (int i = 1; i < Infection.ONSET; i++) Infection.second(medic);
             h.assertTrue(Infection.remaining(medic) == 1 && !medic.onDuty(), "expected last second off duty");
 
+            medic.setCustomName(Component.literal("Clinic One"));
+            medic.setCustomNameVisible(true);
             int[] vetoes = {0};
             Consumer<EntityJoinLevelEvent> veto = event -> {
                 if (event.getLevel() == level && !event.loadedFromDisk()
                         && event.getEntity().getType() == EntityType.ZOMBIE && area.contains(event.getEntity().position())) {
                     vetoes[0]++;
+                    if (vetoes[0] == 1) Infection.second(medic); // Reentry during the join callback.
                     event.setCanceled(true);
                 }
             };
@@ -101,6 +105,8 @@ public final class ResponderConversionGameTest {
                     && replacements.size() == 1 && replacements.getFirst().isAlive()
                     && replacements.getFirst().getType() == EntityType.ZOMBIE
                     && replacements.getFirst().getMainHandItem().isEmpty()
+                    && replacements.getFirst().isPersistenceRequired() && replacements.getFirst().isCustomNameVisible()
+                    && medic.getCustomName().equals(replacements.getFirst().getCustomName())
                     && level.getEntitiesOfClass(Responder.class, area).size() == 3, "bad successful replacement");
             var saved = ledger.save(new CompoundTag(), level.registryAccess());
             var reopened = RegionalOutbreak.load(saved, level.registryAccess());

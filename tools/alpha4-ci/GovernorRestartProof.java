@@ -125,24 +125,28 @@ public final class GovernorRestartProof {
         }
     }
 
-    private static void resume(ServerLevel l,SettlementData d,int stage) {
+    private static void resume(ServerLevel l,SettlementData d,int stage) throws IOException {
         var wall=d.settlement(WALL);
         var care=d.settlement(CLINIC);
         var trip=d.depot(wall);
         var before=save(d);
         var check=new GovernorTerrain(d,care,CARE,layout());
         require(!check.observe(l,null) && !GovernorCommands.canDeliver(l,d,wall,null,null)
-                && !d.simulate(BUILDER,(stage-1)*200L,false,false,true)
+                && !d.simulate(BUILDER,Math.min(stage-1,2)*200L,false,false,true)
                 && !d.deliver(wall,trip,()->{throw new AssertionError("paused replay");})
                 && before.equals(save(d)),"mutation without founder");
         var owner=founder(l,CARE);
         require(check.advise(l,owner).isEmpty() && check.observe(l,owner)
                 && check.advise(l,owner).orElseThrow().getFirst().result().equals("no_viable_lot"),"lost refusal");
-        if (stage==3) {
+        if (stage>=3) {
             require(l.getBlockState(EDGE).isAir() && !d.governors.dispatch(wall,id->true),"duplicate assignment");
             return;
         }
         require(d.simulate(BUILDER,400,false,false,true) && trip.equals(d.depot(wall)),"paused preparation");
+        var world=l.getServer().getWorldPath(LevelResource.ROOT);
+        checkpoint(l,d,world);
+        var prior=ledger(world);
+        for (var c:CHUNKS) require(l.setChunkForced(c.x,c.z,true),"reacquire test ticket");
         var player=founder(l,DEFENSE);
         require(d.governors.setMode(wall,FOUNDER,Governor.Mode.AUTO)
                 && l.getBlockState(EDGE).is(Blocks.OAK_PLANKS)
@@ -157,6 +161,9 @@ public final class GovernorRestartProof {
         var next=d.settlement(WALL);
         require(!d.deliver(next,trip,()->{throw new AssertionError("duplicate cell");})
                 && d.governors.setMode(next,FOUNDER,Governor.Mode.PAUSED),"replay or pause");
+        verify(l,d,1);
+        interrupt(l,d,world,prior);
+        throw new IllegalStateException("missing interruption");
     }
 
     private static void spawn(ServerLevel l,Frame f,UUID id) {
@@ -195,13 +202,73 @@ public final class GovernorRestartProof {
         return NbtIo.readCompressed(file,NbtAccounter.unlimitedHeap()).getCompound("data");
     }
 
+    private static Path receipt(Path world) {
+        return world.resolve("data/afterfall_deliveries").resolve(WALL.toString()).resolve(ORDER.id().toString());
+    }
+
+    private static void oneReceipt(Path world) throws IOException {
+        var file=receipt(world).resolve("0.paid");
+        try (var files=Files.list(receipt(world))) {
+            require(files.count()==1 && Files.size(file)>0,"expected exactly one paid receipt");
+        }
+        require(Files.mismatch(file,ROOT.resolve("expected-payment"))==-1,"receipt changed");
+    }
+
+    private static void checkpoint(ServerLevel l,SettlementData d,Path world) throws IOException {
+        for (var c:CHUNKS) require(l.setChunkForced(c.x,c.z,false),"release fixture ticket");
+        for (var c:CHUNKS) require(!l.getForcedChunks().contains(c.toLong()),"fixture ticket persisted");
+        l.getServer().saveEverything(false,true,true);
+        files(world);
+        require(ledger(world).equals(save(d)),"native save mismatch");
+    }
+
+    private static void interrupt(ServerLevel l,SettlementData d,Path world,CompoundTag prior) throws IOException {
+        require(l.getServer() instanceof GameTestServer && "true".equals(System.getenv("GITHUB_ACTIONS"))
+                && "github-hosted".equals(System.getenv("A4_RUNNER")), "isolated hosted GameTest only");
+        var root=ROOT.toRealPath();
+        require(root.getParent().equals(Path.of(System.getenv("RUNNER_TEMP")).toRealPath())
+                && root.getFileName().toString().startsWith("a4-native-")
+                && world.toRealPath().startsWith(Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath().resolve("run"))
+                && Files.isRegularFile(root.resolve("pass1")) && Files.readString(root.resolve("stage")).trim().equals("2"),
+                "wrong hosted world or stage");
+        // Flush the real region independently. Do not publish a new settlement ledger.
+        l.getChunkSource().save(true);
+        require(ledger(world).equals(prior) && !prior.equals(save(d)),"expected an older durable ledger");
+        Files.copy(receipt(world).resolve("0.paid"),root.resolve("expected-payment"));
+        oneReceipt(world);
+        // Negative control: these edits exist only in memory and must not become durable by accident.
+        var refusal=d.lots.withHistory(CARE,layout()).declined().getFirst();
+        require(d.lots.reconsiderClinic(d.settlement(CLINIC),founder(l,CARE),CARE,"clinic",refusal.area())
+                && d.governors.setMode(d.settlement(WALL),FOUNDER,Governor.Mode.AUTO)
+                && d.lots.withHistory(CARE,layout()).declined().isEmpty()
+                && ledger(world).equals(prior),"unsaved control");
+        Runtime.getRuntime().addShutdownHook(new Thread(()->{
+            try { Files.createFile(root.resolve("graceful")); }
+            catch (IOException failure) { throw new IllegalStateException(failure); }
+        }));
+        Files.createFile(root.resolve("armed"));
+        // This disposable GameTest JVM only. No external process selection or shutdown.
+        Runtime.getRuntime().halt(86);
+    }
+
     private static void run(ServerLevel l) throws IOException {
         int stage=Integer.parseInt(Files.readString(ROOT.resolve("stage")).trim());
-        require(stage>=1 && stage<=3,"stage");
+        require(stage>=1 && stage<=4,"stage");
         Files.createFile(ROOT.resolve("jvm-"+ProcessHandle.current().pid()));
         var server=l.getServer();
         var world=server.getWorldPath(LevelResource.ROOT);
         var d=SettlementData.fromStorage(l.getDataStorage()).orElseThrow();
+        if (stage>1) require(ledger(world).equals(save(d)),"ledger mismatch before journal replay");
+        if (stage>=3) {
+            require(Files.isRegularFile(ROOT.resolve("armed")) && Files.notExists(ROOT.resolve("graceful"))
+                    && Files.notExists(ROOT.resolve("pass2")),"missing abrupt stop");
+            oneReceipt(world);
+            var wall=d.settlement(WALL);
+            int done=stage==3?0:1;
+            require(Construction.completed(wall)==done && d.depot(wall).stone()==3-done
+                    && d.depot(wall).prepared()==1-done && d.governors.office(wall).mode()==Governor.Mode.PAUSED
+                    && d.lots.withHistory(CARE,layout()).declined().size()==1,"wrong durable checkpoint");
+        }
         d.openReceipts(world.resolve("data/afterfall_deliveries"));
         if (stage==1) {
             require(d.settlements().isEmpty() && d.survivors().isEmpty(),"fresh world required");
@@ -210,22 +277,18 @@ public final class GovernorRestartProof {
             spawn(l,DEFENSE,BUILDER);
         } else {
             files(world);
-            require(ledger(world).equals(save(d)),"ledger mismatch after native reopen");
+            if (stage>=3) oneReceipt(world);
             census(l,CARE,MEDIC);
             census(l,DEFENSE,BUILDER);
-            verify(l,d,stage-2);
+            verify(l,d,stage==2?0:1);
             resume(l,d,stage);
         }
         census(l,CARE,MEDIC);
         census(l,DEFENSE,BUILDER);
         verify(l,d,stage==1?0:1);
         require(!d.disputed(d.settlement(WALL)) && !d.disputed(d.settlement(CLINIC)),"stock dispute");
-        // Save the plots, never the harness tickets. The next process must acquire them anew.
-        for (var c:CHUNKS) require(l.setChunkForced(c.x,c.z,false),"release fixture ticket");
-        for (var c:CHUNKS) require(!l.getForcedChunks().contains(c.toLong()),"fixture ticket persisted");
-        server.saveEverything(false,true,true);
-        files(world);
-        require(ledger(world).equals(save(d)),"native save mismatch");
+        checkpoint(l,d,world);
+        if (stage>=3) oneReceipt(world);
         Files.createFile(ROOT.resolve("pass"+stage));
     }
 

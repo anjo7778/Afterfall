@@ -185,25 +185,40 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Reopen native regions and citizen entities after refusal and after payment
+      - name: Recover paid terrain ahead of the native settlement ledger
+        env:
+          A4_RUNNER: ${{ runner.environment }}
         run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
           cp tools/alpha4-ci/Governor{Terrain,RestartProof}.java src/gametest/java/dev/afterfall/
-          export A4_SURVEY_DIR=$(mktemp -d)
-          for stage in 1 2 3; do
-            echo "$stage" > "$A4_SURVEY_DIR/stage"
+          export A4_SURVEY_DIR=$(mktemp -d "$RUNNER_TEMP/a4-native-XXXXXXXX")
+          launch() {
             bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
-            test -f "$A4_SURVEY_DIR/pass$stage"
+          }
+          for stage in 1 2 3 4; do
+            echo "$stage" > "$A4_SURVEY_DIR/stage"
+            if [ "$stage" -eq 2 ]; then
+              if launch 2>&1 | tee "$A4_SURVEY_DIR/cut.log"; then exit 1; fi
+              grep -qF 'non-zero exit value 86' "$A4_SURVEY_DIR/cut.log"
+              test -f "$A4_SURVEY_DIR/armed"
+              test ! -e "$A4_SURVEY_DIR/graceful"
+              test ! -e "$A4_SURVEY_DIR/pass2"
+            else
+              launch
+              test -f "$A4_SURVEY_DIR/pass$stage"
+            fi
             test "$(find "$A4_SURVEY_DIR" -maxdepth 1 -name 'jvm-*' | wc -l)" -eq "$stage"
             # The disposable test runner persists its random batch margin. Archive only that
-            # ticket file after clean shutdown, leaving all region, citizen and settlement data in place.
-            if [ "$stage" -lt 3 ]; then
+            # ticket file after the child exits, leaving all region, citizen and settlement data in place.
+            if [ "$stage" -lt 4 ]; then
               mapfile -t ledgers < <(find run -type f -name afterfall_settlements.dat)
               test "${#ledgers[@]}" -eq 1
               tickets="$(dirname "${ledgers[0]}")/chunks.dat"
               test -f "$tickets" && test ! -L "$tickets"
               mv -- "$tickets" "$A4_SURVEY_DIR/batch-$stage.dat"
             fi
-            echo "Native region and citizen restart stage $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Native checkpoint, cut, recovery and replay check $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   survey:

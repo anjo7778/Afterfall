@@ -222,6 +222,7 @@ public final class GovernorRestartProof {
         require(!d.disputed(d.settlement(WALL)) && !d.disputed(d.settlement(CLINIC)),"stock dispute");
         // Save the plots, never the harness tickets. The next process must acquire them anew.
         for (var c:CHUNKS) require(l.setChunkForced(c.x,c.z,false),"release fixture ticket");
+        for (var c:CHUNKS) require(!l.getForcedChunks().contains(c.toLong()),"fixture ticket persisted");
         server.saveEverything(false,true,true);
         files(world);
         require(ledger(world).equals(save(d)),"native save mismatch");

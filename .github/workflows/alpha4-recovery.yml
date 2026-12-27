@@ -194,6 +194,15 @@ jobs:
             bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
             test -f "$A4_SURVEY_DIR/pass$stage"
             test "$(find "$A4_SURVEY_DIR" -maxdepth 1 -name 'jvm-*' | wc -l)" -eq "$stage"
+            # The disposable test runner persists its random batch margin. Archive only that
+            # ticket file after clean shutdown, leaving all region, citizen and settlement data in place.
+            if [ "$stage" -lt 3 ]; then
+              mapfile -t ledgers < <(find run -type f -name afterfall_settlements.dat)
+              test "${#ledgers[@]}" -eq 1
+              tickets="$(dirname "${ledgers[0]}")/chunks.dat"
+              test -f "$tickets" && test ! -L "$tickets"
+              mv -- "$tickets" "$A4_SURVEY_DIR/batch-$stage.dat"
+            fi
             echo "Native region and citizen restart stage $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 

@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -54,10 +55,22 @@ final class ZombieHearing {
         return started;
     }
 
+    // HurtByTargetGoal alerts peers by setting a target directly. Its goal only clears the leader's target.
+    // Don't steal live combat or rewrite target state. Let melee finish stopping navigation before rerouting.
+    private static boolean busy(Zombie mob) {
+        var target = mob.getTarget();
+        if (target == null) return false;
+        if (target.getType() != EntityType.VILLAGER || target.isAlive() || !mob.getNavigation().isDone()) return true;
+        for (var goal : mob.goalSelector.getAvailableGoals()) {
+            if (goal.isRunning() && goal.getGoal() instanceof MeleeAttackGoal) return true;
+        }
+        return false;
+    }
+
     private static boolean eligible(Zombie mob, Vec3 point, int range, long now) {
         if (mob.getType() != EntityType.ZOMBIE && mob.getType() != EntityType.HUSK
                 && mob.getType() != EntityType.ZOMBIE_VILLAGER) return false;
-        if (!mob.isAlive() || !mob.onGround() || mob.isNoAi() || mob.isPassenger() || mob.getTarget() != null
+        if (!mob.isAlive() || !mob.onGround() || mob.isNoAi() || mob.isPassenger() || busy(mob)
                 || now < nextRoute.getOrDefault(mob, 0L)) return false;
         double distance = mob.position().distanceToSqr(point);
         return distance > 4 && distance <= range * range;

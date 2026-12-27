@@ -8,6 +8,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.ZombieAttackGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -20,6 +22,67 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 public final class NoiseGameTest {
     private NoiseGameTest() {}
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "hearing", timeoutTicks = 700)
+    public static void investigateAfterLosingVillager(GameTestHelper helper) {
+        helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated hearing trial only");
+        if (ModList.get().isLoaded("zombieawareness")) {
+            helper.succeed();
+            return;
+        }
+        // Leave the other listener tests and their shared noise window undisturbed.
+        helper.runAfterDelay(600, () -> {
+            for (int x = 1; x <= 20; x++) for (int z = 1; z <= 11; z++) {
+                helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            }
+            var lead = helper.spawnWithNoFreeWill(EntityType.HUSK, 3, 1, 6);
+            var peer = helper.spawnWithNoFreeWill(EntityType.HUSK, 9, 1, 6);
+            helper.runAfterDelay(30, () -> lostVillager(helper, lead, peer));
+        });
+    }
+
+    private static void lostVillager(GameTestHelper helper, Zombie lead, Zombie peer) {
+        var level = helper.getLevel();
+        var point = helper.absolutePos(new BlockPos(14, 1, 6)).getCenter();
+        var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 5, 1, 6);
+        try {
+            helper.assertTrue(peer.onGround() && !peer.isNoAi() && peer.getTarget() == null
+                    && peer.getNavigation().isDone(), "listener was not idle");
+            var alert = new HurtByTargetGoal(lead);
+            alert.setAlertOthers();
+            lead.setLastHurtByMob(victim);
+            helper.assertTrue(alert.canUse(), "retaliation unavailable");
+            alert.start();
+            helper.assertTrue(peer.getTarget() == victim, "peer did not inherit the villager target");
+            // Increase the radius on each call so coalescing cannot explain a missed route.
+            helper.assertTrue(ZombieHearing.investigate(level, point, 6) == 0, "interrupted live combat");
+            var melee = new ZombieAttackGoal(peer, 1.0, false);
+            peer.goalSelector.addGoal(2, melee);
+            peer.goalSelector.tick();
+            helper.assertTrue(!peer.getNavigation().isDone(), "no active melee approach");
+            victim.kill();
+            alert.stop();
+            peer.getNavigation().stop();
+            helper.assertTrue(!victim.isAlive() && peer.getTarget() == victim && peer.goalSelector.getAvailableGoals()
+                    .stream().anyMatch(goal -> goal.getGoal() == melee && goal.isRunning())
+                    && ZombieHearing.investigate(level, point, 7) == 0, "interrupted melee cleanup");
+            peer.goalSelector.tick();
+            helper.assertTrue(peer.getTarget() == victim && peer.getNavigation().isDone()
+                    && ZombieHearing.investigate(level, point, 8) == 1 && peer.getTarget() == victim
+                    && BlockPos.containing(point).equals(peer.getNavigation().getTargetPos()),
+                    "idle listener failed to investigate or rewrote its combat target");
+            peer.getNavigation().stop();
+            helper.assertTrue(ZombieHearing.investigate(level, point, 9) == 0 && peer.getNavigation().isDone(),
+                    "listener bypassed the route cooldown");
+            LogUtils.getLogger().info("AF_LOST PASS liveBlocked=1 meleeBlocked=1 resumed=1 cooldown=1");
+        } finally {
+            lead.discard();
+            peer.discard();
+            if (!victim.isRemoved()) victim.discard();
+        }
+        helper.succeed();
+    }
 
     @PrefixGameTestTemplate(false)
     @GameTest(template = "hearing", timeoutTicks = 480)

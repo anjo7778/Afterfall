@@ -1,6 +1,8 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -14,12 +16,51 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder(Afterfall.MOD_ID)
 public final class PersonnelGameTest {
     private PersonnelGameTest() {}
+
+    private static void rejectedRecruits(GameTestHelper helper, BlockPos bell, RegionalOutbreak data) {
+        var level = helper.getLevel();
+        var district = District.at(bell.getX(), bell.getZ());
+        var neighbor = helper.spawn(Responder.Role.RESCUE.type.get(), 7, 1, 7);
+        neighbor.station(bell.offset(3, 0, 3));
+        var before = data.report(level.getSeed(), district);
+        int calls = data.remaining(level.getSeed(), district, DistrictService.HOSPITAL);
+        try {
+            for (var veto : Responder.Role.values()) {
+                var seen = new ArrayList<Responder>();
+                Consumer<EntityJoinLevelEvent> reject = event -> {
+                    if (event.getLevel() != level || event.loadedFromDisk()
+                            || !(event.getEntity() instanceof Responder person) || !person.assignedTo(bell)) return;
+                    seen.add(person);
+                    // Exercise the in-memory reentry guard without querying chunks during a join.
+                    data.postTeam(district, () -> true);
+                    if (person.role == veto) event.setCanceled(true);
+                };
+                NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, reject);
+                try {
+                    helper.assertTrue(!ResponseTeam.deploy(level, bell, data), "posted without " + veto);
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(reject);
+                }
+                helper.assertTrue(seen.size() == veto.ordinal() + 1 && seen.getLast().role == veto
+                        && seen.stream().noneMatch(person -> level.getEntity(person.getUUID()) == person)
+                        && !data.isDirty() && !data.posted(district), "incomplete team persisted for " + veto);
+                helper.assertTrue(level.getEntity(neighbor.getUUID()) == neighbor && neighbor.isAlive()
+                        && before.equals(data.report(level.getSeed(), district))
+                        && calls == data.remaining(level.getSeed(), district, DistrictService.HOSPITAL),
+                        "rollback changed a neighbor or supplies");
+            }
+        } finally {
+            neighbor.discard();
+        }
+    }
 
     @PrefixGameTestTemplate(false)
     @GameTest(template = "dispatch")
@@ -54,6 +95,7 @@ public final class PersonnelGameTest {
             for (int x = 1; x <= 7; x++) for (int z = 1; z <= 7; z++) {
                 if (x != 4 || z != 4) helper.setBlock(new BlockPos(x, 0, z), Blocks.DIRT_PATH);
             }
+            rejectedRecruits(helper, bell, data);
             helper.assertTrue(ResponseTeam.deploy(level, bell, data), "no team on village path");
             var team = level.getEntitiesOfClass(Responder.class, area);
             helper.assertTrue(team.size() == 4 && team.stream().map(r -> r.role).distinct().count() == 4,
@@ -64,6 +106,7 @@ public final class PersonnelGameTest {
                 helper.assertTrue(copy.assignedTo(bell) && !copy.getMainHandItem().isEmpty()
                         && copy.getUUID().equals(staff.getUUID()), "lost staff post or equipment");
             }
+            LogUtils.getLogger().info("AF_POST PASS vetoes=4 retry=4");
             var medic = team.stream().filter(s -> s.role == Responder.Role.MEDIC).findFirst().orElseThrow();
             helper.assertTrue(LocalResponders.staff(level, bell, true) == medic, "wrong medic");
             helper.assertTrue(EmergencyDispatch.request(visitor, level, bell, data, DistrictService.MILITARY)

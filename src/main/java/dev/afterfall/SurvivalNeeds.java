@@ -30,7 +30,8 @@ final class SurvivalNeeds {
                     ? "message.afterfall.rest.warning" : "message.afterfall.rest.sprint"), true);
         }
         if (state == Fatigue.EXHAUSTED && player.isSprinting() && !player.isPassenger()) {
-            player.causeFoodExhaustion(0.25F);
+            // Thirst mirrors Player.causeFoodExhaustion. Only this fatigue surcharge is food-only.
+            player.getFoodData().addExhaustion(0.25F);
         }
     }
 

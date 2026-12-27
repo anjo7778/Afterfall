@@ -3,17 +3,23 @@ package dev.afterfall;
 import com.mojang.logging.LogUtils;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.Unbreakable;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameType;
@@ -25,6 +31,16 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 public final class InfectionGameTest {
     private InfectionGameTest() {}
+
+    // Simulate just the optional tag on an otherwise ordinary direct hit. No registry changes.
+    private static DamageSource taggedBullet(DamageSource hit) {
+        return new DamageSource(hit.typeHolder(), hit.getDirectEntity()) {
+            @Override
+            public boolean is(TagKey<DamageType> tag) {
+                return "tacz:bullets".equals(tag.location().toString()) || super.is(tag);
+            }
+        };
+    }
 
     private static void preview(GameTestHelper helper, Runnable check) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated test only");
@@ -184,6 +200,88 @@ public final class InfectionGameTest {
 
     @GameTest(template = "dispatch")
     @PrefixGameTestTemplate(false)
+    public static void reflectionDoesNotConsumeGrab(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var sources = level.damageSources();
+            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 1, 4);
+            var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 4, 1, 4);
+            try {
+                var reflected = sources.thorns(zombie);
+                helper.assertTrue(reflected.getDirectEntity() == zombie && zombie.hasLineOfSight(victim),
+                        "invalid reflected hit fixture");
+                Infection.grab(victim, zombie, level.getGameTime());
+                float before = victim.getHealth();
+                helper.assertTrue(victim.hurt(reflected, 3) && victim.getHealth() < before
+                        && Infection.remaining(victim) == 0, "Thorns completed a bite or caused no damage");
+                helper.assertTrue(Infection.consumeGrab(victim, zombie), "Thorns consumed the active grab");
+
+                var bullet = taggedBullet(sources.mobAttack(zombie));
+                helper.assertTrue(bullet.getDirectEntity() == zombie && bullet.getEntity() == zombie
+                        && !bullet.is(DamageTypeTags.IS_PROJECTILE), "wrong synthetic damage attribution");
+                Infection.grab(victim, zombie, level.getGameTime());
+                victim.invulnerableTime = 0;
+                before = victim.getHealth();
+                helper.assertTrue(victim.hurt(bullet, 3) && victim.getHealth() < before
+                        && Infection.remaining(victim) == 0 && Infection.consumeGrab(victim, zombie),
+                        "tagged bullet lost its damage or completed a bite");
+                LogUtils.getLogger().info("AF_BULLET PASS synthetic direct=1 damage=1 bite=0 grabPreserved=1");
+
+                Infection.grab(victim, zombie, level.getGameTime());
+                victim.invulnerableTime = 0;
+                helper.assertTrue(victim.hurt(sources.mobAttack(zombie), 4)
+                        && Infection.remaining(victim) == Infection.ONSET && !Infection.consumeGrab(victim, zombie),
+                        "the melee control did not complete a fresh grab exactly once");
+                LogUtils.getLogger().info("AF_CONTACT PASS reflected=damage-only strike=bite");
+            } finally {
+                zombie.discard();
+                victim.discard();
+                Infection.checkContact();
+            }
+        });
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void durableCoverageSurvivesReload(GameTestHelper helper) {
+        preview(helper, () -> {
+            var level = helper.getLevel();
+            var intact = EntityType.VILLAGER.create(level);
+            var helmet = new ItemStack(Items.IRON_HELMET);
+            helmet.set(DataComponents.UNBREAKABLE, new Unbreakable(false));
+            intact.setItemSlot(EquipmentSlot.HEAD, helmet);
+            helper.assertTrue(!helmet.isDamageableItem() && helmet.getMaxDamage() > 0
+                    && !Infection.expose(intact, Exposure.BITE, EquipmentSlot.HEAD, 25)
+                    && Infection.expose(intact, Exposure.BITE, EquipmentSlot.HEAD, 24),
+                    "intact unbreakable helmet lost the 25 percent bite boundary");
+
+            var patient = EntityType.VILLAGER.create(level);
+            var worn = new ItemStack(Items.IRON_HELMET);
+            int max = worn.getMaxDamage();
+            helper.assertTrue(max > 0 && max % 5 == 0, "iron helmet must allow exact fifths");
+            worn.setDamageValue(2 * (max / 5));
+            worn.set(DataComponents.UNBREAKABLE, new Unbreakable(true));
+            patient.setItemSlot(EquipmentSlot.HEAD, worn);
+            var restored = EntityType.VILLAGER.create(level);
+            restored.load(patient.saveWithoutId(new CompoundTag()));
+            var saved = restored.getItemBySlot(EquipmentSlot.HEAD);
+            helper.assertTrue(saved.is(Items.IRON_HELMET) && saved.has(DataComponents.UNBREAKABLE)
+                    && saved.getDamageValue() == 2 * (max / 5), "lost helmet condition on reload");
+            helper.assertTrue(!Infection.expose(restored, Exposure.BITE, EquipmentSlot.HEAD, 55)
+                    && Infection.expose(restored, Exposure.BITE, EquipmentSlot.HEAD, 54),
+                    "unbreakable reset prior wear or removed coverage");
+
+            var cosmetic = new ItemStack(Items.CARVED_PUMPKIN);
+            cosmetic.set(DataComponents.UNBREAKABLE, new Unbreakable(false));
+            patient.setItemSlot(EquipmentSlot.HEAD, cosmetic);
+            helper.assertTrue(Infection.expose(patient, Exposure.BITE, EquipmentSlot.HEAD, 99),
+                    "unbreakable decoration gained protection");
+            LogUtils.getLogger().info("AF_COVERAGE PASS intact=25 worn=55 cosmetic=100");
+        });
+    }
+
+    @GameTest(template = "dispatch")
+    @PrefixGameTestTemplate(false)
     public static void grabbedVictimAndArmor(GameTestHelper helper) {
         preview(helper, () -> {
             var player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -191,6 +289,19 @@ public final class InfectionGameTest {
             helper.assertTrue(!Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 50), "helmet ignored");
             player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
             var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 1, 4);
+            var sources = helper.getLevel().damageSources();
+            var arrow = sources.arrow(EntityType.ARROW.create(helper.getLevel()), player);
+            var taggedShot = new DamageSource(arrow.typeHolder(), player);
+            helper.assertTrue(Wounds.isContactHit(sources.playerAttack(player))
+                    && !Wounds.isContactHit(taggedBullet(sources.playerAttack(player)))
+                    && !Wounds.isContactHit(sources.thorns(player))
+                    && !Wounds.isContactHit(sources.explosion(player, player))
+                    && !Wounds.isContactHit(arrow) && !Wounds.isContactHit(taggedShot),
+                    "wrong blood splash contact classification");
+            Wounds.injure(player, sources.thorns(zombie), 3);
+            helper.assertTrue(Wounds.remaining(player) == 0, "Thorns started bleeding");
+            Wounds.injure(player, taggedBullet(sources.mobAttack(zombie)), 3);
+            helper.assertTrue(Wounds.remaining(player) == 0, "tagged bullet started melee bleeding");
             player.moveTo(zombie.getX() + 1.25, zombie.getY(), zombie.getZ());
             helper.assertTrue(zombie.hasLineOfSight(player), "bite fixture is obstructed");
             long now = helper.getLevel().getGameTime();

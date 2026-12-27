@@ -1,0 +1,113 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,11 @@
+-    private static final String WORLD="afterfall-away-"+UUID.randomUUID();
++    private static final String WORLD="afterfall-detour-restart";
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static java.nio.file.Path expected(int pass) {
++        return java.nio.file.Path.of(System.getenv("RUNNER_TEMP")).resolve("route-"+pass+".txt");
++    }
++    private static List<String> readExpected() {
++        if (PASS==1) return List.of();
++        try { return java.nio.file.Files.readAllLines(expected(PASS-1)); }
++        catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++    private static final List<String> EXPECT=readExpected();
+@@ -101,2 +111,2 @@
+-    private static final UUID SITE=UUID.randomUUID();
+-    private static final Construction.Order ORDER=new Construction.Order(UUID.randomUUID(),
++    private static final UUID SITE=PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
++    private static final Construction.Order ORDER=new Construction.Order(PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(1)),
+@@ -124,1 +134,5 @@
+-            started=true;
++            started=true;
++            if (PASS>1) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{ throw new IllegalStateException("reopen cancelled"); });
++                return;
++            }
+@@ -134,1 +148,2 @@
+-            LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
++            if (PASS<3) LogUtils.getLogger().info("AF_ROUTE closed pass={}",PASS);
++            else LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
+@@ -220,1 +235,1 @@
+-            require(l.getEntity(id) instanceof Villager v && v!=old && v.isAlive() && !data.ration(id).unloaded()
++            require(l.getEntity(id) instanceof Villager v && (PASS==1?v!=old:v==old) && v.isAlive() && !data.ration(id).unloaded()
+@@ -221,1 +236,1 @@
+-                    && v.getPersistentData().getInt("AwayRole")==old.getPersistentData().getInt("AwayRole"),"lost citizen");
++                    && v.getPersistentData().getInt("AwayRole")== (old==governor?2:4),"lost citizen");
+@@ -225,1 +240,57 @@
+-    private static void terrain(ServerLevel l,int paid) {
++    private static void verifyPause(ServerLevel l,int paid) {
++        returned(l);
++        wall(l,false);
++        terrain(l,paid);
++        checkReceipts(l,paid);
++        var s=site();
++        require(data.governors.office(s).mode()==Governor.Mode.PAUSED && !GovernorCommands.permitted(l,data,s)
++                && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==paid
++                && data.depot(s).equals(new Depot(HOME.getX(),190,HOME.getZ(),3-paid,0,0,
++                        Optional.of(worker.getUUID()),false,3-paid,Optional.empty())),"lost pause, order or stock");
++    }
++
++    private static void checkpoint(ServerLevel l,int paid) {
++        require(detoured && pathTicks>=5 && crossedMiddle && observedPaid==paid,"missing route evidence");
++        mode(Governor.Mode.PAUSED);
++        verifyPause(l,paid);
++        // Expectations only. Never reconstruct citizens, reservations, terrain or receipts.
++        try {
++            java.nio.file.Files.write(expected(PASS),List.of(SITE.toString(),ORDER.id().toString(),
++                    founder.getUUID().toString(),governor.getUUID().toString(),worker.getUUID().toString(),
++                    ""+departure.x,""+departure.y,""+departure.z,""+pathTicks,
++                    paid==0?"none":java.util.Base64.getEncoder().encodeToString(receipts[0])),
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        LogUtils.getLogger().info("AF_ROUTE checkpoint paid={} remaining={} paused=true",paid,3-paid);
++        done=true;
++    }
++
++    private static void reopen(ServerLevel l,long now) {
++        int paid=PASS-2;
++        require(founder.getUUID().toString().equals(EXPECT.get(2)) && site()!=null,"wrong founder or home");
++        if (!ready(l)) return;
++        if (stage==10) {
++            var g=l.getEntity(UUID.fromString(EXPECT.get(3)));
++            var w=l.getEntity(UUID.fromString(EXPECT.get(4)));
++            if (g==null || w==null || data.ration(g.getUUID()).unloaded() || data.ration(w.getUUID()).unloaded()) return;
++            governor=(Villager)g;
++            worker=(Villager)w;
++            departure=new net.minecraft.world.phys.Vec3(Double.parseDouble(EXPECT.get(5)),
++                    Double.parseDouble(EXPECT.get(6)),Double.parseDouble(EXPECT.get(7)));
++            pathTicks=Integer.parseInt(EXPECT.get(8));
++            observedPaid=paid;
++            if (paid==1) receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(9));
++            detoured=crossedMiddle=true;
++            reopened=paid==1;
++            pausedAt=now;
++            stage=11;
++        }
++        verifyPause(l,paid);
++        if (now-pausedAt<Ration.INTERVAL) return;
++        LogUtils.getLogger().info("AF_ROUTE restored paid={} remaining={} pauseTicks={} identities=2",paid,3-paid,now-pausedAt);
++        previous=worker.position();
++        mode(Governor.Mode.AUTO);
++        stage=7;
++    }
++
++    private static void terrain(ServerLevel l,int paid) {
+@@ -246,1 +317,2 @@
+-            data=SettlementData.get(server).orElseThrow();
++            data=SettlementData.get(server).orElseThrow();
++            if (PASS>1) stage=10;
+@@ -254,1 +326,3 @@
+-        if (stage==0) {
++        if (stage>=10) {
++            reopen(l,now);
++        } else if (stage==0) {
+@@ -339,1 +413,6 @@
+-            observeTravel(l,paid);
++            observeTravel(l,paid);
++            if ((PASS==1 && detoured) || (PASS==2 && paid==1)) {
++                require(paid==PASS-1,"unexpected payment before checkpoint");
++                checkpoint(l,paid);
++                return;
++            }

@@ -33,6 +33,9 @@ public final class GovernorRestartProof {
     private static final BlockPos EDGE=B.offset(6,2,6);
     private static final List<ChunkPos> CHUNKS=List.of(new ChunkPos(A),new ChunkPos(A.south(24)),new ChunkPos(B));
     private static final Path ROOT=Path.of(System.getenv("A4_SURVEY_DIR"));
+    private static boolean pending,unsaved;
+    private static String receiptName() { return pending?"0.pending":"0.paid"; }
+
     private static UUID id(int i) { return new UUID(853,i); }
     private static void require(boolean ok,String why) { if (!ok) throw new IllegalStateException(why); }
 
@@ -100,7 +103,7 @@ public final class GovernorRestartProof {
         l.setBlockAndUpdate(EDGE,Blocks.OAK_PLANKS.defaultBlockState());
     }
 
-    private static void verify(ServerLevel l,SettlementData d,int paid) {
+    private static void verify(ServerLevel l,SettlementData d,int paid,int placed) {
         var care=d.settlement(CLINIC);
         var wall=d.settlement(WALL);
         require(l.getPlayerByUUID(OWNER)==null && l.getPlayerByUUID(FOUNDER)==null,"unexpected online founder");
@@ -121,8 +124,38 @@ public final class GovernorRestartProof {
         int i=0;
         for (var cell:ORDER.plan().cells) {
             var state=l.getBlockState(ConstructionCommands.position(ORDER,cell));
-            require(i++<paid?state.is(ConstructionCommands.block(cell)):state.isAir(),"placed prefix mismatch");
+            require(i++<placed?state.is(ConstructionCommands.block(cell)):state.isAir(),"placed prefix mismatch");
         }
+    }
+
+    private static void verifySplit(ServerLevel l,SettlementData d) {
+        var site=d.settlement(WALL);
+        var stock=d.depot(site);
+        var first=ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst());
+        var actor=founder(l,DEFENSE);
+        var before=save(d);
+        require(!d.disputed(d.settlement(CLINIC)) && !d.governors.dispatch(site,id->true),"cross-home hold or dispatch");
+        if (pending) {
+            require(d.disputed(site) && l.getBlockState(EDGE).isAir()
+                    && !d.update(site,stock,stock.assign(Optional.empty())) && !d.cancel(site,0)
+                    && !d.enqueue(site,new Construction.Order(id(8),ORDER.plan(),ORDER.x()+10,ORDER.y(),ORDER.z())),
+                    "unconfirmed material became available");
+            require(d.governors.setMode(site,FOUNDER,Governor.Mode.AUTO)
+                    && d.governors.permitted(site,id->true)
+                    && !d.deliver(site,stock,()->{throw new AssertionError("repeated pending placement");})
+                    && d.governors.setMode(site,FOUNDER,Governor.Mode.PAUSED),"pending charge or pause");
+        } else if (unsaved) {
+            require(!d.disputed(site) && l.getBlockState(EDGE).is(Blocks.OAK_PLANKS)
+                    && l.getBlockState(first).isAir(),"expected earlier terrain and a paid receipt");
+            // Isolate the missing paid cell from the independent road obstruction.
+            var old=l.getBlockState(EDGE);
+            l.removeBlock(EDGE,false);
+            try {
+                require(GovernorSurvey.check(l,d,site,actor,null,null,false)==GovernorSurvey.Result.BLOCKED
+                        && l.getBlockState(first).isAir(),"automatic rebuild or missing paid cell accepted");
+            } finally { l.setBlockAndUpdate(EDGE,old); }
+        } else require(l.getBlockState(EDGE).isAir(),"road obstruction returned");
+        require(before.equals(save(d)),"split recovery mutated inventory, authority or progress");
     }
 
     private static void resume(ServerLevel l,SettlementData d,int stage) throws IOException {
@@ -139,7 +172,7 @@ public final class GovernorRestartProof {
         require(check.advise(l,owner).isEmpty() && check.observe(l,owner)
                 && check.advise(l,owner).orElseThrow().getFirst().result().equals("no_viable_lot"),"lost refusal");
         if (stage>=3) {
-            require(l.getBlockState(EDGE).isAir() && !d.governors.dispatch(wall,id->true),"duplicate assignment");
+            verifySplit(l,d);
             return;
         }
         var world=l.getServer().getWorldPath(LevelResource.ROOT);
@@ -153,13 +186,28 @@ public final class GovernorRestartProof {
         l.removeBlock(EDGE,false);
         var cell=ORDER.plan().cells.getFirst();
         var pos=ConstructionCommands.position(ORDER,cell);
+        if (pending) {
+            // The placement callback runs under a reentrancy guard. Exercise unsaved choices before it.
+            var refusal=d.lots.withHistory(CARE,layout()).declined().getFirst();
+            require(d.lots.reconsiderClinic(care,owner,CARE,"clinic",refusal.area()),"in-memory reconsideration");
+        }
         require(GovernorSurvey.check(l,d,wall,player,null,null,false)==GovernorSurvey.Result.CLEAR
-                && d.deliver(wall,trip,()->l.setBlockAndUpdate(pos,ConstructionCommands.block(cell).defaultBlockState())),
+                && d.deliver(wall,trip,()->{
+                    if (!l.setBlockAndUpdate(pos,ConstructionCommands.block(cell).defaultBlockState())) return false;
+                    if (pending) {
+                        require(d.depot(wall)==trip && Construction.completed(wall)==0
+                                && l.getBlockState(pos).is(ConstructionCommands.block(cell)),"wrong pending boundary");
+                        try { interrupt(l,d,world,prior); }
+                        catch (IOException failure) { throw new IllegalStateException(failure); }
+                        throw new IllegalStateException("missing pending interruption");
+                    }
+                    return true;
+                }),
                 "fresh road check or placement");
         var next=d.settlement(WALL);
         require(!d.deliver(next,trip,()->{throw new AssertionError("duplicate cell");})
                 && d.governors.setMode(next,FOUNDER,Governor.Mode.PAUSED),"replay or pause");
-        verify(l,d,1);
+        verify(l,d,1,1);
         interrupt(l,d,world,prior);
         throw new IllegalStateException("missing interruption");
     }
@@ -205,9 +253,9 @@ public final class GovernorRestartProof {
     }
 
     private static void oneReceipt(Path world) throws IOException {
-        var file=receipt(world).resolve("0.paid");
+        var file=receipt(world).resolve(receiptName());
         try (var files=Files.list(receipt(world))) {
-            require(files.count()==1 && Files.size(file)>0,"expected exactly one paid receipt");
+            require(files.count()==1 && Files.size(file)>0,"expected exactly one delivery record");
         }
         require(Files.mismatch(file,ROOT.resolve("expected-payment"))==-1,"receipt changed");
     }
@@ -229,15 +277,18 @@ public final class GovernorRestartProof {
                 && world.toRealPath().startsWith(Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath().resolve("run"))
                 && Files.isRegularFile(root.resolve("pass1")) && Files.readString(root.resolve("stage")).trim().equals("2"),
                 "wrong hosted world or stage");
-        // Flush the real region independently. Do not publish a new settlement ledger.
-        l.getChunkSource().save(true);
+        // Only the pending case and the original control flush terrain before exit.
+        if (!unsaved) l.getChunkSource().save(true);
         require(ledger(world).equals(prior) && !prior.equals(save(d)),"expected an older durable ledger");
-        Files.copy(receipt(world).resolve("0.paid"),root.resolve("expected-payment"));
+        Files.copy(receipt(world).resolve(receiptName()),root.resolve("expected-payment"));
         oneReceipt(world);
         // Negative control: these edits exist only in memory and must not become durable by accident.
-        var refusal=d.lots.withHistory(CARE,layout()).declined().getFirst();
-        require(d.lots.reconsiderClinic(d.settlement(CLINIC),founder(l,CARE),CARE,"clinic",refusal.area())
-                && d.governors.setMode(d.settlement(WALL),FOUNDER,Governor.Mode.AUTO)
+        if (!pending) {
+            var refusal=d.lots.withHistory(CARE,layout()).declined().getFirst();
+            require(d.lots.reconsiderClinic(d.settlement(CLINIC),founder(l,CARE),CARE,"clinic",refusal.area())
+                    && d.governors.setMode(d.settlement(WALL),FOUNDER,Governor.Mode.AUTO),"unsaved override");
+        }
+        require(d.governors.office(d.settlement(WALL)).mode()==Governor.Mode.AUTO
                 && d.lots.withHistory(CARE,layout()).declined().isEmpty()
                 && ledger(world).equals(prior),"unsaved control");
         Runtime.getRuntime().addShutdownHook(new Thread(()->{
@@ -252,6 +303,10 @@ public final class GovernorRestartProof {
     private static void run(ServerLevel l) throws IOException {
         int stage=Integer.parseInt(Files.readString(ROOT.resolve("stage")).trim());
         require(stage>=1 && stage<=4,"stage");
+        var window=Files.readString(ROOT.resolve("window")).trim();
+        pending=window.equals("pending");
+        unsaved=window.equals("unsaved");
+        require(pending || unsaved || window.equals("control"),"unknown window");
         Files.createFile(ROOT.resolve("jvm-"+ProcessHandle.current().pid()));
         var server=l.getServer();
         var world=server.getWorldPath(LevelResource.ROOT);
@@ -262,7 +317,7 @@ public final class GovernorRestartProof {
                     && Files.notExists(ROOT.resolve("pass2")),"missing abrupt stop");
             oneReceipt(world);
             var wall=d.settlement(WALL);
-            int done=stage==3?0:1;
+            int done=stage==3 || pending?0:1;
             require(Construction.completed(wall)==done && d.depot(wall).stone()==3-done
                     && d.depot(wall).prepared()==1-done && d.governors.office(wall).mode()==Governor.Mode.PAUSED
                     && d.lots.withHistory(CARE,layout()).declined().size()==1,"wrong durable checkpoint");
@@ -281,13 +336,14 @@ public final class GovernorRestartProof {
             if (stage>=3) oneReceipt(world);
             census(l,CARE,MEDIC);
             census(l,DEFENSE,BUILDER);
-            verify(l,d,stage==2?0:1);
+            verify(l,d,stage==2 || pending?0:1,stage==2 || unsaved?0:1);
             resume(l,d,stage);
         }
         census(l,CARE,MEDIC);
         census(l,DEFENSE,BUILDER);
-        verify(l,d,stage==1?0:1);
-        require(!d.disputed(d.settlement(WALL)) && !d.disputed(d.settlement(CLINIC)),"stock dispute");
+        verify(l,d,stage==1 || pending?0:1,stage==1 || unsaved?0:1);
+        require(d.disputed(d.settlement(WALL))==(stage>=3 && pending)
+                && !d.disputed(d.settlement(CLINIC)),"wrong disputed stock");
         checkpoint(l,d,world);
         if (stage>=3) oneReceipt(world);
         Files.createFile(ROOT.resolve("pass"+stage));

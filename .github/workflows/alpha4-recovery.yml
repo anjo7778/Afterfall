@@ -173,6 +173,10 @@ jobs:
           done
 
   founder-restart:
+    strategy:
+      fail-fast: false
+      matrix:
+        window: [pending, unsaved]
     needs: scope
     if: needs.scope.outputs.founder_restart == 'true'
     runs-on: ubuntu-latest
@@ -185,7 +189,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Recover paid terrain ahead of the native settlement ledger
+      - name: Recover native settlement after interrupted delivery
         env:
           A4_RUNNER: ${{ runner.environment }}
         run: |
@@ -193,6 +197,7 @@ jobs:
           test "$A4_RUNNER" = github-hosted
           cp tools/alpha4-ci/Governor{Terrain,RestartProof}.java src/gametest/java/dev/afterfall/
           export A4_SURVEY_DIR=$(mktemp -d "$RUNNER_TEMP/a4-native-XXXXXXXX")
+          echo "${{ matrix.window }}" > "$A4_SURVEY_DIR/window"
           launch() {
             bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
           }
@@ -221,7 +226,7 @@ jobs:
                 mv -- "$tickets" "$A4_SURVEY_DIR/batch-$stage.dat"
               fi
             fi
-            echo "Native checkpoint, cut, recovery and replay check $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Native ${{ matrix.window }} interruption check $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   survey:

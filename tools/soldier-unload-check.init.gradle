@@ -1,0 +1,36 @@
+// Development only, passed with -I. Unloads and reloads soldiers in the middle of their transfers, in a new world under
+// build/alpha5/unload-<ID>. Uses the corrected transfer log from src/alpha5/logfix. The ordinary GameTests are left out,
+// because they switch the same settings. Not together with other Alpha 5 scripts.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        def original = file('src/alpha5/squad/dev/afterfall/FrameLog.java')
+        sourceSets.main.java {
+            srcDir 'src/alpha5/logunload'
+            srcDir 'src/alpha5/logtest'
+            srcDir 'src/alpha5/logfix'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/squad'
+            exclude { it.file == original }
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/FrameLogCloseTest.java',
+                    'dev/afterfall/*Trial.java', 'dev/afterfall/TrialMagazine.java', 'dev/afterfall/TrialClient.java',
+                    'dev/afterfall/SquadSupply.java', 'dev/afterfall/TransferCommand.java',
+                    'dev/afterfall/PlayerLedger.java', 'dev/afterfall/PlayerSync.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/unload-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            doFirst {
+                if (new File(root, 'world').exists()) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+            }
+        }
+    }
+}

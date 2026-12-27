@@ -5,6 +5,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.world.level.ChunkPos;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
@@ -56,7 +57,13 @@ public final class InletColdBootGameTest {
         } finally {
             flag.set(previous);
         }
-        if (write) level.getServer().saveEverything(true, true, true);
+        if (write) {
+            // Finish the disposable runner's ticket cleanup before persisting its single-test world.
+            for (long ticket : level.getForcedChunks().toLongArray()) {
+                level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
+            }
+            level.getServer().saveEverything(true, true, true);
+        }
         com.mojang.logging.LogUtils.getLogger().info("AF_COLD_BOOT {} charge=537 pureMb=375", phase);
         h.succeed();
     }

@@ -12,7 +12,11 @@ import org.spongepowered.asm.mixin.injection.At;
 /** Use the same live stack for the provider's ID check and dispatch. Keep every validation. */
 @Mixin(value = GunScriptGuard.class, remap = false)
 abstract class ShotEquipmentMixin {
-    @WrapOperation(method = "run", require = 1, allow = 1,
+    // The Runnable overload delegates. Only the generic Supplier overload reads equipment.
+    @WrapOperation(method = "run(Lcom/tacz/guns/entity/shooter/ShooterDataHolder;"
+            + "Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/resources/ResourceLocation;"
+            + "Ljava/lang/String;Ljava/util/function/Supplier;Ljava/lang/Object;)Ljava/lang/Object;",
+            remap = false, require = 1, allow = 1,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;getMainHandItem()Lnet/minecraft/world/item/ItemStack;"))
     private static ItemStack trial$validate(LivingEntity owner, Operation<ItemStack> original) {
         return NpcShot.isGunner(owner) ? owner.getOffhandItem() : original.call(owner);

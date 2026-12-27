@@ -31,7 +31,8 @@ rootProject { p ->
         p.tasks.named('processResources').configure {
             from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_restart/structure' }
         }
-        p.tasks.named('runGameTestServer').configure {
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runGameTestServer') return
             doFirst {
                 if (!target.mkdirs()) throw new GradleException('Expected fresh profile')
                 if (phase != 'block') {

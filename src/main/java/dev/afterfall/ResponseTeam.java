@@ -56,16 +56,33 @@ final class ResponseTeam {
         if (sites.size() < roles.length) return false;
         // Refuse a crowded site before touching history. Guard against reentry from entity join hooks.
         return data.postTeam(district, () -> {
-            boolean added = false;
-            for (int i = 0; i < roles.length; i++) {
-                var person = roles[i].type.get().create(level);
-                if (person == null) continue;
-                var site = sites.get(i);
-                person.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 180, 0);
-                person.station(bell);
-                added |= level.addFreshEntity(person);
+            var roster = new ArrayList<Responder>(roles.length);
+            boolean complete = false;
+            try {
+                for (int i = 0; i < roles.length; i++) {
+                    var person = roles[i].type.get().create(level);
+                    if (person == null) return false;
+                    var site = sites.get(i);
+                    person.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 180, 0);
+                    person.station(bell);
+                    roster.add(person);
+                    if (!level.addFreshEntity(person)) return false;
+                }
+                // A later join hook can also remove an earlier recruit or invalidate the post.
+                if (!level.hasChunkAt(bell) || !level.getBlockState(bell).is(Blocks.BELL)) return false;
+                for (var person : roster) {
+                    if (!person.isAddedToLevel() || !person.isAlive() || !person.assignedTo(bell)) return false;
+                }
+                complete = true;
+                return true;
+            } finally {
+                // Only roll back these new objects. Never delete a prior team or replace a later casualty.
+                if (!complete) {
+                    for (var person : roster) {
+                        if (person.isAddedToLevel() && !person.isRemoved()) person.discard();
+                    }
+                }
             }
-            return added;
         });
     }
 

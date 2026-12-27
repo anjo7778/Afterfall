@@ -25,7 +25,7 @@ rootProject { p ->
                 'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
         def create = pin('create-1.21.1-6.0.10.jar',
                 'ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a')
-        p.dependencies.add('compileOnly', p.files(thirst))
+        p.dependencies.add('compileOnly', p.files(thirst, create))
         ['gametest', 'alpha2', 'alpha2depot', 'alpha2depot/restart'].each { dir ->
             p.sourceSets.main.java.srcDir("src/${dir}/java")
         }

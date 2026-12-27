@@ -28,7 +28,7 @@ public final class DepotRestartGameTest {
     private static final BlockPos DEPOT = new BlockPos(264, 72, 8);
     static final BlockPos SPOUT = DEPOT.above(2);
     private static final BlockPos TANK = PumpRecovery.ENABLED ? DEPOT.above(4) : DEPOT.west(3);
-    private static final BlockPos BARREL = DEPOT.east(3);
+    private static final BlockPos BARREL = AutoCollection.ENABLED ? DEPOT.below(2) : DEPOT.east(3);
 
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty", timeoutTicks = 1000)
@@ -50,6 +50,7 @@ public final class DepotRestartGameTest {
             level.setBlockAndUpdate(TANK, WaterRig.state("create:fluid_tank"));
             level.setBlockAndUpdate(BARREL, Blocks.BARREL.defaultBlockState());
             if (PumpRecovery.ENABLED) PumpRecovery.install(level, DEPOT);
+            if (AutoCollection.ENABLED) AutoCollection.install(level);
         }
         if ("interrupt".equals(phase) || "resume".equals(phase) || "confirm".equals(phase)) {
             SpoutInterruption.schedule(h, phase);

@@ -17,6 +17,7 @@ final class SpoutInterruption {
         h.runAtTickTime(20, () -> {
             var ports = DepotRestartGameTest.ports(h);
             handles[0] = ports;
+            if (AutoCollection.ENABLED) AutoCollection.check(ports, !phase.equals("confirm"));
             if (phase.equals("interrupt")) {
                 h.assertTrue(ports.source().fill(ShelterInlet.pure(250), EXECUTE) == 250, "Initial stock");
                 h.assertTrue(ItemHandlerHelper.insertItem(ports.items(), new ItemStack(Items.GLASS_BOTTLE, 2),
@@ -109,6 +110,7 @@ final class SpoutInterruption {
     }
 
     private static void delivered(DepotRestartGameTest.Ports p) {
+        if (AutoCollection.ENABLED) AutoCollection.check(p, false);
         if (!PumpRecovery.ENABLED) p.h().assertTrue(!p.send(), "Empty source delivered again");
         p.audit(1, 0, 1, 0, 0, 2, 250);
     }

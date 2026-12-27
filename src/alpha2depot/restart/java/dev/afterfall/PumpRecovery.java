@@ -43,11 +43,16 @@ final class PumpRecovery {
                     + " timer=" + SpoutInterruption.processingTicks(p));
             // Conversion and the long no-retry interval must complete before the one collection.
             p.audit(1, 1, 0, 0, 0, 2, 250);
+            if (AutoCollection.ENABLED) {
+                AutoCollection.release(p);
+                return;
+            }
             var result = p.items().extractItem(1, 1, false);
             h.assertTrue(result.getCount() == 1 && WaterRigGameTest.pureBottle(result)
                     && ItemHandlerHelper.insertItem(p.barrel(), result, false).isEmpty(), "Missing Pure output");
             p.audit(1, 0, 1, 0, 0, 2, 250);
         });
+        if (AutoCollection.ENABLED) AutoCollection.schedule(h, handles);
         h.runAtTickTime(460, () -> {
             handles[0].audit(1, 0, 1, 0, 0, 2, 250);
             LogUtils.getLogger().info("AF_PUMP_RECOVERY PASS");

@@ -1,0 +1,114 @@
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+
+// Invoke explicitly on PR #10. Reuse the NeoGradle launch specifications in two isolated JVMs.
+allprojects {
+    afterEvaluate {
+        if (gradle.startParameter.taskNames != ['alpha1RiverServer']
+                || ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1GameTestCheck', 'alpha1FieldCheck',
+                    'alpha1Profile', 'alpha1PackagedCheck', 'untreatedBottle', 'waterFirstAid'].any {
+                        providers.gradleProperty(it).isPresent()
+                    }) {
+            throw new GradleException('Run alpha1RiverServer separately with the boiled route.')
+        }
+        sourceSets.main.java.srcDir 'src/clean/java'
+        tasks.register('alpha1RiverServer') {
+            dependsOn {
+                ['runServer', 'runClient'].collect { name ->
+                    def task = tasks.getByName(name)
+                    task.taskDependencies.getDependencies(task)
+                }
+            }
+            doLast {
+                def base = Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'river-').toFile()
+                println "AF_RIVER directory=${base}"
+                def serverDir = new File(base, 'server')
+                def clientDir = new File(base, 'client')
+                [serverDir, clientDir].each { dir ->
+                    def config = new File(dir, 'config')
+                    config.mkdirs()
+                    new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak=true\ninfection=true\nemergencyPersonnel=true\n'
+                }
+                def port = new ServerSocket(0, 1, InetAddress.getByName('127.0.0.1')).withCloseable { it.localPort }
+                new File(serverDir, 'server.properties').text = """server-ip=127.0.0.1
+server-port=${port}
+online-mode=false
+enforce-secure-profile=false
+enable-query=false
+enable-rcon=false
+spawn-protection=0
+difficulty=normal
+gamemode=survival
+level-seed=3770
+level-type=minecraft:normal
+generate-structures=true
+view-distance=6
+simulation-distance=5
+spawn-monsters=true
+max-players=1
+"""
+                new File(clientDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+maxFps:40
+soundCategory_master:0.0
+autoJump:false
+'''
+                def launch = { JavaExec spec, File dir, File log, int pass, List extra ->
+                    def args = [spec.javaLauncher.get().executablePath.asFile.absolutePath, '-Xmx2G', '-XX:ActiveProcessorCount=4']
+                    args.addAll(spec.jvmArguments.get())
+                    spec.systemProperties.each { k, v -> args.add("-D${k}=${v}") }
+                    args.addAll(["-Dafterfall.riverPass=${pass}", '-cp', spec.classpath.asPath, spec.mainClass.get()])
+                    args.addAll(spec.args)
+                    args.addAll(extra)
+                    def process = new ProcessBuilder(args.collect { it.toString() })
+                            .directory(dir).redirectErrorStream(true).redirectOutput(log)
+                    spec.environment.each { k, v -> process.environment().put(k, v.toString()) }
+                    process.start()
+                }
+                for (int pass : [1, 2]) {
+                    def serverLog = new File(base, "server-${pass}.log")
+                    def clientLog = new File(base, "client-${pass}.log")
+                    Process server = null
+                    Process client = null
+                    try {
+                        server = launch(tasks.getByName('runServer'), serverDir, serverLog, pass, [])
+                        int polls = 0
+                        while (server.isAlive() && !serverLog.text.contains("AF_RIVER ready ${pass}") && ++polls < 360) {
+                            Thread.sleep(500)
+                        }
+                        if (!server.isAlive() || polls >= 360) throw new GradleException("Server startup failed on pass ${pass}")
+                        client = launch(tasks.getByName('runClient'), clientDir, clientLog, pass,
+                                ['--width', '854', '--height', '480', '--quickPlayMultiplayer', "127.0.0.1:${port}"])
+                        int attempts = 0
+                        while (server.isAlive() && client.isAlive() && ++attempts < (pass == 1 ? 2100 : 240)) {
+                            client.waitFor(1, TimeUnit.SECONDS)
+                        }
+                        if (!client.waitFor(10, TimeUnit.SECONDS) || client.exitValue() != 0
+                                || !clientLog.text.contains("AF_RIVER client PASS ${pass}")
+                                || !server.waitFor(60, TimeUnit.SECONDS) || server.exitValue() != 0
+                                || !serverLog.text.contains("AF_RIVER server PASS ${pass}")) {
+                            throw new GradleException("River verification failed on pass ${pass}. Inspect ${base}")
+                        }
+                    } finally {
+                        [client, server].each { process ->
+                            if (process != null && process.isAlive()) {
+                                process.destroy()
+                                if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+                            }
+                        }
+                        [serverLog, clientLog].findAll { it.isFile() }.each { log ->
+                            log.eachLine { line ->
+                                if (line.contains('AF_RIVER') || line.contains('AF_CLEAN day=')
+                                        || line.contains('AF_CLEAN verify') || line.contains('Exception: AF_CLEAN')) println line
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -18,6 +18,7 @@ jobs:
       mobile: ${{ steps.diff.outputs.mobile }}
       detour: ${{ steps.diff.outputs.detour }}
       route: ${{ steps.diff.outputs.route }}
+      travel_cut: ${{ steps.diff.outputs.travel_cut }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,9 +46,10 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorMobile.patch' \
               ':(exclude)tools/alpha4-ci/GovernorDetour.patch' \
               ':(exclude)tools/alpha4-ci/GovernorRouteRestart.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorTravelCut.patch' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -60,6 +62,12 @@ jobs:
               echo "mobile=true" >> "$GITHUB_OUTPUT"
               echo "detour=true" >> "$GITHUB_OUTPUT"
               echo "route=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorTravelCut.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "detour=true" >> "$GITHUB_OUTPUT"
+              echo "route=true" >> "$GITHUB_OUTPUT"
+              echo "travel_cut=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -182,8 +190,25 @@ jobs:
           if [ "${{ needs.scope.outputs.route }}" = true ]; then
             test "$(git hash-object tools/alpha4-ci/GovernorDetour.patch)" = 2076f639711b0c8d3a275ded46acbdc483a25cff
             git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorRouteRestart.patch
+            if [ "${{ needs.scope.outputs.travel_cut }}" = true ]; then
+              test "$(git hash-object tools/alpha4-ci/GovernorRouteRestart.patch)" = 1015793c66931e81ed71a73e54b3d9e8602b5403
+              git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorTravelCut.patch
+              test ! -e run/client/saves/afterfall-travel-cut
+              test ! -e "$RUNNER_TEMP/route-90.txt"
+            fi
             for pass in 1 2 3; do
               export A4_PASS="$pass"
+              if [ "${{ needs.scope.outputs.travel_cut }}" = true ] && [ "$pass" = 1 ]; then
+                if xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 2>&1 | tee "$RUNNER_TEMP/trip-1.log"; then
+                  exit 1
+                fi
+                grep -F 'non-zero exit value 86' "$RUNNER_TEMP/trip-1.log"
+                grep -F 'auto=true paid=0 remaining=3' "$RUNNER_TEMP/route-90.txt"
+                test ! -e "$RUNNER_TEMP/route-91.txt"
+                test -s "$RUNNER_TEMP/route-1.txt"
+                test -s run/client/saves/afterfall-travel-cut/data/afterfall_settlements.dat
+                continue
+              fi
               xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 | tee "$RUNNER_TEMP/trip-$pass.log"
               if [ "$pass" -lt 3 ]; then
                 grep -F "AF_ROUTE closed pass=$pass" "$RUNNER_TEMP/trip-$pass.log"
@@ -194,7 +219,11 @@ jobs:
               fi
             done
             cat "$RUNNER_TEMP"/trip-{1,2,3}.log > "$RUNNER_TEMP/away.log"
-            echo "Two clean client restarts preserved both citizens, the founder pause and exact payment progress" >> "$GITHUB_STEP_SUMMARY"
+            if [ "${{ needs.scope.outputs.travel_cut }}" = true ]; then
+              echo "Abrupt travel interruption and clean paid restart preserved both citizens, pause and payments" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Two clean client restarts preserved both citizens, the founder pause and exact payment progress" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 | tee "$RUNNER_TEMP/away.log"
           fi

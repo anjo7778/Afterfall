@@ -1,0 +1,66 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,41 @@
+-    private static final String WORLD="afterfall-detour-restart";
++    private static final String WORLD="afterfall-travel-cut";
++    private static net.minecraft.world.phys.Vec3 savedPosition;
++    private static byte[] savedLedger;
++    private static long savedTick;
++    private static java.nio.file.Path ledger(ServerLevel level) {
++        var root=level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .toAbsolutePath().normalize();
++        var sandbox=java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toAbsolutePath().normalize()
++                .resolve("run/client/saves").resolve(WORLD);
++        require(root.equals(sandbox) && !level.getServer().isDedicatedServer(),"isolated world only");
++        return root.resolve("data").resolve(SettlementData.FILE_NAME+".dat");
++    }
++
++    private static void cutDuringTravel(ServerLevel l,long now) {
++        require(PASS==1 && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && now-savedTick<=100,"cut guard");
++        stock(3);
++        terrain(l,0);
++        checkReceipts(l,0);
++        var v=(Villager)l.getEntity(worker.getUUID());
++        var path=v.getNavigation().getPath();
++        if (previous.distanceTo(savedPosition)<1 || previous.distanceTo(previousTick)<0.02
++                || path==null || path.isDone() || !path.getTarget().closerThan(HOME.east(5),4)
++                || previous.distanceTo(firstCell().getCenter())>=savedPosition.distanceTo(firstCell().getCenter())) return;
++        require(GovernorCommands.permitted(l,data,site()) && !firstCell().closerToCenterThan(previous,5),
++                "not actively travelling under governor");
++        try {
++            require(savedLedger.length>0 && java.util.Arrays.equals(savedLedger,java.nio.file.Files.readAllBytes(ledger(l))),
++                    "checkpoint changed");
++            Runtime.getRuntime().addShutdownHook(new Thread(()->{
++                try { java.nio.file.Files.createFile(expected(91)); }
++                catch (java.io.IOException e) { throw new IllegalStateException(e); }
++            }));
++            java.nio.file.Files.writeString(expected(90),"moving ticks="+(now-savedTick)+" displacement="
++                    +previous.distanceTo(savedPosition)+" auto=true paid=0 remaining=3",
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        // Only this disposable integrated client, after a flushed pause and unsaved travel.
++        Runtime.getRuntime().halt(86);
++    }
++    private static net.minecraft.world.phys.Vec3 previousTick;
+@@ -266,1 +306,11 @@
+-        LogUtils.getLogger().info("AF_ROUTE checkpoint paid={} remaining={} paused=true",paid,3-paid);
++        LogUtils.getLogger().info("AF_ROUTE checkpoint paid={} remaining={} paused=true",paid,3-paid);
++        if (PASS==1) {
++            l.getServer().saveEverything(false,true,true);
++            verifyPause(l,0);
++            try { savedLedger=java.nio.file.Files.readAllBytes(ledger(l)); }
++            catch (java.io.IOException e) { throw new IllegalStateException(e); }
++            savedPosition=previous;
++            savedTick=l.getGameTime();
++            mode(Governor.Mode.AUTO);
++            return;
++        }
+@@ -417,1 +467,6 @@
+-            observeTravel(l,paid);
++            previousTick=previous;
++            observeTravel(l,paid);
++            if (savedPosition!=null) {
++                cutDuringTravel(l,now);
++                return;
++            }

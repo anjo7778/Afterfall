@@ -18,6 +18,7 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -232,6 +233,8 @@ final class Infection {
             }
             staff.discard();
             if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
+            // Join can be vetoed or rolled back. Publish the exact pair only after successful replacement.
+            EventHooks.onLivingConvert(staff, turned);
         } finally {
             turning.remove(staff);
         }

@@ -101,7 +101,7 @@ final class SettlementData extends SavedData {
     private final CampSalvage salvage = new CampSalvage();
 
     private void recoverIndependent(Settlement site) {
-        if (placing || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
+        if (placing || refunds.held(site) || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
                 || !roster.current(site)) return;
         var depot=depot(site);
         if (depot==null || !valid(site,depot)) return;
@@ -117,10 +117,13 @@ final class SettlementData extends SavedData {
 
     private final DeliveryReceipts receipts = new DeliveryReceipts();
 
-    boolean disputed(Settlement site) { return receipts.held(site); }
+    final RefundJournal refunds = new RefundJournal();
+
+    boolean disputed(Settlement site) { return receipts.held(site) || refunds.held(site); }
 
     void openReceipts(java.nio.file.Path directory) {
         receipts.attach(directory, this, (site, depot) -> place(site, required(site), depot, () -> true, true));
+        refunds.attach(directory, this);
     }
     private final Map<UUID, Long> deferredDeaths = new LinkedHashMap<>();
 
@@ -440,12 +443,14 @@ final class SettlementData extends SavedData {
     }
 
     boolean reclaimReturn(Settlement site, UUID donor, CampSalvage.SponsorReturn expected) {
-        return changed(!placing && expected!=null && pendingReturn(site,donor)==expected
+        return changed(!placing && expected!=null && !disputed(site) && pendingReturn(site,donor)==expected
+                && refunds.commit(new RefundJournal.Credit(site.id(), site.owner(), expected.order(), donor,
+                        expected.x(), expected.y(), expected.z(), expected.stone(), true))
                 && salvage.collectReturn(site,donor,expected));
     }
 
     boolean fundWall(Settlement site, Construction.Order order, Depot stock) {
-        if (disputed(site) || salvage.blocked(order)) return false;
+        if (disputed(site) || salvage.blocked(order) || refunds.recorded(site, order.id())) return false;
         if (!readable || placing || site.kind() != Owner.FACTION || !site.queue().isEmpty()
                 || depot(site) != null || order.plan() != Construction.Plan.BARRICADE_V1
                 || stock.ready() || stock.sponsor().isEmpty() || !rations.containsKey(site.owner())) return false;
@@ -459,7 +464,7 @@ final class SettlementData extends SavedData {
         var stock = camps.get(site);
         var kit = camps.workshop.first(site);
         if (!readable || placing || !roster.current(site) || site.kind() != Owner.FACTION || stock.building()
-                || disputed(site) || salvage.blocked(order)
+                || disputed(site) || salvage.blocked(order) || refunds.recorded(site, order.id())
                 || !stock.safe(now) || !site.queue().isEmpty()
                 || (kit == null ? !stock.ready() || stock.plan() != order.plan()
                         : kit.plan() != order.plan() || !kit.id().equals(order.id()))
@@ -479,9 +484,39 @@ final class SettlementData extends SavedData {
     boolean reclaim(Settlement site, UUID donor, Depot expected) {
         if (disputed(site)) return false;
         if (!readable || placing || expected == null || depot(site) != expected || site.kind() != Owner.FACTION
-                || expected.sponsor().filter(donor::equals).isEmpty()
+                || expected.sponsor().filter(donor::equals).isEmpty() || !roster.current(site)
+                || site.queue().size()!=1 || !valid(site,expected)
+                || !refunds.commit(new RefundJournal.Credit(site.id(), site.owner(), site.queue().getFirst().id(),
+                        donor, expected.x(), expected.y(), expected.z(), expected.stone(), false))
                 || !roster.replace(site, Construction.cancel(site, 0))) return false;
         depots.remove(site.id());
+        return changed(true);
+    }
+
+    // Delivery proofs have already advanced any paid prefix. Retire only the exact old
+    // balance, never the next construction order that may now occupy the same depot.
+    boolean reconcileReturn(RefundJournal.Credit credit) {
+        var site = settlement(credit.site());
+        boolean active = site.queue().stream().anyMatch(o -> o.id().equals(credit.order()));
+        if (active && credit.retired()) {
+            // A still older cut may precede salvage. Require the same pending delivery proof.
+            var original = depot(site);
+            if (original == null || original.sponsor().filter(credit.donor()::equals).isEmpty()
+                    || original.x()!=credit.x() || original.y()!=credit.y() || original.z()!=credit.z()
+                    || receipts.uncertainThrough(site, original) != 3 - credit.stone()) return false;
+            recoverIndependent(site);
+            site = settlement(credit.site());
+            if (!site.queue().isEmpty() || salvage.byOrder(credit.order()) == null) return false;
+            active = false;
+        }
+        var due = salvage.byOrder(credit.order());
+        if (active) {
+            var stock = depot(site);
+            return !credit.retired() && stock != null && credit.stone() == stock.stone()
+                    && reclaim(site, credit.donor(), stock);
+        }
+        if (due == null) return true;
+        if (!credit.retired() || !salvage.consumeRecorded(credit)) return false;
         return changed(true);
     }
 
@@ -636,6 +671,10 @@ final class SettlementData extends SavedData {
                 });
             }
             data.camps.verifyOrders(data);
+            for (var site : sites) {
+                if (site.kind() == Owner.FACTION && !site.queue().isEmpty() && !data.assigned(site))
+                    throw new IllegalArgumentException("Missing funded camp depot");
+            }
             data.origins.load(tag, data);
             data.governors.load(tag);
             data.salvage.load(tag,data);

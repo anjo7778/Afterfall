@@ -34,7 +34,7 @@ jobs:
           import xml.etree.ElementTree as ET
           from pathlib import Path
           required = dict(MixedDeliveryTest=3, OwnerRecoveryTest=2, RefundOrderTest=8,
-                          RefundMigrationTest=6, CampSalvageTest=5, DeliveryReceiptTest=6,
+                          RefundMigrationTest=6, RefundJournalTest=4, CampSalvageTest=5, DeliveryReceiptTest=6,
                           GovernorTest=5, GovernorAheadTest=4)
           failed = False
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:

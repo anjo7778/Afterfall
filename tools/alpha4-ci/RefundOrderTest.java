@@ -27,7 +27,21 @@ class RefundOrderTest {
         return snapshot(data);
     }
 
-    private static int claim(SettlementData data,boolean retired) {
+    // Pass the actual surviving inventory snapshot to the same redemption gate as the command.
+    // The settlement alone cannot distinguish the two opposite split saves.
+    private static void claim(SettlementData data,boolean retired,CompoundTag inventory) {
+        var site=data.memberHome(FOUNDER);
+        assertEquals(0,inventory.getInt("Hand"));
+        int released=release(data,retired);
+        int received=data.refunds.redeem(site,inventory.getUUID("Player"),inventory,c->true,count->{
+            inventory.putInt("Hand",count);
+            return true;
+        });
+        if(released>0) assertEquals(released,received);
+        assertEquals(inventory.getInt("Hand"),received);
+    }
+
+    private static int release(SettlementData data,boolean retired) {
         var home=data.memberHome(FOUNDER);
         if(retired){
             var due=data.pendingReturn(home,OWNER);
@@ -59,7 +73,7 @@ class RefundOrderTest {
         empty.putInt("CobbleInPack",11);
         empty.putInt("Hand",0);
         var paid=empty.copy();
-        paid.putInt("Hand",claim(source,retired));
+        claim(source,retired,paid);
         assertEquals(expected,paid.getInt("Hand"));
         var after=snapshot(source);
         assertNotEquals(before,after);
@@ -70,7 +84,7 @@ class RefundOrderTest {
             assertEquals(OWNER,inventory.getUUID("Player"));
             // Moving stone to another slot empties the hand, so an occupied hand cannot hide a replay.
             inventory.putInt("CobbleInPack",inventory.getInt("CobbleInPack")+inventory.getInt("Hand"));
-            inventory.putInt("Hand",claim(current,retired));
+            claim(current,retired,inventory);
             assertEquals(campStone,current.camps.get(current.memberHome(FOUNDER)).stone());
             ledger=round(dir.resolve("ledger-"+restart+".dat"),snapshot(current));
             inventory=round(dir.resolve("player-"+restart+".dat"),inventory);

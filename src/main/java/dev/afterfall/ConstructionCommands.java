@@ -177,18 +177,41 @@ final class ConstructionCommands {
         }
         var stack = player.getMainHandItem();
         if (reclaim) {
-            var released = data.pendingReturn(site,player.getUUID());
-            if (released!=null && stack.isEmpty() && new BlockPos(released.x(),released.y(),released.z()).closerToCenterThan(player.position(),4)) {
-                if (!data.reclaimReturn(site,player.getUUID(),released)) return fail(player,"return");
-                player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Blocks.COBBLESTONE,released.stone()));
-                player.sendSystemMessage(Component.translatable(KEY + "returned",released.stone()));
-                return 1;
+            if (!stack.isEmpty()) return fail(player, "return");
+            UUID owner = player.getUUID();
+            var root = player.getPersistentData();
+            String key = net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG;
+            if (root.contains(key) && !root.contains(key, net.minecraft.nbt.Tag.TAG_COMPOUND))
+                return fail(player, "return");
+            var markers = root.getCompound(key);
+            java.util.function.Predicate<RefundJournal.Credit> near = c ->
+                    new BlockPos(c.x(), c.y(), c.z()).closerToCenterThan(player.position(), 4);
+            java.util.function.IntPredicate give = amount -> {
+                if (!player.getMainHandItem().isEmpty()) return false;
+                var grant = new ItemStack(Blocks.COBBLESTONE, amount);
+                player.setItemInHand(InteractionHand.MAIN_HAND, grant);
+                if (player.getMainHandItem() == grant && grant.getCount() == amount
+                        && grant.is(Blocks.COBBLESTONE.asItem())) return true;
+                if (player.getMainHandItem() == grant) player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                return false;
+            };
+            // Retry older unpaid returns before cancelling any new job.
+            int amount = data.refunds.redeem(site, owner, markers, near, give);
+            if (amount == 0) {
+                var released = data.pendingReturn(site, owner);
+                if (released != null && new BlockPos(released.x(), released.y(), released.z())
+                        .closerToCenterThan(player.position(), 4)) {
+                    if (!data.reclaimReturn(site, owner, released)) return fail(player, "return");
+                } else {
+                    var depot = data.depot(site);
+                    if (depot == null || !CivilianDelivery.position(depot).closerToCenterThan(player.position(), 4)
+                            || !data.reclaim(site, owner, depot)) return fail(player, "return");
+                }
+                amount = data.refunds.redeem(site, owner, markers, near, give);
             }
-            var depot = data.depot(site);
-            if (!stack.isEmpty() || depot == null || !CivilianDelivery.position(depot).closerToCenterThan(player.position(), 4)
-                    || !data.reclaim(site, player.getUUID(), depot)) return fail(player, "return");
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Blocks.COBBLESTONE, depot.stone()));
-            player.sendSystemMessage(Component.translatable(KEY + "returned", depot.stone()));
+            if (amount <= 0) return fail(player, "return");
+            root.put(key, markers);
+            player.sendSystemMessage(Component.translatable(KEY + "returned", amount));
             return 1;
         }
         var level = player.serverLevel();

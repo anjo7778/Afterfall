@@ -2,6 +2,11 @@ name: Alpha 2 energy checks
 on:
   push:
     branches: [codex/ci-alpha2-checks]
+    paths:
+      - .github/workflows/alpha2-checks.yml
+      - src/main/java/dev/afterfall/ShelterDispatch.java
+      - tools/alpha2/DispatchCheck.java
+      - tools/alpha2/test_*.py
 
 permissions:
   contents: read

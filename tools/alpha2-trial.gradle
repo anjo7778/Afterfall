@@ -85,16 +85,65 @@ def seed = { dir ->
     }
 }
 
+// Disposable provider regression. Never register the storage correction in normal builds.
+def capacityPass = providers.gradleProperty('alpha2Capacity').orNull
+def auditRoot = layout.buildDirectory.dir('capacity').get().asFile
+if (capacityPass != null) {
+    if (!(capacityPass in ['1', '2']) || !powerTrial || physicsTrial || balance || wheel || boundary ||
+            gradle.startParameter.taskNames != ['runGameTestServer']) {
+        throw new GradleException('Run the isolated accumulator check with Create, Create Addition and Thirst')
+    }
+    sourceSets.main.java.srcDir 'src/alpha2grid/java'
+    sourceSets.main.resources.srcDir 'src/alpha2grid/resources'
+    tasks.named('processResources') {
+        inputs.property('capacityAudit', true)
+        from('src/main/resources/data/afterfall/structure/empty.nbt') {
+            into 'data/afterfall_grid/structure'
+        }
+        doLast {
+            def meta = new File(destinationDir, 'META-INF/neoforge.mods.toml')
+            if (!meta.isFile() || meta.text.contains('afterfall.grid-save.json')) {
+                throw new GradleException('Missing or reused disposable metadata')
+            }
+            meta.append('\n[[mixins]]\nconfig="afterfall.grid-save.json"\n', 'UTF-8')
+        }
+    }
+}
+
 tasks.withType(JavaExec).configureEach {
     if (name != 'runGameTestServer') return
     if (providers.gradleProperty('alpha2DryIntake').isPresent()) systemProperty 'afterfall.dryIntake', 'true'
     doFirst {
+        if (capacityPass != null) {
+            def first = new File(auditRoot, 'server')
+            def target = capacityPass == '1' ? first : new File(auditRoot, 'reopen')
+            if (!target.mkdirs()) throw new GradleException('Require fresh audit directories')
+            if (capacityPass == '2') {
+                if (!new File(first, 'world/level.dat').isFile()) throw new GradleException('Missing world')
+                project.copy {
+                    from new File(first, 'world')
+                    into new File(target, 'world')
+                    exclude 'session.lock'
+                }
+            }
+            seed(target)
+            workingDir target
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_grid'
+            systemProperty 'afterfall.gridPass', capacityPass
+            return
+        }
         def base = fresh()
         seed(base)
         workingDir base
     }
     doLast {
         def log = new File(workingDir, 'logs/latest.log').text
+        if (capacityPass != null) {
+            if (!log.contains("AF_GRID PASS ${capacityPass}") || !log.contains('All 1 required tests passed')) {
+                throw new GradleException('Missing near-capacity evidence')
+            }
+            return
+        }
         int required = 46 + (powerTrial ? 2 : (boundary || balance ? 1 : 0)) + (wheel ? 1 : 0)
         if (!log.contains('AF_RIG tick=400') || !log.contains("AF_INLET PASS create=true physics=${physicsTrial}")
                 || !log.contains('AF_SPOUT tick=820') || !log.contains('AF_METER PASS')

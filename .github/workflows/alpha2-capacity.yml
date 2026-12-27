@@ -1,0 +1,51 @@
+name: Alpha 2 accumulator restart
+on:
+  push:
+    branches: [codex/ci-alpha2-checks]
+    paths:
+      - .github/workflows/alpha2-capacity.yml
+      - src/alpha2grid/**
+      - tools/alpha2/capacity.py
+      - tools/alpha2-trial.gradle
+
+permissions:
+  contents: read
+
+jobs:
+  near-capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch pinned publisher releases for this runner only
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir providers
+          cd providers
+          fetch() {
+            curl --fail --silent --show-error --retry 3 --proto '=https' \
+              -A 'Afterfall-alpha2/1.0 (github.com/anjo7778/Afterfall)' \
+              -o "$2" "https://cdn.modrinth.com/data/$1"
+            printf '%s  %s\n' "$3" "$2" | sha512sum --check --strict
+          }
+          fetch LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar create-1.21.1-6.0.10.jar \
+            11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b
+          fetch kU1G12Nn/versions/hsjVajlP/createaddition-1.7.2.jar createaddition-1.7.2.jar \
+            f3a3ddb5600189da818fc71ea659d17f0d1097c5ad664433eed400b3ecc67d0f9305b348e5b7c5fd872d7a6e51330c7158b3181e77192c576c205a74dd0298ff
+          fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
+            d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
+      - name: Transfer and reopen in separate GameTest JVMs
+        run: |
+          for pass in 1 2; do
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              -Pneo_version=21.1.262 -Palpha1GameTestCheck -Palpha2Power \
+              "-Palpha2Trial=$RUNNER_TEMP/providers" "-Palpha2Capacity=$pass"
+          done
+      - name: Inspect persisted batteries before and after withdrawal
+        run: python3 -B tools/alpha2/capacity.py build/alpha2-trial/capacity

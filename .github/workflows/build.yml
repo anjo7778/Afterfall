@@ -1,5 +1,15 @@
 name: NeoForge build
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    paths-ignore:
+      - .github/workflows/alpha2-capacity.yml
+      - src/alpha2grid/**
+      - tools/alpha2/capacity.py
+      - tools/alpha2-trial.gradle
+      - .github/workflows/alpha2-checks.yml
+      - tools/alpha2/DispatchCheck.java
+      - tools/alpha2/test_*.py
 jobs:
   build:
     runs-on: ubuntu-latest

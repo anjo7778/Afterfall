@@ -1,0 +1,9 @@
+// Development only, passed with -I. Adds the GameTests about late light updates to the ordinary build. No armory, trial
+// profile or weapon mod is involved.
+rootProject {
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/light'
+        // The tests must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

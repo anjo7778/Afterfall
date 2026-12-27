@@ -1,0 +1,18 @@
+// Development only, passed with -I. Adds the interrupted transfer GameTests to the ordinary build, together with the five
+// classes they need: Armory, Transfer, TransferJournal, FrameLog and Settlement. No weapon mod or trial profile.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/interrupted'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/squad'
+            exclude 'dev/afterfall/*Trial.java', 'dev/afterfall/TrialMagazine.java', 'dev/afterfall/TrialClient.java',
+                    'dev/afterfall/SquadSupply.java', 'dev/afterfall/TransferCommand.java',
+                    'dev/afterfall/TransferWatch.java', 'dev/afterfall/PlayerLedger.java', 'dev/afterfall/PlayerSync.java'
+        }
+        // The tests must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

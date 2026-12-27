@@ -1,0 +1,18 @@
+// Development only, passed with -I. Adds the guard trial and its unit tests to the ordinary build, and its GameTests with
+// -Palpha1GameTestCheck. Needs no weapon mod. No other build contains these classes.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guard'
+            // The order rules are reused as they are. Their own unit tests stay with supply-orders-check.init.gradle.
+            srcDir 'src/alpha5/orders'
+            exclude 'dev/afterfall/SupplyOrdersTest.java'
+            if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) srcDir 'src/alpha5/guardgametest'
+        }
+        sourceSets.test.java.srcDir 'src/alpha5/guardtest'
+        // A trial must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

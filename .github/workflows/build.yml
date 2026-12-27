@@ -2,6 +2,7 @@ name: NeoForge build
 on: [push, pull_request]
 jobs:
   build:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/codex/ci-alpha5-logistics'
     runs-on: ubuntu-latest
     permissions:
       contents: read

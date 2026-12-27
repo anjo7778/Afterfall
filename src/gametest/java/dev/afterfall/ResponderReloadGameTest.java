@@ -28,6 +28,21 @@ import static dev.afterfall.Responder.Role.SOLDIER;
 public final class ResponderReloadGameTest {
     private ResponderReloadGameTest() {}
 
+    private static Responder reloadOfficer(GameTestHelper h, Responder guard) {
+        var tag = guard.saveWithoutId(new CompoundTag());
+        guard.discard();
+        var restored = Responder.Role.POLICE.type.get().create(h.getLevel());
+        restored.load(tag);
+        h.assertTrue(restored.getUUID().equals(guard.getUUID()) && h.getLevel().addFreshEntity(restored),
+                "unable to rejoin officer");
+        return restored;
+    }
+
+    private static void dutyCheck(Responder guard) {
+        guard.tickCount = 20 - Math.floorMod(guard.getId(), 20);
+        guard.customServerAiStep();
+    }
+
     @PrefixGameTestTemplate(false)
     @GameTest(template = "dispatch")
     public static void paidPatrolAndCasualties(GameTestHelper h) throws IOException {
@@ -108,10 +123,46 @@ public final class ResponderReloadGameTest {
             var repeat = LocalResponders.patrol(level, bell);
             h.assertTrue(repeat == null && reopened.remaining(seed, home, POLICE) == 1,
                     "same officer and threat became dispatchable again after reload");
-            LogUtils.getLogger().info("AF_ROSTER PASS survivors=3 infected=1 replacement=0 policeLeft=1");
+            h.assertTrue(guard.getTarget() == null, "menu issued a patrol order");
+            // The target's chunk may not have joined when the first duty check runs.
+            var savedThreat = threat.saveWithoutId(new CompoundTag());
+            threat.discard();
+            dutyCheck(guard);
+            h.assertTrue(guard.getTarget() == null, "targeted an unloaded entity");
+            // Re-save while the threat is absent, then let it join under the same identity.
+            guard = reloadOfficer(h, guard);
+            threat = EntityType.HUSK.create(level);
+            threat.load(savedThreat);
+            h.assertTrue(level.addFreshEntity(threat) && LocalResponders.patrol(level, bell) == null,
+                    "second load lost the reservation");
+            dutyCheck(guard);
+            h.assertTrue(guard.getTarget() == threat && reopened.remaining(seed, home, POLICE) == 1,
+                    "paid patrol did not resume once for free");
+
+            // A different UUID at the old position is outside autonomous police range.
+            guard = reloadOfficer(h, guard);
+            threat.discard();
+            var other = h.spawnWithNoFreeWill(EntityType.HUSK, 4, 1, 7);
+            try {
+                dutyCheck(guard);
+                var next = LocalResponders.patrol(level, bell);
+                h.assertTrue(guard.getTarget() == null && next != null && next.target() == other
+                        && next.guard() == guard, "stale assignment blocked or redirected a new call");
+                h.assertTrue(Infection.expose(guard, Exposure.BITE, EquipmentSlot.HEAD, 0)
+                        && LocalResponders.patrol(level, bell) == null
+                        && !reopened.dispatch(seed, home, POLICE, next::intercept)
+                        && guard.getTarget() == null && reopened.remaining(seed, home, POLICE) == 1,
+                        "cached order sent an infected officer");
+                h.assertTrue(Infection.suppress(guard) && reopened.dispatch(seed, home, POLICE, next::intercept)
+                        && guard.getTarget() == other && reopened.remaining(seed, home, POLICE) == 0,
+                        "new valid call failed to spend exactly once");
+            } finally {
+                other.discard();
+            }
+            LogUtils.getLogger().info("AF_ROSTER PASS survivors=3 replacement=0 resumed=1 lateJoin=1 repeat=0 infected=blocked newCall=1");
             h.succeed();
         } finally {
-            threat.discard();
+            if (!threat.isRemoved()) threat.discard();
             level.getEntitiesOfClass(Responder.class, area).forEach(Responder::discard);
             infection.set(i);
             staff.set(s);

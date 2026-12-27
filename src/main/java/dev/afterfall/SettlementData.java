@@ -672,7 +672,11 @@ final class SettlementData extends SavedData {
             }
             data.camps.verifyOrders(data);
             for (var site : sites) {
-                if (site.kind() == Owner.FACTION && !site.queue().isEmpty() && !data.assigned(site))
+                // Legacy manual queues have no enrolled founder. A sponsored wall always
+                // has one, while the camp's own active orders are checked by verifyOrders.
+                if (site.kind() == Owner.FACTION && data.rations.containsKey(site.owner())
+                        && site.queue().size() == 1
+                        && site.queue().getFirst().plan() == Construction.Plan.BARRICADE_V1 && !data.assigned(site))
                     throw new IllegalArgumentException("Missing funded camp depot");
             }
             data.origins.load(tag, data);

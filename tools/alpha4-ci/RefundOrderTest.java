@@ -84,6 +84,7 @@ class RefundOrderTest {
             assertEquals(OWNER,inventory.getUUID("Player"));
             // Moving stone to another slot empties the hand, so an occupied hand cannot hide a replay.
             inventory.putInt("CobbleInPack",inventory.getInt("CobbleInPack")+inventory.getInt("Hand"));
+            inventory.putInt("Hand",0);
             claim(current,retired,inventory);
             assertEquals(campStone,current.camps.get(current.memberHome(FOUNDER)).stone());
             ledger=round(dir.resolve("ledger-"+restart+".dat"),snapshot(current));

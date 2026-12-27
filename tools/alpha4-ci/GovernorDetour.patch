@@ -1,0 +1,103 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -38,1 +38,31 @@
+-    private static boolean crossedMiddle;
++    private static boolean crossedMiddle;
++    private static final BlockPos BARRIER=HOME.east(18);
++    private static final BlockPos FIRST=ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst());
++    private static boolean detoured,reopened;
++    private static long blockedAt;
++    private static final byte[][] receipts=new byte[3][];
++
++    private static void wall(ServerLevel level,boolean install) {
++        for (int z=-5;z<=3;z++) for (int y=0;y<3;y++) {
++            var pos=BARRIER.offset(0,y,z);
++            if (install) require(level.isEmptyBlock(pos) && level.setBlock(pos,Blocks.STONE.defaultBlockState(),2),"wall setup");
++            require(level.getBlockState(pos).is(Blocks.STONE),"barrier breached");
++        }
++    }
++
++    private static void checkReceipts(ServerLevel level,int count) {
++        var folder=level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(ORDER.id().toString());
++        try {
++            for (int i=0;i<3;i++) {
++                var bill=folder.resolve(i+".paid");
++                require(java.nio.file.Files.notExists(folder.resolve(i+".pending")),"open delivery");
++                if (i>=count) require(java.nio.file.Files.notExists(bill),"early receipt");
++                else {
++                    var bytes=java.nio.file.Files.readAllBytes(bill);
++                    if (receipts[i]==null) receipts[i]=bytes;
++                    require(bytes.length>0 && java.util.Arrays.equals(bytes,receipts[i]),"changed payment");
++                }
++            }
++        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
+@@ -46,1 +76,11 @@
+-        previous=here;
++        double middle=BARRIER.getX()+0.5;
++        if (!detoured && previous.x>=middle && here.x<middle) {
++            double fraction=(previous.x-middle)/(previous.x-here.x);
++            double z=previous.z+fraction*(here.z-previous.z);
++            require((z<BARRIER.getZ()-5 || z>=BARRIER.getZ()+4)
++                    && Math.abs(here.y-HOME.getY())<0.1,"invalid crossing");
++            wall(level,false);
++            detoured=true;
++            LogUtils.getLogger().info("AF_DETOUR crossed end offset={} height={}",z-BARRIER.getZ(),here.y);
++        }
++        previous=here;
+@@ -55,1 +95,3 @@
+-        observedPaid=paid;
++        require(detoured && reopened,"paid before detour and reopening");
++        checkReceipts(level,paid);
++        observedPaid=paid;
+@@ -142,1 +184,2 @@
+-        governor=citizen(l,DESK,2);
++        wall(l,true);
++        governor=citizen(l,DESK,2);
+@@ -265,1 +308,6 @@
+-            require(!first.closerToCenterThan(departure,20),"worker returned too near the site");
++            require(!first.closerToCenterThan(departure,20),"worker returned too near the site");
++            wall(l,false);
++            double fraction=(departure.x-BARRIER.getX()-0.5)/(departure.x-first.getX()-0.5);
++            double direct=departure.z+fraction*(first.getZ()+0.5-departure.z);
++            require(fraction>0 && fraction<1 && direct>=BARRIER.getZ()-5 && direct<BARRIER.getZ()+4,
++                    "baseline route does not intersect wall");
+@@ -268,1 +316,19 @@
+-        } else if (stage==7) {
++        } else if (stage==9) {
++            returned(l);
++            observeTravel(l,0);
++            stock(3);
++            require(data.governors.office(site()).mode()==Governor.Mode.AUTO
++                    && l.getBlockState(FIRST).is(Blocks.OAK_PLANKS)
++                    && !GovernorCommands.clear(l,data,site(),founder,false),"obstruction ignored");
++            for (int i=1;i<3;i++) require(l.isEmptyBlock(ConstructionCommands.position(ORDER,
++                    ORDER.plan().cells.get(i))),"out of order build");
++            if (now-blockedAt>=Ration.INTERVAL) {
++                checkReceipts(l,0);
++                require(l.removeBlock(FIRST,false) && GovernorCommands.clear(l,data,site(),founder,false),
++                        "reopened destination failed survey");
++                terrain(l,0);
++                LogUtils.getLogger().info("AF_DETOUR blockedTicks={} stock=3 charged=0",now-blockedAt);
++                reopened=true;
++                stage=7;
++            }
++        } else if (stage==7) {
+@@ -273,1 +339,9 @@
+-            observeTravel(l,paid);
++            observeTravel(l,paid);
++            if (!reopened && FIRST.closerToCenterThan(previous,7)) {
++                require(detoured && paid==0 && l.isEmptyBlock(FIRST) && GovernorCommands.clear(l,data,s,founder,false),
++                        "invalid obstruction point");
++                require(l.setBlockAndUpdate(FIRST,Blocks.OAK_PLANKS.defaultBlockState()),"place fixture blocker");
++                blockedAt=now;
++                stage=9;
++                return;
++            }
+@@ -285,1 +359,4 @@
+-            require(observedPaid==3,"missing payment evidence");
++            require(observedPaid==3,"missing payment evidence");
++            wall(l,false);
++            checkReceipts(l,3);
++            LogUtils.getLogger().info("AF_DETOUR resumed receipts=3 remaining=0");

@@ -138,10 +138,13 @@ public final class Responder extends AbstractVillager {
         return data.readable() && data.report(level.getSeed(), district()).stage() != District.Stage.OFFLINE;
     }
 
+    private Entity pendingTarget() {
+        // Consult only loaded entities. The target's chunk may join after the officer's.
+        return pendingPatrol && level() instanceof ServerLevel server ? server.getEntity(patrolTarget) : null;
+    }
+
     boolean patrolIdle() {
-        // A missing target must not block a different call. Looking up an ID never loads its chunk.
-        return getTarget() == null && (!pendingPatrol || (level() instanceof ServerLevel level
-                && level.getEntity(patrolTarget) == null));
+        return getTarget() == null && (!(pendingTarget() instanceof Zombie threat) || !threat.isAlive());
     }
 
     boolean acceptPatrol(Zombie threat) {
@@ -175,7 +178,7 @@ public final class Responder extends AbstractVillager {
         }
         // A neighboring chunk can load later. Keep only the ID until it appears or another order wins.
         if (pendingPatrol) {
-            var previous = level.getEntity(patrolTarget);
+            var previous = pendingTarget();
             if (previous != null || getTarget() != null) {
                 pendingPatrol = false;
                 patrolTarget = null;
@@ -217,8 +220,10 @@ public final class Responder extends AbstractVillager {
 
     private boolean keepPatrol() {
         if (patrolTarget == null) return false;
-        if (pendingPatrol) return true;
-        if (!(getTarget() instanceof Zombie threat) || !patrolTarget.equals(threat.getUUID())) return false;
+        var target = pendingPatrol ? pendingTarget() : getTarget();
+        // Preserve an unresolved ID, but a loaded target can die before the first duty check.
+        if (target == null) return pendingPatrol;
+        if (!(target instanceof Zombie threat) || !patrolTarget.equals(threat.getUUID())) return false;
         // Adjacent entity chunks can be saved in either order. Unloaded mobs report isAlive() false.
         return threat.isAlive() || (threat.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK
                 && !threat.isDeadOrDying());

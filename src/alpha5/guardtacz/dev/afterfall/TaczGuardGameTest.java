@@ -28,7 +28,7 @@ public final class TaczGuardGameTest {
         for (var entry : TimelessAPI.getAllCommonGunIndex()) {
             var data = entry.getValue().getGunData();
             var stack = GunItemBuilder.create().setId(entry.getKey()).build();
-            if (entry.getValue().getScript() == null && data.getBolt() == Bolt.CLOSED_BOLT && data.getAmmoAmount() >= 10
+            if (unscripted(entry.getValue()) && data.getBolt() == Bolt.CLOSED_BOLT && data.getAmmoAmount() >= 10
                     && stack.getItem() instanceof AbstractGunItem type && !type.useInventoryAmmo(stack)
                     && (found == null || entry.getKey().compareTo(found) < 0)) found = entry.getKey();
         }
@@ -63,6 +63,18 @@ public final class TaczGuardGameTest {
             System.out.println("AF5 guard TaCZ reload " + name + " total=" + total);
             guard.discard();
         });
+    }
+
+    /**
+     * Calls TaCZ's public getScript by name. It returns a class from a library inside the TaCZ JAR, which the game loads but
+     * the compiler does not see. If the call fails, the test fails, so a gun with a script never counts as plain.
+     */
+    private static boolean unscripted(Object index) {
+        try {
+            return index.getClass().getMethod("getScript").invoke(index) == null;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            throw new IllegalStateException("cannot tell whether this gun has a script", failure);
+        }
     }
 
     private static int rounds(ItemStack stack) {

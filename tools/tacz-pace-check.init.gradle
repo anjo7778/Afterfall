@@ -1,0 +1,8 @@
+// Development only, passed with a fifth -I after tacz-shot-check.init.gradle. Runs the GameTest server at no more than the
+// normal tick rate, because TaCZ measures time in milliseconds. Adds no tests and changes none.
+rootProject {
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/taczpace'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

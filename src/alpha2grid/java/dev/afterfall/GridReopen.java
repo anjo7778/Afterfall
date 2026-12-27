@@ -169,6 +169,11 @@ public final class GridReopen {
         }
         h.runAtTickTime(PASS == 1 ? 101 : 1, () -> {
             check(done, "missing transfer");
+            // This single-test world has only fixture and runner tickets. Flush the same
+            // cleanup as GameTestRunner before it can seed the next JVM with stale margins.
+            for (long ticket : level.getForcedChunks().toLongArray()) {
+                level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
+            }
             level.getServer().saveEverything(true, true, true);
             LogUtils.getLogger().info("AF_GRID PASS {}", PASS);
             h.succeed();

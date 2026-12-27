@@ -162,6 +162,45 @@ final class ConstructionCommands {
                 plan.remaining(Material.COBBLESTONE, done), block(cell.material()).getName(), position(order, cell).toShortString()));
     }
 
+    static int claimCamp(net.minecraft.world.entity.player.Player player, SettlementData data, Settlement site) {
+        if (data.disputed(site) || data.settlement(site.id()) != site) return 0;
+        if (!player.getMainHandItem().isEmpty()) return 0;
+        UUID owner = player.getUUID();
+        var root = player.getPersistentData();
+        String key = net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG;
+        if (root.contains(key) && !root.contains(key, net.minecraft.nbt.Tag.TAG_COMPOUND))
+            return 0;
+        var markers = root.getCompound(key);
+        java.util.function.Predicate<RefundJournal.Credit> near = c ->
+                new BlockPos(c.x(), c.y(), c.z()).closerToCenterThan(player.position(), 4);
+        java.util.function.IntPredicate give = amount -> {
+            if (!player.getMainHandItem().isEmpty()) return false;
+            var grant = new ItemStack(Blocks.COBBLESTONE, amount);
+            player.setItemInHand(InteractionHand.MAIN_HAND, grant);
+            if (player.getMainHandItem() == grant && grant.getCount() == amount
+                    && grant.is(Blocks.COBBLESTONE.asItem())) return true;
+            if (player.getMainHandItem() == grant) player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            return false;
+        };
+        // Retry older unpaid returns before cancelling any new job.
+        int amount = data.refunds.redeem(site, owner, markers, near, give);
+        if (amount == 0) {
+            var released = data.pendingReturn(site, owner);
+            if (released != null && new BlockPos(released.x(), released.y(), released.z())
+                    .closerToCenterThan(player.position(), 4)) {
+                if (!data.reclaimReturn(site, owner, released)) return 0;
+            } else {
+                var depot = data.depot(site);
+                if (depot == null || !CivilianDelivery.position(depot).closerToCenterThan(player.position(), 4)
+                        || !data.reclaim(site, owner, depot)) return 0;
+            }
+            amount = data.refunds.redeem(site, owner, markers, near, give);
+        }
+        if (amount <= 0) return 0;
+        root.put(key, markers);
+        return amount;
+    }
+
     static int camp(ServerPlayer player, boolean reclaim) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get() || !player.isAlive() || player.level().dimension() != Level.OVERWORLD
                 || player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || !player.mayBuild()) return 0;
@@ -177,40 +216,8 @@ final class ConstructionCommands {
         }
         var stack = player.getMainHandItem();
         if (reclaim) {
-            if (!stack.isEmpty()) return fail(player, "return");
-            UUID owner = player.getUUID();
-            var root = player.getPersistentData();
-            String key = net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG;
-            if (root.contains(key) && !root.contains(key, net.minecraft.nbt.Tag.TAG_COMPOUND))
-                return fail(player, "return");
-            var markers = root.getCompound(key);
-            java.util.function.Predicate<RefundJournal.Credit> near = c ->
-                    new BlockPos(c.x(), c.y(), c.z()).closerToCenterThan(player.position(), 4);
-            java.util.function.IntPredicate give = amount -> {
-                if (!player.getMainHandItem().isEmpty()) return false;
-                var grant = new ItemStack(Blocks.COBBLESTONE, amount);
-                player.setItemInHand(InteractionHand.MAIN_HAND, grant);
-                if (player.getMainHandItem() == grant && grant.getCount() == amount
-                        && grant.is(Blocks.COBBLESTONE.asItem())) return true;
-                if (player.getMainHandItem() == grant) player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                return false;
-            };
-            // Retry older unpaid returns before cancelling any new job.
-            int amount = data.refunds.redeem(site, owner, markers, near, give);
-            if (amount == 0) {
-                var released = data.pendingReturn(site, owner);
-                if (released != null && new BlockPos(released.x(), released.y(), released.z())
-                        .closerToCenterThan(player.position(), 4)) {
-                    if (!data.reclaimReturn(site, owner, released)) return fail(player, "return");
-                } else {
-                    var depot = data.depot(site);
-                    if (depot == null || !CivilianDelivery.position(depot).closerToCenterThan(player.position(), 4)
-                            || !data.reclaim(site, owner, depot)) return fail(player, "return");
-                }
-                amount = data.refunds.redeem(site, owner, markers, near, give);
-            }
+            int amount = claimCamp(player, data, site);
             if (amount <= 0) return fail(player, "return");
-            root.put(key, markers);
             player.sendSystemMessage(Component.translatable(KEY + "returned", amount));
             return 1;
         }

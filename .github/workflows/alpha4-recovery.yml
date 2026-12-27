@@ -54,3 +54,14 @@ jobs:
           if required or failed:
               raise SystemExit(f'Check failed. Missing suites {sorted(required)}')
           PY
+      - name: Restart three isolated GameTest servers with split player and settlement saves
+        timeout-minutes: 15
+        run: |
+          cp tools/alpha4-ci/SettlementRestartProof.java src/gametest/java/dev/afterfall/
+          export A4_RESTART_DIR=$(mktemp -d)
+          for stage in 1 2 3; do
+            export A4_RESTART_STAGE="$stage"
+            bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
+            test -f "$A4_RESTART_DIR/pass$stage"
+            echo "Restart stage $stage passed all four split saves" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

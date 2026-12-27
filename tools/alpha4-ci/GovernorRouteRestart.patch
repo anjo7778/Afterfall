@@ -29,13 +29,18 @@
 -            LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
 +            if (PASS<3) LogUtils.getLogger().info("AF_ROUTE closed pass={}",PASS);
 +            else LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
-@@ -220,1 +235,1 @@
+@@ -170,1 +185,3 @@
+-        return v;
++        // Three sessions plus two pause windows can span more than two meals.
++        for (int i=1;i<5;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial food");
++        return v;
+@@ -220,1 +237,1 @@
 -            require(l.getEntity(id) instanceof Villager v && v!=old && v.isAlive() && !data.ration(id).unloaded()
 +            require(l.getEntity(id) instanceof Villager v && (PASS==1?v!=old:v==old) && v.isAlive() && !data.ration(id).unloaded()
-@@ -221,1 +236,1 @@
+@@ -221,1 +238,1 @@
 -                    && v.getPersistentData().getInt("AwayRole")==old.getPersistentData().getInt("AwayRole"),"lost citizen");
 +                    && v.getPersistentData().getInt("AwayRole")== (old==governor?2:4),"lost citizen");
-@@ -225,1 +240,57 @@
+@@ -225,1 +242,59 @@
 -    private static void terrain(ServerLevel l,int paid) {
 +    private static void verifyPause(ServerLevel l,int paid) {
 +        returned(l);
@@ -89,23 +94,32 @@
 +        if (now-pausedAt<Ration.INTERVAL) return;
 +        LogUtils.getLogger().info("AF_ROUTE restored paid={} remaining={} pauseTicks={} identities=2",paid,3-paid,now-pausedAt);
 +        previous=worker.position();
++        LogUtils.getLogger().info("AF_ROUTE meals governor={} worker={} at={}",data.ration(governor.getUUID()).bread(),
++                data.ration(worker.getUUID()).bread(),now);
 +        mode(Governor.Mode.AUTO);
 +        stage=7;
 +    }
 +
 +    private static void terrain(ServerLevel l,int paid) {
-@@ -246,1 +317,2 @@
+@@ -246,1 +321,2 @@
 -            data=SettlementData.get(server).orElseThrow();
 +            data=SettlementData.get(server).orElseThrow();
 +            if (PASS>1) stage=10;
-@@ -254,1 +326,3 @@
+@@ -254,1 +330,3 @@
 -        if (stage==0) {
 +        if (stage>=10) {
 +            reopen(l,now);
 +        } else if (stage==0) {
-@@ -339,1 +413,6 @@
+@@ -339,1 +417,13 @@
 -            observeTravel(l,paid);
 +            observeTravel(l,paid);
++            if (paid<3 && now%100==0) {
++                var v=(Villager)l.getEntity(worker.getUUID());
++                LogUtils.getLogger().info("AF_ROUTE state allowed={} survey={} fed={} position={} path={}",
++                        GovernorCommands.permitted(l,data,s),GovernorCommands.clear(l,data,s,founder,false),
++                        data.canWorkAway(worker.getUUID()) && data.canWorkAway(governor.getUUID()),
++                        v.blockPosition(),!v.getNavigation().isDone());
++            }
 +            if ((PASS==1 && detoured) || (PASS==2 && paid==1)) {
 +                require(paid==PASS-1,"unexpected payment before checkpoint");
 +                checkpoint(l,paid);

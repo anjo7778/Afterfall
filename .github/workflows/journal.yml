@@ -6,6 +6,9 @@ on:
       - 'src/alpha5/log*/**'
       - 'src/alpha5/**/FrameLog*.java'
       - 'tools/frame-log-check.init.gradle'
+      - 'tools/transfer-replay-check.init.gradle'
+      - 'src/alpha5/squad/**'
+      - 'src/alpha5/interrupted/**'
       - '.github/workflows/journal.yml'
 permissions:
   contents: read
@@ -17,11 +20,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - id: changes
+        run: |
+          if git diff --quiet HEAD^ HEAD -- src/alpha5/logtest src/alpha5/logfix src/alpha5/test src/alpha5/squad/dev/afterfall/FrameLog.java tools/frame-log-check.init.gradle; then
+            echo 'unit=skip' >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify corrected journal and reproduce original failures
+        if: steps.changes.outputs.unit != 'skip'
         run: |
           chmod +x gradlew
           for variant in fixed original; do
@@ -43,4 +53,25 @@ jobs:
           print('Observed failures',sorted(failed))
           assert failed == expected and int(sys.argv[2]) == int(original)
           PY
+          done
+      - name: Replay transfers and verify original failure signatures
+        run: |
+          chmod +x gradlew
+          for variant in fixed original; do
+            flags=()
+            if [[ $variant == original ]]; then flags+=(-Palpha5CurrentLog); fi
+            rc=0
+            ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/transfer-replay-check.init.gradle "${flags[@]}" -Palpha1GameTestCheck runGameTestServer > "$RUNNER_TEMP/$variant.log" 2>&1 || rc=$?
+            tail -100 "$RUNNER_TEMP/$variant.log"
+            if [[ $variant == fixed ]]; then
+              test "$rc" = 0
+              grep -F 'All 42 required tests passed' "$RUNNER_TEMP/$variant.log"
+              mv run/gameTestServer run/fixed-complete
+            else
+              test "$rc" = 1
+              grep -F '3 required tests failed' "$RUNNER_TEMP/$variant.log"
+              for suffix in reusesatransfernumber duplicatesamagazine losesamagazine; do
+                grep -iF "afailedclosenever$suffix failed at" "$RUNNER_TEMP/$variant.log"
+              done
+            fi
           done

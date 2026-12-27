@@ -1,0 +1,27 @@
+// Development only, passed with -I. Adds the transfer replay GameTests and the interrupted transfer GameTests to the
+// ordinary build, both with the corrected transfer log from src/alpha5/logfix. With -Palpha5CurrentLog they use the
+// unchanged log instead, which must fail three of them. Not together with interrupted-transfer-check.init.gradle.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    plugins.withId('java-library') {
+        def current = providers.gradleProperty('alpha5CurrentLog').isPresent()
+        // Both folders have a FrameLog. Only one may be compiled.
+        def unused = file("src/alpha5/${current ? 'logfix' : 'squad'}/dev/afterfall/FrameLog.java")
+        sourceSets.main.java {
+            srcDir 'src/alpha5/logreplay'
+            srcDir 'src/alpha5/logtest'
+            srcDir 'src/alpha5/logfix'
+            srcDir 'src/alpha5/interrupted'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/squad'
+            exclude { it.file == unused }
+            exclude 'dev/afterfall/FrameLogCloseTest.java',
+                    'dev/afterfall/*Trial.java', 'dev/afterfall/TrialMagazine.java', 'dev/afterfall/TrialClient.java',
+                    'dev/afterfall/SquadSupply.java', 'dev/afterfall/TransferCommand.java',
+                    'dev/afterfall/TransferWatch.java', 'dev/afterfall/PlayerLedger.java', 'dev/afterfall/PlayerSync.java'
+        }
+        // The tests must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

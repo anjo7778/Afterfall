@@ -38,10 +38,16 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FoodTransfer.java; then
             export AF_FOOD_SPLIT=true
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FoodStackHistory.java; then
+            export AF_FOOD_STACK=true
+          fi
           for phase in outage return verify; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
+          if [[ "${AF_FOOD_STACK:-}" == true ]]; then
+            grep -F 'AF_FOOD PASS verify stack A=6 B=5' "$RUNNER_TEMP/food-restart/logs/latest.log"
+          fi
           if [[ "${AF_FOOD_SPLIT:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify split=4+3' "$RUNNER_TEMP/food-restart/logs/latest.log"
           fi

@@ -1,0 +1,10 @@
+// Development only, passed with another -I after a script that runs the GameTests next to TaCZ. Lets the pretend player of
+// SurvivalNeedsGameTest join a server with mods. Adds no test, leaves none out and changes none.
+rootProject {
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/mocklogin'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

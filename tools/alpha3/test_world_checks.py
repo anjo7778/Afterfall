@@ -11,6 +11,7 @@ import unittest
 import zlib
 
 import compare
+import save_check
 import verify_vehicles
 
 CENTER = {(x, z) for x in range(112, 117) for z in range(428, 433)}  # The 25 chunks of the military site.
@@ -199,6 +200,21 @@ class WorldCheckTests(unittest.TestCase):
             change(parts)
             with self.subTest(name), self.assertRaisesRegex(ValueError, text):
                 self.verify(reference, self.trial(name, parts))
+
+    def test_altered_cartridge_needs_the_save_check(self):
+        """compare.py and verify_vehicles.py both pass, because neither compares stored values with the old save."""
+        from nbtlib import Int
+
+        reference, parts = self.world("reference", self.vehicles().values()), self.vehicles()
+        parts["depot0"]["HeldItem"]["Item"]["components"]["createbigcannons:power"] = Int(1)
+        trial = self.trial("weaker", parts)
+        self.assertIn("PASS", self.verify(reference, trial))
+        self.assertEqual(0, self.compare(reference, trial / "world")[0])
+        with redirect_stdout(StringIO()):
+            problems = save_check.check_building(*map(save_check.full_chunks, (reference, trial / "world")),
+                                                 (1792, 67, 6864, 1807, 69, 6879))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("create:depot at (1800, 68, 6870) lost or altered stored", problems[0])
 
     def test_vehicle_check_reads_the_server_log(self):
         reference = self.world("reference", self.vehicles().values())

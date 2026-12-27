@@ -62,13 +62,30 @@ class SaveCheckTest(unittest.TestCase):
         chunk = File({"Status": String(status), "xPos": Int(-1), "zPos": Int(0),
                       "sections": List[Compound]([section]),
                       "block_entities": List[Compound]([e for e in entities if e])})
+        self.write_region(world / "region/r.-1.0.mca", chunk)
+        return world
+
+    @staticmethod
+    def write_region(path, chunk):
+        """Save one record in the slot of chunk (-1, 0)."""
         out = BytesIO()
         chunk.write(out)
         packed = zlib.compress(out.getvalue())
         region = bytearray(8192)
         region[4 * 31:4 * 31 + 4] = (2).to_bytes(3, "big") + b"\x01"
         region += (len(packed) + 1).to_bytes(4, "big") + b"\x02" + packed
-        (world / "region/r.-1.0.mca").write_bytes(region)
+        path.write_bytes(region)
+
+    def glued(self, name, *places, kind="simulated:honey_glue", size=3, speed=0):
+        """The shop world with entities at the given places. The Size field is made up."""
+        from nbtlib import Compound, Double, File, Int, IntArray, List, String
+
+        entities = [Compound({"id": String(kind), "Pos": List[Double](map(Double, place)), "Size": Int(size),
+                              "Motion": List[Double](map(Double, (0, speed, 0)))}) for place in places]
+        world = self.world(name)
+        (world / "entities").mkdir()
+        self.write_region(world / "entities/r.-1.0.mca",
+                          File({"Position": IntArray([-1, 0]), "Entities": List[Compound](entities)}))
         return world
 
     @staticmethod
@@ -290,6 +307,20 @@ class SaveCheckTest(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertIn("1 full chunks lost", save_check.check_chunks(old, {})[0])
             self.assertEqual([], save_check.check_chunks(old, save_check.full_chunks(b)))
+
+    def test_lost_glue_fails(self):
+        """Blocks, loot and block entities stay the same, but the vehicle would fall apart."""
+        left, right = (-8.5, 65.0, 3.5), (-6.5, 65.0, 3.5)
+        a = self.glued("a", left, right)
+        problems, out = self.run_check(a, self.glued("same", right, left, speed=1), buildings=[BOX])
+        self.assertEqual([], problems)
+        self.assertIn("Glue entities 2 to 2", out)
+        self.assert_problem("1 glue entities lost or changed, first simulated:honey_glue at (-6.5, 65.0, 3.5)",
+                            a, self.glued("lost", left), buildings=[BOX])
+        self.assert_problem("2 glue entities lost", a, self.glued("smaller", left, right, size=1))
+        self.assert_problem("2 glue entities lost", a, self.world("none"))
+        self.assertEqual([], self.run_check(self.world("before"), self.glued("more", left))[0])
+        self.assertEqual([], self.run_check(self.glued("mob", left, kind="minecraft:zombie"), self.world("no_mob"))[0])
 
     def test_find_unopened_containers(self):
         import find_loot

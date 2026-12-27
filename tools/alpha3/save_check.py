@@ -1,6 +1,6 @@
 """Compare two stopped copies of one save: settings, player, containers, loot seeds and buildings.
 
-Read-only. Overworld block data only. Entities, other dimensions and mod data files are not checked.
+Read-only. Overworld block data and glue only. Other entities, other dimensions and mod data files are not checked.
 Requires nbtlib 2.0.4.
 """
 import argparse
@@ -15,6 +15,7 @@ from compare import block_name
 
 FULL = "minecraft:full"
 YAW = {"south": 0, "west": 90, "north": 180, "east": 270}
+TICKING = {"Motion", "OnGround", "Air", "Fire", "FallDistance", "PortalCooldown"}  # May change without any damage.
 
 
 def parse(raw):
@@ -23,10 +24,9 @@ def parse(raw):
     return nbtlib.File.parse(io.BytesIO(raw))
 
 
-def full_chunks(world):
-    """Return decompressed NBT bytes for every fully generated overworld chunk."""
-    result = {}
-    for path in sorted((world / "region").glob("r.*.*.mca")):
+def records(folder):
+    """Yield the chunk position and decompressed NBT bytes of every record in a folder of region files."""
+    for path in sorted(folder.glob("r.*.*.mca")):
         _, rx, rz, _ = path.name.split(".")
         data = path.read_bytes()
         for i in range(1024):
@@ -38,13 +38,19 @@ def full_chunks(world):
             size = int.from_bytes(data[start:start + 4], "big")
             if size < 2 or start + 4 + size > len(data):
                 raise ValueError(f"Truncated chunk record {path} slot {i}")
-            raw = zlib.decompress(data[start + 5:start + 4 + size])
-            if raw.startswith(b"\x0a\x00\x00\x08\x00\x06Status"):
-                status = raw[14:14 + int.from_bytes(raw[12:14], "big")].decode("utf8")
-            else:
-                status = str(parse(raw)["Status"])
-            if status == FULL:
-                result[32 * int(rx) + i % 32, 32 * int(rz) + i // 32] = raw
+            yield (32 * int(rx) + i % 32, 32 * int(rz) + i // 32), zlib.decompress(data[start + 5:start + 4 + size])
+
+
+def full_chunks(world):
+    """Return decompressed NBT bytes for every fully generated overworld chunk."""
+    result = {}
+    for key, raw in records(world / "region"):
+        if raw.startswith(b"\x0a\x00\x00\x08\x00\x06Status"):
+            status = raw[14:14 + int.from_bytes(raw[12:14], "big")].decode("utf8")
+        else:
+            status = str(parse(raw)["Status"])
+        if status == FULL:
+            result[key] = raw
     if not result:
         raise ValueError(f"No full overworld chunks in {world}")
     return result
@@ -189,6 +195,30 @@ def check_chunks(before, after):
     missing = sorted(before.keys() - after.keys())
     print("Full chunks", len(before), "to", len(after))
     return [f"{len(missing)} full chunks lost, first {missing[0]}"] if missing else []
+
+
+def glue(world):
+    """Count the saved glue entities by id, position and data. Glue holds the blocks of a vehicle together."""
+    found = Counter()
+    for _, raw in records(world / "entities"):
+        if b"glue" not in raw:
+            continue
+        for entity in parse(raw).get("Entities", []):
+            if str(entity["id"]).endswith("glue"):
+                place = tuple(float(v) for v in entity["Pos"])
+                found[str(entity["id"]), place, plain({k: v for k, v in entity.items() if k not in TICKING})] += 1
+    return found
+
+
+def check_glue(before, after):
+    """Fail on lost or changed glue. New glue is only counted, because more chunks may have been saved."""
+    old, new = glue(before), glue(after)
+    print("Glue entities", sum(old.values()), "to", sum(new.values()))
+    lost = old - new
+    if not lost:
+        return []
+    kind, place, _ = min(lost, key=lambda row: row[:2])
+    return [f"{sum(lost.values())} glue entities lost or changed, first {kind} at {place}"]
 
 
 def decode(chunk):
@@ -365,6 +395,7 @@ def check(before, after, buildings=(), touched=(), server_saves=False):
     old, new = full_chunks(before), full_chunks(after)
     problems += check_chunks(old, new)
     problems += check_containers(old, new, touched)
+    problems += check_glue(before, after)
     for box in buildings:
         problems += check_building(old, new, box, touched)
     return problems

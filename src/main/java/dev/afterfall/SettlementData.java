@@ -51,7 +51,7 @@ final class SettlementData extends SavedData {
             Codec.INT.fieldOf("Completed").forGetter(Project::completed),
             Codec.INT.fieldOf("Required").forGetter(Project::required)
     ).apply(b, Project::new));
-    private static final Codec<Construction.Order> ORDER = RecordCodecBuilder.create(b -> b.group(
+    static final Codec<Construction.Order> ORDER = RecordCodecBuilder.create(b -> b.group(
             ID.fieldOf("Id").forGetter(Construction.Order::id),
             Codec.STRING.xmap(Construction.Plan::valueOf, Construction.Plan::name)
                     .fieldOf("Plan").forGetter(Construction.Order::plan),
@@ -93,6 +93,7 @@ final class SettlementData extends SavedData {
     private final Map<UUID, Ration> rations = new LinkedHashMap<>();
 
     final Governor governors = new Governor(this);
+    final GovernorLots lots = new GovernorLots(this);
     final CampMarket camps = new CampMarket();
     final CampOrigins origins = new CampOrigins();
     private final SettlementRoster roster = new SettlementRoster();
@@ -435,7 +436,9 @@ final class SettlementData extends SavedData {
 
     boolean enqueue(Settlement site, Construction.Order order) {
         if (disputed(site)) return false;
-        return readable && !placing && !assigned(site) && changed(roster.replace(site, Construction.enqueue(site, order)));
+        if (!readable || placing || assigned(site) || !roster.replace(site, Construction.enqueue(site, order))) return false;
+        lots.override(site.id());
+        return changed(true);
     }
 
     CampSalvage.SponsorReturn pendingReturn(Settlement site, UUID donor) {
@@ -524,6 +527,7 @@ final class SettlementData extends SavedData {
         if (disputed(site)) return false;
         if (!readable || placing || (site.kind() == Owner.FACTION && assigned(site))
                 || !roster.replace(site, Construction.cancel(site, index))) return false;
+        lots.cancel(site.id(),site.queue().get(index).id());
         governors.release(site, true);
         if (assigned(site)) store(site.id(), depot(site).assign(Optional.empty()));
         return changed(true);
@@ -637,6 +641,7 @@ final class SettlementData extends SavedData {
         salvage.save(tag);
         origins.save(tag);
         governors.save(tag);
+        lots.save(tag);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
         tag.put("Survivors", PERSON.listOf().encodeStart(NbtOps.INSTANCE, survivors()).getOrThrow());
         if (!depots.isEmpty()) tag.put("Depots", DEPOTS.encodeStart(NbtOps.INSTANCE, depots).getOrThrow());
@@ -681,6 +686,7 @@ final class SettlementData extends SavedData {
             }
             data.origins.load(tag, data);
             data.governors.load(tag);
+            data.lots.load(tag);
             data.salvage.load(tag,data);
             return data;
         } catch (RuntimeException error) {

@@ -134,8 +134,10 @@ jobs:
           java-version: '21'
       - name: Check governor approval, access and placement in a synthetic region
         run: |
-          cp tools/alpha4-ci/GovernorSurveyProof.java src/gametest/java/dev/afterfall/
+          cp tools/alpha4-ci/GovernorSurveyProof.java tools/alpha4-ci/GovernorLotProof.java src/gametest/java/dev/afterfall/
           export A4_SURVEY_DIR=$(mktemp -d)
           bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
           test -f "$A4_SURVEY_DIR/verified"
+          test -f "$A4_SURVEY_DIR/decisions"
+          echo "Founder refusals, revised proposals, overrides and reload passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Governor survey, approval and placement checks passed" | tee -a "$GITHUB_STEP_SUMMARY"

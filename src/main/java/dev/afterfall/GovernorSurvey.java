@@ -36,6 +36,10 @@ final class GovernorSurvey {
 
     // Inclusive world coordinates, including the outer edge at negative chunk boundaries.
     record Box(int left, int north, int right, int south) {
+        Box {
+            if (left>right || north>south || left < -30000100 || north < -30000100
+                    || right>30000100 || south>30000100) throw new IllegalArgumentException("Invalid survey bounds");
+        }
         Box grow(int n) { return new Box(left-n,north-n,right+n,south+n); }
         Box union(Box b) {
             return new Box(Math.min(left,b.left), Math.min(north,b.north),
@@ -94,6 +98,16 @@ final class GovernorSurvey {
 
     static Result check(ServerLevel level, SettlementData data, Settlement home, Player founder,
                         Order proposal, BlockPos supply, boolean justPlaced) {
+        return survey(level,data,home,founder,proposal,supply,justPlaced,data.lots.constraints(home));
+    }
+
+    static Result checkLot(ServerLevel level, SettlementData data, Settlement home, Player founder,
+                           GovernorLots.Choice choice) {
+        return survey(level,data,home,founder,choice.order(),null,false,List.of(choice));
+    }
+
+    private static Result survey(ServerLevel level, SettlementData data, Settlement home, Player founder,
+                                 Order proposal, BlockPos supply, boolean justPlaced, List<GovernorLots.Choice> limits) {
         if (!level.getServer().isSameThread() || level.dimension()!=Level.OVERWORLD || founder.level()!=level
                 || home.kind()!=SettlementRoster.Owner.PLAYER || !home.owner().equals(founder.getUUID())
                 || !founder.isAlive() || !founder.mayBuild() || data.settlement(home.id())!=home
@@ -120,7 +134,14 @@ final class GovernorSurvey {
             height=Math.max(height,order.plan().height);
         }
         var roads=access(home,depot,orders);
+        for (var choice : limits) {
+            bounds=bounds.union(choice.lot());
+            roads.add(choice.road());
+            for (var o:orders) if (!choice.order().equals(o) && choice.lot().overlaps(Box.plot(o)))
+                return Result.BLOCKED;
+        }
         for (var road : roads) bounds=bounds.union(road);
+        if (bounds.right-bounds.left>96 || bounds.south-bounds.north>96) return Result.WAIT;
         // Include a three-block margin for entity queries at the boundary.
         var coverage=bounds.grow(3);
         if (!complete(level,coverage,y,height)) return Result.WAIT;
@@ -136,7 +157,8 @@ final class GovernorSurvey {
                 }
                 for (var reserved : other.queue()) {
                     var area=Box.plot(reserved);
-                    if (area.overlaps(plot.grow(1)) || roads.stream().anyMatch(area::overlaps)) return Result.BLOCKED;
+                    if (area.overlaps(plot.grow(1)) || roads.stream().anyMatch(area::overlaps)
+                            || limits.stream().anyMatch(c->c.lot().overlaps(area))) return Result.BLOCKED;
                 }
             }
         }
@@ -158,6 +180,10 @@ final class GovernorSurvey {
                 var box=Box.plot(order);
                 plot |= box.contains(x,z);
                 relevant |= box.grow(1).contains(x,z);
+            }
+            for (var c : limits) {
+                plot |= c.lot().contains(x,z);
+                relevant |= c.lot().contains(x,z);
             }
             for (var road : roads) relevant |= road.contains(x,z);
             if (!relevant) continue;

@@ -2,6 +2,7 @@ package dev.afterfall;
 
 import java.util.Map;
 import java.util.WeakHashMap;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -72,7 +73,7 @@ final class Infection {
         if (!(victim instanceof Player || civilian(victim))
                 || !(victim.level() instanceof ServerLevel level) || event.getNewDamage() <= 0
                 || !(event.getSource().getDirectEntity() instanceof Zombie attacker)
-                || !eligible(victim) || !enabled()) return;
+                || !Wounds.isContactHit(event.getSource()) || !eligible(victim) || !enabled()) return;
         long now = level.getGameTime();
         Exposure kind;
         if (consumeGrab(victim, attacker)) {
@@ -135,7 +136,8 @@ final class Infection {
     static void onKill(LivingDeathEvent event) {
         if (!event.isCanceled() && event.getEntity() instanceof Zombie target
                 && target.level() instanceof ServerLevel && event.getSource().getDirectEntity() instanceof Player player
-                && target.distanceToSqr(player) <= 4 && enabled() && Wounds.remaining(player) > 0) {
+                && Wounds.isContactHit(event.getSource()) && target.distanceToSqr(player) <= 4
+                && enabled() && Wounds.remaining(player) > 0) {
             expose(player, Exposure.BLOOD, EquipmentSlot.HEAD, player.getRandom().nextInt(100));
         }
     }
@@ -148,7 +150,9 @@ final class Infection {
     static boolean expose(LivingEntity victim, Exposure kind, EquipmentSlot slot, int roll) {
         if (!enabled() || !eligible(victim) || remaining(victim) > 0) return false;
         var armor = victim.getItemBySlot(slot);
-        int maximum = armor.isDamageableItem() ? armor.getMaxDamage() : 0;
+        // Unbreakable prevents further wear without removing coverage or repairing prior damage.
+        int maximum = !armor.isEmpty() && armor.has(DataComponents.MAX_DAMAGE) && armor.has(DataComponents.DAMAGE)
+                ? armor.getMaxDamage() : 0;
         int risk = kind.risk(maximum - armor.getDamageValue(), maximum);
         if (roll >= risk) return false;
         victim.getPersistentData().putInt(ACTIVE, ONSET);

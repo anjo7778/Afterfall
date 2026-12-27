@@ -14,11 +14,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** Three separate hosted JVMs. Transport only the two synthetic plots and native saved data. */
+/** Three separate hosted JVMs. Only the first seeds the native world. */
 @GameTestHolder(Afterfall.MOD_ID)
 public final class GovernorRestartProof {
     private static final UUID CLINIC=id(1), WALL=id(2), OWNER=id(3), FOUNDER=id(4), MEDIC=id(5), BUILDER=id(6);
@@ -64,32 +67,6 @@ public final class GovernorRestartProof {
     }
 
     private static CompoundTag save(SettlementData d) { return d.save(new CompoundTag(),null); }
-
-    // GameTest levels are disposable. Persist every block state in both test volumes, without regenerating a bill.
-    private static void volume(ServerLevel l,BlockPos from,BlockPos to,ListTag states,boolean restore) {
-        int i=0;
-        for (var pos:BlockPos.betweenClosed(from,to)) {
-            if (restore) {
-                var state=BlockState.CODEC.parse(NbtOps.INSTANCE,states.get(i)).getOrThrow();
-                l.setBlock(pos,state,2);
-                require(l.getBlockState(pos).equals(state),"terrain mismatch");
-            } else {
-                var state=l.getBlockState(pos);
-                require(!state.hasBlockEntity(),"unexpected container");
-                states.add(BlockState.CODEC.encodeStart(NbtOps.INSTANCE,state).getOrThrow());
-            }
-            i++;
-        }
-        require(i==states.size(),"incomplete terrain");
-    }
-
-    private static void terrain(ServerLevel l,CompoundTag tag,boolean restore) {
-        var care=restore?(ListTag)tag.get("Care"):new ListTag();
-        var wall=restore?(ListTag)tag.get("Wall"):new ListTag();
-        volume(l,A.offset(1,-2,1),A.offset(13,6,24),care,restore);
-        volume(l,B.offset(3,0,6),B.offset(12,5,10),wall,restore);
-        if (!restore) { tag.put("Care",care); tag.put("Wall",wall); }
-    }
 
     private static void seed(ServerLevel l,SettlementData d) {
         for (int x=1;x<=13;x++) for (int z=1;z<=24;z++) {
@@ -182,34 +159,70 @@ public final class GovernorRestartProof {
                 && d.governors.setMode(next,FOUNDER,Governor.Mode.PAUSED),"replay or pause");
     }
 
+    private static void spawn(ServerLevel l,Frame f,UUID id) {
+        var resident=EntityType.VILLAGER.create(l);
+        require(resident!=null && l.getEntity(id)==null,"unexpected existing citizen");
+        var pos=f.world(f.localHome());
+        resident.setUUID(id);
+        resident.setNoAi(true);
+        resident.setInvulnerable(true);
+        resident.setPersistenceRequired();
+        resident.setPos(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5);
+        resident.getPersistentData().putUUID("ProofHome",f.home());
+        require(l.addFreshEntity(resident),"spawn citizen");
+    }
+
+    private static void census(ServerLevel l,Frame f,UUID id) {
+        var pos=f.world(f.localHome());
+        var residents=l.getEntitiesOfClass(Villager.class,new AABB(pos).inflate(24));
+        require(residents.size()==1 && residents.getFirst()==l.getEntity(id),"lost or duplicate resident "+id);
+        var v=residents.getFirst();
+        require(v.isAlive() && v.getUUID().equals(id) && v.blockPosition().equals(pos)
+                && v.getPersistentData().getUUID("ProofHome").equals(f.home()),"changed citizen");
+    }
+
+    private static void files(Path world) throws IOException {
+        for (var c:CHUNKS) {
+            String file="r."+(c.x>>5)+"."+(c.z>>5)+".mca";
+            for (String kind:List.of("region","entities"))
+                require(Files.size(world.resolve(kind).resolve(file))>8192,"missing native "+kind+" payload");
+        }
+    }
+
+    private static CompoundTag ledger(Path world) throws IOException {
+        var file=world.resolve("data").resolve(SettlementData.FILE_NAME+".dat");
+        require(Files.isRegularFile(file),"missing native settlement save");
+        return NbtIo.readCompressed(file,NbtAccounter.unlimitedHeap()).getCompound("data");
+    }
+
     private static void run(ServerLevel l) throws IOException {
         int stage=Integer.parseInt(Files.readString(ROOT.resolve("stage")).trim());
         require(stage>=1 && stage<=3,"stage");
         Files.createFile(ROOT.resolve("jvm-"+ProcessHandle.current().pid()));
-        SettlementData d;
+        var server=l.getServer();
+        var world=server.getWorldPath(LevelResource.ROOT);
+        var d=SettlementData.fromStorage(l.getDataStorage()).orElseThrow();
+        d.openReceipts(world.resolve("data/afterfall_deliveries"));
         if (stage==1) {
-            d=new SettlementData();
-            d.openReceipts(ROOT.resolve("receipts"));
+            require(d.settlements().isEmpty() && d.survivors().isEmpty(),"fresh world required");
             seed(l,d);
+            spawn(l,CARE,MEDIC);
+            spawn(l,DEFENSE,BUILDER);
         } else {
-            var tag=NbtIo.readCompressed(ROOT.resolve("checkpoint-"+(stage-1)+".dat"),NbtAccounter.unlimitedHeap());
-            require(tag.getInt("Stage")==stage-1,"wrong checkpoint");
-            var ledger=tag.getCompound("Ledger");
-            d=SettlementData.load(ledger.copy(),null);
-            d.openReceipts(ROOT.resolve("receipts"));
-            require(ledger.equals(save(d)),"changed ledger on boot");
-            terrain(l,tag,true);
+            files(world);
+            require(ledger(world).equals(save(d)),"ledger mismatch after native reopen");
+            census(l,CARE,MEDIC);
+            census(l,DEFENSE,BUILDER);
             verify(l,d,stage-2);
             resume(l,d,stage);
         }
+        census(l,CARE,MEDIC);
+        census(l,DEFENSE,BUILDER);
         verify(l,d,stage==1?0:1);
-        if (stage<3) {
-            var tag=new CompoundTag();
-            tag.putInt("Stage",stage);
-            tag.put("Ledger",save(d));
-            terrain(l,tag,false);
-            NbtIo.writeCompressed(tag,ROOT.resolve("checkpoint-"+stage+".dat"));
-        }
+        require(!d.disputed(d.settlement(WALL)) && !d.disputed(d.settlement(CLINIC)),"stock dispute");
+        server.saveEverything(false,true,true);
+        files(world);
+        require(ledger(world).equals(save(d)),"native save mismatch");
         Files.createFile(ROOT.resolve("pass"+stage));
     }
 

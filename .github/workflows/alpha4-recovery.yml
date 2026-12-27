@@ -185,7 +185,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Restart after founder refusal and once more after one payment
+      - name: Reopen native regions and citizen entities after refusal and after payment
         run: |
           cp tools/alpha4-ci/Governor{Terrain,RestartProof}.java src/gametest/java/dev/afterfall/
           export A4_SURVEY_DIR=$(mktemp -d)
@@ -194,7 +194,7 @@ jobs:
             bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
             test -f "$A4_SURVEY_DIR/pass$stage"
             test "$(find "$A4_SURVEY_DIR" -maxdepth 1 -name 'jvm-*' | wc -l)" -eq "$stage"
-            echo "Founder restart stage $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Native region and citizen restart stage $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   survey:

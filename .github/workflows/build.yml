@@ -19,9 +19,10 @@ jobs:
         run: |
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/GovernorDistanceProof.java' \
+              ':(exclude)tools/alpha4-ci/GovernorMobile.patch' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorDistanceProof.java'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch)$'; then
             echo "terrain_only=true" >> "$GITHUB_OUTPUT"
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \

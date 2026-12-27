@@ -1,0 +1,62 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,2 +34,25 @@
+-    private static final BlockPos DESK=HOME.east(14), WORK=HOME.east(5).north(2);
+-    private static final List<ChunkPos> AREA=List.of(new ChunkPos(HOME),new ChunkPos(DESK));
++    private static final BlockPos DESK=HOME.east(14).south(3), WORK=HOME.east(30).north(3);
++    private static final List<ChunkPos> AREA=List.of(new ChunkPos(HOME),new ChunkPos(DESK),new ChunkPos(WORK));
++    private static net.minecraft.world.phys.Vec3 departure,previous;
++    private static int observedPaid,pathTicks;
++    private static boolean crossedMiddle;
++
++    private static void observeTravel(ServerLevel level,int paid) {
++        var builder=(Villager)level.getEntity(worker.getUUID());
++        var here=builder.position();
++        require(!builder.isNoAi() && !builder.isPassenger() && builder.getAttributeValue(Attributes.MOVEMENT_SPEED)>0,
++                "immobile builder");
++        require(here.distanceTo(previous)<1.5,"movement discontinuity");
++        previous=here;
++        var path=builder.getNavigation().getPath();
++        if (path!=null && !path.isDone() && path.getTarget().closerThan(HOME.east(5),4)) pathTicks++;
++        if (builder.chunkPosition().equals(new ChunkPos(DESK))) crossedMiddle=true;
++        if (paid==observedPaid) return;
++        require(paid==observedPaid+1 && pathTicks>=5 && crossedMiddle && here.distanceTo(departure)>15,
++                "no continuous approach or skipped payment");
++        var target=ConstructionCommands.position(ORDER,ORDER.plan().cells.get(observedPaid));
++        require(target.closerToCenterThan(here,4.0),"outside reach");
++        observedPaid=paid;
++        LogUtils.getLogger().info("AF_MOBILE paid={} remaining={} pathTicks={} displacement={}",
++                paid,3-paid,pathTicks,here.distanceTo(departure));
++    }
+@@ -69,1 +92,1 @@
+-            LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, two chunks, two citizens, three payments");
++            LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
+@@ -98,2 +121,1 @@
+-        // Keep the AI enabled but remove travel variability from this accounting trial.
+-        v.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
++        require(!v.isNoAi() && v.getAttributeValue(Attributes.MOVEMENT_SPEED)>0,"natural movement");
+@@ -116,1 +138,1 @@
+-        for (int x=-3;x<=17;x++) for (int z=-5;z<=5;z++)
++        for (int x=-3;x<=41;x++) for (int z=-7;z<=6;z++)
+@@ -152,1 +174,1 @@
+-        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(20)).size()==2,"duplicate entities");
++        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate entities");
+@@ -190,1 +212,1 @@
+-            require(!l.hasChunkAt(HOME) && !l.hasChunkAt(DESK),"fresh chunks");
++            require(!l.hasChunkAt(HOME) && !l.hasChunkAt(DESK) && !l.hasChunkAt(WORK),"fresh chunks");
+@@ -241,2 +263,5 @@
+-            mode(Governor.Mode.AUTO);
+-            stage=7;
++            departure=previous=l.getEntity(worker.getUUID()).position();
++            var first=ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst());
++            require(!first.closerToCenterThan(departure,20),"worker returned too near the site");
++            mode(Governor.Mode.AUTO);
++            stage=7;
+@@ -247,1 +272,2 @@
+-            terrain(l,paid);
++            terrain(l,paid);
++            observeTravel(l,paid);
+@@ -258,1 +284,2 @@
+-            terrain(l,3);
++            terrain(l,3);
++            require(observedPaid==3,"missing payment evidence");

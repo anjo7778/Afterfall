@@ -1,0 +1,28 @@
+name: Alpha 1 offline checks
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile only the JDK checks and their inputs
+        run: |
+          javac --release 21 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" \
+            src/main/java/dev/afterfall/District.java tools/alpha1-ci/*.java
+      - name: Verify damaged clinic journals and shared kit limits
+        run: java -cp "$RUNNER_TEMP/classes" dev.afterfall.ClinicCheck
+      - name: Verify offline shot ownership and burst handling
+        run: java -cp "$RUNNER_TEMP/classes" dev.afterfall.HearingCheck

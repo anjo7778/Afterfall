@@ -136,11 +136,16 @@ jobs:
         run: |
           cp tools/alpha4-ci/GovernorSurveyProof.java tools/alpha4-ci/GovernorLotProof.java src/gametest/java/dev/afterfall/
           cp tools/alpha4-ci/GovernorAuthorityProof.java src/gametest/java/dev/afterfall/
+          cp tools/alpha4-ci/GovernorParityProof.java src/gametest/java/dev/afterfall/
           export A4_SURVEY_DIR=$(mktemp -d)
+          test "$(git hash-object tools/alpha4-ci/one_lot.json)" = 1fc221473062adbe265c42c907b28b54ac5739aa
+          cp tools/alpha4-ci/one_lot.json "$A4_SURVEY_DIR/"
           bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
           test -f "$A4_SURVEY_DIR/verified"
           test -f "$A4_SURVEY_DIR/decisions"
           test -f "$A4_SURVEY_DIR/authority"
+          test -f "$A4_SURVEY_DIR/parity"
+          echo "Nine Phase 3 clinic cases and server sequence checks passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Server report authority, local coordinates and stale rejection passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Founder refusals, revised proposals, overrides and reload passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Governor survey, approval and placement checks passed" | tee -a "$GITHUB_STEP_SUMMARY"

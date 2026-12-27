@@ -62,6 +62,7 @@ final class GovernorReports {
         Governor.Office office;
         ServerLevel level;
         Choice published;
+        GovernorAnnex.Survey observation;
         State(Frame frame, long sequence) { this.frame=frame; this.sequence=sequence; }
     }
 
@@ -73,6 +74,7 @@ final class GovernorReports {
         var state=states.get(home);
         if (state!=null) {
             state.active=null;
+            state.observation=null;
             state.office=null;
             state.level=null;
             state.published=null;
@@ -99,11 +101,34 @@ final class GovernorReports {
         if (!data.lots.compatible(frame.scope(need)) || !covered(level,frame)) return null;
         var state=states.computeIfAbsent(site.id(),id->new State(frame,0));
         state.active=new Request(frame,need,++state.sequence,UUID.randomUUID(),level.getGameTime());
+        state.observation=null;
         state.office=data.governors.office(site);
         state.level=level;
         state.published=null;
         data.setDirty();
         return state.active;
+    }
+
+    private static final String ANNEX="provisional:clinic_annex";
+
+    // Bind the server's observation to the ticket. Invalid observations never advance the sequence.
+    Request observe(ServerLevel level, Settlement site, Player owner, Frame frame, GovernorAnnex.Survey survey) {
+        if (frame==null || !eligible(level,site,owner,frame)) return null;
+        var prior=states.get(site.id());
+        if (prior!=null && prior.observation!=null && prior.frame.equals(frame)) invalidate(site.id());
+        if (survey==null || !survey.matches(frame)) return null;
+        var ticket=issue(level,site,owner,frame,ANNEX);
+        if (ticket!=null) states.get(site.id()).observation=survey;
+        return ticket;
+    }
+
+    Optional<List<GovernorAnnex.Answer>> advise(ServerLevel level, Settlement site, Player owner, Request ticket) {
+        if (site==null || ticket==null || !level.getServer().isSameThread()) return Optional.empty();
+        var s=states.get(site.id());
+        if (s==null || s.active!=ticket || s.observation==null || s.level!=level || s.office!=data.governors.office(site)
+                || ticket.tick()!=level.getGameTime() || !eligible(level,site,owner,s.frame)
+                || !covered(level,s.frame)) return Optional.empty();
+        return Optional.of(GovernorAnnex.plan(s.observation,s.frame.world(s.frame.localHome()).getY()));
     }
 
     private static boolean contains(Box bounds, Box area) {
@@ -135,6 +160,7 @@ final class GovernorReports {
         var state=states.get(site.id());
         if (state==null || state.active==null || state.level!=level || !state.active.equals(report.request())
                 || state.office!=data.governors.office(site) || !eligible(level,site,owner,state.frame)) return BLOCKED;
+        if (ANNEX.equals(state.active.need())) return BLOCKED;
         var request=state.active;
         if (request.tick()!=level.getGameTime() || !report.complete() || !state.frame.bounds().equals(report.observed())
                 || !covered(level,state.frame)) return WAIT;

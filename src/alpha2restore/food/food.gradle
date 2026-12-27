@@ -1,0 +1,32 @@
+// Disposable hosted GameTest profile only. No food provider or water trial on its classpath.
+rootProject { p ->
+    p.afterEvaluate {
+        def phase = p.findProperty('foodBoot')
+        if (!(phase in ['outage', 'return', 'verify']) || p.gradle.startParameter.taskNames != ['runGameTestServer']
+                || !System.getenv('RUNNER_TEMP') || p.neo_version != '21.1.262')
+            throw new GradleException('Expected isolated food restart check')
+        p.sourceSets.main.java.srcDir('src/gametest/java')
+        p.sourceSets.main.java.srcDir('src/alpha2restore/food/java')
+        p.tasks.named('processResources').configure {
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_food/structure' }
+        }
+        def target = new File(System.getenv('RUNNER_TEMP'), 'food-restart')
+        def metadata = new File(target, 'world/level.dat')
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runGameTestServer') return
+            doFirst {
+                if (phase == 'outage' ? !target.mkdirs() : !metadata.isFile())
+                    throw new GradleException('Expected fresh profile followed by saved world')
+                workingDir target
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_food'
+                systemProperty 'afterfall.foodBoot', phase
+            }
+            doLast {
+                def log = new File(target, 'logs/latest.log').getText('UTF-8')
+                if (!metadata.isFile() || !log.contains("AF_FOOD PASS ${phase}") ||
+                        !log.contains('All 1 required tests passed'))
+                    throw new GradleException('Missing persisted food evidence')
+            }
+        }
+    }
+}

@@ -1,4 +1,4 @@
-name: Alpha 2 water provider restoration
+name: Alpha 2 storage restoration
 on:
   push:
     branches: [codex/ci-alpha2-checks]
@@ -19,11 +19,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select changed storage profiles
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food; then
+            echo 'FOOD_CHECK=true' >> "$GITHUB_ENV"
+          fi
+          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
+            echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Save food during outage, restore power and verify history
+        if: env.FOOD_CHECK == 'true'
+        run: |
+          for phase in outage return verify; do
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
+          done
       - name: Fetch pinned publisher releases for this runner only
+        if: env.WATER_CHECK == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           mkdir providers
@@ -37,6 +54,7 @@ jobs:
           fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
             d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
       - name: Fill, remove provider, restore and reopen empty
+        if: env.WATER_CHECK == 'true'
         run: |
           for phase in fill absent restore empty; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \

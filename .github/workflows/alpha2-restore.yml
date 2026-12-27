@@ -25,13 +25,22 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food; then
             echo 'FOOD_CHECK=true' >> "$GITHUB_ENV"
           fi
-          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split; then
+            echo 'SPLIT_CHECK=true' >> "$GITHUB_ENV"
+          fi
+          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food src/alpha2restore/split || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
             echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Replay split chunk saves and interrupted recovery
+        if: env.SPLIT_CHECK == 'true'
+        run: |
+          javac --release 21 -d "$RUNNER_TEMP/classes" \
+            src/main/java/dev/afterfall/ColdStorageExposure.java src/alpha2restore/split/FoodSplitSaveCheck.java
+          java -cp "$RUNNER_TEMP/classes" dev.afterfall.FoodSplitSaveCheck
       - name: Save food during outage, restore power and verify history
         if: env.FOOD_CHECK == 'true'
         run: |

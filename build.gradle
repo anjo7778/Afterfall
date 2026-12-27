@@ -208,6 +208,9 @@ if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
 // The runner's chunk margin and stall guard are absent from the released mod.
 if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/gametest/java'
+    if (!providers.gradleProperty('alpha2Trial').isPresent()) {
+        sourceSets.main.java.srcDir 'src/alpha2inletcheck/java'
+    }
 }
 
 if (providers.gradleProperty('alpha1PackagedCheck').isPresent()) {

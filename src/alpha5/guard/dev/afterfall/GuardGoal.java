@@ -127,6 +127,8 @@ final class GuardGoal extends Goal implements GuardDuty.Body {
 
     @Override public boolean cover() {
         if (cover != null && hidden(cover)) return true;
+        // Minecraft finds no routes in mid-air. Searching then would find no cover and still use up the pause.
+        if (!guard.onGround() && !guard.isInWater()) return false;
         if (guard.tickCount < searchAt) return false;
         searchAt = guard.tickCount + SEARCH;
         cover = null;

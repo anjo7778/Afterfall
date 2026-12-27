@@ -21,7 +21,7 @@ public final class LateLightGameTest {
     private LateLightGameTest() {}
 
     /** The fault: a barrel was placed, its chunk marked clean, and the light update comes afterwards. */
-    @GameTest(template = "empty")
+    @GameTest(template = "dispatch", skyAccess = true)
     @PrefixGameTestTemplate(false)
     public static void lateLightMarksACleanChunkAsChanged(GameTestHelper helper) {
         var pos = place(helper, Blocks.BARREL);
@@ -34,7 +34,7 @@ public final class LateLightGameTest {
     }
 
     /** The remedy for the fixture: work off the light first, then mark the chunk as clean. */
-    @GameTest(template = "empty")
+    @GameTest(template = "dispatch", skyAccess = true)
     @PrefixGameTestTemplate(false)
     public static void settledLightLeavesACleanChunkAlone(GameTestHelper helper) {
         var pos = place(helper, Blocks.BARREL);
@@ -44,7 +44,7 @@ public final class LateLightGameTest {
     }
 
     /** Why only the barrel's chunk was written: a chest does not change the light. */
-    @GameTest(template = "empty")
+    @GameTest(template = "dispatch", skyAccess = true)
     @PrefixGameTestTemplate(false)
     public static void aChestCausesNoLateLight(GameTestHelper helper) {
         staysClean(helper, place(helper, Blocks.CHEST));
@@ -62,7 +62,8 @@ public final class LateLightGameTest {
     /** Places the block under open sky, with nothing left over from other tests in the same chunk. */
     private static BlockPos place(GameTestHelper helper, Block block) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer, "isolated test only");
-        var pos = helper.absolutePos(new BlockPos(1, 2, 1));
+        // Well inside the template: Minecraft surrounds every test area with barriers.
+        var pos = helper.absolutePos(new BlockPos(4, 2, 4));
         settle(helper, pos);
         helper.assertTrue(helper.getLevel().isEmptyBlock(pos) && sky(helper, pos) == 15, "needs air under open sky");
         helper.getLevel().setBlockAndUpdate(pos, block.defaultBlockState());

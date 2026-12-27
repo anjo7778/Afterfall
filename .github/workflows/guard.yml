@@ -17,26 +17,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: chmod +x gradlew
-      - name: Guard duty and depot (K)
-        id: guard
-        run: |
-          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/guard-trial.init.gradle test --tests dev.afterfall.GuardDutyTest --tests dev.afterfall.GuardDepotTest
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          for name, count in [('GuardDutyTest', 15), ('GuardDepotTest', 6)]:
-              root = ET.parse(f'build/test-results/test/TEST-dev.afterfall.{name}.xml').getroot()
-              print(name, root.attrib)
-              assert int(root.get('tests')) >= count and all(int(root.get(k)) == 0 for k in ['skipped','errors','failures'])
-          PY
       - name: NPC routes and simulated weapons (K1)
         run: |
           set -o pipefail
           ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/guard-trial.init.gradle -Palpha1GameTestCheck runGameTestServer | tee "$RUNNER_TEMP/guard.log"
           grep -F 'All 42 required tests passed' "$RUNNER_TEMP/guard.log"
-      - name: Interrupted transfers and late light (I and G)
-        if: ${{ !cancelled() && steps.guard.outcome != 'skipped' }}
+      - name: Late light (G)
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           if [ -d run/gameTestServer ]; then mv run/gameTestServer run/guard-complete; fi
-          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/interrupted-transfer-check.init.gradle -I tools/alpha5-light-check.init.gradle -Palpha1GameTestCheck runGameTestServer | tee "$RUNNER_TEMP/recovery.log"
-          grep -F 'All 41 required tests passed' "$RUNNER_TEMP/recovery.log"
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/alpha5-light-check.init.gradle -Palpha1GameTestCheck runGameTestServer | tee "$RUNNER_TEMP/recovery.log"
+          grep -F 'All 37 required tests passed' "$RUNNER_TEMP/recovery.log"

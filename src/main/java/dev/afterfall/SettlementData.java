@@ -98,6 +98,7 @@ final class SettlementData extends SavedData {
     private final SettlementRoster roster = new SettlementRoster();
     private boolean readable = true;
     private boolean placing;
+    private final Map<UUID, Long> deferredDeaths = new LinkedHashMap<>();
 
     static Optional<SettlementData> get(MinecraftServer server) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return Optional.empty();
@@ -277,10 +278,27 @@ final class SettlementData extends SavedData {
 
     void residentKilled(UUID id, long now) {
         var site = memberHome(id);
-        if (!readable || placing || site == null || !camps.contains(site)
-                || !roster.removeResident(roster.survivor(id).orElseThrow())) return;
+        if (!readable || site == null) return;
+        boolean player = site.kind() == Owner.PLAYER;
+        if (placing) {
+            // Finish or reject the current cell before releasing its reservation.
+            if (player) deferredDeaths.putIfAbsent(id, now);
+            return;
+        }
+        if (!player && !camps.contains(site)) return;
+        if (!roster.removeResident(roster.survivor(id).orElseThrow())) return;
         rations.remove(id);
-        camps.put(site, camps.get(site).observe(roster.population(site.id()), CampStock.DANGER, now));
+        if (player) {
+            boolean delegated = governors.removeOfficeOf(site, id);
+            var depot = depot(site);
+            // Stock already includes carried and prepared materials. Never refund it twice.
+            if (depot != null && (delegated || depot.worker().filter(id::equals).isPresent())) {
+                if (governors.managed(site)) governors.release(site, true);
+                store(site.id(), depot.assign(Optional.empty()));
+            }
+        } else {
+            camps.put(site, camps.get(site).observe(roster.population(site.id()), CampStock.DANGER, now));
+        }
         setDirty();
     }
 
@@ -512,6 +530,10 @@ final class SettlementData extends SavedData {
             return changed(true);
         } finally {
             placing = false;
+            if (!deferredDeaths.isEmpty()) {
+                deferredDeaths.forEach(this::residentKilled);
+                deferredDeaths.clear();
+            }
         }
     }
 

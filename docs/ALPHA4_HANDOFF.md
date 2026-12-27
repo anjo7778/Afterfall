@@ -705,3 +705,16 @@ No runtime, baseline, other checkout or world changes. Separate B:\Dev\Evidence\
 
 No competing job or game found. Eight samples averaged 16.51% and peaked at 26.76%. One bounded offline Gradle job, one worker and two processors. GuardPatrolTest and SquadOrderTest passed all five checks, zero failures, errors or skips. B:\Dev\Evidence\af4-npc\guard-check-1798334949753 and B:\Dev\Logs\af4-npc\guard-check-1798334949753.txt. The previous 70 and these five are separate model runs on the same compiled sources.
 No real game launched. Pending private-world boundary and recovery checks still require an isolated authorized fixture with actual movement, stopped copies and two processes. No authorized player automation. Companion AI, governor placement, actual guard navigation, creator/gear and abrupt crash behavior remain open. No phase gate waived. Do not include local alpha4Network or tools/alpha4-network.gradle changes in this checkpoint.
+
+## Confirmed governor deaths in private Survival worlds
+
+The opt-in settlement preview now removes a recruited civilian from a player settlement on a confirmed KILLED removal. The prior build retained the dead citizen's appointment, roster entry and ration after restart. The founder keeps the settlement and its approved orders. No automatic appointment follows a loss.
+
+A delegated worker releases the reservation when the governor dies. The depot already counts prepared and carried materials, so releasing a job does not add more stock. A directly assigned living worker keeps the founder's assignment. A new appointment starts in Advisory. The founder must explicitly enable Auto to resume delegation. Unload alone does not remove a citizen. Save version 1 remains unchanged. Old ambiguous rows are not migrated.
+
+### Isolated verification on 387431b with the cleanup patch
+
+- Java 21, NeoForge 21.1.235, one Gradle worker. The original companion replay went from 17/18 to 18/18. The failed appointment case retained all four stale values before the fix and cleared them after it. Companion-only fixtures were present in both unit runs and are excluded here.
+- Two private client processes per in-game trial, using a disposable flat world and scripted NPCs. The same four-event trial ran before and after the patch. Death cancellation with restored health and a healthy unload control each retained exactly one living citizen, office and ration. Cancellation at zero health and ordinary lethal damage each ended in KILLED. The old world retained both dead rows. The patched world retained neither through unload, reload and restart.
+- The stocked trial started with six cobblestone and two approved barricades. One block had been placed and two more were prepared before the founder paused. Death and restart left one block and five stones, no orphaned assignment and no successor. Explicit appointment and Auto allowed one further placement. The second save contained two blocks, four stones and a paused successor. Both original order IDs and the founder persisted.
+- Private test harnesses supplied materials and invoked native construction callbacks directly. These runs did not exercise normal pathfinding, human controls, abrupt crashes, or a death inside a placement callback. The last case still needs focused regression coverage. Diagnostic launchers and worlds remain outside the repository.

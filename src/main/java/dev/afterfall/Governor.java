@@ -77,6 +77,14 @@ final class Governor {
         return true;
     }
 
+    // Remove only the matching office. Return whether it controlled the current assignment.
+    boolean removeOfficeOf(Settlement site, UUID citizen) {
+        var current = office(site);
+        if (current == null || !current.citizen().equals(citizen)) return false;
+        offices.remove(site.id());
+        return current.order() != null;
+    }
+
     // Called in the same mutation as cancellation, direct worker changes or completion.
     void release(Settlement site, boolean override) {
         var old = office(site);

@@ -152,7 +152,8 @@ final class SettlementRoster {
 
     boolean removeResident(Survivor person) {
         var home = person.settlement().map(homes::get).orElse(null);
-        return home != null && home.kind() == Owner.FACTION && !home.owner().equals(person.id())
+        return home != null && !home.owner().equals(person.id())
+                && (home.kind() == Owner.FACTION || person.role() == Role.CIVILIAN)
                 && people.remove(person.id(), person);
     }
 

@@ -52,6 +52,10 @@ public final class DepotRestartGameTest {
             if (PumpRecovery.ENABLED) PumpRecovery.install(level, DEPOT);
             if (AutoCollection.ENABLED) AutoCollection.install(level);
         }
+        if (FullBarrel.ENABLED) {
+            new FullBarrel(h).schedule(phase);
+            return;
+        }
         if ("interrupt".equals(phase) || "resume".equals(phase) || "confirm".equals(phase)) {
             SpoutInterruption.schedule(h, phase);
             return;

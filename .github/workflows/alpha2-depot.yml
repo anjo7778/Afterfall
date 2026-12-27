@@ -60,12 +60,20 @@ jobs:
             phases="interrupt resume confirm"
             export AF_DEPOT_PUMP=true AF_DEPOT_COLLECT=true
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/FullBarrel.java; then
+            phases="block release verify"
+            export AF_DEPOT_FULL=true AF_DEPOT_COLLECT=true AF_DEPOT_PUMP=false
+          fi
           for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_DEPOT_COLLECT:-}" == true ]]; then
+          if [[ "${AF_DEPOT_FULL:-}" == true ]]; then
+            for phase in block release verify; do
+              grep -F "AF_FULL PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_DEPOT_COLLECT:-}" == true ]]; then
             grep -F 'AF_COLLECTION PASS' "$RUNNER_TEMP/depot-restart/resume/logs/latest.log"
           fi
           if [[ "${AF_DEPOT_PUMP:-}" == true ]]; then

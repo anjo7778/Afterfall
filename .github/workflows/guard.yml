@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/alpha5/guard*/**'
       - '!src/alpha5/guardturn/**'
+      - '!src/alpha5/guardtacz/**'
       - '!src/alpha5/guarddiscard/**'
       - 'src/alpha5/light/**'
       - 'src/alpha5/orders/**'

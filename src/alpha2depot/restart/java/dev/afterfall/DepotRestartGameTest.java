@@ -26,7 +26,7 @@ import net.neoforged.neoforge.items.ItemHandlerHelper;
 public final class DepotRestartGameTest {
     // Outside the disposable structure, within one isolated chunk.
     private static final BlockPos DEPOT = new BlockPos(264, 72, 8);
-    private static final BlockPos SPOUT = DEPOT.above(2);
+    static final BlockPos SPOUT = DEPOT.above(2);
     private static final BlockPos TANK = DEPOT.west(3);
     private static final BlockPos BARREL = DEPOT.east(3);
 
@@ -39,7 +39,7 @@ public final class DepotRestartGameTest {
                 "Requires isolated metered check");
         level.setChunkForced(DEPOT.getX() >> 4, DEPOT.getZ() >> 4, true);
         level.getChunkAt(DEPOT);
-        if ("block".equals(phase)) {
+        if ("block".equals(phase) || "interrupt".equals(phase)) {
             for (var side : Direction.Plane.HORIZONTAL) {
                 for (int y = 0; y <= 2; y++)
                     level.setBlockAndUpdate(DEPOT.relative(side).above(y), Blocks.GLASS.defaultBlockState());
@@ -104,12 +104,13 @@ public final class DepotRestartGameTest {
                         finish(h, phase);
                     });
                 }
+                case "interrupt", "resume", "confirm" -> SpoutInterruption.run(ports, phase);
                 default -> throw new IllegalStateException("Unknown boot");
             }
         });
     }
 
-    private static void finish(GameTestHelper h, String phase) {
+    static void finish(GameTestHelper h, String phase) {
         var level = h.getLevel();
         for (long ticket : level.getForcedChunks().toLongArray())
             level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
@@ -118,7 +119,7 @@ public final class DepotRestartGameTest {
         h.succeed();
     }
 
-    private record Ports(GameTestHelper h, IItemHandler items, IItemHandler barrel,
+    record Ports(GameTestHelper h, IItemHandler items, IItemHandler barrel,
                          IFluidHandler source, IFluidHandler spout) {
         boolean send() {
             return BlockedDepotGameTest.sendDose(h, items, source, spout);
@@ -148,6 +149,10 @@ public final class DepotRestartGameTest {
         }
 
         void check(int glass, int buffered, int exported, int reserve, int dose) {
+            audit(glass, buffered, exported, reserve, dose, 10, 2250);
+        }
+
+        void audit(int glass, int buffered, int exported, int reserve, int dose, int containers, int water) {
             var held = items.getStackInSlot(0);
             var drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(DEPOT).inflate(6));
             h.assertTrue(held.is(Items.GLASS_BOTTLE) && held.getCount() == glass
@@ -155,7 +160,7 @@ public final class DepotRestartGameTest {
                     && drops.isEmpty(), "Changed inventory or dropped bottle");
             h.assertTrue(FluidStack.matches(source.getFluidInTank(0), ShelterInlet.pure(reserve))
                     && FluidStack.matches(spout.getFluidInTank(0), ShelterInlet.pure(dose))
-                    && glass + buffered + exported == 10 && 250 * (buffered + exported) + reserve + dose == 2250,
+                    && glass + buffered + exported == containers && 250 * (buffered + exported) + reserve + dose == water,
                     "Water grade or volume changed");
             LogUtils.getLogger().info("AF_DEPOT_STOCK glass={} buffered={} exported={} tank={} spout={} drops=0",
                     glass, buffered, exported, reserve, dose);

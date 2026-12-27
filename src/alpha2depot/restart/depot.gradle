@@ -5,7 +5,8 @@ import java.security.MessageDigest
 rootProject { p ->
     p.afterEvaluate {
         def phase = p.findProperty('depotBoot')
-        def order = ['block', 'release', 'verify']
+        def shortage = ['interrupt', 'resume', 'confirm']
+        def order = shortage.contains(phase) ? shortage : ['block', 'release', 'verify']
         if (!order.contains(phase) || p.neo_version != '21.1.262' ||
                 p.gradle.startParameter.taskNames != ['runGameTestServer'] ||
                 p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') }) {
@@ -35,7 +36,7 @@ rootProject { p ->
             if (name != 'runGameTestServer') return
             doFirst {
                 if (!target.mkdirs()) throw new GradleException('Expected fresh profile')
-                if (phase != 'block') {
+                if (phase != order.first()) {
                     def prior = new File(root, order[order.indexOf(phase)-1] + '/world')
                     if (!new File(prior, 'level.dat').isFile()) throw new GradleException('Missing previous world')
                     p.copy {

@@ -48,7 +48,11 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               -Pneo_version=21.1.262 -Palpha2WaterCheck=depot
           fi
-          for phase in block release verify; do
+          phases="block release verify"
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SpoutInterruption.java; then
+            phases="interrupt resume confirm"
+          fi
+          for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"

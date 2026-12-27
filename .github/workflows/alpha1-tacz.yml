@@ -40,3 +40,9 @@ jobs:
       - name: AA-12 pellet group in a fresh world
         if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=aa12 runGameTestServer
+      - name: Same tick Glock and AA-12 with separate listeners
+        if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=apart runGameTestServer
+      - name: Same tick nearby AA-12s sharing a search window
+        if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=near runGameTestServer

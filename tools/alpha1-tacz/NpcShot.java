@@ -13,6 +13,7 @@ import com.tacz.guns.entity.EntityKineticBullet;
 import com.tacz.guns.util.DefaultGunAttachments;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
@@ -44,22 +45,28 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 @EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class NpcShot {
-    private static Villager gunner;
-    private static ItemStack issued, stick;
-    private static int triggers, cycles, posts, paid, admitted;
-    static int requests, searches;
-    private static final List<EntityKineticBullet> joins = new ArrayList<>();
+    private static final IdentityHashMap<LivingEntity, NpcShot> shooters = new IdentityHashMap<>();
+    private static final HashSet<UUID> ids = new HashSet<>();
     private static long lastTick;
+    static int requests, searches;
+
+    private final Villager gunner;
+    private final ItemStack issued, stick;
+    private final IGunOperator operator;
+    private final int expected;
+    private final List<EntityKineticBullet> joins = new ArrayList<>();
+    private int triggers, cycles, posts, paid, admitted;
+    private long postTick = -1;
 
     public static boolean isGunner(LivingEntity entity) {
-        return gunner != null && entity == gunner;
+        return shooters.containsKey(entity);
     }
 
     // TaCZ uses elapsed time for draw. Pace only this short-lived server fixture.
     @SubscribeEvent
     public static void pace(ServerTickEvent.Pre event) {
-        if (gunner == null || !(event.getServer() instanceof GameTestServer server)
-                || gunner.level().getServer() != server) return;
+        if (shooters.isEmpty() || !(event.getServer() instanceof GameTestServer server)
+                || shooters.keySet().iterator().next().level().getServer() != server) return;
         long remaining = 50_000_000L - (System.nanoTime() - lastTick);
         if (remaining > 0) LockSupport.parkNanos(remaining);
         lastTick = System.nanoTime();
@@ -73,40 +80,48 @@ public final class NpcShot {
 
     @SubscribeEvent
     public static void trigger(GunShootEvent e) {
-        if (isGunner(e.getShooter()) && e.getLogicalSide() == LogicalSide.SERVER) triggers++;
+        var shot = shooters.get(e.getShooter());
+        if (shot != null && e.getLogicalSide() == LogicalSide.SERVER) shot.triggers++;
     }
 
     @SubscribeEvent
     public static void cycle(GunFireEvent e) {
-        if (isGunner(e.getShooter()) && e.getLogicalSide() == LogicalSide.SERVER) cycles++;
+        var shot = shooters.get(e.getShooter());
+        if (shot != null && e.getLogicalSide() == LogicalSide.SERVER) shot.cycles++;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void join(EntityJoinLevelEvent e) {
-        if (gunner != null && e.getLevel() == gunner.level() && e.getEntity() instanceof EntityKineticBullet b
-                && b.getOwner() == gunner) joins.add(b);
+        if (e.getEntity() instanceof EntityKineticBullet b) {
+            var shot = shooters.get(b.getOwner());
+            if (shot != null && e.getLevel() == shot.gunner.level()) shot.joins.add(b);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void post(GunFirePostEvent e) {
-        if (!isGunner(e.getShooter()) || e.getLogicalSide() != LogicalSide.SERVER) return;
+        var shot = shooters.get(e.getShooter());
+        if (shot != null && e.getLogicalSide() == LogicalSide.SERVER) shot.observe(e);
+    }
+
+    private void observe(GunFirePostEvent e) {
+        postTick = gunner.level().getGameTime();
         posts++;
         ShotListener.audit.observe(e, true, requests, ShotListener.staffRequests);
         if (e.getGunItemStack() == issued && equipped() && rounds() == 2 && cycles == 1) paid++;
         // Join is cancellable and precedes the server's UUID check. Require both lookups.
         var level = (ServerLevel) gunner.level();
-        var ids = new HashSet<UUID>();
         for (var b : joins) {
             if (!b.isRemoved() && b.getOwner() == gunner && ids.add(b.getUUID())
                     && level.getEntity(b.getId()) == b && level.getEntity(b.getUUID()) == b) admitted++;
         }
     }
 
-    private static boolean equipped() {
+    private boolean equipped() {
         return gunner.getOffhandItem() == issued && gunner.getMainHandItem() == stick && stick.is(Items.STICK);
     }
 
-    private static int rounds() {
+    private int rounds() {
         var gun = IGun.getIGunOrNull(issued);
         return gun.getCurrentAmmoCount(issued) + (gun.hasBulletInBarrel(issued) ? 1 : 0);
     }
@@ -116,8 +131,10 @@ public final class NpcShot {
     public static void npcHearing(GameTestHelper h) {
         var level = h.getLevel();
         String name = System.getProperty("afterfall.shot");
-        boolean chamber = "glock_17".equals(name);
-        h.assertTrue((chamber || "aa12".equals(name)) && level.getServer() instanceof GameTestServer
+        boolean apart = "apart".equals(name);
+        boolean near = "near".equals(name);
+        h.assertTrue((apart || near || "glock_17".equals(name) || "aa12".equals(name))
+                && shooters.isEmpty() && level.getServer() instanceof GameTestServer
                 && level.players().isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                 && !AfterfallConfig.PERSONNEL.get(), "expected a clean NPC trial");
         for (int x = 0; x <= 22; x++) for (int z = 0; z <= 12; z++) {
@@ -127,20 +144,45 @@ public final class NpcShot {
                 for (int y = 1; y <= 3; y++) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
             }
         }
-        var bell = new BlockPos(18, 1, 3);
-        h.setBlock(bell, Blocks.BELL);
-        var medic = h.spawn(Responder.Role.MEDIC.type.get(), 18, 1, 4);
-        medic.station(h.absolutePos(bell));
-        gunner = h.spawn(EntityType.VILLAGER, 17, 1, 6);
-        gunner.setNoAi(true);
+        var first = new NpcShot(h, apart ? "glock_17" : near ? "aa12" : name, apart ? 5 : 17, near ? 5 : 6);
+        var second = apart || near ? new NpcShot(h, "aa12", 17, near ? 7 : 6) : null;
+        var medics = apart ? List.of(medic(h, 1, 1), medic(h, 21, 1)) : List.of(medic(h, 18, 4));
         var group = new ArrayList<Husk>();
-        for (int z : new int[]{4, 5, 7, 8}) {
-            var mob = h.spawn(EntityType.HUSK, 5, 1, z);
-            mob.targetSelector.removeAllGoals(goal -> true);
-            mob.goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
-            mob.setPersistenceRequired();
-            group.add(mob);
+        if (apart) {
+            // A husk beside each shooter is outside that shooter's investigation band.
+            // The third can hear both and must retain its route to the first shot.
+            group.add(listener(h, 17, 7));
+            group.add(listener(h, 9, 11));
+            group.add(listener(h, 5, 7));
+        } else {
+            for (int z : new int[]{4, 5, 7, 8}) group.add(listener(h, 5, z));
         }
+        h.runAfterDelay(61, () -> first.fire(h, second, medics, group, name));
+    }
+
+    private static Responder medic(GameTestHelper h, int x, int z) {
+        var bell = new BlockPos(x, 1, z == 1 ? 2 : 3);
+        h.setBlock(bell, Blocks.BELL);
+        var medic = h.spawn(Responder.Role.MEDIC.type.get(), x, 1, z);
+        medic.station(h.absolutePos(bell));
+        return medic;
+    }
+
+    private static Husk listener(GameTestHelper h, int x, int z) {
+        var mob = h.spawn(EntityType.HUSK, x, 1, z);
+        mob.targetSelector.removeAllGoals(goal -> true);
+        mob.goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
+        mob.setPersistenceRequired();
+        return mob;
+    }
+
+    private NpcShot(GameTestHelper h, String name, int x, int z) {
+        var level = h.getLevel();
+        boolean chamber = "glock_17".equals(name);
+        expected = chamber ? 1 : 10;
+        gunner = h.spawn(EntityType.VILLAGER, x, 1, z);
+        gunner.setNoAi(true);
+        shooters.put(gunner, this);
         var id = ResourceLocation.fromNamespaceAndPath("tacz", name);
         issued = GunItemBuilder.create().setId(id).setFireMode(FireMode.SEMI)
                 .setAmmoCount(chamber ? 2 : 3).setAmmoInBarrel(chamber)
@@ -152,60 +194,100 @@ public final class NpcShot {
         stick = new ItemStack(Items.STICK);
         gunner.setItemSlot(EquipmentSlot.MAINHAND, stick);
         gunner.setItemSlot(EquipmentSlot.OFFHAND, issued);
-        var operator = IGunOperator.fromLivingEntity(gunner);
+        operator = IGunOperator.fromLivingEntity(gunner);
         operator.initialData();
         operator.draw(gunner::getOffhandItem);
-        h.runAfterDelay(61, () -> fire(h, operator, medic, group, name, chamber ? 1 : 10));
     }
 
-    private static void fire(GameTestHelper h, IGunOperator operator, Responder medic, List<Husk> group,
-                             String name, int expected) {
+    private boolean ready() {
+        return equipped() && rounds() == 3 && triggers == 0 && cycles == 0 && joins.isEmpty() && posts == 0;
+    }
+
+    private void verify(GameTestHelper h, long tick) {
+        h.assertTrue(triggers == 1 && cycles == 1 && posts == 1 && paid == 1 && rounds() == 2
+                && postTick == tick && equipped() && gunner.isAlive(), "trigger, timing, debit or offhand mismatch");
+        h.assertTrue(joins.size() == expected && admitted == expected, "projectiles attributed to wrong NPC");
+    }
+
+    private void checkPath(GameTestHelper h, Husk mob) {
+        var path = mob.getNavigation().getPath();
+        h.assertTrue(mob.isAlive() && mob.getTarget() == null && path != null && path.canReach()
+                && path.getTarget().equals(gunner.blockPosition()), "missing or reassigned investigation path");
+    }
+
+    private void fire(GameTestHelper h, NpcShot second, List<Responder> medics, List<Husk> group, String name) {
         var level = h.getLevel();
-        h.assertTrue(equipped() && rounds() == 3 && triggers == 0 && cycles == 0 && joins.isEmpty()
-                && posts == 0 && requests == 0 && ShotListener.staffRequests == 0 && !medic.alerted()
+        boolean apart = medics.size() == 2;
+        int shots = second == null ? 1 : 2;
+        int total = expected + (second == null ? 0 : second.expected);
+        h.assertTrue(ready() && (second == null || second.ready()) && requests == 0
+                && ShotListener.staffRequests == 0 && medics.stream().noneMatch(Responder::alerted)
                 && group.stream().allMatch(m -> m.onGround() && m.getTarget() == null
-                && m.getNavigation().isDone() && !m.hasLineOfSight(gunner)), "firing lane not quiet");
+                && m.getNavigation().isDone() && (apart || !m.hasLineOfSight(gunner))), "firing lane not quiet");
         AfterfallConfig.ALPHA1_OUTBREAK.set(true);
         AfterfallConfig.PERSONNEL.set(true);
         boolean scheduled = false;
         try {
             var data = RegionalOutbreak.get(level);
-            var district = medic.district();
-            var before = data.report(level.getSeed(), district);
-            h.assertTrue(medic.onDuty(), "medic unavailable");
-            var result = operator.shoot(() -> 0F, () -> -90F);
+            var districts = medics.stream().map(Responder::district).toList();
+            var before = districts.stream().map(d -> data.report(level.getSeed(), d)).toList();
+            h.assertTrue(medics.stream().allMatch(Responder::onDuty), "medic unavailable");
+            if (second != null) {
+                h.assertTrue(gunner != second.gunner && issued != second.issued
+                        && gunner.distanceToSqr(second.gunner) == (apart ? 144 : 4), "pair geometry changed");
+            }
+            long tick = level.getGameTime();
+            var result = operator.shoot(() -> 0F, () -> apart ? 90F : -90F);
             if (result == ShootResult.IS_DRAWING || result == ShootResult.COOL_DOWN) {
-                h.runAfterDelay(2, () -> fire(h, operator, medic, group, name, expected));
+                h.runAfterDelay(2, () -> fire(h, second, medics, group, name));
                 return;
             }
             LogUtils.getLogger().info("AF_PULL gun={} result={} triggers={} cycles={} posts={} rounds={}",
                     name, result, triggers, cycles, posts, rounds());
             h.assertTrue(result == ShootResult.SUCCESS, "trigger rejected " + result);
+            if (second != null) {
+                // Measure before the second trigger so opposite errors cannot cancel in the totals.
+                verify(h, tick);
+                h.assertTrue(second.ready() && requests == 1 && searches == 1 && ShotListener.staffRequests == 1
+                        && ShotListener.staffSearches == 1 && ShotListener.alerted == 1 && medics.getFirst().alerted()
+                        && ShotListener.paths == (apart ? 2 : 4), "first post misrouted");
+                checkPath(h, group.get(0));
+                checkPath(h, group.get(1));
+                if (apart) h.assertTrue(!medics.getLast().alerted() && group.getLast().getNavigation().isDone(),
+                        "first shot reached the second listener group");
+                var next = second.operator.shoot(() -> 0F, () -> -90F);
+                h.assertTrue(next == ShootResult.SUCCESS, "second trigger rejected " + next);
+                second.verify(h, tick);
+                LogUtils.getLogger().info("AF_PAIR case={} ticks={}/{} shooters={}/{} admitted={}/{}",
+                        name, postTick, second.postTick, gunner.getId(), second.gunner.getId(), admitted, second.admitted);
+            }
             h.runAfterDelay(10, () -> {
                 try {
-                    LogUtils.getLogger().info("AF_AUDIT gun={} {} joins={} admitted={} paid={} paths={} staff={}",
-                            name, ShotListener.audit.summary(), joins.size(), admitted, paid,
-                            ShotListener.paths, ShotListener.alerted);
-                    h.assertTrue(triggers == 1 && cycles == 1 && posts == 1 && paid == 1 && rounds() == 2
-                            && equipped() && gunner.isAlive(), "trigger, debit or offhand mismatch");
-                    h.assertTrue(joins.size() == expected && ShotListener.audit.matches(1, 1, requests,
-                            ShotListener.staffRequests, admitted, expected), "projectile or hearing mismatch");
-                    h.assertTrue(searches == 1 && ShotListener.staffSearches == 1 && ShotListener.paths == 4
-                            && ShotListener.alerted == 1 && medic.alerted()
-                            && before.equals(data.report(level.getSeed(), district)), "reaction or supply mismatch");
+                    LogUtils.getLogger().info("AF_AUDIT case={} {} admitted={} paths={} staff={} searches={}/{}",
+                            name, ShotListener.audit.summary(), ids.size(), ShotListener.paths,
+                            ShotListener.alerted, searches, ShotListener.staffSearches);
+                    verify(h, tick);
+                    if (second != null) second.verify(h, tick);
+                    h.assertTrue(ShotListener.audit.matches(shots, shots, requests,
+                            ShotListener.staffRequests, ids.size(), total), "projectile or hearing mismatch");
+                    h.assertTrue(searches == medics.size() && ShotListener.staffSearches == medics.size()
+                            && ShotListener.paths == group.size() && ShotListener.alerted == medics.size()
+                            && medics.stream().allMatch(Responder::alerted)
+                            && before.equals(districts.stream().map(d -> data.report(level.getSeed(), d)).toList()),
+                            "reaction or supply mismatch");
                     for (var mob : group) {
-                        var path = mob.getNavigation().getPath();
-                        h.assertTrue(mob.isAlive() && mob.getTarget() == null && path != null && path.canReach()
-                                && path.getTarget().equals(gunner.blockPosition()), "missing investigation path");
+                        var owner = apart && mob == group.getLast() ? second : this;
+                        owner.checkPath(h, mob);
                     }
-                    LogUtils.getLogger().info("AF_SHOT PASS gun={} spent=1 projectiles={} paths=4 staff=1 requests=1/1 searches=1/1",
-                            name, admitted);
+                    LogUtils.getLogger().info("AF_SHOT PASS gun={} spent={} projectiles={} paths={} staff={} requests={}/{} searches={}/{}",
+                            name, shots, ids.size(), ShotListener.paths, ShotListener.alerted,
+                            requests, ShotListener.staffRequests, searches, ShotListener.staffSearches);
                 } finally {
                     disable();
                     group.forEach(Husk::discard);
-                    medic.discard();
-                    gunner.discard();
-                    gunner = null;
+                    medics.forEach(Responder::discard);
+                    shooters.keySet().forEach(LivingEntity::discard);
+                    shooters.clear();
                 }
                 h.succeed();
             });

@@ -36,7 +36,7 @@ public final class GovernorTerrainProof {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template="empty",timeoutTicks=900)
+    @GameTest(template="empty",timeoutTicks=2700)
     public static void pavedApproach(GameTestHelper h) {
         h.assertTrue(h.getLevel().getServer() instanceof GameTestServer,"hosted only");
         h.runAfterDelay(110,()->{
@@ -51,16 +51,15 @@ public final class GovernorTerrainProof {
             h.runAfterDelay(2,()->ready(h,n+1));
             return;
         }
+        ReturnTrip trip;
         try {
             h.assertTrue(n<300,"terrain timeout");
-            trial(h);
-            Files.createFile(Path.of(System.getenv("A4_SURVEY_DIR")).resolve("terrain"));
-        } catch (IOException e) { throw new IllegalStateException(e); }
-        finally { for (var c:List.of(FIRST,LAST)) l.setChunkForced(c.x,c.z,false); }
-        h.succeed();
+            trip=trial(h);
+        } finally { for (var c:List.of(FIRST,LAST)) l.setChunkForced(c.x,c.z,false); }
+        h.runAfterDelay(2,()->trip.away(0));
     }
 
-    private static void trial(GameTestHelper h) {
+    private static ReturnTrip trial(GameTestHelper h) {
         var l=h.getLevel();
         var p=new Player(l,BASE,0,new GameProfile(FOUNDER,"RoadFounder")) {
             public boolean isCreative(){return false;}
@@ -118,5 +117,71 @@ public final class GovernorTerrainProof {
         var paused=d.save(new CompoundTag(),null);
         h.assertTrue(check.advise(l,p).isEmpty() && !check.observe(l,p) && paused.equals(d.save(new CompoundTag(),null))
                 && site.queue().isEmpty() && d.depot(site)==null && forced.equals(l.getForcedChunks()),"override or charge");
+        var stock=new Depot(a.getX(),a.getY(),a.getZ(),12,3,9,Optional.empty(),false);
+        h.assertTrue(d.update(site,null,stock) && d.governors.setMode(site,FOUNDER,Governor.Mode.ADVISORY)
+                && check.observe(l,p) && check.advise(l,p).isPresent(),"stocked pre-departure survey");
+        // Leave a gap after the valid observation. Only the fixture controls tickets or repairs the road.
+        l.setBlockAndUpdate(GAP,Blocks.AIR.defaultBlockState());
+        return new ReturnTrip(h,d,p,check,stock,option,d.save(new CompoundTag(),null));
+    }
+
+    private static final BlockPos GAP=BASE.offset(7,-1,11);
+    private record ReturnTrip(GameTestHelper h,SettlementData data,Player founder,GovernorTerrain check,
+                              Depot stock,Proposal option,CompoundTag departure) {
+        private boolean absent() {
+            var l=h.getLevel();
+            for (var c:List.of(FIRST,LAST)) {
+                if (l.getForcedChunks().contains(c.toLong()) || l.hasChunkAt(new BlockPos(c.x<<4,190,c.z<<4))
+                        || l.areEntitiesLoaded(c.toLong()) || l.getChunkSource().getChunkNow(c.x,c.z)!=null) return false;
+            }
+            return true;
+        }
+
+        void away(int tries) {
+            h.assertTrue(tries<500,"both chunks must leave memory");
+            if (!absent()) {
+                h.runAfterDelay(2,()->away(tries+1));
+                return;
+            }
+            var l=h.getLevel();
+            h.assertTrue(check.advise(l,founder).isEmpty() && !check.observe(l,founder) && absent()
+                    && departure.equals(data.save(new CompoundTag(),null)),"unloaded advice or mutation");
+            h.runAfterDelay(10,()->{
+                h.assertTrue(absent() && !check.observe(l,founder) && absent()
+                        && departure.equals(data.save(new CompoundTag(),null)),"observer loaded the district");
+                h.assertTrue(data.governors.setMode(data.settlement(HOME),FOUNDER,Governor.Mode.PAUSED),"pause while away");
+                for (var c:List.of(FIRST,LAST)) h.assertTrue(l.setChunkForced(c.x,c.z,true),"return ticket");
+                back(0,data.save(new CompoundTag(),null));
+            });
+        }
+
+        void back(int tries,CompoundTag paused) {
+            var l=h.getLevel();
+            if (tries<300 && !GovernorSurvey.complete(l,layout(frame(13)).bounds(),190,6)) {
+                h.runAfterDelay(2,()->back(tries+1,paused));
+                return;
+            }
+            try {
+                var site=data.settlement(HOME);
+                h.assertTrue(tries<300 && l.getBlockState(GAP).isAir(),"road gap lost on return");
+                h.assertTrue(!check.observe(l,founder) && paused.equals(data.save(new CompoundTag(),null))
+                        && data.governors.office(site).mode()==Governor.Mode.PAUSED,"founder pause lost");
+                h.assertTrue(data.governors.setMode(site,FOUNDER,Governor.Mode.ADVISORY),"resume");
+                var before=data.save(new CompoundTag(),null);
+                h.assertTrue(!check.observe(l,founder) && check.advise(l,founder).isEmpty()
+                        && before.equals(data.save(new CompoundTag(),null)) && l.getBlockState(GAP).isAir(),
+                        "broken road accepted or rebuilt");
+                l.setBlockAndUpdate(GAP,Blocks.COBBLESTONE.defaultBlockState());
+                h.assertTrue(check.advise(l,founder).isEmpty() && check.observe(l,founder),"fresh observation required");
+                var fresh=data.save(new CompoundTag(),null);
+                for (int i=0;i<2;i++) h.assertTrue(check.advise(l,founder).orElseThrow().getFirst()
+                        .proposal().orElseThrow().equals(option),"changed recommendation");
+                h.assertTrue(fresh.equals(data.save(new CompoundTag(),null)) && stock.equals(data.depot(site))
+                        && site.queue().isEmpty() && site.project().isEmpty(),"duplicate order or charge");
+                Files.createFile(Path.of(System.getenv("A4_SURVEY_DIR")).resolve("terrain"));
+            } catch (IOException e) { throw new IllegalStateException(e); }
+            finally { for (var c:List.of(FIRST,LAST)) l.setChunkForced(c.x,c.z,false); }
+            h.succeed();
+        }
     }
 }

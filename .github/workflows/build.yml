@@ -1,7 +1,34 @@
 name: NeoForge build
 on: [push, pull_request]
 jobs:
+  terrain_scope:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha4-checks'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      terrain_only: ${{ steps.diff.outputs.terrain_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git diff --quiet "$BEFORE" HEAD -- . \
+              ':(exclude)tools/alpha4-ci/GovernorTerrain.java' \
+              ':(exclude)tools/alpha4-ci/GovernorTerrainProof.java' \
+              ':(exclude).github/workflows/build.yml' \
+              ':(exclude).github/workflows/alpha4-recovery.yml' &&
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/GovernorTerrain(Proof)?\.java$'; then
+            echo "terrain_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: terrain_scope
+    if: "!cancelled() && needs.terrain_scope.outputs.terrain_only != 'true'"
     runs-on: ubuntu-latest
     permissions:
       contents: read

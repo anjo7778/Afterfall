@@ -151,9 +151,33 @@ public final class ResponderReloadGameTest {
             var other = h.spawnWithNoFreeWill(EntityType.HUSK, 4, 1, 7);
             try {
                 dutyCheck(guard);
+                var offer = LocalResponders.patrol(level, bell);
+                h.assertTrue(guard.getTarget() == null && offer != null && offer.target() == other
+                        && offer.guard() == guard, "stale assignment blocked or redirected a new call");
+
+                // The paid target rejoins, then dies before the officer's next duty check or save.
+                threat = EntityType.HUSK.create(level);
+                threat.load(savedThreat);
+                h.assertTrue(level.addFreshEntity(threat) && guard.getTarget() == null
+                        && LocalResponders.patrol(level, bell) == null
+                        && !reopened.dispatch(seed, home, POLICE, offer::intercept)
+                        && reopened.remaining(seed, home, POLICE) == 1, "late join allowed a second dispatch");
+                threat.kill();
+                h.assertTrue(!threat.isAlive() && level.getEntity(threat.getUUID()) == threat,
+                        "expected a loaded corpse before saving the officer");
+                h.assertTrue(!guard.saveWithoutId(new CompoundTag()).contains("AfterfallPatrolTargetV1"),
+                        "pending officer saved a known dead target");
+                h.assertTrue(LocalResponders.patrol(level, bell) != null && guard.getTarget() == null,
+                        "pending corpse blocked the new call");
+                guard = reloadOfficer(h, guard);
+                var deadOrder = new LocalResponders.Patrol(guard, threat);
+                h.assertTrue(!reopened.dispatch(seed, home, POLICE, deadOrder::intercept)
+                        && guard.getTarget() == null && reopened.remaining(seed, home, POLICE) == 1,
+                        "dead target consumed another call after rejoin");
+                dutyCheck(guard);
                 var next = LocalResponders.patrol(level, bell);
-                h.assertTrue(guard.getTarget() == null && next != null && next.target() == other
-                        && next.guard() == guard, "stale assignment blocked or redirected a new call");
+                h.assertTrue(next != null && next.guard() == guard && next.target() == other,
+                        "rejoin lost the live replacement");
                 h.assertTrue(Infection.expose(guard, Exposure.BITE, EquipmentSlot.HEAD, 0)
                         && LocalResponders.patrol(level, bell) == null
                         && !reopened.dispatch(seed, home, POLICE, next::intercept)
@@ -162,13 +186,18 @@ public final class ResponderReloadGameTest {
                 h.assertTrue(Infection.suppress(guard) && reopened.dispatch(seed, home, POLICE, next::intercept)
                         && guard.getTarget() == other && reopened.remaining(seed, home, POLICE) == 0,
                         "new valid call failed to spend exactly once");
+                guard = reloadOfficer(h, guard);
+                h.assertTrue(LocalResponders.patrol(level, bell) == null, "replacement offered twice");
+                dutyCheck(guard);
+                h.assertTrue(guard.getTarget() == other && reopened.remaining(seed, home, POLICE) == 0,
+                        "replacement did not resume on rejoin");
                 other.kill();
                 h.assertTrue(!guard.saveWithoutId(new CompoundTag()).contains("AfterfallPatrolTargetV1"),
                         "dead target retained a paid reservation");
             } finally {
                 other.discard();
             }
-            LogUtils.getLogger().info("AF_ROSTER PASS survivors=3 replacement=0 resumed=1 lateJoin=1 targetFirst=1 repeat=0 infected=blocked newCall=1");
+            LogUtils.getLogger().info("AF_ROSTER PASS survivors=3 replacement=0 resumed=1 lateJoin=1 targetFirst=1 pendingDeath=1 repeat=0 infected=blocked newCall=1");
             h.succeed();
         } finally {
             if (!threat.isRemoved()) threat.discard();

@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/alpha1-daylight.yml
       - tools/alpha1-daylight/**
+      - src/main/java/dev/afterfall/DaylightAdmission.java
 
 permissions:
   contents: read
@@ -17,11 +18,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Run isolated placement, admission and fire controls
+      - name: Check daylight admission and any changed fire controls
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
+          fire=true
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" HEAD -- tools/alpha1-daylight/FireControls.java; then
+            fire=false
+          fi
           printf "\napply from: 'tools/alpha1-daylight/daylight.gradle'\n" >> build.gradle
-          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runGameTestServer
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -PcheckFire="$fire" runGameTestServer

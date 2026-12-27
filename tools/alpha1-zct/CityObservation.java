@@ -1,0 +1,170 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** Fresh hosted single-player observation. No movement, commands, player controls or block changes. */
+@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
+public final class CityObservation {
+    private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
+    private static final int BASELINE = 300;
+    private static final int END = 900;
+    private static boolean created;
+    private static volatile boolean done;
+    private static int elapsed;
+    private static long firstTick;
+    private static final Set<UUID> ambient = new HashSet<>();
+    private static final Set<UUID> open = new HashSet<>();
+    private static final Set<UUID> trial = new HashSet<>();
+    private static final Set<UUID> confirmed = new HashSet<>();
+    private static final Set<UUID> burning = new HashSet<>();
+    private static final Set<UUID> seenByClient = new HashSet<>();
+    private record Entry(Zombie mob, BlockPos pos) {}
+    private static final ArrayList<Entry> arrivals = new ArrayList<>();
+
+    @SubscribeEvent
+    public static void client(ClientTickEvent.Post event) {
+        var client = Minecraft.getInstance();
+        if (!created && client.getOverlay() == null && client.screen instanceof TitleScreen title) {
+            created = true;
+            require(ModList.get().isLoaded("zct_cities"), "ZCT missing");
+            var rules = new GameRules();
+            rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
+            var settings = new LevelSettings("City", GameType.SURVIVAL, false, Difficulty.NORMAL, false,
+                    rules, WorldDataConfiguration.DEFAULT);
+            LogUtils.getLogger().info("AF_CITY CREATE seed=3770 preset=normal structures=true");
+            client.createWorldOpenFlows().createFreshLevel("City", settings, new WorldOptions(3770L, true, false),
+                    access -> access.registryOrThrow(Registries.WORLD_PRESET)
+                            .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), title);
+        }
+        if (client.level != null) {
+            for (var entity : client.level.entitiesForRendering()) {
+                if (entity instanceof Zombie) seenByClient.add(entity.getUUID());
+            }
+        }
+        if (done && client.level != null) {
+            seenByClient.retainAll(trial);
+            LogUtils.getLogger().info("AF_CITY CLIENT trialTracked={}", seenByClient.size());
+            client.level.disconnect();
+            client.disconnect(new TitleScreen());
+            LogUtils.getLogger().info("AF_CITY DONE");
+            client.stop();
+        }
+    }
+
+    @SubscribeEvent
+    public static void started(ServerStartedEvent event) {
+        var level = event.getServer().overworld();
+        require(created && !event.getServer().isDedicatedServer() && level.players().isEmpty()
+                && level.getSeed() == 3770L, "unexpected server");
+        // Choose the initial world spawn before first login, never teleport an entity.
+        level.setDefaultSpawnPos(SHOP.east().below(), 0);
+        LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());
+    }
+
+    @SubscribeEvent
+    public static void joined(EntityJoinLevelEvent event) {
+        if (!event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
+                && event.getEntity() instanceof Zombie mob && mob.getSpawnType() == MobSpawnType.NATURAL) {
+            arrivals.add(new Entry(mob, mob.blockPosition()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void tick(ServerTickEvent.Post event) {
+        if (done) return;
+        var level = event.getServer().overworld();
+        if (level.players().isEmpty()) {
+            arrivals.clear();
+            return;
+        }
+        var player = level.players().getFirst();
+        if (player.tickCount < 2) return;
+        require(!event.getServer().isDedicatedServer() && !event.getServer().isPublished()
+                && level.players().size() == 1 && player.isAlive() && !player.isSpectator()
+                && player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "invalid observer");
+        require(level.isDay() && level.getDifficulty() == Difficulty.NORMAL
+                && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
+                && AfterfallConfig.ALPHA1_OUTBREAK.get(), "daylight spawning disabled");
+        if (elapsed == 0) {
+            firstTick = level.getGameTime();
+            LogUtils.getLogger().info("AF_CITY LOGIN at={} tick={}", player.blockPosition(), firstTick);
+            require(SHOP.closerToCenterThan(player.position(), 24) && level.hasChunkAt(SHOP), "outside Calvale shop");
+            var block = level.getBlockEntity(SHOP);
+            require(block instanceof RandomizableContainerBlockEntity box && box.getLootTable() != null
+                    && box.getLootTable().location().toString().equals("zct:tier/common/shop"), "missing ZCT shop table");
+            LogUtils.getLogger().info("AF_CITY SITE Calvale shop=zct:tier/common/shop daylight=true normal=true");
+        }
+        require(level.getGameTime() == firstTick + elapsed, "non-contiguous world ticks");
+        elapsed++;
+        sample(level, player);
+        if (elapsed == BASELINE) report(level, player, "AMBIENT");
+        if (elapsed > BASELINE && elapsed <= END - 100 && elapsed % 100 == 0) {
+            var admitted = DaylightSample.tryCycle(level, player);
+            if (admitted != null) trial.add(admitted.getUUID());
+        }
+        if (elapsed == END) {
+            report(level, player, "TRIAL");
+            require(confirmed.equals(trial), "unconfirmed trial admission");
+            done = true;
+        }
+    }
+
+    private static void sample(ServerLevel level, ServerPlayer player) {
+        var area = player.getBoundingBox().inflate(64, 32, 64);
+        for (var entry : arrivals) {
+            var mob = entry.mob();
+            if (mob.level() != level || level.getEntity(mob.getUUID()) != mob || !area.contains(entry.pos().getCenter())) continue;
+            var id = mob.getUUID();
+            if (trial.contains(id)) {
+                confirmed.add(id);
+            } else {
+                ambient.add(id);
+                if (level.canSeeSky(entry.pos())) open.add(id);
+            }
+        }
+        arrivals.clear();
+        for (var id : trial) {
+            if (level.getEntity(id) instanceof Zombie mob && mob.isOnFire()) burning.add(id);
+        }
+    }
+
+    private static void report(ServerLevel level, ServerPlayer player, String stage) {
+        var nearby = level.getEntitiesOfClass(Zombie.class, player.getBoundingBox().inflate(64, 32, 64), Zombie::isAlive);
+        var outside = nearby.stream().filter(z -> level.canSeeSky(z.blockPosition())).count();
+        LogUtils.getLogger().info("AF_CITY {} ticks={} naturalJoins={} naturalOpen={} nearby={} outside={} trial={} confirmed={} lit={}",
+                stage, elapsed, ambient.size(), open.size(), nearby.size(), outside, trial.size(), confirmed.size(), burning.size());
+    }
+
+    private static void require(boolean ok, String message) {
+        if (!ok) throw new IllegalStateException("AF_CITY " + message);
+    }
+}

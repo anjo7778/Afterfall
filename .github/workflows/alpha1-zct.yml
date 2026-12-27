@@ -1,0 +1,45 @@
+name: Alpha 1 ZCT single-player spawn observation
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-zct.yml
+      - tools/alpha1-zct/**
+      - src/main/java/dev/afterfall/DaylightAdmission.java
+
+permissions:
+  contents: read
+
+jobs:
+  city:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch pinned ZCT Cities 0.58.0 for this run only
+        run: |
+          cd "$RUNNER_TEMP"
+          for url in \
+            https://www.cursemaven.com/curse/maven/zct-cities-1864445/10564822/zct-cities-1864445-10564822.jar \
+            https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar
+          do
+            if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --max-time 90 --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' "$url" -o zct.jar; then
+              echo '3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  zct.jar' | sha256sum --check
+              exit 0
+            fi
+          done
+          exit 1
+      - name: Observe one fresh integrated world on a virtual display
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          printf "\napply from: 'tools/alpha1-zct/city.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

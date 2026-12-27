@@ -1,0 +1,38 @@
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the disposable hosted client is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def city = new File(runner, 'fresh-city')
+if (!city.mkdir()) throw new GradleException('City profile already exists')
+dependencies { localRuntime files(new File(runner, 'zct.jar')) }
+sourceSets.main.java.srcDir 'tools/alpha1-zct'
+runs.client.workingDirectory city
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(15)
+    maxHeapSize = '5G'
+    doFirst {
+        new File(city, 'config').mkdirs()
+        new File(city, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+        new File(city, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(city, 'logs/latest.log').readLines('UTF-8')
+        for (def key : ['AF_CITY SITE ', 'AF_CITY AMBIENT ', 'AF_CITY TRIAL ', 'AF_CITY DONE', 'All dimensions are saved']) {
+            if (!log.any { it.contains(key) }) throw new GradleException("Missing city evidence for ${key}")
+        }
+    }
+}

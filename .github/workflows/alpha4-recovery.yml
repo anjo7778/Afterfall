@@ -176,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        window: [pending, unsaved]
+        window: [pending, unsaved, control]
     needs: scope
     if: needs.scope.outputs.founder_restart == 'true'
     runs-on: ubuntu-latest
@@ -201,7 +201,9 @@ jobs:
           launch() {
             bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
           }
-          for stage in 1 2 3 4; do
+          last=4
+          if [ "${{ matrix.window }}" = control ]; then last=6; fi
+          for stage in $(seq 1 "$last"); do
             echo "$stage" > "$A4_SURVEY_DIR/stage"
             if [ "$stage" -eq 2 ]; then
               if launch 2>&1 | tee "$A4_SURVEY_DIR/cut.log"; then exit 1; fi
@@ -216,7 +218,7 @@ jobs:
             test "$(find "$A4_SURVEY_DIR" -maxdepth 1 -name 'jvm-*' | wc -l)" -eq "$stage"
             # The disposable test runner persists its random batch margin. Archive only that
             # ticket file after the child exits, leaving all region, citizen and settlement data in place.
-            if [ "$stage" -lt 4 ]; then
+            if [ "$stage" -lt "$last" ]; then
               mapfile -t ledgers < <(find run -type f -name afterfall_settlements.dat)
               test "${#ledgers[@]}" -eq 1
               tickets="$(dirname "${ledgers[0]}")/chunks.dat"
@@ -226,7 +228,7 @@ jobs:
                 mv -- "$tickets" "$A4_SURVEY_DIR/batch-$stage.dat"
               fi
             fi
-            echo "Native ${{ matrix.window }} interruption check $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Native ${{ matrix.window }} cell evidence check $stage passed" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   survey:

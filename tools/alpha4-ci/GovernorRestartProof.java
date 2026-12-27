@@ -8,6 +8,14 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
@@ -21,7 +29,8 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** Three separate hosted JVMs. Only the first seeds the native world. */
+/** Isolated hosted JVMs. Only the first seeds the native world. */
+@EventBusSubscriber(modid=Afterfall.MOD_ID,bus=EventBusSubscriber.Bus.MOD)
 @GameTestHolder(Afterfall.MOD_ID)
 public final class GovernorRestartProof {
     private static final UUID CLINIC=id(1), WALL=id(2), OWNER=id(3), FOUNDER=id(4), MEDIC=id(5), BUILDER=id(6);
@@ -193,7 +202,7 @@ public final class GovernorRestartProof {
         }
         require(GovernorSurvey.check(l,d,wall,player,null,null,false)==GovernorSurvey.Result.CLEAR
                 && d.deliver(wall,trip,()->{
-                    if (!l.setBlockAndUpdate(pos,ConstructionCommands.block(cell).defaultBlockState())) return false;
+                    if (!placeObserved(l,d,pos)) return false;
                     if (pending) {
                         require(d.depot(wall)==trip && Construction.completed(wall)==0
                                 && l.getBlockState(pos).is(ConstructionCommands.block(cell)),"wrong pending boundary");
@@ -210,6 +219,128 @@ public final class GovernorRestartProof {
         verify(l,d,1,1);
         interrupt(l,d,world,prior);
         throw new IllegalStateException("missing interruption");
+    }
+
+    // Hosted GameTest source set only. A recorded observation is never authority to pay or edit.
+    private static final AttachmentType<CompoundTag> EVIDENCE=AttachmentType.builder(()->new CompoundTag())
+            .serialize(CompoundTag.CODEC).build();
+
+    @SubscribeEvent
+    public static void register(RegisterEvent event) {
+        event.register(NeoForgeRegistries.Keys.ATTACHMENT_TYPES,
+                ResourceLocation.fromNamespaceAndPath(Afterfall.MOD_ID,"trial_cell_observations"),()->EVIDENCE);
+    }
+
+    private enum Observation { UNKNOWN, CONFLICT, MATCH, CHANGED, BREAK_SEEN }
+    private static String key(BlockPos pos) { return Long.toString(pos.asLong()); }
+
+    private static CompoundTag identity(ServerLevel level,UUID home,Construction.Order order,int index) {
+        var cell=order.plan().cells.get(index);
+        var row=new CompoundTag();
+        row.putInt("Version",1);
+        row.putString("Dimension",level.dimension().location().toString());
+        row.putUUID("Home",home);
+        row.putUUID("Order",order.id());
+        row.putString("Plan",order.plan().name());
+        row.putInt("Index",index);
+        row.putLong("Position",ConstructionCommands.position(order,cell).asLong());
+        row.put("Expected",NbtUtils.writeBlockState(ConstructionCommands.block(cell).defaultBlockState()));
+        return row;
+    }
+
+    private static Observation inspect(ServerLevel level,UUID home,Construction.Order order,int index) {
+        var cell=order.plan().cells.get(index);
+        var pos=ConstructionCommands.position(order,cell);
+        var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+        if (chunk==null || !chunk.hasData(EVIDENCE)) return Observation.UNKNOWN;
+        var rows=chunk.getData(EVIDENCE);
+        if (!rows.contains(key(pos))) return Observation.UNKNOWN;
+        var row=rows.getCompound(key(pos));
+        if (!row.getCompound("Identity").equals(identity(level,home,order,index))) return Observation.CONFLICT;
+        if (row.contains("BreakAttempt")) return Observation.BREAK_SEEN;
+        return chunk.getBlockState(pos).equals(ConstructionCommands.block(cell).defaultBlockState())
+                ? Observation.MATCH : Observation.CHANGED;
+    }
+
+    private static boolean placeObserved(ServerLevel level,SettlementData d,BlockPos pos) {
+        var home=d.settlement(WALL);
+        var cell=ORDER.plan().cells.getFirst();
+        var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+        if (chunk==null || !level.getServer().isSameThread() || !home.queue().getFirst().equals(ORDER)
+                || Construction.completed(home)!=0 || !pos.equals(ConstructionCommands.position(ORDER,cell))
+                || !chunk.getBlockState(pos).isAir() || inspect(level,WALL,ORDER,0)!=Observation.UNKNOWN) return false;
+        var expected=ConstructionCommands.block(cell).defaultBlockState();
+        if (!level.setBlockAndUpdate(pos,expected)) return false;
+        require(chunk.getBlockState(pos).equals(expected),"placement changed in callback");
+        var rows=chunk.getData(EVIDENCE).copy();
+        require(!rows.contains(key(pos)),"conflicting observation");
+        var row=new CompoundTag();
+        row.put("Identity",identity(level,WALL,ORDER,0));
+        rows.put(key(pos),row);
+        chunk.setData(EVIDENCE,rows);
+        chunk.setUnsaved(true);
+        return inspect(level,WALL,ORDER,0)==Observation.MATCH;
+    }
+
+    @EventBusSubscriber(modid=Afterfall.MOD_ID)
+    public static final class Edits {
+        @SubscribeEvent(receiveCanceled=true)
+        public static void attempted(BlockEvent.BreakEvent event) {
+            if (!(event.getLevel() instanceof ServerLevel level) || !(level.getServer() instanceof GameTestServer)
+                    || !level.getServer().isSameThread()) return;
+            var pos=event.getPos();
+            var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+            if (chunk==null || !chunk.hasData(EVIDENCE)) return;
+            var rows=chunk.getData(EVIDENCE).copy();
+            if (!rows.contains(key(pos),Tag.TAG_COMPOUND)) return;
+            var row=rows.getCompound(key(pos));
+            if (!row.contains("BreakAttempt")) row.putUUID("BreakAttempt",event.getPlayer().getUUID());
+            if (!event.isCanceled()) row.putUUID("OpenAttempt",event.getPlayer().getUUID());
+            chunk.setData(EVIDENCE,rows);
+            chunk.setUnsaved(true);
+        }
+    }
+
+    private static void checkEvidence(ServerLevel l,SettlementData d,int stage) {
+        var expected=stage<3 || unsaved ? Observation.UNKNOWN
+                : !pending && stage>=4 ? Observation.BREAK_SEEN : Observation.MATCH;
+        require(inspect(l,WALL,ORDER,0)==expected && inspect(l,WALL,ORDER,1)==Observation.UNKNOWN,
+                "chunk observation "+stage+" expected "+expected+" got "+inspect(l,WALL,ORDER,0));
+        if (expected==Observation.UNKNOWN) return;
+        var other=new Construction.Order(id(90),ORDER.plan(),ORDER.x(),ORDER.y(),ORDER.z());
+        require(inspect(l,CLINIC,ORDER,0)==Observation.CONFLICT && inspect(l,WALL,other,0)==Observation.CONFLICT,
+                "wrong settlement or order inherited evidence");
+        if (pending) return;
+        var before=save(d);
+        var cell=ORDER.plan().cells.getFirst();
+        var pos=ConstructionCommands.position(ORDER,cell);
+        var owner=founder(l,DEFENSE);
+        if (stage>=4) {
+            var row=l.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4).getData(EVIDENCE).getCompound(key(pos));
+            require(FOUNDER.equals(row.getUUID("BreakAttempt")) && (stage==4 ? !row.contains("OpenAttempt")
+                    : FOUNDER.equals(row.getUUID("OpenAttempt"))),"wrong persisted break observation");
+        }
+        if (stage==3) {
+            // An unobserved change proves a mismatch. An identical replacement alone cannot prove ownership.
+            require(l.removeBlock(pos,false) && inspect(l,WALL,ORDER,0)==Observation.CHANGED,"unobserved change");
+            require(l.setBlockAndUpdate(pos,ConstructionCommands.block(cell).defaultBlockState())
+                    && inspect(l,WALL,ORDER,0)==Observation.MATCH,"same-state ambiguity");
+            var canceled=new BlockEvent.BreakEvent(l,pos,l.getBlockState(pos),owner);
+            canceled.setCanceled(true);
+            NeoForge.EVENT_BUS.post(canceled);
+            require(l.getBlockState(pos).is(ConstructionCommands.block(cell))
+                    && inspect(l,WALL,ORDER,0)==Observation.BREAK_SEEN,"canceled break is only an attempt");
+        } else if (stage==4) {
+            var edit=new BlockEvent.BreakEvent(l,pos,l.getBlockState(pos),owner);
+            NeoForge.EVENT_BUS.post(edit);
+            require(!edit.isCanceled() && l.removeBlock(pos,false),"synthetic removal");
+        } else if (stage==5) {
+            require(l.getBlockState(pos).isAir() && !placeObserved(l,d,pos)
+                    && l.getBlockState(pos).isAir(),"removed cell rebuilt");
+            require(l.setBlockAndUpdate(pos,ConstructionCommands.block(cell).defaultBlockState()),"fixture replacement");
+        }
+        require(inspect(l,WALL,ORDER,0)==Observation.BREAK_SEEN && before.equals(save(d)),
+                "lost edit history or changed ledger");
     }
 
     private static void spawn(ServerLevel l,Frame f,UUID id) {
@@ -302,7 +433,7 @@ public final class GovernorRestartProof {
 
     private static void run(ServerLevel l) throws IOException {
         int stage=Integer.parseInt(Files.readString(ROOT.resolve("stage")).trim());
-        require(stage>=1 && stage<=4,"stage");
+        require(stage>=1 && stage<=6,"stage");
         var window=Files.readString(ROOT.resolve("window")).trim();
         pending=window.equals("pending");
         unsaved=window.equals("unsaved");
@@ -336,12 +467,14 @@ public final class GovernorRestartProof {
             if (stage>=3) oneReceipt(world);
             census(l,CARE,MEDIC);
             census(l,DEFENSE,BUILDER);
-            verify(l,d,stage==2 || pending?0:1,stage==2 || unsaved?0:1);
+            verify(l,d,stage==2 || pending?0:1,stage==2 || unsaved || stage==5?0:1);
+            if (stage==2) checkEvidence(l,d,stage);
             resume(l,d,stage);
         }
         census(l,CARE,MEDIC);
         census(l,DEFENSE,BUILDER);
-        verify(l,d,stage==1 || pending?0:1,stage==1 || unsaved?0:1);
+        checkEvidence(l,d,stage);
+        verify(l,d,stage==1 || pending?0:1,stage==1 || unsaved || stage==4 && !pending?0:1);
         require(d.disputed(d.settlement(WALL))==(stage>=3 && pending)
                 && !d.disputed(d.settlement(CLINIC)),"wrong disputed stock");
         checkpoint(l,d,world);

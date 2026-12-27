@@ -4,7 +4,7 @@
 -    private static boolean crossedMiddle;
 +    private static boolean crossedMiddle;
 +    private static final BlockPos BARRIER=HOME.east(18);
-+    private static final BlockPos FIRST=ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst());
++    private static BlockPos firstCell() { return ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst()); }
 +    private static boolean detoured,reopened;
 +    private static long blockedAt;
 +    private static final byte[][] receipts=new byte[3][];
@@ -70,13 +70,13 @@
 +            observeTravel(l,0);
 +            stock(3);
 +            require(data.governors.office(site()).mode()==Governor.Mode.AUTO
-+                    && l.getBlockState(FIRST).is(Blocks.OAK_PLANKS)
++                    && l.getBlockState(firstCell()).is(Blocks.OAK_PLANKS)
 +                    && !GovernorCommands.clear(l,data,site(),founder,false),"obstruction ignored");
 +            for (int i=1;i<3;i++) require(l.isEmptyBlock(ConstructionCommands.position(ORDER,
 +                    ORDER.plan().cells.get(i))),"out of order build");
 +            if (now-blockedAt>=Ration.INTERVAL) {
 +                checkReceipts(l,0);
-+                require(l.removeBlock(FIRST,false) && GovernorCommands.clear(l,data,site(),founder,false),
++                require(l.removeBlock(firstCell(),false) && GovernorCommands.clear(l,data,site(),founder,false),
 +                        "reopened destination failed survey");
 +                terrain(l,0);
 +                LogUtils.getLogger().info("AF_DETOUR blockedTicks={} stock=3 charged=0",now-blockedAt);
@@ -87,10 +87,10 @@
 @@ -273,1 +339,9 @@
 -            observeTravel(l,paid);
 +            observeTravel(l,paid);
-+            if (!reopened && FIRST.closerToCenterThan(previous,7)) {
-+                require(detoured && paid==0 && l.isEmptyBlock(FIRST) && GovernorCommands.clear(l,data,s,founder,false),
++            if (!reopened && firstCell().closerToCenterThan(previous,7)) {
++                require(detoured && paid==0 && l.isEmptyBlock(firstCell()) && GovernorCommands.clear(l,data,s,founder,false),
 +                        "invalid obstruction point");
-+                require(l.setBlockAndUpdate(FIRST,Blocks.OAK_PLANKS.defaultBlockState()),"place fixture blocker");
++                require(l.setBlockAndUpdate(firstCell(),Blocks.OAK_PLANKS.defaultBlockState()),"place fixture blocker");
 +                blockedAt=now;
 +                stage=9;
 +                return;

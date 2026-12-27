@@ -7,6 +7,7 @@ on:
       - 'src/alpha5/**/FrameLog*.java'
       - 'tools/frame-log-check.init.gradle'
       - 'tools/transfer-replay-check.init.gradle'
+      - 'tools/transfer-reload-check.init.gradle'
       - 'src/alpha5/squad/**'
       - 'src/alpha5/interrupted/**'
       - '.github/workflows/journal.yml'
@@ -27,6 +28,12 @@ jobs:
           java-version: '21'
       - id: changes
         run: |
+          if git diff --quiet HEAD^ HEAD -- src/alpha5/logreplay src/alpha5/interrupted src/alpha5/logfix src/alpha5/logtest src/alpha5/squad tools/transfer-replay-check.init.gradle; then
+            echo 'replay=skip' >> "$GITHUB_OUTPUT"
+          fi
+          if git diff --quiet HEAD^ HEAD -- src/alpha5/logreload src/alpha5/logfix src/alpha5/logtest src/alpha5/squad tools/transfer-reload-check.init.gradle; then
+            echo 'restart=skip' >> "$GITHUB_OUTPUT"
+          fi
           if git diff --quiet HEAD^ HEAD -- src/alpha5/logtest src/alpha5/logfix src/alpha5/test src/alpha5/squad/dev/afterfall/FrameLog.java tools/frame-log-check.init.gradle; then
             echo 'unit=skip' >> "$GITHUB_OUTPUT"
           fi
@@ -55,6 +62,7 @@ jobs:
           PY
           done
       - name: Replay transfers and verify original failure signatures
+        if: steps.changes.outputs.replay != 'skip'
         run: |
           chmod +x gradlew
           for variant in fixed original; do
@@ -74,4 +82,15 @@ jobs:
                 grep -iF "afailedclosenever$suffix failed at" "$RUNNER_TEMP/$variant.log"
               done
             fi
+          done
+      - name: Verify transfer recovery across three independent server boots
+        if: steps.changes.outputs.restart != 'skip'
+        run: |
+          set -eo pipefail
+          chmod +x gradlew
+          for boot in 1 2 3; do
+            log="$RUNNER_TEMP/boot-$boot.log"
+            ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/transfer-reload-check.init.gradle -Palpha5Run="ci${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}" -Palpha5Boot="$boot" -Palpha1GameTestCheck runGameTestServer | tee "$log"
+            grep -F "AF_RELOAD boot $boot passed" "$log"
+            grep -F 'All 1 required tests passed' "$log"
           done

@@ -1,0 +1,46 @@
+// Development only, passed with -I. Opens one new world with three GameTest servers, one per command:
+// -Palpha5Boot=1, 2 and 3 with the same -Palpha5Run. Always uses the corrected transfer log from src/alpha5/logfix.
+// The ordinary GameTests are left out, because they expect a new world. Not together with other Alpha 5 scripts.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    def boot = providers.gradleProperty('alpha5Boot').getOrElse('')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/) || !(boot ==~ /[123]/))
+        throw new GradleException('Set -Palpha5Run and -Palpha5Boot=1, 2 or 3')
+    plugins.withId('java-library') {
+        def original = file('src/alpha5/squad/dev/afterfall/FrameLog.java')
+        sourceSets.main.java {
+            srcDir 'src/alpha5/logreload'
+            srcDir 'src/alpha5/logtest'
+            srcDir 'src/alpha5/logfix'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/squad'
+            exclude { it.file == original }
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/FrameLogCloseTest.java',
+                    'dev/afterfall/*Trial.java', 'dev/afterfall/TrialMagazine.java', 'dev/afterfall/TrialClient.java',
+                    'dev/afterfall/SquadSupply.java', 'dev/afterfall/TransferCommand.java',
+                    'dev/afterfall/TransferWatch.java', 'dev/afterfall/PlayerLedger.java', 'dev/afterfall/PlayerSync.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/reload-${id}").get().asFile
+        def mark = { int n -> new File(root, "world/afterfall-reload/boot${n}") }
+        int now = boot.toInteger()
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            doFirst {
+                if (now == 1 && new File(root, 'world').exists()) throw new GradleException('Use a fresh alpha5Run')
+                if (now > 1 && !mark(now - 1).isFile()) throw new GradleException("Boot ${now - 1} has not passed")
+                if (mark(now).exists()) throw new GradleException("Boot ${now} has already passed")
+                root.mkdirs()
+            }
+            // Also fails if the server used another folder, so three green runs cannot be three first boots.
+            doLast {
+                if (!mark(now).isFile()) throw new GradleException("Boot ${now} left no mark in ${root}")
+            }
+        }
+    }
+}

@@ -23,6 +23,7 @@ final class LocalResponders {
 
     record Patrol(Mob guard, Zombie target) {
         boolean intercept() {
+            if (guard instanceof Responder officer) return officer.acceptPatrol(target);
             guard.setTarget(target);
             return guard.getTarget() == target;
         }
@@ -76,7 +77,7 @@ final class LocalResponders {
         if (Responder.enabled()) {
             var officers = new ArrayList<Responder>(CANDIDATES);
             level.getEntities(Responder.Role.POLICE.type.get(), area, officer -> officer.assignedTo(bell)
-                    && officer.distanceToSqr(center) <= 256 && officer.onDuty() && officer.getTarget() == null,
+                    && officer.distanceToSqr(center) <= 256 && officer.onDuty() && officer.patrolIdle(),
                     officers, CANDIDATES);
             guards.addAll(officers);
         } else {
@@ -104,12 +105,15 @@ final class LocalResponders {
         return closest(guard, nearby(level, new AABB(anchor).inflate(range), center, range), range);
     }
 
+    static boolean patrolThreat(Zombie mob) {
+        return mob.isAlive() && (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.HUSK
+                || mob.getType() == EntityType.DROWNED || mob.getType() == EntityType.ZOMBIE_VILLAGER);
+    }
+
     private static List<Zombie> nearby(ServerLevel level, AABB area, Vec3 center, int range) {
         var infected = new ArrayList<Zombie>(THREATS);
         level.getEntities(EntityTypeTest.forClass(Zombie.class), area,
-                mob -> mob.isAlive() && mob.distanceToSqr(center) <= range * range
-                        && (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.HUSK
-                        || mob.getType() == EntityType.DROWNED || mob.getType() == EntityType.ZOMBIE_VILLAGER),
+                mob -> patrolThreat(mob) && mob.distanceToSqr(center) <= range * range,
                 infected, THREATS);
         return infected;
     }

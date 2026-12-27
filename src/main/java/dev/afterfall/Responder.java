@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -37,6 +38,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class Responder extends AbstractVillager {
     private static final DeferredRegister<EntityType<?>> TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, Afterfall.MOD_ID);
+    private static final String PATROL = "AfterfallPatrolTargetV1";
     private static final String POST = "AfterfallPostV1";
     private static final String ALERT = "AfterfallAlertUntilV1";
     private static final String ALARM = "AfterfallNextAlarmV1";
@@ -79,6 +81,8 @@ public final class Responder extends AbstractVillager {
     final Role role;
     private SquadOrder squadOrder;
     private BlockPos post;
+    private UUID patrolTarget;
+    private boolean pendingPatrol;
     private long nextAlarm;
     private long alertUntil;
 
@@ -167,6 +171,23 @@ public final class Responder extends AbstractVillager {
         return data.readable() && data.report(level.getSeed(), district()).stage() != District.Stage.OFFLINE;
     }
 
+    boolean patrolIdle() {
+        // A missing target must not block a different call. Looking up an ID never loads its chunk.
+        return getTarget() == null && (!pendingPatrol || (level() instanceof ServerLevel level
+                && level.getEntity(patrolTarget) == null));
+    }
+
+    boolean acceptPatrol(Zombie threat) {
+        if (role != Role.POLICE || !patrolIdle() || !onDuty() || !LocalResponders.patrolThreat(threat)
+                || threat.level() != level() || !post.closerToCenterThan(threat.position(), 16)
+                || distanceToSqr(threat) > 256 || !canAttack(threat) || !hasLineOfSight(threat)) return false;
+        setTarget(threat);
+        if (getTarget() != threat) return false;
+        pendingPatrol = false;
+        patrolTarget = threat.getUUID();
+        return true;
+    }
+
     District district() {
         return post != null ? District.at(post.getX(), post.getZ()) : District.at(getBlockX(), getBlockZ());
     }
@@ -190,6 +211,15 @@ public final class Responder extends AbstractVillager {
             standDown();
             return;
         }
+        // A neighboring chunk can load later. Keep only the ID until it appears or another order wins.
+        if (pendingPatrol) {
+            var previous = level.getEntity(patrolTarget);
+            if (previous != null || getTarget() != null) {
+                pendingPatrol = false;
+                patrolTarget = null;
+                if (previous instanceof Zombie threat) acceptPatrol(threat);
+            }
+        }
         if (getTarget() != null && (!getTarget().isAlive() || !post.closerToCenterThan(getTarget().position(), 16)
                 || !hasLineOfSight(getTarget()))) standDown();
         if (getTarget() != null || role == Role.MEDIC) return;
@@ -206,6 +236,8 @@ public final class Responder extends AbstractVillager {
     }
 
     private void standDown() {
+        pendingPatrol = false;
+        patrolTarget = null;
         if (getTarget() == null) return;
         setTarget(null);
         getNavigation().stop();
@@ -242,6 +274,8 @@ public final class Responder extends AbstractVillager {
         super.addAdditionalSaveData(tag);
         if (squadOrder != null) squadOrder.save(tag);
         if (post != null) tag.putLong(POST, post.asLong());
+        if (patrolTarget != null && (pendingPatrol || (getTarget() instanceof Zombie threat
+                && threat.isAlive() && patrolTarget.equals(threat.getUUID())))) tag.putUUID(PATROL, patrolTarget);
         // Persist absolute server ticks. Reopening the save must not clear or extend an alarm.
         long now = level().getGameTime();
         if (alertUntil > now) tag.putLong(ALERT, alertUntil);
@@ -255,6 +289,8 @@ public final class Responder extends AbstractVillager {
         alertUntil = Math.min(tag.getLong(ALERT), now + CivilianAlerts.SHELTER_TICKS);
         nextAlarm = Math.min(tag.getLong(ALARM), now + CivilianAlerts.WARNING_INTERVAL);
         squadOrder = tag.contains(POST) ? null : SquadOrder.load(tag);
+        pendingPatrol = role == Role.POLICE && tag.contains(POST, Tag.TAG_LONG) && tag.hasUUID(PATROL);
+        patrolTarget = pendingPatrol ? tag.getUUID(PATROL) : null;
         if (tag.contains(POST, Tag.TAG_LONG)) {
             post = BlockPos.of(tag.getLong(POST));
             restrictTo(post, 5);

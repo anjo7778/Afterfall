@@ -8,8 +8,6 @@ import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,7 +17,6 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.event.EventHooks;
 
 final class GovernorCommands {
@@ -83,7 +80,7 @@ final class GovernorCommands {
             detail += " • " + site.queue().getFirst().plan().key + " • builder " + label(level, review.builder());
             if (!CampExpansion.enabled(level)) detail += " • mob griefing disabled";
             else if (!level.hasChunkAt(CivilianDelivery.position(data.depot(site)))) detail += " • depot unloaded";
-            else if (!clear(level, site, player)) detail += " • check clearance, permissions or unloaded plot";
+            else if (!clear(level,data,site,player,false)) detail += " • check plot, access route or unloaded terrain";
         }
         player.sendSystemMessage(Component.literal("Governor " + label(level, office.citizen()) + " • "
                 + office.mode().key + " • " + detail));
@@ -115,7 +112,11 @@ final class GovernorCommands {
     }
 
     static void dispatch(ServerLevel level, SettlementData data, Settlement site) {
-        if (data.governors.office(site) != null && CampExpansion.enabled(level) && founder(level, site.owner())) {
+        var office = data.governors.office(site);
+        if (office != null && office.mode()==Governor.Mode.AUTO && !data.assigned(site) && !site.queue().isEmpty()
+                && data.depot(site)!=null && CampExpansion.enabled(level) && founder(level, site.owner())
+                && level.getPlayerByUUID(site.owner()) instanceof ServerPlayer player
+                && clear(level,data,site,player,false)) {
             data.governors.dispatch(site, id -> available(level, data, site, id));
         }
     }
@@ -127,37 +128,10 @@ final class GovernorCommands {
 
     static boolean canDeliver(ServerLevel level, SettlementData data, Settlement site, Villager worker, ServerPlayer player) {
         return player != null && permitted(level, data, site) && EventHooks.canEntityGrief(level, worker)
-                && level.isPositionEntityTicking(CivilianDelivery.position(data.depot(site))) && clear(level, site, player);
+                && level.isPositionEntityTicking(CivilianDelivery.position(data.depot(site))) && clear(level,data,site,player,false);
     }
 
-    // No replacement, clearing, inventory access or equipment installation. Inspect the whole shell and a margin.
-    private static boolean clear(ServerLevel level, Settlement site, ServerPlayer player) {
-        var order = site.queue().getFirst();
-        var plan = order.plan();
-        if (!Governor.shell(plan)) return false;
-        int done = Construction.completed(site);
-        var center = new BlockPos(order.x(), order.y(), order.z());
-        int x = plan.width / 2, z = plan.depth / 2;
-        for (var pos : BlockPos.betweenClosed(center.offset(-x - 1, -1, -z - 1), center.offset(x + 1, plan.height, z + 1))) {
-            if (!level.hasChunkAt(pos) || level.isOutsideBuildHeight(pos) || !level.isPositionEntityTicking(pos)
-                    || !level.getWorldBorder().isWithinBounds(pos)) return false;
-            var state = level.getBlockState(pos);
-            if (state.hasBlockEntity() || state.isSignalSource() || state.is(Blocks.REDSTONE_WIRE)
-                    || !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft")) return false;
-            if (Math.abs(pos.getX() - order.x()) > x || Math.abs(pos.getZ() - order.z()) > z
-                    || pos.getY() == order.y() + plan.height) continue;
-            if (pos.getY() < order.y()) {
-                if (!state.isFaceSturdy(level, pos, Direction.UP)) return false;
-                continue;
-            }
-            if (!level.mayInteract(player, pos)) return false;
-            if (state.is(Blocks.AIR) || state.is(Blocks.CAVE_AIR)) continue;
-            boolean built = false;
-            for (int i = 0; i < done; i++) {
-                if (ConstructionCommands.position(order, plan.cells.get(i)).equals(pos)) built = true;
-            }
-            if (!built) return false;
-        }
-        return ConstructionCommands.damaged(level, order, done) == null;
+    static boolean clear(ServerLevel level, SettlementData data, Settlement site, ServerPlayer player, boolean placed) {
+        return GovernorSurvey.check(level,data,site,player,null,null,placed) == GovernorSurvey.Result.CLEAR;
     }
 }

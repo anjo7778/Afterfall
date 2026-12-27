@@ -128,6 +128,8 @@ final class ConstructionCommands {
                 }
             } else if (operation == Action.SUPPLY) {
                 if (held.isEmpty() || !held.getComponentsPatch().isEmpty()) return fail(player, "depot");
+                if (GovernorSurvey.required(data,site) && GovernorSurvey.check(level,data,site,player,null,pos,false)
+                        != GovernorSurvey.Result.CLEAR) return 0;
                 var stock = before == null ? new Depot(pos.getX(), pos.getY(), pos.getZ(), 0, 0, 0,
                         Optional.empty(), false) : before;
                 for (var material : Material.values()) {
@@ -239,6 +241,14 @@ final class ConstructionCommands {
             return fail(player, "distance");
         }
         var level = player.serverLevel();
+        var order = new Order(UUID.randomUUID(), plan, center.getX(), center.getY(), center.getZ());
+        if (GovernorSurvey.required(data,site)) {
+            var survey = GovernorSurvey.approve(level,data,site,player,order);
+            if (survey == GovernorSurvey.Result.WAIT) return 0;
+            if (survey != GovernorSurvey.Result.CLEAR) return fail(player,"ground");
+            describe(player,order,site.queue().size()+1,0);
+            return 1;
+        }
         for (int x = -1; x <= 1; x++) {
             for (int z = -plan.depth / 2; z <= plan.depth / 2; z++) {
                 var pos = center.offset(x, 0, z);
@@ -253,7 +263,6 @@ final class ConstructionCommands {
                 }
             }
         }
-        var order = new Order(UUID.randomUUID(), plan, center.getX(), center.getY(), center.getZ());
         if (site.kind() == Owner.FACTION) {
             var origin = player.blockPosition();
             var stock = new Depot(origin.getX(), origin.getY(), origin.getZ(), 3, 0, 0,

@@ -106,8 +106,16 @@ final class CivilianDelivery {
         if (!level.mayInteract(player, pos) || !player.mayUseItemAt(pos, Direction.UP, stack)) return;
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
         var context = new UseOnContext(level, player, InteractionHand.MAIN_HAND, stack, hit);
-        if (data.deliver(site, depot, () -> stack.useOn(context).consumesAction()
-                && level.getBlockState(pos).is(block) && stack.isEmpty())) {
+        if (data.deliver(site, depot, () -> {
+            if (governed && !GovernorCommands.canDeliver(level,data,site,worker,player)) return false;
+            boolean used = stack.useOn(context).consumesAction();
+            // Placement callbacks can edit the road or a protected block. Never roll back player edits.
+            if (governed && !level.hasChunkAt(pos)) throw new DeliveryReceipts.UncertainPlacement();
+            if (governed && (used || !level.isEmptyBlock(pos))
+                    && (!used || !stack.isEmpty() || !GovernorCommands.clear(level,data,site,player,true)
+                    || !GovernorCommands.permitted(level,data,site))) throw new DeliveryReceipts.UncertainPlacement();
+            return used && level.getBlockState(pos).is(block) && stack.isEmpty();
+        })) {
             worker.swing(InteractionHand.MAIN_HAND, true);
             if (done + 1 == order.plan().cells.size()) {
                 if (site.kind() == SettlementRoster.Owner.FACTION) {

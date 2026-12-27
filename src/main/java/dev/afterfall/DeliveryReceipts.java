@@ -17,6 +17,7 @@ import java.util.function.BooleanSupplier;
 
 /** Server-thread only. No chunk access, terrain repair, item spawning or elapsed-time simulation. */
 final class DeliveryReceipts {
+    static final class UncertainPlacement extends RuntimeException {}
     private final Set<UUID> held = new HashSet<>();
     private Path root;
 
@@ -65,6 +66,9 @@ final class DeliveryReceipts {
             boolean accepted;
             try {
                 accepted=place.getAsBoolean();
+            } catch (UncertainPlacement changed) {
+                hold(site,changed);
+                return false; // Keep the pending receipt. No automatic retry, debit or terrain edit.
             } catch (RuntimeException failure) {
                 hold(site,failure);
                 throw failure;

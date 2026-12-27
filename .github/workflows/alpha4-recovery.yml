@@ -120,3 +120,22 @@ jobs:
             test -f "$A4_CRASH_DIR/$phase"
             echo "Interrupted-save phase $phase passed all four cases" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+
+  survey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check governor approval, access and placement in a synthetic region
+        run: |
+          cp tools/alpha4-ci/GovernorSurveyProof.java src/gametest/java/dev/afterfall/
+          export A4_SURVEY_DIR=$(mktemp -d)
+          bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
+          test -f "$A4_SURVEY_DIR/verified"
+          echo "Governor survey, approval and placement checks passed" | tee -a "$GITHUB_STEP_SUMMARY"

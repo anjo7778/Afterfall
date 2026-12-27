@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "status": "example",
+  "coordinates": "Areas are x0, z0, x1, z1 in world blocks and include both ends. x is east, z is south. Turns are clockwise from above. The y in 'at' is relative to the floor, so the server adds the real floor height.",
+  "district": {
+    "format": 1,
+    "id": "afterfall:negative_citadel",
+    "status": "example",
+    "type": "afterfall:citadel",
+    "bounds": [-200, -4, -300, -111, 30, -211],
+    "road_width": 3,
+    "home": [-160, -260, -150, -250],
+    "roads": [
+      {"id": "east_road", "box": [-149, 0, -300, -145, 5, -250]},
+      {"id": "south_road", "box": [-200, 0, -249, -111, 5, -245]}
+    ],
+    "existing": [
+      {"id": "north_block", "source": "zct", "box": [-162, -3, -272, -150, 20, -261]},
+      {"id": "west_block", "source": "zct", "box": [-172, -3, -260, -161, 20, -250]}
+    ],
+    "steps": []
+  },
+  "hazards": {
+    "one_lot": [
+      {"id": "east", "area": [-144, -300, -111, -250]},
+      {"id": "north", "area": [-200, -300, -150, -273]},
+      {"id": "west", "area": [-200, -272, -173, -250]},
+      {"id": "left", "area": [-200, -244, -141, -211]},
+      {"id": "right", "area": [-120, -244, -111, -211]},
+      {"id": "below", "area": [-140, -228, -121, -211]}
+    ],
+    "two_lots": [
+      {"id": "east", "area": [-144, -280, -111, -250]},
+      {"id": "corner", "area": [-124, -300, -111, -281]},
+      {"id": "north", "area": [-200, -300, -150, -273]},
+      {"id": "west", "area": [-200, -272, -173, -250]},
+      {"id": "left", "area": [-200, -244, -141, -211]},
+      {"id": "right", "area": [-120, -244, -111, -211]},
+      {"id": "below", "area": [-140, -228, -121, -211]}
+    ],
+    "burning_road": [
+      {"id": "fire", "area": [-143, -249, -142, -245]}
+    ]
+  },
+  "cases": [
+    {
+      "name": "one_lot",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["one_lot"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [],
+      "saved": [],
+      "expect": [
+        {"need": "clinic", "result": "options", "options": [
+          {"kind": "propose_annex", "warnings": [],
+           "send": [{"do": "propose", "id": "clinic_plot", "link": "road", "area": [-140, -244, -126, -232], "by": "governor"}],
+           "then": {"do": "place", "id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "skip": ["ambulance_bay"],
+                    "at": [-140, 0, -244], "rotation": 180, "paths": {"main_entrance": "south_road"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "two_requests",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["one_lot"],
+      "needs": [
+        {"id": "clinic_b", "blueprint": "afterfall:clinic", "revision": 1, "priority": 2},
+        {"id": "clinic_a", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}
+      ],
+      "declined": [],
+      "saved": [],
+      "expect": [
+        {"need": "clinic_a", "result": "options", "options": [
+          {"kind": "propose_annex", "warnings": [],
+           "send": [{"do": "propose", "id": "clinic_a_plot", "link": "road", "area": [-140, -244, -126, -232], "by": "governor"}],
+           "then": {"do": "place", "id": "clinic_a", "blueprint": "afterfall:clinic", "revision": 1, "skip": ["ambulance_bay"],
+                    "at": [-140, 0, -244], "rotation": 180, "paths": {"main_entrance": "south_road"}}}
+        ]},
+        {"need": "clinic_b", "result": "no_viable_lot", "options": []}
+      ]
+    },
+    {
+      "name": "refused",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["one_lot"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [{"home": "afterfall:negative_citadel", "need": "clinic", "area": [-140, -244, -126, -232]}],
+      "saved": [],
+      "expect": [{"need": "clinic", "result": "no_viable_lot", "options": []}]
+    },
+    {
+      "name": "refused_by_another_home",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["one_lot"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [{"home": "afterfall:other_home", "need": "clinic", "area": [-140, -244, -126, -232]}],
+      "saved": [],
+      "expect": [
+        {"need": "clinic", "result": "options", "options": [
+          {"kind": "propose_annex", "warnings": [],
+           "send": [{"do": "propose", "id": "clinic_plot", "link": "road", "area": [-140, -244, -126, -232], "by": "governor"}],
+           "then": {"do": "place", "id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "skip": ["ambulance_bay"],
+                    "at": [-140, 0, -244], "rotation": 180, "paths": {"main_entrance": "south_road"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "alternate_lot_after_refusal",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["two_lots"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [{"home": "afterfall:negative_citadel", "need": "clinic", "area": [-140, -244, -126, -232]}],
+      "saved": [],
+      "expect": [
+        {"need": "clinic", "result": "options", "options": [
+          {"kind": "propose_annex", "warnings": ["clinic has its clearance out of bounds"],
+           "send": [{"do": "propose", "id": "clinic_plot", "link": "road", "area": [-144, -300, -132, -281], "by": "governor"}],
+           "then": {"do": "place", "id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "skip": ["ambulance_bay"],
+                    "at": [-144, 0, -299], "rotation": 90, "paths": {"main_entrance": "east_road"}}}
+        ]}
+      ]
+    },
+    {
+      "name": "already_proposed",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["one_lot"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [],
+      "saved": [{"do": "propose", "id": "clinic_plot", "link": "road", "area": [-140, -244, -126, -232], "by": "governor"}],
+      "expect": [{"need": "clinic", "result": "waiting", "options": []}]
+    },
+    {
+      "name": "road_seen_burning",
+      "survey": {"complete": true, "current": true},
+      "hazards": ["one_lot", "burning_road"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [],
+      "saved": [],
+      "expect": [{"need": "clinic", "result": "no_viable_lot", "options": []}]
+    },
+    {
+      "name": "road_not_covered",
+      "survey": {"complete": false, "current": true},
+      "hazards": ["one_lot"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [],
+      "saved": [],
+      "expect": null
+    },
+    {
+      "name": "survey_is_stale",
+      "survey": {"complete": true, "current": false},
+      "hazards": ["one_lot"],
+      "needs": [{"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}],
+      "declined": [],
+      "saved": [],
+      "expect": null
+    }
+  ]
+}

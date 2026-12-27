@@ -27,7 +27,7 @@ public final class DepotRestartGameTest {
     // Outside the disposable structure, within one isolated chunk.
     private static final BlockPos DEPOT = new BlockPos(264, 72, 8);
     static final BlockPos SPOUT = DEPOT.above(2);
-    private static final BlockPos TANK = DEPOT.west(3);
+    private static final BlockPos TANK = PumpRecovery.ENABLED ? DEPOT.above(4) : DEPOT.west(3);
     private static final BlockPos BARREL = DEPOT.east(3);
 
     @PrefixGameTestTemplate(false)
@@ -49,6 +49,7 @@ public final class DepotRestartGameTest {
             level.setBlockAndUpdate(SPOUT, WaterRig.state("create:spout"));
             level.setBlockAndUpdate(TANK, WaterRig.state("create:fluid_tank"));
             level.setBlockAndUpdate(BARREL, Blocks.BARREL.defaultBlockState());
+            if (PumpRecovery.ENABLED) PumpRecovery.install(level, DEPOT);
         }
         if ("interrupt".equals(phase) || "resume".equals(phase) || "confirm".equals(phase)) {
             SpoutInterruption.schedule(h, phase);

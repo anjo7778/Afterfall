@@ -52,8 +52,15 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SpoutInterruption.java; then
             phases="interrupt resume confirm"
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/PumpRecovery.java; then
+            phases="interrupt resume confirm"
+            export AF_DEPOT_PUMP=true
+          fi
           for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
+          if [[ "${AF_DEPOT_PUMP:-}" == true ]]; then
+            grep -F 'AF_PUMP_RECOVERY PASS' "$RUNNER_TEMP/depot-restart/resume/logs/latest.log"
+          fi

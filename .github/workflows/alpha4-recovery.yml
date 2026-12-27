@@ -84,3 +84,39 @@ jobs:
           bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
           test -f "$A4_UNLOAD_DIR/returned"
           echo "Two citizens returned twice and three wall cells were paid once" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  interrupted-save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Interrupt only the disposable GameTest JVM with four pending writes
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$A4_RUNNER" = github-hosted
+          cp tools/alpha4-ci/SettlementCrashProof.java src/gametest/java/dev/afterfall/
+          export A4_CRASH_DIR=$(mktemp -d "$RUNNER_TEMP/a4-crash-XXXXXXXX")
+          launch() {
+            A4_PHASE="$1" bash gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon --no-configuration-cache --max-workers=2
+          }
+          if launch cut 2>&1 | tee "$A4_CRASH_DIR/cut.log"; then
+            echo "Expected an abrupt exit" >&2
+            exit 1
+          fi
+          grep -qF 'non-zero exit value 86' "$A4_CRASH_DIR/cut.log"
+          test -f "$A4_CRASH_DIR/armed"
+          test ! -e "$A4_CRASH_DIR/graceful"
+          echo "Disposable child exited 86 with four open drafts"
+          for phase in recover verify; do
+            launch "$phase"
+            test -f "$A4_CRASH_DIR/$phase"
+            echo "Interrupted-save phase $phase passed all four cases" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

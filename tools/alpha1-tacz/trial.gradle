@@ -1,0 +1,38 @@
+import java.nio.file.Files
+import java.time.Duration
+
+def shot = providers.gradleProperty('shot').get()
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || !(shot in ['glock_17', 'aa12'])
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
+    throw new GradleException('Only the dedicated hosted shot trial is supported')
+}
+def providerJar = new File(System.getenv('RUNNER_TEMP'), 'tacz.jar')
+dependencies {
+    compileOnly files(providerJar)
+    localRuntime files(providerJar)
+}
+sourceSets.main.java {
+    srcDir 'tools/alpha1-tacz'
+    srcDir 'src/gametest/java'
+    exclude '**/*GameTest.java', '**/guard/*Test.java'
+}
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    timeout = Duration.ofMinutes(4)
+    systemProperty 'afterfall.shot', shot
+    doFirst {
+        workingDir Files.createTempDirectory(layout.buildDirectory.get().asFile.toPath(), 'shot-').toFile()
+    }
+    doLast {
+        def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
+        def proof = 'AF_SHOT PASS gun=' + shot + ' spent=1 projectiles=' + (shot == 'aa12' ? 10 : 1)
+        proof += ' paths=4 staff=1 requests=1/1 searches=1/1'
+        if (lines.count { it.contains('AF_SHOT PASS') } != 1 || !lines.any { it.trim().endsWith(proof) }
+                || !lines.any { it.contains('All 1 required tests passed') }
+                || !lines.any { it.contains('AF_TEST_CHUNKS centerCount=') }
+                || !lines.any { it.contains('Game test server shutting down') }
+                || !lines.any { it.contains('All dimensions are saved') }) {
+            throw new GradleException("Incomplete NPC proof for ${shot}")
+        }
+    }
+}

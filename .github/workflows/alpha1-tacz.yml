@@ -1,0 +1,42 @@
+name: Alpha 1 native NPC hearing
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-tacz.yml
+      - tools/alpha1-tacz/**
+      - tools/alpha1-ci/ShotAudit.java
+      - tools/alpha1-ci/ShotResponse.java
+      - src/main/java/dev/afterfall/ZombieHearing.java
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify TaCZ 1.2.0-hotfix2 on the runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar \
+            -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum -c -
+      - name: Prepare disposable GameTest sources
+        run: python3 tools/alpha1-tacz/prepare.py
+      - name: Glock 17 single projectile
+        id: single
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=glock_17 runGameTestServer
+      - name: AA-12 pellet group in a fresh world
+        if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=aa12 runGameTestServer

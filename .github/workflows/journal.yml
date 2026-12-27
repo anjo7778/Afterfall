@@ -1,0 +1,46 @@
+name: Squad journal regression
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/log*/**'
+      - 'src/alpha5/**/FrameLog*.java'
+      - 'tools/frame-log-check.init.gradle'
+      - '.github/workflows/journal.yml'
+permissions:
+  contents: read
+jobs:
+  journal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify corrected journal and reproduce original failures
+        run: |
+          chmod +x gradlew
+          for variant in fixed original; do
+            flags=()
+            if [[ $variant == original ]]; then flags+=(-Palpha5CurrentLog); fi
+            rc=0
+            ./gradlew --no-daemon --max-workers=1 --no-configuration-cache -I tools/frame-log-check.init.gradle "${flags[@]}" test --tests dev.afterfall.FrameLogTest --tests dev.afterfall.FrameLogCloseTest || rc=$?
+            python3 - "$variant" "$rc" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          original = sys.argv[1] == 'original'
+          expected = {'aFailedCloseAfterTheForcedWriteIsNoFailedAppend','aFrameIsStoredExactlyWhenAppendSucceeds'} if original else set()
+          failed = set()
+          for name, minimum in [('FrameLogCloseTest',3),('FrameLogTest',6)]:
+              suite = ET.parse(f'build/test-results/test/TEST-dev.afterfall.{name}.xml').getroot()
+              print(sys.argv[1],name,suite.attrib)
+              assert int(suite.get('tests')) == minimum
+              assert all(int(suite.get(k)) == 0 for k in ('skipped','errors'))
+              failed.update(t.get('name').split('(')[0] for t in suite.findall('testcase') if t.find('failure') is not None)
+          print('Observed failures',sorted(failed))
+          assert failed == expected and int(sys.argv[2]) == int(original)
+          PY
+          done

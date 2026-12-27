@@ -2,6 +2,13 @@ name: Guard and recovery trials
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guard*/**'
+      - 'src/alpha5/light/**'
+      - 'src/alpha5/orders/**'
+      - 'tools/guard-trial.init.gradle'
+      - 'tools/alpha5-light-check.init.gradle'
+      - 'build.gradle'
 permissions:
   contents: read
 jobs:

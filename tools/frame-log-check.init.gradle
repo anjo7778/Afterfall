@@ -1,0 +1,21 @@
+// Development only, passed with -I. Tests the transfer log against failing files, as part of the ordinary unit tests.
+// Uses the corrected copy in src/alpha5/logfix. With -Palpha5CurrentLog it uses the unchanged original instead, which
+// must fail two of the tests. All of it is test source, so no JAR can contain it.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    plugins.withId('java-library') {
+        def squad = file('src/alpha5/squad/dev/afterfall')
+        sourceSets.test.java {
+            srcDir 'src/alpha5/logtest'
+            srcDir 'src/alpha5/test'
+            exclude 'dev/afterfall/SettlementTest.java', 'dev/afterfall/PlayerLedgerTest.java'
+            if (providers.gradleProperty('alpha5CurrentLog').isPresent()) {
+                srcDir 'src/alpha5/squad'
+                exclude { it.file.parentFile == squad && it.name != 'FrameLog.java' }
+            } else {
+                srcDir 'src/alpha5/logfix'
+            }
+        }
+    }
+}

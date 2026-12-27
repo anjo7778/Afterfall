@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "afterfall:boxed_in_castle",
+  "status": "example",
+  "type": "afterfall:castle",
+  "bounds": [0, -4, 0, 119, 30, 99],
+  "road_width": 3,
+  "home": [20, 20, 60, 60],
+  "roads": [
+    {"id": "east_road", "box": [61, 0, 0, 65, 5, 60]},
+    {"id": "south_road", "box": [0, 0, 61, 119, 5, 65]}
+  ],
+  "existing": [
+    {"id": "office_block", "source": "zct", "box": [18, -3, 8, 60, 25, 19]},
+    {"id": "apartments", "source": "zct", "box": [8, -3, 20, 19, 25, 60]},
+    {"id": "warehouse", "source": "zct", "box": [104, -3, 66, 118, 12, 90]}
+  ],
+  "steps": [
+    {"do": "propose", "id": "south_annex", "link": "road", "area": [70, 66, 99, 95], "by": "planner"},
+    {"do": "approve", "id": "south_annex", "by": "player"},
+    {"do": "open", "id": "south_annex", "by": "player"},
+    {"do": "place", "id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "at": [78, 0, 66], "rotation": 180,
+     "paths": {"main_entrance": "south_road"}, "skip": ["ambulance_bay"]},
+    {"do": "propose", "id": "east_annex", "link": "road", "area": [66, 20, 85, 45], "by": "planner"}
+  ]
+}

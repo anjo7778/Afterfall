@@ -12,9 +12,8 @@ BASE = {
 }
 
 
-def stage(source, destination, download=False, *, simulated=False):
-    if destination.exists():
-        raise FileExistsError(f"Choose a new trial directory, refusing {destination}")
+def verified_jars(source, download=False, *, simulated=False):
+    """Return the exact profile JARs by name, or fail before anything is written."""
     jars = {}
     for name, digest in BASE.items():
         data = (source / name).read_bytes()
@@ -43,6 +42,13 @@ def stage(source, destination, download=False, *, simulated=False):
         jars[name] = data
     if len(jars) != (7 if simulated else 5):
         raise ValueError("Unexpected number of vehicle profile dependencies")
+    return jars
+
+
+def stage(source, destination, download=False, *, simulated=False):
+    if destination.exists():
+        raise FileExistsError(f"Choose a new trial directory, refusing {destination}")
+    jars = verified_jars(source, download, simulated=simulated)
     destination.mkdir()
     mods = destination / "mods"
     mods.mkdir()

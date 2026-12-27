@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "afterfall:guard_room",
+  "revision": 1,
+  "status": "example",
+  "category": "security",
+  "where": "inside",
+  "hosts": ["afterfall:gatehouse"],
+  "equipment": [],
+  "size": [4, 4, 6],
+  "foundation": 0,
+  "clearance": {"north": 0, "east": 0, "south": 1, "west": 0, "above": 0},
+  "doors": [
+    {"id": "entrance", "at": [1, 0, 5], "width": 1, "height": 2, "facing": "south", "approach": 1, "needs_path": false}
+  ],
+  "stages": [
+    {"id": "walls", "requires": [], "box": [0, 0, 0, 3, 2, 5], "doors": ["entrance"]},
+    {"id": "ceiling", "requires": ["walls"], "box": [0, 3, 0, 3, 3, 5], "doors": []}
+  ],
+  "optional_stages": [],
+  "usable_after": "ceiling"
+}

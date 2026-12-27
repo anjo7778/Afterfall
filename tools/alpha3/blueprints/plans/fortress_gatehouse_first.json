@@ -1,0 +1,19 @@
+[
+  {"do": "choose_settlement", "type": "afterfall:fortress"},
+  {"do": "place", "id": "main_gate", "blueprint": "afterfall:gatehouse", "revision": 1, "at": [33, 0, 12], "rotation": 0,
+   "paths": {"outer_gate": "approach_road", "inner_gate": "courtyard", "guard_door": "courtyard"}, "skip": []},
+  {"do": "start", "id": "main_gate"},
+  {"do": "finish", "id": "main_gate"},
+  {"do": "start", "id": "main_gate"},
+  {"do": "finish", "id": "main_gate"},
+  {"do": "start", "id": "main_gate"},
+  {"do": "finish", "id": "main_gate"},
+  {"do": "start", "id": "main_gate"},
+  {"do": "finish", "id": "main_gate"},
+  {"do": "add_room", "id": "guards", "blueprint": "afterfall:guard_room", "revision": 1, "parent": "main_gate",
+   "at": [10, 0, 1], "rotation": 0},
+  {"do": "start", "id": "guards"},
+  {"do": "finish", "id": "guards"},
+  {"do": "start", "id": "guards"},
+  {"do": "finish", "id": "guards"}
+]

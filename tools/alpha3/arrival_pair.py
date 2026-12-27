@@ -57,6 +57,19 @@ def load_window(samples, begin, end):
     return mean(cpu for t, cpu in window)
 
 
+def run_loads(samples, start, finish, preparing=None, ready=None):
+    """Return CPU means. Short preparation is compared over a 15-second startup window."""
+    loads = {"visit": load_window(samples, start, finish),
+             "initial": load_window(samples, start, start + 15)}
+    if preparing is not None:
+        end = max(ready, preparing + 15)
+        if ready < preparing or end > start:
+            raise ValueError("Client visit overlaps the server startup window")
+        loads["preparation"] = load_window(samples, preparing, ready)
+        loads["startup"] = load_window(samples, preparing, end)
+    return loads
+
+
 def read_run(server, reference, mode):
     client = server.with_name(server.name + "Client")
     s, c = [(p / "logs/latest.log").read_text(encoding="utf8") for p in (server, client)]
@@ -103,10 +116,8 @@ def read_run(server, reference, mode):
     with (server / "load.csv").open() as f:
         samples = [(float(row["epoch"]), float(row["cpu"])) for row in csv.DictReader(f)]
     start = stamp(c, "ARRIVAL start")
-    loads = {"visit": load_window(samples, start, stamp(c, "ARRIVAL window=3")),
-             "initial": load_window(samples, start, start + 15)}
-    if prepared:
-        loads["preparation"] = load_window(samples, stamp(s, "STAGE preparing"), stamp(s, "STAGE READY"))
+    preparation = (stamp(s, "STAGE preparing"), stamp(s, "STAGE READY")) if prepared else ()
+    loads = run_loads(samples, start, stamp(c, "ARRIVAL window=3"), *preparation)
     print("Host CPU means", {key: round(value, 1) for key, value in loads.items()})
     return profile, loads
 
@@ -118,7 +129,10 @@ def match(left, right):
         if not {"visit", "initial"} <= measurement.keys() or any(
                 not 0 <= cpu <= 65 for cpu in measurement.values()):
             raise ValueError("Missing load evidence or busy host")
-    for key in left[1].keys() & right[1].keys():
+        if ("preparation" in measurement) != ("startup" in measurement):
+            raise ValueError("Missing startup load evidence")
+    # A two-second preparation has only a few samples. Cap it, but match the startup window.
+    for key in (left[1].keys() & right[1].keys()) - {"preparation"}:
         if abs(left[1][key] - right[1][key]) > 8:
             raise ValueError(f"Unmatched {key} CPU load")
 

@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "afterfall:full_citadel",
+  "status": "example",
+  "type": "afterfall:citadel",
+  "bounds": [0, -4, 0, 89, 30, 89],
+  "road_width": 3,
+  "home": [40, 40, 50, 50],
+  "roads": [
+    {"id": "east_road", "box": [51, 0, 0, 55, 5, 50]},
+    {"id": "south_road", "box": [0, 0, 51, 89, 5, 55]}
+  ],
+  "existing": [
+    {"id": "north_block", "source": "zct", "box": [38, -3, 28, 50, 20, 39]},
+    {"id": "west_block", "source": "zct", "box": [28, -3, 40, 39, 20, 50]}
+  ],
+  "steps": []
+}

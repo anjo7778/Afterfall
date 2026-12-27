@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "afterfall:open_fortress",
+  "status": "example",
+  "type": "afterfall:fortress",
+  "bounds": [0, -4, 0, 119, 30, 99],
+  "road_width": 3,
+  "home": [40, 40, 80, 80],
+  "roads": [
+    {"id": "south_road", "box": [0, 0, 81, 119, 5, 85]}
+  ],
+  "existing": [
+    {"id": "fire_station", "source": "zct", "box": [10, -3, 40, 35, 14, 78]}
+  ],
+  "steps": [
+    {"do": "propose", "id": "north_reserve", "link": "beside", "area": [40, 20, 80, 39], "by": "planner"},
+    {"do": "approve", "id": "north_reserve", "by": "player"},
+    {"do": "propose", "id": "east_reserve", "link": "beside", "area": [81, 40, 104, 80], "by": "player"},
+    {"do": "approve", "id": "east_reserve", "by": "player"},
+    {"do": "open", "id": "east_reserve", "by": "player"},
+    {"do": "place", "id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "at": [84, 0, 70], "rotation": 0,
+     "paths": {"main_entrance": "south_road"}, "skip": ["ambulance_bay"]}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "afterfall:fortress",
+  "status": "example",
+  "bounds": [0, -4, 0, 80, 30, 80],
+  "reserved": [
+    {"id": "north_wall_west", "kind": "solid", "box": [10, -2, 14, 32, 7, 18]},
+    {"id": "north_wall_east", "kind": "solid", "box": [48, -2, 14, 70, 7, 18]},
+    {"id": "west_wall", "kind": "solid", "box": [10, -2, 19, 14, 7, 70]},
+    {"id": "east_wall", "kind": "solid", "box": [66, -2, 19, 70, 7, 70]},
+    {"id": "south_wall", "kind": "solid", "box": [15, -2, 66, 65, 7, 70]},
+    {"id": "approach_road", "kind": "open", "box": [38, 0, 0, 42, 5, 11]},
+    {"id": "courtyard", "kind": "open", "box": [15, 0, 21, 65, 5, 45]},
+    {"id": "ambulance_lane", "kind": "open", "box": [30, 0, 46, 35, 5, 56]}
+  ],
+  "placements": [
+    {"id": "main_gate", "blueprint": "afterfall:gatehouse", "revision": 1, "at": [33, 0, 12], "rotation": 0,
+     "paths": {"outer_gate": "approach_road", "inner_gate": "courtyard", "guard_door": "courtyard"}},
+    {"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "at": [36, 0, 46], "rotation": 180,
+     "paths": {"main_entrance": "courtyard", "ambulance_door": "ambulance_lane"}}
+  ]
+}

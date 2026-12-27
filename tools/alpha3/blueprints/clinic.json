@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "afterfall:clinic",
+  "revision": 1,
+  "status": "example",
+  "category": "medical",
+  "size": [13, 7, 11],
+  "foundation": 1,
+  "clearance": {"north": 2, "east": 6, "south": 4, "west": 2, "above": 3},
+  "doors": [
+    {"id": "main_entrance", "at": [5, 0, 10], "width": 3, "height": 3, "facing": "south", "approach": 4, "needs_path": true},
+    {"id": "ambulance_door", "at": [12, 0, 3], "width": 3, "height": 3, "facing": "east", "approach": 6, "needs_path": false},
+    {"id": "staff_door", "at": [2, 0, 0], "width": 1, "height": 2, "facing": "north", "approach": 2, "needs_path": false}
+  ],
+  "stages": [
+    {"id": "foundation", "requires": [], "box": [0, -1, 0, 12, -1, 10], "doors": []},
+    {"id": "shell", "requires": ["foundation"], "box": [0, 0, 0, 12, 6, 10], "doors": ["main_entrance", "staff_door"]},
+    {"id": "ambulance_bay", "requires": ["shell"], "box": [8, 0, 2, 12, 4, 6], "doors": ["ambulance_door"]}
+  ],
+  "optional_stages": ["ambulance_bay"],
+  "markers": [
+    {"id": "medical_machine", "kind": "machine", "box": [2, 0, 6, 3, 1, 7]},
+    {"id": "wiring_route", "kind": "wiring", "box": [1, 5, 1, 11, 5, 1]}
+  ],
+  "usable_after": "shell"
+}

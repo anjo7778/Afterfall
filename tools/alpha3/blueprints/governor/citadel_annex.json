@@ -1,0 +1,10 @@
+{
+  "district": "full_citadel",
+  "needs": [
+    {"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1},
+    {"id": "second_clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 2}
+  ],
+  "hazards": [],
+  "declined": [],
+  "asked": []
+}

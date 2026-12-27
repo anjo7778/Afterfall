@@ -1,7 +1,7 @@
 """Offline checks for the controlled arrival report. Run with unittest discovery."""
 import unittest
 
-from arrival_pair import load_window, match, trace
+from arrival_pair import load_window, match, run_loads, trace
 
 
 def frames():
@@ -32,14 +32,31 @@ class ArrivalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_window(broken, 0.5, 15.5)
 
+    def test_short_preparation_uses_startup_window(self):
+        # Two busy samples during preparation, then quiet ones before the client.
+        samples = [(i, 60 if i <= 2 else 20) for i in range(1, 81)]
+        loads = run_loads(samples, 25, 70, 0.5, 2.5)
+        self.assertEqual(loads["preparation"], 60)
+        self.assertAlmostEqual(loads["startup"], (2 * 60 + 13 * 20) / 15)
+        self.assertEqual(loads["visit"], 20)
+        self.assertEqual(run_loads(samples, 25, 70).keys(), {"visit", "initial"})
+        # A longer preparation extends the window beyond 15 seconds.
+        self.assertAlmostEqual(run_loads(samples, 25, 70, 0.5, 20.5)["startup"], 24)
+        for preparing, ready in ((12, 14), (0.5, 26), (3, 2)):
+            with self.subTest(preparing=preparing), self.assertRaises(ValueError):
+                run_loads(samples, 25, 70, preparing, ready)
+        with self.assertRaises(ValueError):
+            run_loads(samples[:5] + samples[12:], 25, 70, 0.5, 2.5)
+
     def test_fresh_recording(self):
         import json
         import tempfile
         from pathlib import Path
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
         from arrival_record import record
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # The CPU sampler is always simulated here, so the real package is not required.
+        with patch.dict("sys.modules", psutil=Mock()), tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "world").mkdir()
             (root / "world/level.dat").write_bytes(b"fixture")
@@ -66,10 +83,12 @@ class ArrivalTests(unittest.TestCase):
                 record(root, binary)
 
     def test_matching(self):
-        control = ({"fixture": "same"}, {"visit": 42, "initial": 40, "preparation": 39})
+        control = ({"fixture": "same"}, {"visit": 42, "initial": 40, "preparation": 39, "startup": 39})
         match(control, (control[0], {"visit": 50, "initial": 40}))
         for mismatch in (({"fixture": "other"}, control[1]), (control[0], {"visit": 42}),
-                         (control[0], {**control[1], "preparation": 51}),
+                         (control[0], {**control[1], "startup": 51}),
+                         (control[0], {**control[1], "preparation": 66}),
+                         (control[0], {k: v for k, v in control[1].items() if k != "startup"}),
                          (control[0], {**control[1], "initial": 49})):
             with self.assertRaises(ValueError):
                 match(control, mismatch)

@@ -1,0 +1,14 @@
+{
+  "district": "full_citadel",
+  "needs": [
+    {"id": "clinic", "blueprint": "afterfall:clinic", "revision": 1, "priority": 1}
+  ],
+  "hazards": [
+    {"id": "flooded_east", "area": [56, 0, 89, 50]},
+    {"id": "burning_south", "area": [0, 56, 89, 89]},
+    {"id": "collapsed_north", "area": [0, 0, 50, 27]},
+    {"id": "collapsed_west", "area": [0, 28, 27, 50]}
+  ],
+  "declined": [],
+  "asked": []
+}

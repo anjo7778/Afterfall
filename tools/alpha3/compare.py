@@ -5,8 +5,6 @@ import argparse
 import io
 import zlib
 
-import nbtlib
-
 
 SITES = {"calvale": (3770, 201, -122), "military": (7211, 114, 430)}
 
@@ -20,6 +18,8 @@ def block_name(entry, include_states):
 
 
 def read_chunk(world, x, z, regions, *, statuses=("minecraft:full",)):
+    import nbtlib  # Only save parsing needs it. Log checks run without it.
+
     path = world / f"region/r.{x // 32}.{z // 32}.mca"
     if path not in regions:
         regions[path] = path.read_bytes()
@@ -37,6 +37,8 @@ def read_chunk(world, x, z, regions, *, statuses=("minecraft:full",)):
 
 
 def sample(world, site="calvale", include_states=False, containers=None, entities=None):
+    import nbtlib
+
     seed, center_x, center_z = SITES[site]
     if int(nbtlib.load(world / "level.dat")["Data"]["WorldGenSettings"]["seed"]) != seed:
         raise ValueError(f"Unexpected seed in {world}, expected {seed}")
@@ -111,6 +113,8 @@ def main(first, second, site="calvale", include_states=False):
 
 def verify_visit(original, restarted, visit):
     """Check the fixed single-player trial after both processes have stopped."""
+    import nbtlib
+
     targets = {
         "shop": ((3186, 68, -1934), "zct:tier/common/shop", {"minecraft:bread": 1}),
         "office": ((3244, 88, -1914), "zct:tier/rare/office",

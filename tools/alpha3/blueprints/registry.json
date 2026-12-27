@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "blueprints": {
+    "afterfall:clinic": {
+      "revision": 1,
+      "size": [13, 7, 11],
+      "doors": ["ambulance_door", "main_entrance", "staff_door"],
+      "stages": ["ambulance_bay", "foundation", "shell"]
+    },
+    "afterfall:gatehouse": {
+      "revision": 1,
+      "size": [15, 10, 9],
+      "doors": ["guard_door", "inner_gate", "outer_gate"],
+      "stages": ["foundation", "gate_passage", "side_room", "upper_floor"]
+    },
+    "afterfall:guard_room": {
+      "revision": 1,
+      "size": [4, 4, 6],
+      "doors": ["entrance"],
+      "stages": ["ceiling", "walls"]
+    },
+    "afterfall:storage_annex": {
+      "revision": 1,
+      "size": [5, 4, 7],
+      "doors": ["loading_door"],
+      "stages": ["foundation", "shell"]
+    },
+    "afterfall:treatment_room": {
+      "revision": 1,
+      "size": [4, 4, 5],
+      "doors": ["entrance"],
+      "stages": ["ceiling", "walls"]
+    }
+  }
+}

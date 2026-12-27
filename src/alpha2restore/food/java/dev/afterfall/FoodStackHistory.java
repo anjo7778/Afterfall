@@ -12,6 +12,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -43,7 +44,10 @@ final class FoodStackHistory {
         if (phase.equals("outage")) {
             for (var pos : new BlockPos[]{TARGET, HOPPER, RESERVE}) {
                 h.assertTrue(level.isEmptyBlock(pos), "Expected fresh site");
-                level.setBlockAndUpdate(pos, (pos.equals(HOPPER) ? Blocks.HOPPER : Blocks.BARREL).defaultBlockState());
+                level.setBlockAndUpdate(pos, pos.equals(HOPPER)
+                        ? Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.DOWN)
+                                .setValue(HopperBlock.ENABLED, true)
+                        : Blocks.BARREL.defaultBlockState());
             }
             var target = port(h, TARGET);
             var a = lot(6, A);
@@ -114,6 +118,9 @@ final class FoodStackHistory {
         h.assertTrue(a + ha == 6 && hb + b + rb == 5 && target.getSlots() == 27 && reserve.getSlots() == 27
                 && hopper.getSlots() == 5 && h.getLevel().getEntitiesOfClass(ItemEntity.class,
                         new AABB(TARGET).inflate(6)).isEmpty(), "Inventory or drop mismatch");
+        LogUtils.getLogger().info("AF_STACK tick={} state={} target={} hopper={} / {} reserve={}",
+                h.getLevel().getGameTime(), h.getLevel().getBlockState(HOPPER), target.getStackInSlot(0),
+                hopper.getStackInSlot(0), hopper.getStackInSlot(1), reserve.getStackInSlot(0));
         for (int i = 0; i < 27; i++) {
             exact(h, target, i, i == 0 ? lot(a, A) : i == 1 && open ? lot(b, B) : stone());
             exact(h, reserve, i, i == 0 ? lot(rb, B) : i == 1 && open ? stone() : ItemStack.EMPTY);
@@ -123,7 +130,8 @@ final class FoodStackHistory {
 
     private static void exact(GameTestHelper h, IItemHandler handler, int slot, ItemStack expected) {
         var actual = handler.getStackInSlot(slot);
-        h.assertTrue(ItemStack.matches(expected, actual), "Changed item, count or exposure at " + slot);
+        h.assertTrue(ItemStack.matches(expected, actual), "Changed stack at " + slot + " expected " + expected
+                + " got " + actual + " actual components " + actual.getComponents());
         if (!actual.is(Items.BEEF)) return;
         var tag = actual.get(DataComponents.CUSTOM_DATA).copyTag();
         var values = tag.getLongArray(KEY);

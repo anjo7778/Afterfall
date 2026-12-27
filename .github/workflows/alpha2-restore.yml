@@ -1,0 +1,44 @@
+name: Alpha 2 water provider restoration
+on:
+  push:
+    branches: [codex/ci-alpha2-checks]
+    paths:
+      - .github/workflows/alpha2-restore.yml
+      - src/alpha2restore/**
+      - tools/alpha2/water-check.gradle
+      - src/main/java/dev/afterfall/ShelterInlet.java
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch pinned publisher releases for this runner only
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir providers
+          cd providers
+          fetch() {
+            curl --fail --silent --show-error --retry 3 --proto '=https' \
+              -A 'Afterfall-alpha2/1.0 (github.com/anjo7778/Afterfall)' \
+              -o "$2" "https://cdn.modrinth.com/data/$1"
+            printf '%s  %s\n' "$3" "$2" | sha512sum --check --strict
+          }
+          fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
+            d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
+      - name: Fill, remove provider, restore and reopen empty
+        run: |
+          for phase in fill absent restore empty; do
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase"
+          done

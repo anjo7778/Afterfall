@@ -1,0 +1,69 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+
+// Selected only by the two isolated water checks. No provider on the application classpath.
+def phase = providers.gradleProperty('alpha2WaterCheck').get()
+def phases = ['fill', 'absent', 'restore', 'empty']
+def depot = phase == 'depot'
+if ((!depot && !phases.contains(phase)) || neo_version != '21.1.262' ||
+        gradle.startParameter.taskNames != ['runGameTestServer'] ||
+        gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') && it != 'alpha2WaterCheck' }) {
+    throw new GradleException('Standalone water check required')
+}
+def namespace = depot ? 'afterfall_depot' : 'afterfall_restore'
+def root = layout.buildDirectory.dir('water-check').get().asFile
+def profile = new File(root, phase)
+def providersDir = new File(System.getenv('RUNNER_TEMP'), 'providers')
+def filesToInstall = []
+def pin = { name, hash ->
+    def jar = new File(providersDir, name)
+    if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() != hash) {
+        throw new GradleException("Wrong release for ${name}")
+    }
+    filesToInstall.add(jar)
+    return jar
+}
+sourceSets.main.java.srcDir 'src/gametest/java'
+if (phase != 'absent') {
+    def thirst = pin('ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar',
+            'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
+    if (depot) {
+        pin('create-1.21.1-6.0.10.jar', 'ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a')
+        dependencies { compileOnly files(thirst) }
+        sourceSets.main.java.srcDir 'src/alpha2/java'
+    }
+}
+sourceSets.main.java.srcDir(depot ? 'src/alpha2depot/java' : 'src/alpha2restore/java')
+tasks.named('jar') { doFirst { throw new GradleException('No trial packaging') } }
+tasks.named('processResources') {
+    from('src/main/resources/data/afterfall/structure/empty.nbt') { into "data/${namespace}/structure" }
+}
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    doFirst {
+        if (!profile.mkdirs()) throw new GradleException('Require a fresh profile')
+        if (!depot && phase != 'fill') {
+            def prior = new File(root, phases[phases.indexOf(phase) - 1] + '/world')
+            if (!new File(prior, 'level.dat').isFile()) throw new GradleException('Missing previous world')
+            project.copy {
+                from prior
+                into new File(profile, 'world')
+                exclude 'session.lock'
+            }
+        }
+        def mods = new File(profile, 'mods')
+        mods.mkdir()
+        filesToInstall.each { jar -> Files.copy(jar.toPath(), new File(mods, jar.name).toPath()) }
+        workingDir profile
+        systemProperty 'neoforge.enabledGameTestNamespaces', namespace
+        systemProperty 'afterfall.waterCheck', phase
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def required = depot ? ['AF_DEPOT PASS rejected', 'AF_DEPOT PASS initial=9', 'AF_DEPOT PASS initial=10'] :
+                ["AF_RESTORE PASS ${phase} "]
+        if (!required.every { log.contains(it) } || !log.contains("All ${required.size()} required tests passed")) {
+            throw new GradleException("Incomplete ${phase} evidence")
+        }
+    }
+}

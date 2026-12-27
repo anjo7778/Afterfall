@@ -15,6 +15,8 @@ tasks.named('wrapper', Wrapper).configure {
 
 if (providers.gradleProperty('alpha2Trial').isPresent()) {
     layout.buildDirectory.set(layout.projectDirectory.dir('build/alpha2-trial'))
+} else if (providers.gradleProperty('alpha2WaterCheck').isPresent()) {
+    layout.buildDirectory.set(layout.projectDirectory.dir('build/alpha2-water-check'))
 }
 
 version = mod_version
@@ -203,6 +205,10 @@ if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
     apply from: 'tools/alpha1-field.gradle'
 } else if (providers.gradleProperty('alpha1FieldWater').isPresent()) {
     throw new GradleException('Use -Palpha1FieldWater only with -Palpha1FieldCheck.')
+}
+
+if (providers.gradleProperty('alpha2WaterCheck').isPresent()) {
+    apply from: 'tools/alpha2/water-check.gradle'
 }
 
 // Reuse the empty structure in a separate namespace so the second JVM only replays this fixture.

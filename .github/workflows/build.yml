@@ -5,6 +5,11 @@ on:
     paths-ignore:
       - .github/workflows/alpha2-capacity.yml
       - src/alpha2grid/**
+      - .github/workflows/alpha2-depot.yml
+      - .github/workflows/alpha2-restore.yml
+      - src/alpha2depot/**
+      - src/alpha2restore/**
+      - tools/alpha2/water-check.gradle
       - tools/alpha2/capacity.py
       - tools/alpha2-trial.gradle
       - .github/workflows/alpha2-checks.yml

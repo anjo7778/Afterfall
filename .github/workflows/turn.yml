@@ -1,0 +1,36 @@
+name: Guard infection and ammunition
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guardturn/**'
+      - 'tools/guard-turn-check.init.gradle'
+      - '.github/workflows/turn.yml'
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify conservation with correction and reproduce loss without it
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          check() {
+            ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/guard-turn-check.init.gradle -Palpha1GameTestCheck "$@" runGameTestServer
+          }
+          check 2>&1 | tee "$RUNNER_TEMP/fixed.log"
+          grep -F 'All 3 required tests passed' "$RUNNER_TEMP/fixed.log"
+          if [ -d run/gameTestServer ]; then mv run/gameTestServer run/fixed; fi
+          if check -Palpha5NoTurnFix 2>&1 | tee "$RUNNER_TEMP/control.log"; then exit 1; fi
+          grep -Fi 'aGuardThatTurnsDropsItsRounds' "$RUNNER_TEMP/control.log"
+          grep -F 'turned: 64 rounds became 39' "$RUNNER_TEMP/control.log"
+          grep -Ei '(^|[^0-9])1 required test(s)? failed' "$RUNNER_TEMP/control.log"

@@ -1,0 +1,18 @@
+// Development only, passed with -I. Checks what happens to a guard's rounds when it turns, dies or unloads. Needs no weapon
+// mod. -Palpha5NoTurnFix leaves the correction out, and one test must then fail. The ordinary GameTests are left out,
+// because they switch the same settings. Not together with other Alpha 5 scripts.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guard'
+            srcDir 'src/alpha5/orders'
+            srcDir 'src/alpha5/guardturn'
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/SupplyOrdersTest.java'
+            if (providers.gradleProperty('alpha5NoTurnFix').isPresent()) exclude 'dev/afterfall/GuardTurned.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

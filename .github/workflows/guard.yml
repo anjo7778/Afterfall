@@ -4,6 +4,7 @@ on:
     branches: [codex/ci-alpha5-logistics]
     paths:
       - 'src/alpha5/guard*/**'
+      - '!src/alpha5/guardturn/**'
       - 'src/alpha5/light/**'
       - 'src/alpha5/orders/**'
       - 'tools/guard-trial.init.gradle'

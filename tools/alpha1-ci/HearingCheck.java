@@ -12,8 +12,8 @@ final class HearingCheck {
     private record PaidSound(int distance, boolean quiet) {}
     private final Map<Object, PaidSound> sounds = Collections.synchronizedMap(new WeakHashMap<>());
 
-    private void capture(Object post, int distance, boolean quiet) {
-        sounds.putIfAbsent(post, new PaidSound(distance, quiet));
+    private boolean capture(Object post, int distance, boolean quiet) {
+        return sounds.putIfAbsent(post, new PaidSound(distance, quiet)) == null;
     }
 
     private ShotResponse consume(Object post) {
@@ -23,6 +23,7 @@ final class HearingCheck {
     }
 
     public static void main(String[] args) {
+        auditPosts();
         for (boolean external : new boolean[]{false, true}) {
             expect(NATIVE_PLAYER, choose(false, 24, true, external, true));
             expect(external ? EXTERNAL : LOCAL_NPC, choose(false, 24, true, external, false));
@@ -54,6 +55,74 @@ final class HearingCheck {
         burst(3, false, 0, 1, 1); // interrupted after the first round
         burst(0, false, 0, 3, 0); // no ammo
         System.out.println("PASS ownership, disabled, quiet, range, post identity, pellets and seven burst traces");
+    }
+
+    private static void auditPosts() {
+        var post = new Object();
+        var single = new ShotAudit();
+        deliver(single, post, 0, 1, 1);
+        require(single.matches(1, 1, 1, 1, 1, 1), "single shot");
+        require(single.matches(1, 1, 1, 1, 10, 10), "one paid shotgun shell");
+        require(!single.matches(1, 1, 1, 1, 9, 10), "missing pellet");
+        require(!single.matches(1, 1, 2, 1, 10, 10), "late zombie request");
+        require(!single.matches(1, 1, 1, 2, 10, 10), "late staff request");
+
+        var bridge = new HearingCheck();
+        var duplicate = new ShotAudit();
+        for (int i = 0; i < 2; i++) {
+            duplicate.capture(post);
+            duplicate.inserted(post, bridge.capture(post, 24, false));
+        }
+        duplicate.enter(post, 0, 0);
+        expect(LOCAL_NPC, bridge.consume(post));
+        duplicate.consume(post, true);
+        duplicate.observe(post, true, 1, 1);
+        require(!duplicate.matches(1, 1, 1, 1, 1, 1), "duplicate hidden by putIfAbsent");
+
+        var burst = new ShotAudit();
+        record SameTick(int tick) {}
+        for (int i = 0; i < 3; i++) deliver(burst, new SameTick(7), i, i + 1, i + 1);
+        require(burst.matches(3, 3, 3, 3, 3, 3), "distinct equal-valued events");
+        var shells = new ShotAudit();
+        for (int i = 0; i < 10; i++) deliver(shells, new Object(), i, i + 1, i + 1);
+        require(!shells.matches(1, 1, 10, 10, 10, 10), "pellet treated as distinct paid shot");
+        var wrong = new ShotAudit();
+        wrong.capture(post);
+        wrong.inserted(post, true);
+        wrong.enter(post, 0, 0);
+        wrong.consume(new Object(), true);
+        wrong.observe(post, true, 1, 1);
+        require(!wrong.matches(1, 1, 1, 1, 1, 1), "unrelated sound consumed");
+        var shifted = new ShotAudit();
+        deliver(shifted, new Object(), 0, 2, 1);
+        deliver(shifted, new Object(), 2, 2, 2);
+        require(!shifted.matches(2, 2, 2, 2, 2, 2), "double then missing response");
+
+        var quiet = new ShotAudit();
+        require(quiet.matches(0, 0, 0, 0, 0, 0), "no paid rounds");
+        quiet.capture(post);
+        require(!quiet.matches(0, 0, 0, 0, 0, 0), "orphan capture");
+        quiet.inserted(post, true);
+        quiet.enter(post, 0, 0);
+        quiet.consume(post, true);
+        quiet.observe(post, false, 0, 0);
+        require(quiet.matches(1, 0, 0, 0, 1, 1), "quiet paid round");
+        quiet.enter(post, 0, 0);
+        quiet.consume(post, false);
+        require(!quiet.matches(1, 0, 0, 0, 1, 1), "repeated delivery");
+        System.out.println("PASS capture identity, hidden duplicate, pellet count and per-post requests");
+    }
+
+    private static void deliver(ShotAudit audit, Object post, int before, int routes, int staff) {
+        audit.capture(post);
+        audit.inserted(post, true);
+        audit.enter(post, before, before);
+        audit.consume(post, true);
+        audit.observe(post, true, routes, staff);
+    }
+
+    private static void require(boolean ok, String label) {
+        if (!ok) throw new AssertionError(label);
     }
 
     private static void burst(int ammo, boolean canceled, int skipMask, int cycles, int expected) {

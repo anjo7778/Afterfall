@@ -175,6 +175,59 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
 }
 
+// Alpha 1 development profiles add sources and tasks only when explicitly selected.
+
+// The optional recorder never opens a world. Only the separate CI harness does.
+if (providers.gradleProperty('alpha1Profile').isPresent() || providers.gradleProperty('alpha1ClientCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/profile/java'
+}
+
+// Explicit development-only check. Ordinary builds exclude all acceptance sources.
+if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/acceptance/java'
+    runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
+}
+
+// Continue only on copies of the field and workshop saves.
+def workshop = ['alpha1Renewal', 'alpha1Resupply', 'alpha1Orchard'].any { providers.gradleProperty(it).isPresent() }
+if (workshop) {
+    apply from: 'tools/alpha1-renewal.gradle'
+}
+
+// Opt-in Survival route in a fresh, normally generated world.
+if (providers.gradleProperty('alpha1FieldCheck').isPresent()) {
+    apply from: 'tools/alpha1-field.gradle'
+} else if (providers.gradleProperty('alpha1FieldRoam').isPresent()) {
+    throw new GradleException('Use -Palpha1FieldRoam only with -Palpha1FieldCheck.')
+} else if (providers.gradleProperty('alpha1FieldWater').isPresent()) {
+    throw new GradleException('Use -Palpha1FieldWater only with -Palpha1FieldCheck.')
+} else if (providers.gradleProperty('alpha1FieldBite').isPresent()) {
+    throw new GradleException('Use -Palpha1FieldBite only with -Palpha1FieldCheck.')
+}
+
+// These drivers act on the connected player's controls. Keep them out of packaged mods.
+if (providers.gradleProperty('alpha1FieldCheck').isPresent() || workshop) {
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.hasTask(tasks.named('jar').get())) {
+            throw new GradleException('Run the field route separately from packaging.')
+        }
+    }
+}
+
+// The runner's chunk margin and stall guard are absent from the released mod.
+if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/gametest/java'
+}
+
+if (providers.gradleProperty('alpha1PackagedCheck').isPresent()) {
+    apply from: 'tools/alpha1-packaged.gradle'
+}
+
+// The loopback client and dedicated server share only a disposable save between passes.
+if (providers.gradleProperty('alpha1DedicatedCheck').isPresent()) {
+    apply from: 'tools/alpha1-dedicated.gradle'
+}
+
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
 idea {
     module {

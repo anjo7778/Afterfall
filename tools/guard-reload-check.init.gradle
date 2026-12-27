@@ -1,0 +1,15 @@
+// Development only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. Unloads and reloads a guard's
+// chunk twice in the middle of its errand with a real TaCZ gun. All other GameTests are left out, because this one leaves the
+// settings on. Not together with guard-errand.init.gradle, whose test would be left out as well.
+rootProject {
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardreload'
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

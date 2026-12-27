@@ -1,0 +1,27 @@
+name: Alpha 2 energy checks
+on:
+  push:
+    branches: [codex/ci-alpha2-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile and exercise shelter dispatch
+        run: |
+          javac --release 21 -d "$RUNNER_TEMP/classes" \
+            src/main/java/dev/afterfall/ShelterDispatch.java tools/alpha2/DispatchCheck.java
+          java -cp "$RUNNER_TEMP/classes" dev.afterfall.DispatchCheck
+      - name: Check synthetic battery snapshots
+        run: python3 -B -m unittest discover -s tools/alpha2 -p 'test_*.py' -v

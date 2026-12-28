@@ -1,6 +1,6 @@
 --- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
 +++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
-@@ -45,1 +45,75 @@
+@@ -45,1 +45,93 @@
 -    private static final List<ChunkPos> AREA=List.of(new ChunkPos(HOME),new ChunkPos(DESK),new ChunkPos(WORK));
 +    private static final List<ChunkPos> AREA=area();
 +    private static final java.nio.file.Path ROSTER=BATCH.resolveSibling("residents.ids");
@@ -61,6 +61,24 @@
 +        require(extras.stream().noneMatch(id->data.ration(id).unloaded()),"stale resident presence");
 +    }
 +
++    private static boolean refreshed(ServerLevel l,long now) {
++        verifyResidents(l);
++        identity();
++        require(l.getEntity(builder) instanceof Villager b && b.isAlive() &&
++                l.getEntity(officer) instanceof Villager g && g.isAlive(),"lost staff");
++        if (returning<0) returning=now;
++        long stale=extras.stream().filter(id->data.ration(id).unloaded()).count();
++        if (data.ration(builder).unloaded()) stale++;
++        if (data.ration(officer).unloaded()) stale++;
++        if (returning==now) LogUtils.getLogger().info("AF_SCALE identities=24 staleAtReturn={}",stale);
++        require(now-returning<=Ration.INTERVAL+20,"presence refresh overdue");
++        if (stale!=0) return false;
++        residents(l);
++        LogUtils.getLogger().info("AF_SCALE allPresent=24 afterTicks={}",now-returning);
++        returning=-1;
++        return true;
++    }
++
 +    private static void dirty(ServerLevel l,int sample) {
 +        residentsLoaded(l);
 +        require(ready(l),"missing benchmark chunks");
@@ -77,26 +95,26 @@
 +        require(count==5184,"scale");
 +        LogUtils.getLogger().info("AF_SCALE residents=24 chunks=81 changed={} sample={}",count,sample);
 +    }
-@@ -130,1 +204,2 @@
+@@ -130,1 +222,2 @@
 -        return l.getEntity(officer)==null && l.getEntity(builder)==null;
 +        return l.getEntity(officer)==null && l.getEntity(builder)==null
 +                && extras.stream().allMatch(id->l.getEntity(id)==null && data.ration(id).unloaded());
-@@ -160,1 +235,2 @@
+@@ -160,1 +253,2 @@
 -        worker=citizen(l,WORK,4);
 +        worker=citizen(l,WORK,4);
 +        neighborhood(l);
-@@ -275,1 +351,2 @@
+@@ -275,1 +369,2 @@
 -        long before=System.nanoTime();
 +        dirty(l,expected);
 +        long before=System.nanoTime();
-@@ -288,1 +365,1 @@
+@@ -288,1 +383,1 @@
 -                && !data.disputed(s) && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,
 +                && !data.disputed(s) && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==24,
-@@ -368,1 +445,2 @@
+@@ -368,1 +463,2 @@
 -        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate entities");
 +        residentsLoaded(l);
 +        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate workers");
-@@ -447,1 +525,11 @@
+@@ -447,1 +543,11 @@
 -            data=SettlementData.get(server).orElseThrow();
 +            data=SettlementData.get(server).orElseThrow();
 +            if (RUN!=4) try {
@@ -109,7 +127,11 @@
 +                    LogUtils.getLogger().info("AF_SCALE wallMs={} elapsedTicks={} sessionTicks={}",wallMs,elapsed,server.getTickCount());
 +                }
 +            } catch(java.io.IOException ex) { throw new IllegalStateException(ex); }
-@@ -501,2 +589,73 @@
+@@ -489,1 +595,2 @@
+-            governor=(Villager)l.getEntity(officer);
++            if (!refreshed(l,now)) return;
++            governor=(Villager)l.getEntity(officer);
+@@ -501,2 +608,65 @@
 -        } else if (stage==2) {
 -            travel(l,now);
 +        } else if (stage==2) {
@@ -155,15 +177,7 @@
 +                    && site().queue().equals(List.of(ORDER)) && Construction.completed(site())==0,"return balance");
 +            terrain(l,0);
 +            checkReceipts(l,0);
-+            if (returning<0) returning=now;
-+            long stale=extras.stream().filter(id->data.ration(id).unloaded()).count();
-+            if (data.ration(builder).unloaded()) stale++;
-+            if (data.ration(officer).unloaded()) stale++;
-+            if (returning==now) LogUtils.getLogger().info("AF_SCALE identities=24 staleAtReturn={}",stale);
-+            require(now-returning<=Ration.INTERVAL+20,"presence refresh overdue");
-+            if (stale!=0) return;
-+            residents(l);
-+            LogUtils.getLogger().info("AF_SCALE allPresent=24 afterTicks={}",now-returning);
++            if (!refreshed(l,now)) return;
 +            mode(Governor.Mode.AUTO);
 +            stage=23;
 +        } else if (stage==23) {
@@ -185,14 +199,29 @@
 +                stage=8;
 +                pausedAt=now;
 +            }
-@@ -512,1 +671,3 @@
+@@ -512,1 +682,3 @@
 -            LogUtils.getLogger().info("AF_STORE unloaded bread=1 stone=1 pantry=0 depot=2");
 +            try { java.nio.file.Files.write(CLOCK,List.of(""+now,""+System.currentTimeMillis()),java.nio.file.StandardOpenOption.CREATE_NEW); }
 +            catch(java.io.IOException ex) { throw new IllegalStateException(ex); }
 +            LogUtils.getLogger().info("AF_STORE unloaded bread=1 stone=1 pantry=0 depot=2");
-@@ -548,1 +709,1 @@
+@@ -525,4 +697,10 @@
+-        } else if (stage==5 && ready(l) && l.getEntity(builder)!=null && l.getEntity(officer)!=null
+-                && !data.ration(builder).unloaded() && !data.ration(officer).unloaded()) {
+-            residents(l);
+-            terrain(l,paid);
++        } else if (stage==5 && ready(l) && l.getEntity(builder)!=null && l.getEntity(officer)!=null) {
++            terrain(l,paid);
++            if (PASS==2) cargo(l);
++            else {
++                checkReceipts(l,3);
++                require(site().queue().isEmpty() && data.depot(site())==null
++                        && data.warehouse.get(site()).empty() && !data.warehouse.busy(site())
++                        && data.camps.bread(site())==1,"replay during reload");
++            }
++            if (!refreshed(l,now)) return;
+@@ -548,1 +726,1 @@
 -            require(picks==3 && paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");
 +            require(paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");
-@@ -570,1 +731,1 @@
+@@ -570,1 +748,1 @@
 -            LogUtils.getLogger().info("AF_HAUL finished pass={} receipts=3 remaining=0 residents=2",PASS);
 +            LogUtils.getLogger().info("AF_HAUL finished pass={} receipts=3 remaining=0 residents=24",PASS);

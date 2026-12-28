@@ -37,6 +37,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class CityObservation {
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
+    private static final boolean PERSONNEL = Boolean.getBoolean("afterfall.cityPersonnel");
     private static final int BASELINE = 300;
     private static final int END = 900;
     private static final long INIT = System.nanoTime();
@@ -85,16 +86,18 @@ public final class CityObservation {
                     access -> access.registryOrThrow(Registries.WORLD_PRESET)
                             .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), screen);
         }
-        if (client.level != null) {
+        if (!PERSONNEL && client.level != null) {
             for (var entity : client.level.entitiesForRendering()) {
                 if (entity instanceof Zombie) seenByClient.add(entity.getUUID());
             }
         }
         if (done && client.level != null) {
-            LogUtils.getLogger().info("AF_CITY CLIENT naturalTracked={} trialTracked={}",
-                    ambient.stream().filter(seenByClient::contains).count(),
-                    trial.stream().filter(seenByClient::contains).count());
-            require(trial.stream().anyMatch(seenByClient::contains), "no trial zombie reached client");
+            if (!PERSONNEL) {
+                LogUtils.getLogger().info("AF_CITY CLIENT naturalTracked={} trialTracked={}",
+                        ambient.stream().filter(seenByClient::contains).count(),
+                        trial.stream().filter(seenByClient::contains).count());
+                require(trial.stream().anyMatch(seenByClient::contains), "no trial zombie reached client");
+            }
             client.level.disconnect();
             client.disconnect(new TitleScreen());
             LogUtils.getLogger().info("AF_CITY DONE");
@@ -119,7 +122,7 @@ public final class CityObservation {
         require(tables.contains(ResourceLocation.fromNamespaceAndPath("zct", "mods/tacz/epic_police")),
                 "missing ZCT police loot");
         LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3 police=present");
-        SunControl.verify(level);
+        if (!PERSONNEL) SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.
         level.setDefaultSpawnPos(SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());
@@ -127,7 +130,7 @@ public final class CityObservation {
 
     @SubscribeEvent
     public static void joined(EntityJoinLevelEvent event) {
-        if (!event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
+        if (!PERSONNEL && !event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
                 && event.getEntity() instanceof Zombie mob && mob.getSpawnType() == MobSpawnType.NATURAL) {
             arrivals.add(new Entry(mob, mob.blockPosition()));
         }
@@ -162,6 +165,10 @@ public final class CityObservation {
         }
         require(level.getGameTime() == firstTick + elapsed, "non-contiguous world ticks");
         elapsed++;
+        if (PERSONNEL) {
+            done = CityPersonnel.observe(level, SHOP, elapsed);
+            return;
+        }
         sample(level, player);
         if (elapsed == BASELINE) report(level, player, "AMBIENT");
         if (elapsed > BASELINE && elapsed <= END - 100 && elapsed % 100 == 0) {

@@ -13,6 +13,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class StationaryDrillMixin {
     @Inject(method = "onBlockBroken", at = @At("HEAD"), cancellable = true, require = 1, allow = 1, remap = false)
     private void afterfall$check(BlockState state, CallbackInfo ci) {
-        if (LaundrySelective.refuse((BlockEntity)(Object)this, state)) ci.cancel();
+        var drill = (BlockEntity)(Object)this;
+        boolean refused = LaundrySelective.refuse(drill, state);
+        dev.afterfall.LaundryLate.observe(drill, state, refused);
+        if (refused) ci.cancel();
     }
 }

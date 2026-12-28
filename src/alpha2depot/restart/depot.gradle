@@ -33,6 +33,8 @@ rootProject { p ->
         }
         p.tasks.named('processResources').configure {
             if (System.getenv('AF_DRILL_SELECT') == 'true') {
+                def late = System.getenv('AF_DRILL_LATE') == 'true'
+                inputs.property('lateRecheck', late)
                 inputs.property('selectiveTrial', true)
                 doLast {
                     def meta = new File(destinationDir, 'META-INF/neoforge.mods.toml')
@@ -40,7 +42,9 @@ rootProject { p ->
                         throw new GradleException('Missing or reused trial metadata')
                     meta.append('\n[[mixins]]\nconfig="afterfall.drill.json"\n', 'UTF-8')
                     new File(destinationDir, 'afterfall.drill.json').setText(
-                        '{"required":true,"package":"dev.afterfall.drillmixin","compatibilityLevel":"JAVA_21","mixins":["StationaryDrillMixin"]}', 'UTF-8')
+                        groovy.json.JsonOutput.toJson([required:true, 'package':'dev.afterfall.drillmixin',
+                            compatibilityLevel:'JAVA_21', mixins:late ? ['StationaryDrillMixin','DrillDropMixin']
+                            : ['StationaryDrillMixin']]), 'UTF-8')
                 }
             }
             if (System.getenv('AF_WASH_DRILL') == 'true' && phase != 'block') {

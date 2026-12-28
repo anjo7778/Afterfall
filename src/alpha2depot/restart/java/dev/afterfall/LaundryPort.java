@@ -24,7 +24,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
-/** Disposable fixture only. Two fixed single-block tanks. No multiblock or direct BE access guarantee. */
+/** Disposable fixture only. Fixed positions only. No arbitrary sizing or direct BE access guarantee. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class LaundryPort implements IFluidHandler {
     static final BlockPos FEED = new BlockPos(264, 82, 8), RETURN = FEED.east(32);
@@ -44,7 +44,8 @@ public final class LaundryPort implements IFluidHandler {
         if (!"true".equals(System.getenv("AF_WASH_PORT"))) return;
         event.registerBlock(Capabilities.FluidHandler.BLOCK, (level, pos, state, be, side) -> {
             if (LOOKUP.get() != null || !(level instanceof ServerLevel server)
-                    || (!FEED.equals(pos) && !RETURN.equals(pos) && !LaundryCross.protectedTank(pos))) return null;
+                    || (!FEED.equals(pos) && !RETURN.equals(pos) && !LaundryCross.protectedTank(pos)
+                    && !LaundryTower.upper(pos))) return null;
             LOOKUP.set(true);
             try {
                 var port = server.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
@@ -63,7 +64,7 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     boolean token(ItemStack expected) {
-        return present() && world.getBlockEntity(entity.getBlockPos().below()) instanceof BarrelBlockEntity b
+        return present() && world.getBlockEntity(LaundryTower.base(entity.getBlockPos()).below()) instanceof BarrelBlockEntity b
                 && ItemStack.matches(b.getItem(0), expected);
     }
 
@@ -94,7 +95,9 @@ public final class LaundryPort implements IFluidHandler {
 
     static List<LaundryPort> ports(GameTestHelper h) {
         var result = new ArrayList<LaundryPort>();
-        for (var pos : new BlockPos[]{FEED, RETURN}) {
+        var positions = LaundryTower.ENABLED ? new BlockPos[]{FEED, FEED.above(), RETURN, RETURN.above()}
+                : new BlockPos[]{FEED, RETURN};
+        for (var pos : positions) {
             for (var side : new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH,
                     Direction.SOUTH, Direction.WEST, Direction.EAST}) {
                 var port = h.getLevel().getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
@@ -103,7 +106,7 @@ public final class LaundryPort implements IFluidHandler {
                 result.add((LaundryPort) port);
             }
         }
-        h.assertTrue(result.size() == 14, "Expected seven ports per tank, got " + result.size());
+        h.assertTrue(result.size() == positions.length * 7, "Expected seven ports per tank, got " + result.size());
         return result;
     }
 
@@ -141,6 +144,10 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     static void run(GameTestHelper h, String phase) {
+        if (LaundryTower.ENABLED) {
+            LaundryTower.run(h, phase);
+            return;
+        }
         if (LaundrySwap.ENABLED) {
             LaundrySwap.run(h, phase);
             return;

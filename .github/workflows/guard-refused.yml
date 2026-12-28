@@ -1,0 +1,39 @@
+name: Guard conversion veto and recovery with Phase 1 responder fix
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guardrefused/**'
+      - 'tools/guard-refused-check.init.gradle'
+      - '.github/workflows/guard-refused.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned dependency and count rounds through reload
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          # Isolated responder fix from public Phase 1 4038ea520e
+          git apply --unidiff-zero tools/guard-q1.patch
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/tacz-pace-check.init.gradle -I tools/guard-refused-check.init.gradle \
+            -Palpha1GameTestCheck "-Palpha5Run=q1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer 2>&1 | tee "$RUNNER_TEMP/q1.log"
+          grep -F 'All 2 required tests passed' "$RUNNER_TEMP/q1.log"
+          grep -F 'AF5 guard TaCZ refused ' "$RUNNER_TEMP/q1.log" | grep -F ' retried ' | grep -F 'converted=1' | grep -F 'receipts=0 guard=removed'
+          grep -F 'AF5 guard TaCZ refused ' "$RUNNER_TEMP/q1.log" | grep -F ' treated ' | grep -F 'converted=0' | grep -F 'dropped=0 receipts=1 guard=kept'

@@ -1,0 +1,15 @@
+// Development only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. Keeps the zombies out of the
+// world into which guards with collected rounds for a real TaCZ gun should turn. Passes only with Phase 1's Infection, which
+// then keeps the guard. All other GameTests are left out, because these leave the settings on.
+rootProject {
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardrefused'
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

@@ -1,0 +1,56 @@
+diff --git a/src/main/java/dev/afterfall/Infection.java b/src/main/java/dev/afterfall/Infection.java
+--- a/src/main/java/dev/afterfall/Infection.java
++++ b/src/main/java/dev/afterfall/Infection.java
+@@ -2,0 +3,2 @@ package dev.afterfall;
++import java.util.HashSet;
++import java.util.Set;
+@@ -3,0 +6 @@ import java.util.Map;
++import net.neoforged.neoforge.event.EventHooks;
+@@ -32,0 +36,2 @@ final class Infection {
++    private static final Set<Responder> turning = new HashSet<>();
++
+@@ -192,3 +197 @@ final class Infection {
+-            if (staff.convertTo(EntityType.ZOMBIE, false) != null && level.dimension() == Level.OVERWORLD) {
+-                RegionalOutbreak.get(level).recordLoss(staff.district());
+-            }
++            turn(staff, level);
+@@ -199,0 +203,36 @@ final class Infection {
++    private static void turn(Responder staff, ServerLevel level) {
++        // Mob.convertTo discards the responder even if a join listener rejects the zombie.
++        // Keep the original off duty at one second and allow a later retry after a veto.
++        if (!staff.isAddedToLevel() || !turning.add(staff)) return;
++        try {
++            var district = staff.district();
++            var turned = EntityType.ZOMBIE.create(level);
++            if (turned == null) return;
++            turned.copyPosition(staff);
++            turned.setBaby(staff.isBaby());
++            turned.setNoAi(staff.isNoAi());
++            turned.setCustomName(staff.getCustomName());
++            turned.setCustomNameVisible(staff.isCustomNameVisible());
++            turned.setInvulnerable(staff.isInvulnerable());
++            if (staff.isPersistenceRequired()) turned.setPersistenceRequired();
++            // Responder equipment stays out of the new zombie's inventory.
++            if (!level.addFreshEntity(turned)) return;
++            if (!turned.isAddedToLevel() || !turned.isAlive() || !staff.isAlive()
++                    || !staff.isAddedToLevel() || staff.level() != level || !offDuty(staff)) {
++                turned.discard();
++                return;
++            }
++            var vehicle = staff.getVehicle();
++            if (vehicle != null) {
++                staff.stopRiding();
++                turned.startRiding(vehicle, true);
++            }
++            staff.discard();
++            if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
++            // Join can be vetoed or rolled back. Publish the exact pair only after successful replacement.
++            EventHooks.onLivingConvert(staff, turned);
++        } finally {
++            turning.remove(staff);
++        }
++    }
++
+@@ -215 +254 @@ final class Infection {
+-}
++}

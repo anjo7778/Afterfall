@@ -7,6 +7,8 @@ import com.mrh0.createaddition.blocks.connector.base.AbstractConnectorBlock;
 import com.mrh0.createaddition.blocks.connector.base.ConnectorMode;
 import com.mrh0.createaddition.energy.IWireNode;
 import com.mrh0.createaddition.energy.WireType;
+import com.mrh0.createaddition.energy.network.WireGraph;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -63,7 +65,9 @@ final class GridReplacement {
                 charge(180);
             });
             h.runAtTickTime(130, () -> {
-                check(180, 0, 0);
+                int buffered = network();
+                h.assertTrue(buffered >= 0 && buffered <= 180, "Unaccounted standby power");
+                check(180 - buffered, 0, 0, buffered);
                 wire(true);
             });
         } else {
@@ -127,12 +131,37 @@ final class GridReplacement {
                 && water.drain(1, EXECUTE).isEmpty(), "Unavailable dose or duplicated draw");
     }
 
+    private int network() {
+        // Each isolated wire network has one buffer record. Do not add both connectors' displayed energy.
+        var level = h.getLevel();
+        var data = WireGraph.get(level).save(new CompoundTag(), level.registryAccess());
+        h.assertTrue(data.contains("Buffers", 9), "No wire snapshot");
+        var records = data.getList("Buffers", 10);
+        int total = 0;
+        for (int i = 0; i < records.size(); i++) {
+            var row = records.getCompound(i);
+            var at = BlockPos.of(row.getLong("Pos"));
+            int input = row.getInt("In");
+            int output = row.getInt("Out");
+            h.assertTrue((at.equals(OUT) || at.equals(IN)) && row.contains("In", 3) && row.contains("Out", 3)
+                    && input >= 0 && output >= 0, "Unattributed wire storage");
+            total = Math.addExact(total, Math.addExact(input, output));
+        }
+        return total;
+    }
+
     private void check(int source, int sink, int water) {
+        check(source, sink, water, 0);
+    }
+
+    private void check(int source, int sink, int water, int buffered) {
         var inlet = (ShelterInlet) port(MACHINE);
         int bank = port(BANK).getEnergyStored();
         int stored = inlet.getEnergyStored();
         int mb = inlet.saveWithFullMetadata(h.getLevel().registryAccess()).getInt("PureMb");
-        h.assertTrue(bank == source && stored == sink && mb == water,
+        int wire = network();
+        LogUtils.getLogger().info("AF_ROUTE bank={} wire={} inlet={} water={}", bank, wire, stored, mb);
+        h.assertTrue(bank == source && wire == buffered && stored == sink && mb == water,
                 "Actual source/sink/water " + bank + "/" + stored + "/" + mb);
     }
 }

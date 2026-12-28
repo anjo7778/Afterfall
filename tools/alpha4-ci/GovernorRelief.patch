@@ -9,7 +9,7 @@
 +    private static boolean distantPass() { return PASS==4; }
 @@ -164,1 +165,2 @@
 -                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
-+                && data.ration(officer).unloaded() && (PASS==4?l.getEntity(successor)==null
++                && data.ration(officer).unloaded() && (PASS>=3?l.getEntity(successor)==null
 +                && data.ration(successor).unloaded():data.ration(builder).unloaded());
 @@ -197,2 +199,3 @@
 -            if(PASS>=4 && (!l.isPositionEntityTicking(player.blockPosition().east(172))
@@ -31,7 +31,7 @@
 @@ -233,1 +238,1 @@
 -                stage=PASS==2?3:PASS==5?6:4;
 +                stage=PASS==2?3:PASS==3?4:PASS==6?6:9;
-@@ -241,13 +246,24 @@
+@@ -241,13 +246,26 @@
 -        require(data.memberHome(officer)==home && data.memberHome(builder)==home && !officer.equals(builder)
 -                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
 -                && !data.disputed(home) && home.owner().equals(connected),"ownership");
@@ -51,6 +51,8 @@
 +                require(now-start<120,"death unresolved");
 +                return;
 +            }
++            firstOfficer=(Villager)l.getEntity(officer);
++            firstBuilder=(Villager)l.getEntity(successor);
 +            stage=9;
 +            start=now;
 +        }
@@ -69,7 +71,7 @@
 +            if(stage==5 && data.assigned(home)) require(gov.managed(home) && depot.worker().orElseThrow().equals(officer),
 +                    "unexpected replacement");
 +        }
-@@ -273,15 +289,47 @@
+@@ -273,15 +291,55 @@
 -        if(stage==8) {
 -            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
 -                    && depot.prepared()==2 && depot.stone()==5 && !gov.managed(home),"manual work advanced outside range");
@@ -88,7 +90,7 @@
 +        if(stage==3 || stage==4 || stage==9) {
 +            require(home.queue().size()==2 && Construction.completed(home)==1 && depot.stone()==5
 +                    && !gov.managed(home) && office.order()==null,"paid work drift");
-+            if(PASS!=4) require(l.getBlockState(marker()).is(Blocks.COPPER_BLOCK)
++            if(PASS!=4 && !(PASS==3 && stage==9)) require(l.getBlockState(marker()).is(Blocks.COPPER_BLOCK)
 +                    && l.getBlockState(ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst())).is(Blocks.COBBLESTONE),
 +                    "obstruction or paid block lost");
 +            if(stage==3 || stage==4) {
@@ -117,6 +119,14 @@
 +                }
 +            } else {
 +                require(!data.assigned(home) && !depot.ready() && !gov.dispatch(home,id->true),"unapproved dispatch");
++                if(PASS==3) {
++                    if(!absent(l)) {
++                        shrink=true;
++                        return;
++                    }
++                    require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                            && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"survivors did not unload");
++                }
 +                if(now-start<440) return;
 +                checkReceipts(l,1);
 +                require(!data.update(home,depot,depot.assign(Optional.of(builder))) && data.depot(home)==depot,"dead assignment");
@@ -132,7 +142,7 @@
 +                }
 +            }
 +        } else if(stage==2) {
-@@ -291,36 +339,10 @@
+@@ -291,36 +349,10 @@
 -            if(stage==2) {
 -                require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
 -                        && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
@@ -179,14 +189,14 @@
 +                    Integer.toString(home.x()),Integer.toString(home.z())));
 +            LogUtils.getLogger().info("AF_RELIEF unloaded prepared=2 stock=5 paid=1");
 +        } else {
-@@ -334,1 +356,1 @@
+@@ -334,1 +366,1 @@
 -            require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"missing citizen");
 +            require(l.getEntity(successor) instanceof Villager && l.getEntity(officer) instanceof Villager,"missing citizen");
-@@ -344,2 +366,2 @@
+@@ -344,2 +376,2 @@
 -            if(PASS==4) {
 -                var rows=new java.util.ArrayList<>(EXPECT);
 +            if(PASS==5) {
 +                var rows=new java.util.ArrayList<>(EXPECT);
-@@ -350,1 +372,1 @@
+@@ -350,1 +382,1 @@
 -            LogUtils.getLogger().info("AF_DIRECT finished pass={} citizens=2 paid=6 stock=0",PASS);
 +            LogUtils.getLogger().info("AF_RELIEF finished pass={} citizens=2 paid=6 stock=0",PASS);

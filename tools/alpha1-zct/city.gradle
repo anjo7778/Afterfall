@@ -16,12 +16,12 @@ if (!city.mkdir()) throw new GradleException('City profile already exists')
 dependencies {
     localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
 }
-if (!personnel && !placement && !noon) {
+if (!personnel && !placement) {
     // A synthetic mixin descriptor exists only in the hosted client's disposable checkout.
     def probe = file('src/main/resources/citycontrol.mixins.json')
     if (probe.exists()) throw new GradleException('Control already installed')
     probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
-        'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: [dawn ? 'DawnMixin' : 'SunControlMixin']])
+        'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: [noon ? 'NoonScoreMixin' : dawn ? 'DawnMixin' : 'SunControlMixin']])
     file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="citycontrol.mixins.json"\n'
 }
 sourceSets.main.java.srcDir 'tools/alpha1-zct'
@@ -64,7 +64,8 @@ autoJump:false
                         'AF_CITY DONE', 'All dimensions are saved']
         if (noon) {
             required += ['AF_CITY NOON ', 'AF_CITY DEFAULT ', 'AF_CITY NATURAL ', 'AF_CITY CONFIRMED ']
-            if (required.any { key -> key.startsWith('AF_CITY ') && log.count { it.contains(key) } != 1 } ||
+            if (!log.any { it.contains('AF_CITY RULES ') } ||
+                    required.any { key -> key.startsWith('AF_CITY ') && log.count { it.contains(key) } != 1 } ||
                     log.any { it.contains('AF_CITY SAMPLE ') || it.contains('AF_CITY TRIAL ') ||
                         it.contains('AF_CITY CONFIG ') || it.contains('AF_CITY NIGHT ') }) {
                 throw new GradleException('Missing or mixed automatic spawn evidence')

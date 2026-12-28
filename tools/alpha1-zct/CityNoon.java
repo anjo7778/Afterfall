@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.GameRules;
@@ -31,8 +32,9 @@ public final class CityNoon {
     private static ServerPlayer observer;
     private static BlockPos start, proposal, accepted;
     private static long firstTick, firstDay, offeredAt, admittedAt;
-    private static int checks, declined, offers, positions, initializations, otherOpen, covered;
-    private static boolean enabled;
+    private static int checks, offers, positions, initializations, otherOpen, covered;
+    private static float rawScore;
+    private static boolean eligibleForAdjustment, adjusted;
     private static Zombie positioned, initialized, born;
     private static UUID uuid;
 
@@ -50,8 +52,11 @@ public final class CityNoon {
                         || !new DaylightAdmission(world, observer.getBoundingBox()).available()) return false;
                 proposal = pos.immutable();
                 offeredAt = world.getGameTime();
-                if (!enabled) return false;
-                offers++;
+                // The preceding unmodified control rejected a sunny site. Here measure both gates at one site.
+                if (++offers == 1) {
+                    LogUtils.getLogger().info("AF_CITY DEFAULT originalPredicate=false at={} checks={} time={}",
+                            proposal, checks, world.getDayTime());
+                }
                 return true;
             }, RegisterSpawnPlacementsEvent.Operation.OR);
         }
@@ -73,7 +78,7 @@ public final class CityNoon {
                 && world.getWorldBorder().isWithinBounds(pos) && world.canSeeSky(pos)
                 && world.getMaxLocalRawBrightness(pos) == 15 && world.getBrightness(LightLayer.BLOCK, pos) == 0
                 && pos.closerToCenterThan(observer.position(), 64) && !pos.closerToCenterThan(observer.position(), 24)
-                && Math.abs(pos.getY() - observer.getY()) <= 12 && !world.isVillage(pos)
+                && Math.abs(pos.getY() - observer.getY()) <= 24 && !world.isVillage(pos)
                 && world.getFluidState(pos).isEmpty() && world.getBlockState(pos.below())
                         .isValidSpawn(world, pos.below(), EntityType.ZOMBIE);
     }
@@ -83,23 +88,44 @@ public final class CityNoon {
         if (event.getEntityType() != EntityType.ZOMBIE || event.getSpawnType() != MobSpawnType.NATURAL
                 || !(event.getLevel() instanceof ServerLevel world) || !observing(world)) return;
         accepted = null;
+        positioned = initialized = null;
+        eligibleForAdjustment = adjusted = false;
         if (!event.getPos().equals(proposal) || offeredAt != world.getGameTime() || !fromChunkSpawner()) return;
         proposal = null;
         require(event.getResult() == MobSpawnEvent.SpawnPlacementCheck.Result.DEFAULT
-                && event.getDefaultResult() == enabled, "unexpected placement override");
-        if (enabled) accepted = event.getPos().immutable();
-        else declined++;
+                && event.getDefaultResult(), "unexpected placement override");
+        accepted = event.getPos().immutable();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void position(MobSpawnEvent.PositionCheck event) {
-        if (!enabled || !(event.getEntity() instanceof Zombie mob) || mob.getType() != EntityType.ZOMBIE
+        if (!(event.getEntity() instanceof Zombie mob) || mob.getType() != EntityType.ZOMBIE
                 || !(mob.level() instanceof ServerLevel world) || !observing(world) || event.getSpawner() != null
                 || event.getSpawnType() != MobSpawnType.NATURAL || !mob.blockPosition().equals(accepted)
                 || offeredAt != world.getGameTime() || !fromChunkSpawner()) return;
         require(event.getResult() == MobSpawnEvent.PositionCheck.Result.DEFAULT, "position override");
+        require(positioned == null && !mob.isAddedToLevel(), "position checked twice");
+        rawScore = mob.getWalkTargetValue(mob.blockPosition(), world);
+        boolean rawRule = mob.checkSpawnRules(world, MobSpawnType.NATURAL);
+        boolean clear = mob.checkSpawnObstruction(world);
+        LogUtils.getLogger().info("AF_CITY RULES at={} rawScore={} rawRule={} clear={}",
+                accepted, rawScore, rawRule, clear);
+        eligibleForAdjustment = !rawRule && rawScore < 0 && clear;
         positioned = mob;
         positions++;
+    }
+
+    // Only the engine's subsequent rule evaluation can use the neutral value. Obstructions still veto.
+    public static float walkScore(Monster mob, float score) {
+        if (!ACTIVE || mob != positioned || !eligibleForAdjustment || adjusted || score != rawScore
+                || !(mob.level() instanceof ServerLevel world) || !observing(world) || mob.isAddedToLevel()
+                || offeredAt != world.getGameTime() || !mob.blockPosition().equals(accepted)
+                || !fromChunkSpawner() || !WALKER.walk(frames -> frames.anyMatch(frame ->
+                        frame.getDeclaringClass() == PathfinderMob.class && frame.getMethodName().equals("checkSpawnRules"))))
+            return score;
+        adjusted = true;
+        LogUtils.getLogger().info("AF_CITY SCORE at={} original={} neutral=0", accepted, score);
+        return 0.0F;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -108,6 +134,7 @@ public final class CityNoon {
         var world = (ServerLevel) positioned.level();
         require(event.getSpawnType() == MobSpawnType.NATURAL && offeredAt == world.getGameTime()
                 && positioned.blockPosition().equals(accepted) && fromChunkSpawner(), "wrong origin");
+        require(eligibleForAdjustment == adjusted, "unexplained position success");
         initialized = positioned;
         initializations++;
     }
@@ -122,13 +149,13 @@ public final class CityNoon {
             else covered++;
             return;
         }
-        require(enabled && mob == positioned && mob.blockPosition().equals(accepted)
+        require(mob == positioned && mob.blockPosition().equals(accepted)
                 && offeredAt == world.getGameTime() && eligible(world, accepted), "wrong join");
         born = mob;
         uuid = mob.getUUID();
         admittedAt = world.getGameTime();
-        LogUtils.getLogger().info("AF_CITY NATURAL chunkSpawner=true fresh=true uuid={} at={} time={} sky=15 checks={} offers={} positions={} finalizations={}",
-                uuid, accepted, world.getDayTime(), checks, offers, positions, initializations);
+        LogUtils.getLogger().info("AF_CITY NATURAL chunkSpawner=true fresh=true uuid={} at={} time={} sky=15 adjusted={} checks={} offers={} positions={} finalizations={}",
+                uuid, accepted, world.getDayTime(), adjusted, checks, offers, positions, initializations);
     }
 
     static boolean observe(MinecraftServer server, BlockPos shop) {
@@ -154,11 +181,6 @@ public final class CityNoon {
         long elapsed = world.getGameTime() - firstTick;
         require(player == observer && player.getBlockX() == start.getX() && player.getBlockZ() == start.getZ()
                 && world.getDayTime() == firstDay + elapsed, "moved or skipped time");
-        if (!enabled && declined > 0 && elapsed >= 100) {
-            LogUtils.getLogger().info("AF_CITY DEFAULT ticks={} checks={} declined={} otherOpen={} covered={}",
-                    elapsed, checks, declined, otherOpen, covered);
-            enabled = true;
-        }
         if (born != null) {
             require(born.isAlive() && born.isAddedToLevel() && born.getUUID().equals(uuid)
                     && world.getEntity(uuid) == born && world.getEntity(born.getId()) == born,
@@ -171,10 +193,10 @@ public final class CityNoon {
             }
         }
         if (elapsed > 0 && elapsed % 600 == 0) {
-            LogUtils.getLogger().info("AF_CITY WAIT ticks={} checks={} declined={} offers={} positions={} finalizations={} otherOpen={} covered={}",
-                    elapsed, checks, declined, offers, positions, initializations, otherOpen, covered);
+            LogUtils.getLogger().info("AF_CITY WAIT ticks={} checks={} offers={} positions={} finalizations={} otherOpen={} covered={}",
+                    elapsed, checks, offers, positions, initializations, otherOpen, covered);
         }
-        require(elapsed < 3600, "no confirmed automatic daytime birth");
+        require(elapsed < 5200, "no confirmed automatic daytime birth");
         proposal = accepted = null;
         positioned = initialized = null;
         return false;

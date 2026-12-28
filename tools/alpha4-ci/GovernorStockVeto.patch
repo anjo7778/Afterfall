@@ -1,0 +1,123 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-sharedstone";
++    private static final String WORLD="afterfall-stockveto";
+@@ -146,1 +146,1 @@
+-    private static boolean distantPass() { return PASS==3; }
++    private static boolean distantPass() { return PASS==3 || PASS==5 || PASS==6; }
+@@ -201,1 +201,1 @@
+-            if((PASS==2 || PASS>=4) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++            if((PASS==2 || PASS==4 || PASS==7) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -235,1 +235,1 @@
+-                if(PASS==5) {
++                if(PASS>=5) {
+@@ -237,1 +237,1 @@
+-                    for(int i=0;i<3;i++) second[i]=java.util.Base64.getDecoder().decode(EXPECT.get(13+i));
++                    courier=UUID.fromString(EXPECT.get(13));
+@@ -239,1 +239,1 @@
+-                stage=PASS==2?3:PASS==3?4:PASS==4?5:6;
++                stage=PASS==2?3:PASS==3?4:PASS==4?5:9;
+@@ -323,1 +323,51 @@
+-        if(stage==5) {
++        if(stage==8 || stage==9) {
++            require(home.queue().isEmpty() && home.project().isEmpty() && office.order()==null
++                    && !data.assigned(home) && depot.prepared()==0 && ahead()==0 && !depot.carrying()
++                    && data.memberHome(courier)==home && depot.stone()+reserve==3,"canceled site or stock drift");
++            require(office.mode()==(PASS==7 && observed>=0?Governor.Mode.AUTO:Governor.Mode.PAUSED),"override");
++            boolean trip=PASS==4 || PASS==5 && observed<0;
++            int expected=PASS<6 || PASS==6 && observed<0?1:0;
++            require(reserve==expected && (trip?new SupplyWarehouse.Trip(courier,STONE,NEXT.id(),true).equals(store.trip)
++                    :store==null || store.trip==null),"unexpected delivery state");
++            if(stage==8 && !absent(l)) {
++                require(observed<0,"loaded again");
++                return;
++            }
++            if(observed<0) {
++                checkReceipts(l,3);
++                if(PASS==4) {
++                    require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                            && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"missing unload");
++                    var rows=new java.util.ArrayList<>(EXPECT);
++                    for(int i=1;i<=2;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
++                    rows.add(courier.toString());
++                    java.nio.file.Files.write(IDS,rows);
++                }
++                if(PASS==5 || PASS==6) {
++                    require(command("cancel 1")==0 && !data.warehouse.recall(home,officer,now)
++                            && command("warehouse recall")==1 && absent(l),"remote recall");
++                    require(data.depot(site()).stone()==(PASS==5?2:3) && store.trip==null
++                            && store.count(STONE)==(PASS==5?1:0),"recall delta");
++                    if(PASS==6) require(command("warehouse recall")==0 && absent(l),"duplicate recall");
++                }
++                if(PASS==7) require(command("warehouse recall")==0 && command("auto")==1,"resume idle");
++                observed=now;
++                return;
++            }
++            if(now-observed<440) return;
++            checkReceipts(l,3);
++            if(PASS==7) {
++                require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"lost member");
++                wall(l,ORDER);
++                for(var cell:NEXT.plan().cells) {
++                    var pos=ConstructionCommands.position(NEXT,cell);
++                    require(l.hasChunkAt(pos) && l.getBlockState(pos).isAir(),"canceled placement");
++                }
++            } else require(absent(l),"forced load");
++            LogUtils.getLogger().info("AF_VETO_STONE pass={} paid=3 depot={} reserve={} carrying={} citizens=2",
++                    PASS,depot.stone(),reserve,trip);
++            done=true;
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++            return;
++        }
++        if(stage==5) {
+@@ -347,1 +397,8 @@
+-                        collected=true;
++                        collected=true;
++                        require(command("cancel 1")==1 && !data.cancel(home,0) && site().queue().isEmpty()
++                                && gov.office(site()).mode()==Governor.Mode.PAUSED,"cancel on pickup");
++                        firstOfficer=(Villager)l.getEntity(officer);
++                        firstBuilder=(Villager)l.getEntity(builder);
++                        stage=8;
++                        observed=-1;
++                        shrink=true;
+@@ -352,10 +409,2 @@
+-            require(reserve==0 && (store==null || store.trip==null),"duplicate reserve");
+-            if(!delivered) {
+-                require(collected && paid==3 && depot.stone()==3
+-                        && store.drop.closerToCenterThan(l.getEntity(courier).position(),2.5),"no courier delivery");
+-                delivered=true;
+-                LogUtils.getLogger().info("AF_SHARED courier delivered once depot=3 reserve=0 paid=3");
+-            }
+-            if(left>0) return;
+-        }
+-        if(stage==5) { stage=6; start=now; }
++            throw new IllegalStateException("missed pickup");
++        }
+@@ -383,25 +432,1 @@
+-        } else {
+-            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !data.assigned(home)
+-                    && reserve==0 && (store==null || store.empty())
+-                    && home.queue().isEmpty() && home.project().isEmpty() && depot==null,"incorrect final balance");
+-            wall(l,ORDER);
+-            wall(l,NEXT);
+-            require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"return");
+-            var path=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+-                    .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(NEXT.id().toString());
+-            for(int i=0;i<3;i++) {
+-                var bytes=java.nio.file.Files.readAllBytes(path.resolve(i+".paid"));
+-                if(second[i]==null) second[i]=bytes;
+-                require(bytes.length>0 && java.util.Arrays.equals(bytes,second[i])
+-                        && java.nio.file.Files.notExists(path.resolve(i+".pending")),"second payment");
+-            }
+-            if(now-start<420) return;
+-            if(PASS==4) {
+-                var rows=new java.util.ArrayList<>(EXPECT);
+-                for(int i=1;i<=2;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
+-                for(var bytes:second) rows.add(java.util.Base64.getEncoder().encodeToString(bytes));
+-                java.nio.file.Files.write(IDS,rows);
+-            }
+-            LogUtils.getLogger().info("AF_PROMOTE finished pass={} citizens=2 paid=6 stock=0",PASS);
+-            done=true;
+-        }
++        }

@@ -86,13 +86,18 @@ final class LaundryFence extends SavedData {
         h.assertTrue(target.equals(p.east(4)) && "spent".equals(LaundryReplay.entry(level, p).getString("Status")),
                 "Unexpected approval");
         if (p.equals(MISSING)) return false;
+        if (LaundryOlder.ENABLED) LaundryOlder.advance(h, p, "prepared");
         persist(h, p, "prepared");
         if (p.equals(BEFORE)) return false;
+        if (LaundryOlder.ENABLED) {
+            if (p.equals(ENTERED)) LaundryOlder.snapshot(h);
+            LaundryOlder.advance(h, p, "entered");
+        }
         persist(h, p, "entered");
         return !p.equals(ENTERED);
     }
 
-    private static boolean beforePickup(ServerLevel level, BlockPos p) {
+    static boolean beforePickup(ServerLevel level, BlockPos p) {
         var grant = LaundryReplay.entry(level, p);
         var record = LaundryPair.ledger(level, p);
         return "spent".equals(grant.getString("Status")) && grant.getCompound("Bound").equals(record.getPersistentData())
@@ -115,13 +120,15 @@ final class LaundryFence extends SavedData {
                 h.assertTrue(LaundrySelective.releasedPair(level, p)
                         && LaundryBinding.bound(level, p, LaundryPair.ledger(level, p))
                         && level.isEmptyBlock(p.east(4)) && level.isEmptyBlock(p.east(4).above()), "Source changed");
-                h.assertTrue(beforePickup(level, p) == p.equals(BEFORE), "Unsafe classification");
+                h.assertTrue((LaundryOlder.ENABLED ? LaundryOlder.eligible(level, p) : beforePickup(level, p)) == p.equals(BEFORE), "Unsafe classification");
                 LaundryPair.blocked(h, p);
             }
             h.assertTrue(level.getEntitiesOfClass(ItemEntity.class, new AABB(p).expandTowards(4, 1, 0)
                     .inflate(2)).isEmpty(), "Unexpected salvage");
         }
-        h.assertTrue(confirmed(level, ENTERED, "entered") && !disk(level).contains(key(MISSING)), "Fault setup");
+        if (LaundryOlder.ENABLED) LaundryOlder.mismatch(h, ENTERED);
+        else h.assertTrue(confirmed(level, ENTERED, "entered"), "Missing entered record");
+        h.assertTrue(!disk(level).contains(key(MISSING)), "Fault setup");
         LaundryMining.audit(h, rig);
     }
 
@@ -168,6 +175,8 @@ final class LaundryFence extends SavedData {
         });
         h.runAtTickTime(940, () -> {
             audit(h, rig);
+            if (LaundryOlder.ENABLED)
+                LogUtils.getLogger().info("AF_OLDER PASS {} stale=held legacy=before genuine=before", phase);
             LogUtils.getLogger().info("AF_FENCE PASS {} before=1 ambiguous=2 moved=1 retries=0 drops=0", phase);
             DepotRestartGameTest.finish(h, phase);
         });

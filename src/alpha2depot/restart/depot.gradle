@@ -63,10 +63,19 @@ rootProject { p ->
                 if (phase != order.first()) {
                     def prior = new File(root, order[order.indexOf(phase)-1] + '/world')
                     if (!new File(prior, 'level.dat').isFile()) throw new GradleException('Missing previous world')
+                    def restoreOld = System.getenv('AF_OLDER_FENCE') == 'true' && phase == 'release'
+                    def fenceFile = 'data/afterfall_trial_pickup_fence.dat'
                     p.copy {
                         from prior
                         into new File(target, 'world')
                         exclude 'session.lock'
+                        if (restoreOld) exclude fenceFile
+                    }
+                    if (restoreOld) {
+                        def older = new File(root, 'older-fence.dat')
+                        if (Files.mismatch(older.toPath(), new File(prior, fenceFile).toPath()) == -1L)
+                            throw new GradleException('Expected a distinct older journal')
+                        Files.copy(older.toPath(), new File(target, 'world/' + fenceFile).toPath())
                     }
                 }
                 def mods = new File(target, 'mods')

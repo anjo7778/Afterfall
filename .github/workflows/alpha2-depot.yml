@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryFence.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryOlder.java; then
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true AF_PAIR_REPLAY=true AF_PAIR_FENCE=true AF_OLDER_FENCE=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryFence.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true AF_PAIR_REPLAY=true AF_PAIR_FENCE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReplay.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true AF_PAIR_REPLAY=true
@@ -224,7 +226,12 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_PAIR_FENCE:-}" == true ]]; then
+          if [[ "${AF_OLDER_FENCE:-}" == true ]]; then
+            for phase in release verify; do
+              grep -F "AF_OLDER PASS $phase stale=held legacy=before genuine=before" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+              grep -F "AF_FENCE PASS $phase before=1 ambiguous=2 moved=1 retries=0 drops=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_PAIR_FENCE:-}" == true ]]; then
             for phase in release verify; do
               grep -F "AF_FENCE PASS $phase before=1 ambiguous=2 moved=1 retries=0 drops=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

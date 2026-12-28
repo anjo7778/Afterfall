@@ -38,7 +38,7 @@ final class LaundryReplay extends SavedData {
         return tag;
     }
 
-    private static LaundryReplay book(ServerLevel level) {
+    static LaundryReplay book(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, "afterfall_trial_pair_grants");
     }
 

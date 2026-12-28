@@ -1,0 +1,88 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-roofedit";
+@@ -175,1 +175,14 @@
+-    private static int lastPaid=-1;
++    private static boolean moved, resumed;
++    private static BlockPos target() { return ConstructionCommands.position(NEXT,NEXT.plan().cells.getLast()); }
++    private static BlockPos parking() { return new BlockPos(site().x()-22,ORDER.y(),site().z()+7); }
++    private static net.minecraft.world.level.block.entity.ChestBlockEntity goods(ServerLevel l,BlockPos pos) {
++        require(l.hasChunkAt(pos) && l.getBlockState(pos).is(Blocks.CHEST),"lost fixture storage");
++        var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)l.getBlockEntity(pos);
++        for(int i=0;i<box.getContainerSize();i++) {
++            var item=box.getItem(i);
++            require(i==7?item.is(net.minecraft.world.item.Items.DIAMOND) && item.getCount()==7:item.isEmpty(),"contents");
++        }
++        return box;
++    }
++    private static boolean blocked() { return PASS==5 || PASS==6 && !moved; }
++    private static int lastPaid=-1;
+@@ -180,1 +193,7 @@
+-            var state=l.getBlockState(ConstructionCommands.position(order,cell));
++            var pos=ConstructionCommands.position(order,cell);
++            if(blocked() && pos.equals(target())) {
++                require(order==NEXT && index++==16 && count==8,"unexpected edited cell");
++                goods(l,pos);
++                continue;
++            }
++            var state=l.getBlockState(pos);
+@@ -265,1 +284,1 @@
+-        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,20}[PASS],"checkpoint");
++        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,11,11,20}[PASS],"checkpoint");
+@@ -304,1 +323,47 @@
+-        if(total!=lastPaid || now%100==0) {
++        if(PASS>=5) {
++            if(PASS==5 && lastPaid<0) {
++                require(l.isEmptyBlock(target()) && l.setBlockAndUpdate(target(),Blocks.CHEST.defaultBlockState()),"obstruct");
++                var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)l.getBlockEntity(target());
++                box.setItem(7,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND,7));
++                box.setChanged();
++            }
++            goods(l,blocked()?target():parking());
++            if(PASS<7 || PASS==7 && !resumed) {
++                require(left==1 && total==11 && w.empty() && w.trip==null && d.stone()==0 && d.logs()==0
++                        && d.planks()==9 && d.prepared()==9 && !d.carrying() && d.worker().orElseThrow().equals(builder)
++                        && o.mode()==(PASS==5?Governor.Mode.AUTO:Governor.Mode.PAUSED),"unexpected stock or authority "+o+" "+d);
++                if(lastPaid<0 || now%100==0 || now-start>=420) {
++                    check(l,ORDER,3,0,11);
++                    check(l,NEXT,8,3,11);
++                    require(GovernorSurvey.check(l,data,s,founder,null,null,false)==(blocked()?GovernorSurvey.Result.BLOCKED:
++                            GovernorSurvey.Result.CLEAR),"stale lot survey");
++                    lastPaid=11;
++                }
++                if(now-start<420) return;
++                if(PASS==5) {
++                    require(command("paused")==1,"founder pause");
++                    LogUtils.getLogger().info("AF_ROOF obstructed paid=11 prepared=9 stock=9");
++                } else if(PASS==6 && !moved) {
++                    require(l.hasChunkAt(parking()) && l.isEmptyBlock(parking())
++                            && l.setBlockAndUpdate(parking(),Blocks.CHEST.defaultBlockState()),"fixture destination");
++                    var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)l.getBlockEntity(parking());
++                    box.setItem(7,goods(l,target()).removeItemNoUpdate(7));
++                    box.setChanged();
++                    require(l.removeBlock(target(),false),"fixture removal");
++                    moved=true;
++                    start=now;
++                    return;
++                } else if(PASS==6) {
++                    LogUtils.getLogger().info("AF_ROOF clear paused paid=11 prepared=9 stock=9");
++                } else {
++                    require(command("auto")==1,"explicit resume");
++                    LogUtils.getLogger().info("AF_ROOF resumed paid=11 prepared=9 stock=9");
++                    resumed=true;
++                    start=now;
++                    return;
++                }
++                save(11);
++                return;
++            }
++        }
++        if(total!=lastPaid || now%100==0) {
+@@ -314,1 +379,1 @@
+-                && d.planks()+reserve==9-Math.max(0,roof-8) && d.prepared()==(PASS==5?20-total:0),"double billing");
++                && d.planks()+reserve==9-Math.max(0,roof-8) && d.prepared()==(PASS==7?20-total:0),"double billing");
+@@ -356,1 +421,1 @@
+-                require(PASS>=5,"premature completion");
++                require(PASS>=7,"premature completion");

@@ -58,6 +58,9 @@ final class GuardGoal extends Goal implements GuardDuty.Body {
         var data = guard.getPersistentData();
         if (!data.contains(GUARD, Tag.TAG_COMPOUND)) return null;
         var tag = data.getCompound(GUARD);
+        // Stopped first. Minecraft removes a running goal without stopping it, and that goal then keeps movement and looking
+        // to itself, so neither its successor nor any later goal could ever start.
+        for (var old : guard.goalSelector.getAvailableGoals()) if (old.getGoal() instanceof GuardGoal) old.stop();
         guard.goalSelector.removeAllGoals(goal -> goal instanceof GuardGoal);
         var goal = new GuardGoal(guard, BlockPos.of(tag.getLong("depot")), new Saved(
                 tag.hasUUID("request") ? tag.getUUID("request") : null,

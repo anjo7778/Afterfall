@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SealedTransfer.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReturn.java; then
+            phases="block release verify"
+            export AF_LAUNDRY=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SealedTransfer.java; then
             phases="block release verify"
             export AF_SEALED_TRANSFER=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ReclamationBuckets.java; then
@@ -141,7 +144,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_SEALED_TRANSFER:-}" == true ]]; then
+          if [[ "${AF_LAUNDRY:-}" == true ]]; then
+            for phase in $phases; do
+              grep -F "AF_LAUNDRY PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_SEALED_TRANSFER:-}" == true ]]; then
             for phase in $phases; do
               grep -F "AF_SEALED PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

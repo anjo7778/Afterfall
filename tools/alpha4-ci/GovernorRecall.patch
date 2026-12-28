@@ -1,0 +1,87 @@
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -54,5 +54,10 @@
+-    private boolean editable(Settlement s,UUID owner) {
+-        var office=data.governors.office(s);
+-        return data.mutable(s) && !data.disputed(s) && s.owner().equals(owner)
+-                && office!=null && office.mode()==Governor.Mode.PAUSED && !data.assigned(s);
+-    }
++    private boolean editable(Settlement s,UUID owner) {
++        return editable(s,owner,false);
++    }
++
++    private boolean editable(Settlement s,UUID owner,boolean recall) {
++        var office=data.governors.office(s);
++        return s.kind()==SettlementRoster.Owner.PLAYER && data.mutable(s) && !data.disputed(s)
++                && s.owner().equals(owner) && !data.assigned(s)
++                && (office==null ? recall : office.mode()==Governor.Mode.PAUSED);
++    }
+@@ -103,1 +108,1 @@
+-        if (w==null || !editable(s,owner)) return false;
++        if (w==null || !editable(s,owner,true)) return false;
+@@ -187,1 +192,2 @@
+-        var pos=p.blockPosition();
++        var pos=p.blockPosition();
++        boolean busyBefore=busy(s);
+@@ -195,1 +201,4 @@
+-                "Pause an idle governor. Mark a clear spot 5 to 32 blocks from the depot at the same height. Reserve existing supplies only."));
++                action.equals("recall") ? "Recall needs available stock and an idle depot. Pause the governor if appointed."
++                : "Pause an idle governor. Mark a clear spot 5 to 32 blocks from the depot at the same height. Reserve existing supplies only."));
++        if (ok && action.equals("recall")) p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
++                busyBefore ? "Delivery canceled. Recall again to return one unit." : "Returned one reserved unit."));
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-recall";
+@@ -142,1 +142,1 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==4; }
++    private static boolean distantPass() { return PASS>=2 && PASS<=5; }
+@@ -260,1 +260,39 @@
+-        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
++        if(PASS>=3) {
++            require(!data.disputed(s) && connected.equals(s.owner()) && !data.assigned(s) && !g.managed(s)
++                    && data.memberHome(builder)==s && data.memberHome(officer)==s && !builder.equals(officer)
++                    && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
++                    && Math.hypot(s.x()-player.getX(),s.z()-player.getZ())>48,"vacancy identity");
++            require(PASS==7 ? o!=null && o.citizen().equals(officer) && o.mode()==Governor.Mode.ADVISORY
++                    : o==null,"governor authority leaked");
++            require(s.queue().equals(List.of(NEXT)) && total==3 && d.logs()==8 && d.stone()==0
++                    && !d.carrying() && d.prepared()==0 && reserve==(PASS<=4?1:0) && d.planks()+reserve==9
++                    && w.count(SupplyWarehouse.Good.LOG)==0 && w.count(SupplyWarehouse.Good.BREAD)==0
++                    && w.count(SupplyWarehouse.Good.STONE)==0,"reservation drift");
++            require(PASS==3 ? new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip)
++                    : w.trip==null,"trip drift");
++            if(distantPass()) require(absent(l),"founder command loaded site");
++            else require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"return");
++            if(now-start<440) return;
++            if(!distantPass()) {
++                check(l,ORDER,3,0,3);
++                check(l,NEXT,0,3,3);
++            }
++            require(!data.warehouse.recall(s,builder,now) && command("warehouse plank")==0
++                    && !data.warehouse.mark(s,connected,w.pickup),"non-owner or reservation bypass");
++            if(PASS<7) require(command("auto")==0 && command("dismiss")==0,"vacant delegation");
++            if(PASS==3) {
++                require(command("warehouse recall")==1 && w.trip==null && w.count(PLANK)==1
++                        && data.depot(s).planks()==8,"cancel must not credit");
++            } else if(PASS==4) {
++                require(command("warehouse recall")==1 && w.empty() && data.depot(s).planks()==9,"recall");
++            } else require(command("warehouse recall")==0 && w.empty() && data.depot(s).planks()==9,"duplicate credit");
++            if(PASS==6) require(g.appoint(s,connected,officer,now)
++                    && g.office(s).mode()==Governor.Mode.ADVISORY,"explicit reappointment");
++            if(distantPass()) require(absent(l),"recall loaded site");
++            checkReceipts(l,ORDER,0,3,3);
++            checkReceipts(l,NEXT,3,0,3);
++            LogUtils.getLogger().info("AF_RECALL pass={} warehouse={} depot={} paid=3",PASS,w.count(PLANK),data.depot(s).planks());
++            save(3);
++            return;
++        }
++        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
+@@ -299,1 +337,5 @@
+-            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());
++            if(PASS==2) {
++                require(command("warehouse recall")==0 && command("dismiss")==1 && g.office(s)==null
++                        && w.trip!=null && w.trip.carrying() && w.count(PLANK)==1 && absent(l),"dismiss while absent");
++            }
++            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());

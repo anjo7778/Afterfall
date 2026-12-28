@@ -1,0 +1,48 @@
+name: Alpha 1 authorized soldier fire
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-guard-api.yml
+      - tools/alpha1-guard-api/**
+
+permissions:
+  contents: read
+
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify TaCZ 1.2.0-hotfix2 in the disposable runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar \
+            -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum -c -
+      - name: Use the existing paid-post probe with the isolated authorization check
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import runpy
+          build = Path("build.gradle")
+          original = build.read_text()
+          runpy.run_path("tools/alpha1-tacz/prepare.py")
+          if build.read_text() != original + "\napply from: 'tools/alpha1-tacz/trial.gradle'\n":
+              raise SystemExit("Review native trial setup")
+          build.write_text(original + "\napply from: 'tools/alpha1-guard-api/client.gradle'\n")
+          PY
+      - name: Refuse invalid authority and verify cancellation and paid fire in closed Survival
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runClient

@@ -1,0 +1,21 @@
+// GitHub-hosted only, passed with another -I after guard-trial and guard-tacz. Compiles the proposal PreparedGuns and the test
+// adapter PreparedGuardWeapon next to the unchanged guard trial, which uses neither, and runs GuardHiddenCheck alone.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardprepared'
+            srcDir 'src/alpha5/solecheck'
+            srcDir 'src/alpha5/hiddencheck'
+            // Only GuardReloadPace, which holds the server to 20 ticks a second.
+            srcDir 'src/alpha5/guardreload'
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/GuardReloadCheck.java',
+                    'dev/afterfall/PreparedGunsCheck.java', 'dev/afterfall/GuardSoleCheck.java'
+        }
+        // Neither may ever end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

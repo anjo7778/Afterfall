@@ -131,7 +131,7 @@ public final class CityObservation {
         if (PLACEMENT && PlacementCheck.returning()) return;
         if (!PLACEMENT && !PERSONNEL) SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.
-        level.setDefaultSpawnPos(SHOP.east().below(), 0);
+        level.setDefaultSpawnPos(PLACEMENT ? PlacementCheck.VIEW : SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());
     }
 

@@ -39,17 +39,17 @@ tasks.withType(JavaExec).configureEach {
             dir.mkdirs()
             new File(dir, 'afterfall-common.toml').text = 'alpha1Outbreak = false\n'
         }
-        new File(city, 'options.txt').text = '''version:3955
+        new File(city, 'options.txt').text = """version:3955
 onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false
-renderDistance:4
-simulationDistance:5
+renderDistance:${placement ? 6 : 4}
+simulationDistance:${placement ? 6 : 5}
 enableVsync:false
 maxFps:30
 soundCategory_master:0.0
 autoJump:false
-'''
+"""
     }
     doLast {
         def log = new File(city, 'logs/latest.log').readLines('UTF-8')

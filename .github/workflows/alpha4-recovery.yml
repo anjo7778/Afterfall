@@ -38,6 +38,7 @@ jobs:
       partial: ${{ steps.diff.outputs.partial }}
       property: ${{ steps.diff.outputs.property }}
       pair: ${{ steps.diff.outputs.pair }}
+      shell_choice: ${{ steps.diff.outputs.shell_choice }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,6 +87,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorPartial.patch' \
               ':(exclude)tools/alpha4-ci/GovernorProperty.patch' \
               ':(exclude)tools/alpha4-ci/GovernorPair.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorShell.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -98,7 +100,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -266,6 +268,11 @@ jobs:
               echo "partial=true" >> "$GITHUB_OUTPUT"
               echo "pair=true" >> "$GITHUB_OUTPUT"
             fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorShell.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+              echo "shell_choice=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/SettlementUnloadProof.java' \
@@ -371,8 +378,26 @@ jobs:
           persist-credentials: false
           ref: 1a350f2c71a8278e8d2d5780ba16cd202b84e61c
           path: candidate
+      - name: Verify idle governor shell choices on the pre-intake source
+        if: needs.scope.outputs.shell_choice == 'true'
+        working-directory: candidate
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+        run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
+          test "$(git rev-parse HEAD:src/main)" = ca31586340a174d0b5d67d4854a3ea0ca24b514a
+          test ! -e src/main/java/dev/afterfall/WarehouseBarrel.java
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/Governor.java --include=src/main/java/dev/afterfall/GovernorLots.java --include=src/main/java/dev/afterfall/CivilianDelivery.java --include=src/test/java/dev/afterfall/GovernorShellTest.java "$GITHUB_WORKSPACE/tools/alpha4-ci/GovernorShell.patch"
+          bash gradlew test --tests dev.afterfall.GovernorShellTest --no-daemon --no-configuration-cache --max-workers=1
+          python3 - <<'PY'
+          import xml.etree.ElementTree as xml
+          suite=xml.parse("build/test-results/test/TEST-dev.afterfall.GovernorShellTest.xml").getroot()
+          assert len(suite.findall("testcase"))==7 and all(not len(case) for case in suite.findall("testcase"))
+          print("AF_SHELL 7/7")
+          PY
       - name: Verify interrupted partial progress on the pre-intake source
-        if: needs.scope.outputs.partial == 'true'
+        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true'
         working-directory: candidate
         env:
           A4_RUNNER: ${{ runner.environment }}

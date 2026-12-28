@@ -1,0 +1,260 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -113,1 +113,31 @@
+-    /** Review is read-only. The founder's first project outranks every later goal, even when blocked. */
++    // A materials recommendation is never a plot, reservation, assignment or building order.
++    Optional<Construction.Plan> suggestion(Settlement site,Predicate<UUID> present) {
++        if(site==null || site.kind()!=Owner.PLAYER || !data.mutable(site) || data.disputed(site)
++                || site.project().isPresent() || !site.queue().isEmpty() || data.assigned(site)
++                || data.warehouse.busy(site) || data.lots.pending(site)) return Optional.empty();
++        var current=office(site);
++        if(current==null || current.mode()==Mode.PAUSED || current.order()!=null
++                || !ready(site,current.citizen(),present)) return Optional.empty();
++        var depot=data.depot(site);
++        var store=data.warehouse.get(site);
++        if(store!=null && depot!=null && !store.drop.equals(CivilianDelivery.position(depot))) store=null;
++        // Stable tie break for an idle home. Do not infer a threat or choose a location.
++        for(var plan:java.util.List.of(Construction.Plan.SHELTER_V1,Construction.Plan.BARRICADE_V1)) {
++            boolean funded=true;
++            for(var material:Construction.Material.values()) {
++                int stock=depot==null?0:depot.count(material);
++                if(store!=null) for(var good:SupplyWarehouse.Good.values())
++                    if(good.material==material) stock+=store.count(good);
++                if(stock<plan.remaining(material,0)) { funded=false; break; }
++            }
++            if(funded) return Optional.of(plan);
++        }
++        return Optional.empty();
++    }
++
++    static String suggestionText(Construction.Plan plan) {
++        String shell=plan==Construction.Plan.SHELTER_V1?"shelter":"barricade";
++        return "Supplies can cover a "+shell+". To approve a plot, aim at clear ground and use /afterfall build queue "+shell+".";
++    }
++
++    /** Review is read-only. The founder's first project outranks every later goal, even when blocked. */
+@@ -121,1 +151,2 @@
+-        if (site.queue().isEmpty()) return new Review("awaiting /afterfall build queue", null);
++        if (site.queue().isEmpty()) return new Review(suggestion(site,present)
++                .map(Governor::suggestionText).orElse("awaiting /afterfall build queue"),null);
+--- a/src/main/java/dev/afterfall/GovernorLots.java
++++ b/src/main/java/dev/afterfall/GovernorLots.java
+@@ -195,1 +195,5 @@
+-    List<Choice> constraints(Settlement home) {
++    boolean pending(Settlement home) {
++        return records.entrySet().stream().anyMatch(e->e.getKey().home().equals(home.id()) && e.getValue().pending!=null);
++    }
++
++    List<Choice> constraints(Settlement home) {
+--- a/src/main/java/dev/afterfall/CivilianDelivery.java
++++ b/src/main/java/dev/afterfall/CivilianDelivery.java
+@@ -125,1 +125,8 @@
+-                    player.sendSystemMessage(Component.translatable("message.afterfall.build.done", order.plan().key));
++                    player.sendSystemMessage(Component.translatable("message.afterfall.build.done", order.plan().key));
++                    if(governed) {
++                        var next=data.settlement(site.id());
++                        var office=data.governors.office(next);
++                        if(office!=null && office.mode()==Governor.Mode.AUTO)
++                            data.governors.suggestion(next,id->GovernorCommands.available(level,data,next,id))
++                                    .ifPresent(plan->player.sendSystemMessage(Component.literal(Governor.suggestionText(plan))));
++                    }
+--- /dev/null
++++ b/src/test/java/dev/afterfall/GovernorShellTest.java
+@@ -0,0 +1,197 @@
++package dev.afterfall;
++
++import static dev.afterfall.SettlementRoster.*;
++import static dev.afterfall.SettlementRosterTest.id;
++import static org.junit.jupiter.api.Assertions.*;
++
++import dev.afterfall.Construction.Plan;
++import dev.afterfall.Governor.Mode;
++import java.io.IOException;
++import java.nio.file.Path;
++import java.util.Optional;
++import java.util.UUID;
++import java.util.function.Predicate;
++import net.minecraft.nbt.CompoundTag;
++import net.minecraft.nbt.NbtAccounter;
++import net.minecraft.nbt.NbtIo;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.io.TempDir;
++
++class GovernorShellTest {
++    private static final Predicate<UUID> HERE = who -> true;
++    private SettlementData data;
++    private Settlement site;
++    private Governor gov;
++
++    @BeforeEach
++    void start() {
++        data = new SettlementData();
++        gov = data.governors;
++        assertTrue(data.found(id(1), Owner.PLAYER, id(2), 0, 0, Optional.empty()));
++        site = data.settlement(id(1));
++        for (int i = 3; i <= 5; i++) {
++            assertTrue(data.register(id(i), i == 5 ? Role.MILITARY : Role.CIVILIAN,
++                    new Skills(i, 1, 1), new Needs(0, 0, 0), Personality.BOLD));
++            assertTrue(data.recruit(id(i), site.id()));
++            data.enroll(id(i), 0);
++        }
++    }
++
++    private void add(int key, Plan plan) {
++        assertTrue(data.enqueue(site, new Construction.Order(id(key), plan, key, 64, 0)));
++        site = data.settlement(id(1));
++    }
++
++
++    private void automatic() {
++        assertTrue(gov.appoint(site, id(2), id(3), 0));
++        assertTrue(gov.setMode(site, id(2), Mode.AUTO));
++    }
++
++    private void reload(Path file) throws IOException {
++        var tag = data.save(new CompoundTag(), null);
++        NbtIo.writeCompressed(tag, file);
++        data = SettlementData.load(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()), null);
++        assertEquals(tag, data.save(new CompoundTag(), null));
++        gov = data.governors;
++        site = data.settlement(id(1));
++    }
++
++    private void stock(int rock,int wood,int boards) {
++        assertTrue(data.update(site,data.depot(site),new Depot(0,64,0,rock,wood,boards,Optional.empty(),false)));
++    }
++
++    private void expect(Plan plan) {
++        var before=data.save(new CompoundTag(),null);
++        for(int n=0;n<3;n++) {
++            assertEquals(Optional.ofNullable(plan),gov.suggestion(site,HERE));
++            if(plan!=null) assertEquals(Governor.suggestionText(plan),gov.review(site,HERE).reason());
++            assertFalse(gov.dispatch(site,HERE));
++        }
++        assertEquals(before,data.save(new CompoundTag(),null));
++    }
++
++    @Test void preciseCosts() {
++        automatic();
++        expect(null);
++        stock(2,7,9);
++        expect(null);
++        stock(2,8,8);
++        expect(null);
++        stock(3,8,8);
++        expect(Plan.BARRICADE_V1);
++        stock(0,8,9);
++        expect(Plan.SHELTER_V1);
++        stock(3,8,9);
++        expect(Plan.SHELTER_V1);
++    }
++
++    @Test void refusalAndReappointment(@TempDir Path dir) throws IOException {
++        automatic();
++        stock(3,0,0);
++        add(7,Plan.BARRICADE_V1);
++        assertTrue(data.cancel(site,0));
++        site=data.settlement(id(1));
++        reload(dir.resolve("cancel.dat"));
++        assertEquals(Mode.PAUSED,gov.office(site).mode());
++        assertFalse(gov.setMode(site,id(8),Mode.AUTO));
++        expect(null);
++        assertTrue(gov.appoint(site,id(2),id(4),0));
++        assertEquals(Mode.ADVISORY,gov.office(site).mode());
++        expect(Plan.BARRICADE_V1);
++        assertTrue(gov.dismiss(site,id(2)));
++        expect(null);
++    }
++
++    @Test void approvedOrdersWin() {
++        automatic();
++        stock(3,8,9);
++        add(7,Plan.BARRICADE_V1);
++        assertTrue(gov.suggestion(site,HERE).isEmpty());
++        add(14,Plan.SHELTER_V1);
++        assertTrue(gov.suggestion(site,HERE).isEmpty());
++        assertTrue(gov.dispatch(site,HERE));
++        assertEquals(id(7),gov.office(site).order());
++        assertTrue(gov.suggestion(site,HERE).isEmpty());
++    }
++
++    @Test void deliveredStockIsGone(@TempDir Path dir) throws IOException {
++        automatic();
++        stock(6,0,0);
++        add(7,Plan.BARRICADE_V1);
++        assertTrue(gov.dispatch(site,HERE));
++        for(int i=3;i<=4;i++) {
++            assertTrue(data.supply(id(2),id(i),0));
++            data.presence(id(i),true);
++        }
++        for(int t=1;t<=5;t++) for(int i=3;i<=4;i++)
++            assertTrue(data.simulate(id(i),t*200L,false,false,true));
++        assertEquals(3,data.depot(site).prepared());
++        assertTrue(gov.suggestion(site,HERE).isEmpty());
++        for(int i=0;i<3;i++) {
++            var before=data.depot(site);
++            assertTrue(data.deliver(site,before,()->true));
++            site=data.settlement(id(1));
++            assertFalse(data.deliver(site,before,()->fail("repeat")));
++        }
++        reload(dir.resolve("last.dat"));
++        assertEquals(3,data.depot(site).stone());
++        assertTrue(site.queue().isEmpty());
++        expect(Plan.BARRICADE_V1);
++        stock(2,0,0);
++        expect(null);
++    }
++
++    @Test void reserveCountedOnce(@TempDir Path dir) throws IOException {
++        automatic();
++        stock(2,0,0);
++        assertTrue(gov.setMode(site,id(2),Mode.PAUSED));
++        assertTrue(data.warehouse.mark(site,id(2),new net.minecraft.core.BlockPos(7,64,0)));
++        assertTrue(data.warehouse.reserve(site,id(2),SupplyWarehouse.Good.STONE));
++        assertTrue(gov.setMode(site,id(2),Mode.AUTO));
++        expect(null);
++        stock(2,0,0);
++        reload(dir.resolve("reserve.dat"));
++        expect(Plan.BARRICADE_V1);
++        var store=data.warehouse.get(site);
++        store.trip=new SupplyWarehouse.Trip(id(4),SupplyWarehouse.Good.STONE,id(7),true);
++        expect(null);
++        store.trip=null;
++        assertTrue(data.update(site,data.depot(site),new Depot(1,64,0,2,0,0,Optional.empty(),false)));
++        expect(null);
++    }
++
++    @Test void governorMustBeReady() {
++        automatic();
++        stock(3,0,0);
++        assertTrue(gov.suggestion(site,who->false).isEmpty());
++        for(int t=1;t<=5;t++) assertTrue(data.simulate(id(3),t*200L,true,false));
++        assertFalse(data.canWorkAway(id(3)));
++        expect(null);
++    }
++
++    @Test void existingProposalStaysFirst(@TempDir Path dir) throws IOException {
++        automatic();
++        stock(3,8,9);
++        var row=new CompoundTag();
++        row.putUUID("Home",site.id());
++        row.putString("District","home");
++        row.putLong("Origin",0L);
++        row.putString("Need","safety");
++        row.putString("Notice","existing");
++        row.putInt("Latest",1);
++        row.put("Declined",new net.minecraft.nbt.ListTag());
++        row.putIntArray("Lot",new int[]{5,-1,9,1});
++        row.putIntArray("Road",new int[]{0,-1,4,1});
++        row.put("Order",SettlementData.ORDER.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE,
++                new Construction.Order(id(7),Plan.BARRICADE_V1,7,64,0)).getOrThrow());
++        var rows=new net.minecraft.nbt.ListTag();
++        rows.add(row);
++        var root=new CompoundTag();
++        root.put("GovernorOverworldLots",rows);
++        data.lots.load(root);
++        reload(dir.resolve("offer.dat"));
++        expect(null);
++    }
++}

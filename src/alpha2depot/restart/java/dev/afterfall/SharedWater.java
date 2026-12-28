@@ -24,7 +24,7 @@ final class SharedWater {
         shower = new ShowerMeter(h);
     }
 
-    private void audit(int clean, int grey, boolean washed) {
+    void audit(int clean, int grey, boolean washed) {
         shower.stock(FEED, ShelterInlet.pure(clean));
         shower.stock(RETURN, LaundryReturn.grey(grey));
         var bin = laundry.barrel();

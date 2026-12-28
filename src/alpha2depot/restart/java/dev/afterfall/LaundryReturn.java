@@ -63,7 +63,7 @@ final class LaundryReturn {
         h.assertTrue(tank(pos).fill(water, EXECUTE) == amount, "Short fill");
     }
 
-    private void collect(int amount) {
+    void collect(int amount) {
         var moved = tank(RETURN).drain(grey(amount), EXECUTE);
         h.assertTrue(exact(moved, grey(amount)), "Wrong collection");
         put(STORE, moved);

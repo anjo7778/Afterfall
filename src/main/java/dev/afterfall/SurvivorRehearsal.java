@@ -1,0 +1,123 @@
+package dev.afterfall;
+
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.*;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.*;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
+import static dev.afterfall.RoxyWardrobe.Slot.COAT;
+import static dev.afterfall.SurvivorLife.*;
+
+/** Disposable integrated-server exercise, excluded from the release jar. */
+public final class SurvivorRehearsal {
+    private Villager iris;
+    private ZombieVillager infected;
+    private ItemStack coat,gun;
+    private int identity;
+    private static final BlockPos BASE=new BlockPos(0,-60,-10);
+    private static void check(boolean result,String label){
+        System.out.println("[life] "+(result?"PASS ":"FAIL ")+label);
+    }
+    private static void face(net.minecraft.world.entity.Mob actor){
+        actor.setNoAi(true);actor.moveTo(7.5,-60,-6.5,180,0);
+        actor.setYHeadRot(180);actor.setYBodyRot(180);
+    }
+    private boolean retained(net.minecraft.world.entity.Mob actor){
+        return actor!=null && seed(actor)==identity && SurvivorLook.of(actor)==SurvivorLook.IRIS
+                && !coat.isEmpty() && ItemStack.matches(coat,COAT.get(actor))
+                && !gun.isEmpty() && ItemStack.matches(gun,actor.getOffhandItem());
+    }
+    public void step(ServerLevel level,List<Villager> cast,int frame){
+        if(!Boolean.getBoolean("afterfall.life"))return;
+        if(frame==84){
+            iris=EntityType.VILLAGER.create(level);
+            iris.setCustomName(Component.literal("Iris"));
+            face(iris);
+            level.addFreshEntity(iris);
+            RoxyWardrobe.civilian(iris);
+            gun=cast.get(3).getOffhandItem().copy();
+            iris.setItemInHand(InteractionHand.OFF_HAND,gun.copy());
+            iris.getInventory().setItem(0,new ItemStack(Items.TORCH,3));
+            identity=seed(iris);
+            bite(iris,6000,true);
+        }else if(frame==113){
+            check((flags(iris)&SICK)==0 && data(iris).getInt("infection")<6000,"concealed bite");
+            data(iris).putInt("infection",3000);
+            coat=COAT.get(iris).copy();
+            Garment.stain(coat);Garment.addWear(coat,24);
+            COAT.put(iris,coat.copy());
+        }else if(frame==140){
+            check((flags(iris)&SICK)==2,"fever");
+            data(iris).putInt("infection",10);
+        }else if(frame==166){
+            infected=level.getEntitiesOfClass(ZombieVillager.class,new AABB(new BlockPos(7,-60,-7)).inflate(5),
+                    z->z.hasCustomName() && "Iris".equals(z.getName().getString())).stream().findFirst().orElse(null);
+            if(infected!=null){face(infected);infected.clearFire();}
+            check(retained(infected) && data(infected).contains("pack"),"turn and equipment");
+        }else if(frame==184){
+            if(infected!=null){
+                var human=infected.convertTo(EntityType.VILLAGER,true);
+                if(human!=null){
+                    NeoForge.EVENT_BUS.post(new LivingConversionEvent.Post(infected,human));
+                    iris=human;face(iris);
+                }
+            }
+            check(iris.isAlive() && retained(iris) && iris.getInventory().countItem(Items.TORCH)==3
+                    && !data(iris).contains("pack") && !data(iris).contains("infection"),"cure and single inventory");
+        }else if(frame==203){
+            iris.discard();
+            if(infected!=null && infected.isAlive())infected.discard();
+            for(int i=0;i<cast.size();i++){
+                var v=cast.get(i);
+                data(v).putInt("role",switch(i%3){case 1->Role.Scout.ordinal();case 2->Role.Medic.ordinal();
+                        default->i==3?Role.Carrier.ordinal():Role.Rifleman.ordinal();});
+                v.setNoAi(false);
+                v.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.0001);
+            }
+            var supplies=new SimpleContainer(4);
+            supplies.setItem(0,new ItemStack(Items.POTATO));
+            supplies.setItem(1,new ItemStack(Items.COAL));
+            supplies.setItem(2,new ItemStack(Items.STRING));
+            check(Settlement.cook(supplies) && supplies.countItem(Items.BAKED_POTATO)==1
+                    && !Settlement.cook(supplies) && supplies.countItem(Items.COAL)==0
+                    && supplies.countItem(Items.POTATO)==0,"cooking");
+            var patient=cast.getFirst();
+            var frayed=COAT.get(patient).copy();Garment.addWear(frayed,20);COAT.put(patient,frayed);
+            check(Settlement.mend(supplies,patient) && supplies.countItem(Items.STRING)==0
+                    && Garment.wear(COAT.get(patient))==0,"tailoring");
+            drill(level,cast.subList(0,3));
+        }else if(frame==258){
+            SupplyRuns.get(level).bases.remove(BASE);
+            for(var v:cast)v.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.5);
+        }
+    }
+    private void drill(ServerLevel level,List<Villager> crew){
+        var trip=new SquadLogistics();
+        var entry=new BlockPos(0,-60,-4);
+        trip.alphaSize=3;
+        var patient=crew.getFirst();
+        var spots=crew.stream().map(v->v.position()).toList();
+        boolean started=trip.bind(level,entry,BASE) && BuildingSweep.dispatch(level,crew,entry,null,trip,3)==3;
+        patient.setHealth(4);data(patient).putBoolean("down",true);
+        if(started && trip.review(level))for(var v:crew)trip.rescue(level,v,BASE);
+        check(patient.isPassenger(),"rescue pickup");
+        if(patient.getVehicle() instanceof Villager helper){
+            helper.setPos(.5,-60,-8.5);
+            trip.rescue(level,helper,BASE);
+        }
+        check(!patient.isPassenger() && data(patient).getString("memory").startsWith("Helped by "),"rescue delivery");
+        patient.stopRiding();patient.setHealth(20);data(patient).remove("down");
+        for(int i=0;i<crew.size();i++){
+            var v=crew.get(i);var p=spots.get(i);
+            BuildingSweep.forget(v);v.moveTo(p.x,p.y,p.z,180,0);
+        }
+    }
+}

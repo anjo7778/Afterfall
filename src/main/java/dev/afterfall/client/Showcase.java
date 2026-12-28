@@ -354,6 +354,30 @@ final class Showcase {
             focus=null;
         }
     }
+    private static final boolean LIFE=Boolean.getBoolean("afterfall.life");
+    private final dev.afterfall.SurvivorRehearsal rehearsal=new dev.afterfall.SurvivorRehearsal();
+    private void lifeStep(int t){
+        if(t==84){
+            focus=new net.minecraft.world.phys.Vec3(7.5,-58.82,-6.5);
+            send("tp @s 7.78 -60.37 -8.79 0 6");
+        }
+        if(t==203){
+            focus=new net.minecraft.world.phys.Vec3(.5,-59,-5.5);
+            send("tp @s 0.5 -60.34 -10.35 0 6");
+        }
+        if(t==214)send("afterfall squad board 0 -60 -10");
+        if(t==226 && mc.screen instanceof BoardScreen board){
+            double gui=mc.getWindow().getGuiScale();
+            float scale=(float)(Math.floor(Math.min((board.width-12f)/546,(board.height-12f)/324)*gui)/gui);
+            board.mouseClicked(Math.round((board.width-546*scale)/2)+478*scale,
+                    Math.round((board.height-324*scale)/2)+50*scale,0);
+        }
+        if(t==254 && mc.screen instanceof BoardScreen board)board.onClose();
+        if(t==84 || t==113 || t==140 || t==166 || t==184 || t==203 || t==258){
+            var server=mc.getSingleplayerServer();
+            server.execute(()->rehearsal.step(server.overworld(),cast,t));
+        }
+    }
     private static final boolean CAST=Boolean.getBoolean("afterfall.cast");
     private final List<net.minecraft.world.entity.npc.Villager> cast=new ArrayList<>();
     private void castStep(int t){
@@ -362,7 +386,8 @@ final class Showcase {
             focus=new net.minecraft.world.phys.Vec3(x,-58.97,-5.5);
             send("tp @s "+(x+.22)+" -60.34 "+(t==0?-10.46:-8.24)+" 0 5");
         }
-        if(t==84){
+        if(t==84 && LIFE)lifeStep(84);
+        if(t==(LIFE?275:84)){
             focus=null;angle=-100;
             var server=mc.getSingleplayerServer();
             server.execute(()->{
@@ -374,13 +399,14 @@ final class Showcase {
         }
     }
     private void districtStep(int t){
-        if(t==(CAST?83:BOARD_DEMO?249:0))for(int cx:new int[]{-15,15}){
+        if(t==(LIFE?274:CAST?83:BOARD_DEMO?249:0))for(int cx:new int[]{-15,15}){
             for(int z:new int[]{9,14,21})send("summon zombie "+(cx+.5)+" -60 "+z+" {IsBaby:0b,PersistenceRequired:1b}");
             for(int s:new int[]{-1,1})for(int z:new int[]{7,19})for(int dz:new int[]{-3,-1,1,3})
                 send("summon zombie "+(cx+s*9+.5)+" -60 "+(z+dz+.5)+" {IsBaby:0b,PersistenceRequired:1b}");
         }
         defenseStep("district",t);
-        if(CAST && t<=84){castStep(t);return;}
+        if(LIFE && t>84 && t<275){lifeStep(t);return;}
+        if(CAST && t<=(LIFE?275:84)){castStep(t);return;}
         if(BOARD_DEMO && t<=278){operate(t);return;}
         int left=0;
         for(var e:mc.level.entitiesForRendering())if(e instanceof net.minecraft.world.entity.monster.Zombie && e.isAlive())left++;

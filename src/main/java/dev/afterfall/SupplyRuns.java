@@ -160,6 +160,7 @@ public final class SupplyRuns extends SavedData {
     // Active orders, combat, sleep, trading and follow-up reloads take priority.
     static void standby(Villager v){
         if(v.tickCount%20!=0 || !BuildingSweep.mobile(v) || !(v.level() instanceof ServerLevel level))return;
+        if(SurvivorLife.duty(v)!=SurvivorLife.Duty.Free)return;
         for(var e:get(level).bases.entrySet()){
             var w=e.getValue();
             var pos=e.getKey();
@@ -186,6 +187,9 @@ public final class SupplyRuns extends SavedData {
             var pos=entry.getKey();
             var w=entry.getValue();
             if(w.trip!=null){
+                if(w.trip.review(level)){
+                    w.enabled=false;w.report("Emergency return. Check survivors and approve again.");setDirty();
+                }
                 if(!w.trip.ended && w.trip.active(level))continue;
                 if(!w.trip.success){
                     w.enabled=false;
@@ -270,7 +274,7 @@ public final class SupplyRuns extends SavedData {
             if(!(level.getEntity(id) instanceof Villager v) || !RunRoster.near(pos,v)
                     || !SquadTactics.guard(v) || !BuildingSweep.mobile(v) || BuildingSweep.busy(v)
                     || ArmedSurvivors.pose(v).loading() || v.getHealth()<=v.getMaxHealth()*.5f
-                    || SquadSupport.pressure(level,v)>0 || !ready(v))return List.of();
+                    || SurvivorLife.has(v,SurvivorLife.SICK|SurvivorLife.PANIC) || SquadSupport.pressure(level,v)>0 || !ready(v))return List.of();
             result.add(v);
         }
         return result;

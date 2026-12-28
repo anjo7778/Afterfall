@@ -17,6 +17,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     // Preserve the original height and shoe contact plane with a longer stride.
     static final float LEG_EXTRA=4.86f, SCALE=34f/(34f+LEG_EXTRA);
     private final boolean turned;
+    private final SurvivorDetails details=new SurvivorDetails();
     private dev.afterfall.SurvivorLook look;
     private static final int SKIN=0, HAIR=1, LOCK=2, ORANGE=3, RED=4, WHITE=5,
             DARK=6, PANTS=7, POCKET=8, GOLD=9, IRIS=10, EYE=11, INK=12,
@@ -294,6 +295,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         figure.draw(stack,out,light,overlay,tint,body);
         Sculpt.hair(stack,out,light,overlay,head,motion,!head.getChild("looseHair").visible,turned?0xffd6cfc6:-1,look);
         tailor.head(head,stack,out,light,overlay,1);
+        details.draw(this,stack,out,light,overlay);
         if(body.getChild("shirt").visible) tankFit().draw(stack,out,light,overlay,tint,body);
         if(body.getChild("racing").visible) jacketFit().draw(stack,out,light,overlay,tint,body,tailor.motion,false);
         stack.pushPose();
@@ -949,7 +951,8 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         dress(mob,partial);
         head.getChild("looseHair").visible=!dev.afterfall.Garment.raised(COAT.get(mob));
         alley=wearer || tailor.coat==dev.afterfall.Style.ALLEY || tailor.shirt==dev.afterfall.Style.ALLEY;
-        look=dev.afterfall.SurvivorLook.of(mob);
+        look=dev.afterfall.SurvivorLook.cut(mob);
+        details.sample(mob);
         head.getChild("looseHair").getChild("back").visible=look==null;
         head.getChild("dressing").visible=look==null;
         head.getChild("looseHair").getChild("stripe").visible=look==null && !alley;
@@ -957,7 +960,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         var eyes=head.getChild("eyes").getChild("gaze");
         eyes.getChild("teal").visible=look!=null || turned || !alley;
         eyes.getChild("slate").visible=look==null && !turned && alley;
-        boolean eating=mob.isUsingItem() && mob.getUseItem().has(net.minecraft.core.component.DataComponents.FOOD);
+        boolean eating=dev.afterfall.SurvivorLife.has(mob,dev.afterfall.SurvivorLife.EAT) || mob.isUsingItem() && mob.getUseItem().has(net.minecraft.core.component.DataComponents.FOOD);
         float strain=Math.max(mo.at(mo.run)*.62f,attackTime>0?(float)Math.sin(Math.PI*attackTime):0);
         expression(age+(mob.getId()%97)*7,yaw,turned?speed:0,mob.hurtTime>0 || alert,strain,
                 Math.clamp(mo.at(mo.flinch)*3,0,1),mo.at(mo.tired),eating);
@@ -969,6 +972,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
             UndeadGait.infected(this,mo,speed,age+mob.getId()%23,attackTime,true,leftFree,rightFree);
             UndeadGait.legs(this,mo,age);
         }else SurvivorMotion.apply(this,mob,mo,age,idle);
+        if(!turned)details.act(this,mob,age,speed);
         float strike=turned?Math.max(UndeadGait.lunge(attackTime),mo.bite()<0?0:(float)Math.sin(Math.PI*mo.bite())):(float)Math.sin(Math.PI*attackTime);
         float phase=2*(float)Math.PI*mo.cyclePosition(1);
         handPose(leftArm,1,turned,!leftFree,alert,phase,speed,age,strike);

@@ -40,6 +40,7 @@ public final class JellyPose {
         int ammo,shot=-200,seen;
         int passStart=-100;
         boolean passing;
+        float rest,previousRest,check,previousCheck;
         float clearance,oldClearance,carry,oldCarry,task,oldTask,trail,oldTrail,wall,oldWall,dip,oldDip,low,oldLow;
         float aim,oldAim,flash,ads,oldAds,sprint,oldSprint,pump,magSide,magDown;
         GunAction action=new GunAction();
@@ -119,6 +120,11 @@ public final class JellyPose {
         if(m.seen!=tick){
             m.seen=tick;
             m.oldAim=m.aim;
+            m.previousRest=m.rest;m.previousCheck=m.check;
+            boolean idle=owner instanceof net.minecraft.world.entity.npc.Villager && !ads && !guard.loading() && tick-m.shot>20;
+            m.rest=clamp(m.rest+(idle?.094f:-.39f),0,1);
+            boolean checking=idle && dev.afterfall.SurvivorLife.has(owner,dev.afterfall.SurvivorLife.INSPECT);
+            m.check=clamp(m.check+(checking?.12f:-.24f),0,1);
             m.oldWall=m.wall;
             m.oldTask=m.task;
             boolean pass=dev.afterfall.ArmedSurvivors.work(owner)==3;
@@ -199,13 +205,15 @@ public final class JellyPose {
         float view=clamp(owner.getViewXRot(partial)*DEG_TO_RAD,-1.12f,1.12f);
         float swat=owner instanceof net.minecraft.world.entity.npc.Villager?owner.getAttackAnim(partial):0;
         float push=sin(PI*swat);
-        float pitch=-.055f*raise+.022f*impact+carry*(.29f+.032f*step)-.048f*plant+.83f*work+.68f*low-.16f*push+.81f*tuck+.115f*(1-aim)*Stride.ease((t-1)/3)+.415f*sprint-.365f*tilt-pulse*k.kick
+        float rest=lerp(partial,m.previousRest,m.rest)*(1-tilt)*(1-tuck)*(1-low)*(1-work)*(1-aim);
+        float check=lerp(partial,m.previousCheck,m.check)*rest;
+        float pitch=rest*(.46f-.26f*carry)-.72f*check-.055f*raise+.022f*impact+carry*(.29f+.032f*step)-.048f*plant+.83f*work+.68f*low-.16f*push+.81f*tuck+.115f*(1-aim)*Stride.ease((t-1)/3)+.415f*sprint-.365f*tilt-pulse*k.kick
                 +steady*(.015f*step+.043f*sprint*swing)+settle+follow+.010f*breath-.043f*seat;
         m.pump=k==Profile.PUMP?2.02f*GunAction.pump(t)*(1-tilt):0;
-        float roll=sign*(.08f*close-.028f*settleShot+.078f*raise+.14f*carry-.06f*plant+.16f*low+.085f*GunAction.belt(load.out()))+.49f*sign*push+.35f*trail-.085f*lateral*(1-sight)+sign*(.19f*tuck+.41f*sprint+.43f*tilt+.062f*load.out()-.065f*load.seat()+.024f*pulse)+.052f*sway+sign*.036f*reset+sign*(.041f*shoulder-.046f*m.pump);
+        float roll=sign*(.49f*check+.08f*close-.028f*settleShot+.078f*raise+.14f*carry-.06f*plant+.16f*low+.085f*GunAction.belt(load.out()))+.49f*sign*push+.35f*trail-.085f*lateral*(1-sight)+sign*(.19f*tuck+.41f*sprint+.43f*tilt+.062f*load.out()-.065f*load.seat()+.024f*pulse)+.052f*sway+sign*.036f*reset+sign*(.041f*shoulder-.046f*m.pump);
         float side=sign*(1.56f*work+.16f*reset+1.45f+.41f*aim-.48f*sight+.53f*tilt)+sway;
-        float height=-.22f*raise+.14f*impact+.47f*carry-.23f*plant+1.11f*work-.22f*reset+.64f*low+2.38f-.96f*aim-.74f*sight+.68f*sprint+.68f*tilt+bounce-.19f*load.seat()-.32f*brace+.062f*breath-.095f*shoulder;
-        float reach=k.reach-(k==Profile.PISTOL?.34f:.86f)*close-.43f*raise-.45f*carry-.95f*low+1.62f*push-1.17f*tuck+.38f*aim-.87f*sprint-.69f*tilt-.48f*brace-.32f*moving*(1-sight);
+        float height=.83f*rest-1.1f*check-.22f*raise+.14f*impact+.47f*carry-.23f*plant+1.11f*work-.22f*reset+.64f*low+2.38f-.96f*aim-.74f*sight+.68f*sprint+.68f*tilt+bounce-.19f*load.seat()-.32f*brace+.062f*breath-.095f*shoulder;
+        float reach=k.reach-.74f*rest-.49f*check-(k==Profile.PISTOL?.34f:.86f)*close-.43f*raise-.45f*carry-.95f*low+1.62f*push-1.17f*tuck+.38f*aim-.87f*sprint-.69f*tilt-.48f*brace-.32f*moving*(1-sight);
         var frame=m.frame.translation(rig.body.x,rig.body.y,rig.body.z)
                 .rotateY(turn-trail).rotateX(view).translate(side,height,shoulder+.11f*step*steady+.18f*load.out())
                 .rotateY(sign*(.11f*carry+.21f*work+.35f*tuck+.43f*sprint+.34f*tilt)).rotateX(pitch).rotateZ(roll)
@@ -213,7 +221,8 @@ public final class JellyPose {
         RoxyModel.blockHand(lead.getChild("elbow").getChild("wrist"),true);
         hold(lead,sign,new Matrix4f(frame).translate(sign*1.23f,.35f,1.54f).rotateX(-HALF_PI).rotateY(-sign*HALF_PI));
         m.magDown=load.out()*(k==Profile.PISTOL?4.65f:k==Profile.COMPACT?6.12f:5.45f)-.26f*load.seat();
-        m.magSide=-sign*GunAction.belt(load.out())*1.78f;
+        m.magSide=-sign*GunAction.belt(load.out())*2.07f;
+        m.magDown+=.44f*GunAction.belt(load.out());
         if(owner instanceof Player && !owner.getOffhandItem().isEmpty())return;
         RoxyModel.blockHand(other.getChild("elbow").getChild("wrist"),true);
         boolean pistol=k==Profile.PISTOL;

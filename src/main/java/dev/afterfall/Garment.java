@@ -58,6 +58,12 @@ public final class Garment extends Item {
         return stack.has(DataComponents.CUSTOM_DATA)?
                 Math.clamp(stack.get(DataComponents.CUSTOM_DATA).copyTag().getInt("afterfall_wear"),0,100):0;
     }
+    public static boolean bloody(ItemStack stack){
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getBoolean("afterfall_blood");
+    }
+    static void stain(ItemStack stack){
+        CustomData.update(DataComponents.CUSTOM_DATA,stack,t->t.putBoolean("afterfall_blood",true));
+    }
     static void addWear(ItemStack stack,int damage){
         int value=Math.clamp(wear(stack)+damage,0,100);
         CustomData.update(DataComponents.CUSTOM_DATA,stack,tag->tag.putInt("afterfall_wear",value));
@@ -73,6 +79,7 @@ public final class Garment extends Item {
         if(!(input.getItem() instanceof Garment)||dirt(input)==0)return ItemStack.EMPTY;
         ItemStack clean=input.copy();
         setDirt(clean,0);
+        CustomData.update(DataComponents.CUSTOM_DATA,clean,t->t.remove("afterfall_blood"));
         return clean;
     }
     @Override public InteractionResult useOn(UseOnContext ctx){

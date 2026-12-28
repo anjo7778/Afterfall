@@ -548,6 +548,23 @@ public final class BuildingSweep {
         int index,retry,still,yieldUntil;
         double speed;
         int movingAt=-100;
+        int gateWait;
+        // Reserve a narrow tile for the closest guard. Limit the hold so
+        // a stationary shooter cannot indefinitely block everyone behind.
+        boolean defer(ServerLevel level,Villager v,BlockPos p){
+            if(!BuildingRoute.narrow(level,p) || feet(v).equals(p)){
+                gateWait=0;return false;
+            }
+            if(++gateWait>12){if(gateWait>=23)gateWait=0;return false;}
+            var gate=Vec3.atBottomCenterOf(p);
+            double d=v.position().distanceToSqr(gate);
+            for(var a:level.getEntitiesOfClass(Villager.class,new AABB(p).inflate(.85),
+                    a->a!=v && serving(a,group.supplies))){
+                double other=a.position().distanceToSqr(gate);
+                if(other<.52 || other<d-.1 || Math.abs(other-d)<=.1 && a.getId()<v.getId())return true;
+            }
+            return false;
+        }
         BlockPos pullout;
 
         // Two guards arriving shoulder to shoulder can both clip the jamb.
@@ -743,6 +760,9 @@ public final class BuildingSweep {
             }
         }
         if(waypoint==null){v.getMoveControl().strafe(0,0);return true;}
+        if(m.defer(level,v,waypoint)){
+            v.setSpeed(0);v.setZza(0);v.setXxa(0);return true;
+        }
         BuildingRoute.open(level,v,waypoint);
         BuildingRoute.open(level,v,v.blockPosition());
         Vec3 at=Vec3.atBottomCenterOf(waypoint);
@@ -757,7 +777,10 @@ public final class BuildingSweep {
             v.setXRot(net.minecraft.util.Mth.approachDegrees(v.getXRot(),0,8));
         }
         if(BuildingRoute.narrow(level,waypoint) || !engaged || Math.abs(step.y)>.32 || (choke && Math.abs(step.x)+Math.abs(step.z)>.6)){
-            v.getMoveControl().setWantedPosition(at.x,v.getY(),at.z,m.pace(level,v,step,choke));
+            double pace=m.pace(level,v,step,choke);
+            if(v.isVehicle())pace*=.76;
+            if(SurvivorLife.has(v,SurvivorLife.TIRED|SurvivorLife.SICK))pace*=.87;
+            v.getMoveControl().setWantedPosition(at.x,v.getY(),at.z,pace);
         }else{
             double a=Math.toRadians(v.getYRot()-yaw);
             v.getMoveControl().strafe((float)Math.cos(a),(float)Math.sin(a));

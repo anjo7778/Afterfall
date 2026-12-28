@@ -72,6 +72,12 @@ public final class ArmedSurvivors {
     }
     public static void tick(EntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Villager v) || !(v.level() instanceof ServerLevel level))return;
+        if(SurvivorLife.down(v) || v.isVehicle() && v.getFirstPassenger() instanceof Villager){
+            pose(v,Pose.IDLE);
+            if(!SurvivorLife.down(v))BuildingSweep.drive(v,null,false);
+            else if(!BuildingSweep.busy(v))BuildingSweep.forget(v);
+            return;
+        }
         var item=weapon(v);
         if(v.isBaby() || !v.isAlive() || v.isSleeping() || v.isNoAi()
                 || !(item.getItem() instanceof GunItem gun) || !supported(gun)){
@@ -86,7 +92,7 @@ public final class ArmedSurvivors {
         var state=MEMORY.computeIfAbsent(v,key->new Action());
         int tick=v.tickCount;
         boolean busy=service(v,state,item,gun,mode,level.getGameTime());
-        var target=state.squad.update(level,v,Math.min(24,mode.getMaxShootingDistance()),busy);
+        var target=state.squad.update(level,v,Math.min(SurvivorLife.role(v)==SurvivorLife.Role.Scout?32:24,mode.getMaxShootingDistance()),busy);
         if(busy){
             if(state.lastSeen>=0 && (state.reload.loading() || tick-state.lastSeen<=24)){
                 face(v,state);
@@ -105,7 +111,8 @@ public final class ArmedSurvivors {
         pose(v,Pose.AIM);
         boolean aligned=track(v,state,target);
         if(!BuildingSweep.drive(v,target,busy))state.squad.steer(v);
-        if(state.lock!=target.getId()){state.lock=target.getId();state.ready=tick+(v.distanceToSqr(target)<16?3:8);}
+        if(state.lock!=target.getId()){state.lock=target.getId();state.ready=tick+(v.distanceToSqr(target)<16?3:8)+SurvivorLife.delay(v);}
+        if(SurvivorLife.panics(v) && v.tickCount%30<14)return;
         if(aligned && shove(level,v,target,state))return;
         if(!aligned || tick<state.next || tick<state.ready)return;
         if(shoot(level,v,target,item,gun,mode))
@@ -271,6 +278,10 @@ public final class ArmedSurvivors {
         var source=level.damageSources().mobProjectile(v,v);
         var impact=target.getBoundingBox().clip(from,to).orElse(to);
         BulletImpact.apply(target,source,damage,impact,gun,n->target.hurt(source,(float)n));
+        if(!target.isAlive()){
+            var tag=SurvivorLife.data(v);tag.putInt("xp",Math.min(9999,tag.getInt("xp")+1));
+            SurvivorLife.stress(v,-4);
+        }
         return true;
     }
 }

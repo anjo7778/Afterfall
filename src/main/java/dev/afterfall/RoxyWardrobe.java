@@ -47,6 +47,10 @@ public final class RoxyWardrobe {
         void stash(Entity e,ItemStack stack){e.setData(reserve,stack);}
         public void put(Entity e, ItemStack stack){e.setData(data,stack);}
     }
+    static final Supplier<AttachmentType<Integer>> SEED=TYPES.register("survivor_seed",
+            ()->AttachmentType.builder(()->0).serialize(Codec.INT).sync(ByteBufCodecs.VAR_INT).build());
+    static final Supplier<AttachmentType<Integer>> FLAGS=TYPES.register("survivor_condition",
+            ()->AttachmentType.builder(()->0).serialize(Codec.INT).sync(ByteBufCodecs.VAR_INT).build());
     static final Supplier<AttachmentType<Boolean>> FIT=TYPES.register("body_fit",
             ()->AttachmentType.builder(()->false).serialize(Codec.BOOL).sync(ByteBufCodecs.BOOL).build());
     private static final Supplier<AttachmentType<Boolean>> AVATAR=TYPES.register("roxy_player",
@@ -93,6 +97,11 @@ public final class RoxyWardrobe {
         events.addListener(CivilianClothes::trades);
         events.addListener(CivilianClothes::reserveInteraction);
         events.addListener(RoxyWardrobe::convert);
+        events.addListener(SurvivorLife::converted);
+        events.addListener(SurvivorLife::wounded);
+        events.addListener(SurvivorLife::tick);
+        events.addListener(SurvivorLife::drops);
+        events.addListener(net.neoforged.bus.api.EventPriority.LOWEST,SurvivorLife::death);
         events.addListener(RoxyWardrobe::tick);
         events.addListener(RoxyWardrobe::hurt);
         events.addListener(RoxyWardrobe::drops);
@@ -180,6 +189,7 @@ public final class RoxyWardrobe {
             if(old.isEmpty())continue;
             var next=old.copy();
             Garment.setDirt(next,Garment.dirt(next)+25);
+            if(event.getSource().getEntity() instanceof LivingEntity)Garment.stain(next);
             Garment.addWear(next,Math.max(1,Math.round(event.getNewDamage())));
             slot.put(e,next);
         }

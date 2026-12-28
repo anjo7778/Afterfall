@@ -205,6 +205,9 @@ public final class RoxyClient {
 
         @Override protected void scale(Mob entity,PoseStack stack,float partial){
             float scale=RoxyModel.SCALE;
+            float size=RoxyWardrobe.matches(entity)?1:dev.afterfall.LifeRules.height(dev.afterfall.SurvivorLife.seed(entity));
+            stack.translate(0,1.501f*(1-size),0);
+            stack.scale(size,size,size);
             stack.translate(0,-scale*RoxyModel.LEG_EXTRA/16,0);
             stack.scale(scale,scale,scale);
         }

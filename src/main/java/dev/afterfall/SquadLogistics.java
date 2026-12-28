@@ -35,6 +35,90 @@ final class SquadLogistics {
     boolean ended,success;
     int alphaSize;
 
+    private final Map<Integer,Integer> patients=new HashMap<>();
+    private final Set<UUID> leftBehind=new HashSet<>();
+    private long rescueUntil;
+    private long lastCall;
+    private boolean emergency;
+    void radio(String text){
+        if(base==null || base.get()==null || !(base.get().getLevel() instanceof ServerLevel level))return;
+        if(text.contains("collected") || text.contains("picked up")){
+            if(level.getGameTime()-lastCall<100)return;
+            lastCall=level.getGameTime();
+        }else if(text.contains("deposited") || text.contains("shared"))return;
+        SurvivorLife.announce(level,base.get().getBlockPos(),text);
+    }
+
+    boolean review(ServerLevel level){
+        if(ended || !hauling() || emergency)return false;
+        var able=new ArrayList<Villager>();
+        var hurt=new ArrayList<Villager>();
+        int supplied=0,afraid=0;
+        for(var id:roster){
+            if(!(level.getEntity(id) instanceof Villager v) || !BuildingSweep.serving(v,this) || !v.isAlive())continue;
+            if(SurvivorLife.down(v)){hurt.add(v);continue;}
+            able.add(v);
+            if(SupplyRuns.ready(v))supplied++;
+            if(SurvivorLife.panics(v))afraid++;
+        }
+        if(hurt.isEmpty() && !LifeRules.retreat(roster.size(),able.size(),supplied,afraid))return false;
+        emergency=true;
+        if(able.isEmpty()){
+            for(var v:hurt)BuildingSweep.forget(v);
+            ended=true;
+            radio("Squad down. Rescue needed.");return true;
+        }
+        BuildingSweep.recall(level,this);
+        radio(hurt.isEmpty()?"Falling back. Check ammo, strength and morale.":"Survivor down. Evacuating.");
+        rescueUntil=level.getGameTime()+320;
+        for(var patient:hurt){
+            var helper=able.stream().filter(a->!a.isVehicle() && !patients.containsKey(a.getId()))
+                    .min(Comparator.comparingDouble(a->a.distanceToSqr(patient)
+                            -(SurvivorLife.role(a)==SurvivorLife.Role.Medic?24:0)-SurvivorLife.loyalty(a)*.12
+                            -SurvivorLife.data(a).getCompound("bonds").getInt(patient.getUUID().toString()))).orElse(null);
+            if(helper==null)abandon(patient);
+            else patients.put(helper.getId(),patient.getId());
+        }
+        return true;
+    }
+    private void abandon(Villager patient){
+        if(!leftBehind.add(patient.getUUID()))return;
+        var tag=SurvivorLife.data(patient);
+        tag.putString("memory","Left behind during evacuation");
+        tag.putInt("trust",Math.max(-60,tag.getInt("trust")-20));
+        radio(name(patient)+" left behind at "+patient.blockPosition().toShortString());
+        BuildingSweep.forget(patient);
+    }
+
+    BlockPos rescue(ServerLevel level,Villager helper,BlockPos pos){
+        Integer id=patients.get(helper.getId());
+        if(id==null)return null;
+        if(!(level.getEntity(id) instanceof Villager patient) || !patient.isAlive()){
+            patients.remove(helper.getId());return null;
+        }
+        if(patient.getVehicle()==helper){
+            if(pos.closerToCenterThan(helper.position(),3.2) && Math.abs(helper.getY()-pos.getY())<1){
+                patient.stopRiding();
+                patients.remove(helper.getId());
+                delivered+=unload(patient,base.get());
+                arrived.add(id);
+                SurvivorLife.saved(patient,helper);
+                treat(helper,patient);
+                radio(name(helper)+" brought "+name(patient)+" home");
+            }
+            return null;
+        }
+        if(!SurvivorLife.down(patient)){patients.remove(helper.getId());return null;}
+        if(level.getGameTime()>rescueUntil){
+            patients.remove(helper.getId());abandon(patient);return null;
+        }
+        if(helper.distanceToSqr(patient)<=3.24 && helper.hasLineOfSight(patient)
+                && patient.startRiding(helper,true)){
+            radio(name(helper)+" carrying "+name(patient));return null;
+        }
+        return patient.blockPosition();
+    }
+
     boolean active(ServerLevel level){
         for(var id:roster)
             if(level.getEntity(id) instanceof Villager v && BuildingSweep.serving(v,this))return true;
@@ -205,6 +289,8 @@ final class SquadLogistics {
         }
         int id=v.getId();
         var pos=box.getBlockPos();
+        var rescuePoint=rescue(level,v,pos);
+        if(rescuePoint!=null)return rescuePoint;
         var station=team.ids.size()>4 && pos.closerToCenterThan(v.position(),9)
                 ?stations.computeIfAbsent(id,k->approach(level,pos,team.ids.indexOf(id))):dock;
         boolean close=pos.closerToCenterThan(v.position(),team.ids.size()>4?3.2:2.8) && Math.abs(v.getY()-pos.getY())<1
@@ -235,8 +321,16 @@ final class SquadLogistics {
         for(int i=0;i<team.ids.size();i++)
             if(team.member(level,i)!=null && !arrived.contains(team.ids.get(i)))return null;
         report(team,arrived.size()+" survivors returned to base. "+delivered+" items delivered.");
-        success=true;
-        team.finish(true);
+        for(int i=0;i<team.ids.size();i++){
+            var a=team.member(level,i);
+            if(a==null)continue;
+            for(int j=0;j<team.ids.size();j++){
+                var other=team.member(level,j);
+                if(other!=null)SurvivorLife.remember(a,other,5);
+            }
+        }
+        success=leftBehind.isEmpty();
+        team.finish(success);
         return null;
     }
 }

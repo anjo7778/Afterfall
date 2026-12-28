@@ -27,7 +27,19 @@ final class SurvivorMotion {
     static void apply(RoxyModel<?> m,LivingEntity owner,Motion mo,float age,float idle){
         float speed=mo.speed(),move=mo.at(mo.move),run=mo.at(mo.run),crouch=mo.at(mo.crouch),air=mo.at(mo.air);
         float tired=mo.at(mo.tired),drop=.35f*tired;
-        Stride.walk(m,mo,Stride.Walker.even(speed,drop),floor(owner),age,HIPS);
+        int state=dev.afterfall.SurvivorLife.flags(owner);
+        float illness=(state&3)/3f;
+        if((state&dev.afterfall.SurvivorLife.TIRED)!=0)tired=Math.max(tired,.85f);
+        float limp=owner instanceof net.minecraft.world.entity.npc.Villager?
+                Math.max(illness,Math.clamp(1-owner.getHealth()/owner.getMaxHealth(),0,1)):0;
+        var walker=Stride.Walker.even(speed,drop+.4f*tired+.8f*limp);
+        if(limp>0){
+            int leg=owner.getId()&1;
+            walker.clearance()[leg]*=1-.61f*limp;
+            walker.roll()[leg]*=1-.6f*limp;
+            walker.duty()[leg]=Math.min(.87f,walker.duty()[leg]+.12f*limp);
+        }
+        Stride.walk(m,mo,walker,floor(owner),age,HIPS);
         float left=cos(2*PI*(mo.cyclePosition(1)-.03f)),beat=cos(4*PI*(mo.cyclePosition(1)-.05f));
         float ahead=speed<.004f?1:mo.forward.at(mo.partial)/speed;
         float breath=sin(age*(.082f+.05f*run+.03f*tired)),hurt=mo.at(mo.flinch);
@@ -37,6 +49,11 @@ final class SurvivorMotion {
                 +mo.at(mo.lean)*.55f+.13f*mo.at(mo.squash)+.020f*move*beat+.012f*breath-.55f*hurt;
         body.yRot=-(.105f+.10f*run)*move*left*ahead+.55f*mo.at(mo.flinchTwist)+.045f*idle;
         body.zRot=mo.at(mo.bank)+.034f*move*sin(2*PI*mo.cyclePosition(1))+.012f*(1-move)*sin(age*.019f)+.018f*idle;
+        float stumble=limp*move*(float)Math.pow(Math.max(0,sin(age*.106f+owner.getId())),10);
+        body.zRot+=limp*(.054f+.11f*move*left)+.13f*stumble;
+        body.xRot+=.31f*stumble+.19f*illness;
+        if((state&dev.afterfall.SurvivorLife.LEAN)!=0)body.zRot+=.14f;
+        if((state&dev.afterfall.SurvivorLife.CARRY)!=0)body.xRot+=.23f;
         // The strike travels up from the hips before the arm is added.
         float swing=m.attackTime;
         if(swing>0 && !owner.isUsingItem()){

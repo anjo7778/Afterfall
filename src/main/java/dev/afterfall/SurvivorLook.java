@@ -34,6 +34,11 @@ public enum SurvivorLook {
     static Style clothes(int seed){
         return at(seed/ALL.length+Math.floorMod(seed,ALL.length)).outfit;
     }
+    public static SurvivorLook cut(Entity e){
+        var look=of(e);
+        if(look==null || e.hasCustomName())return look;
+        return at(LifeRules.mix(SurvivorLife.seed(e),5));
+    }
     public static SurvivorLook of(Entity e){
         if(!RoxyWardrobe.eligible(e) || RoxyWardrobe.matches(e))return null;
         return at(RoxyWardrobe.identity(e));

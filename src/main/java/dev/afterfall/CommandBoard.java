@@ -145,13 +145,22 @@ public final class CommandBoard {
             if(SupplyRuns.available(level,msg.base,w).isEmpty())return "Check teams and guard readiness";
             return data.sendOnce(level,msg.base,w)?"Single run ordered. Auto paused.":"No reachable cache or storage space";
         }
-        if(!ISSUE.contains(msg.op))return "Unknown order";
+        boolean order=Set.of("role","duty","bed","shift","examine").contains(msg.op);
+        if(!ISSUE.contains(msg.op) && !order)return "Unknown order";
         UUID id;
         try{id=UUID.fromString(msg.guard);}catch(IllegalArgumentException bad){return "Select a guard";}
         if(!(level.getEntity(id) instanceof Villager v) || data.assignedElsewhere(msg.base,id)
                 || !eligible(v) || !RunRoster.near(msg.base,v) || !BuildingSweep.mobile(v)
                 || BuildingSweep.busy(v) || ArmedSurvivors.pose(v).loading() || SquadSupport.pressure(level,v)>0)
             return "Guard unavailable";
+        if(order){
+            if(msg.op.equals("examine")){
+                var tag=SurvivorLife.data(v);
+                tag.putBoolean("hidden",false);
+                return tag.getInt("infection")>0?"Bite found. Infection confirmed.":"No bite found";
+            }
+            return Settlement.order(level,v,msg.base,w,msg.op);
+        }
         if(msg.op.equals("weapon")){
             if(msg.a<0 || msg.a>=box.getContainerSize())return "Select a weapon";
             var replacement=box.getItem(msg.a);
@@ -204,6 +213,8 @@ public final class CommandBoard {
                 && v.getOffhandItem().isEmpty() && !(v.getMainHandItem().getItem() instanceof GunItem);
     }
     private static String status(ServerLevel level,BlockPos pos,Villager v){
+        if(SurvivorLife.down(v))return "Down";
+        if(SurvivorLife.has(v,SurvivorLife.SICK))return "Sick";
         if(BuildingSweep.busy(v))return BuildingSweep.phase(v);
         if(!RunRoster.near(pos,v))return "Away";
         if(!SquadTactics.guard(v))return "Unarmed";
@@ -255,6 +266,10 @@ public final class CommandBoard {
             row.putString("state","Away");
             if(level.getEntity(id) instanceof Villager v){
                 row.putInt("entity",v.getId());
+                SurvivorLife.summary(v,row);
+                var life=SurvivorLife.data(v);
+                row.putBoolean("night",life.getBoolean("night"));
+                row.putBoolean("bed",life.contains("bed"));
                 String name=SquadSupport.name(v);
                 row.putString("name",name.substring(0,Math.min(40,name.length())));
                 row.putString("state",status(level,pos,v));

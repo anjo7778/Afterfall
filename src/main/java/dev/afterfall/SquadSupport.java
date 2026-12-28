@@ -33,6 +33,7 @@ final class SquadSupport {
     private final Set<BlockPos> searched=new HashSet<>();
 
     static void report(BuildingSweep.Group team,String msg){
+        if(team.supplies!=null)team.supplies.radio(msg);
         if(team.source!=null)team.source.sendSuccess(()->Component.literal(msg),false);
         if(Boolean.getBoolean("afterfall.rangeDebug"))System.out.println("[support] "+msg);
     }
@@ -63,8 +64,9 @@ final class SquadSupport {
                 || medic.distanceToSqr(hurt)>5 || !medic.hasLineOfSight(hurt)
                 || hurt.getHealth()>=hurt.getMaxHealth())return false;
         float before=hurt.getHealth();
-        hurt.heal(4);
+        hurt.heal(SurvivorLife.role(medic)==SurvivorLife.Role.Medic?6:4);
         if(hurt.getHealth()<=before)return false;
+        SurvivorLife.saved(hurt,medic);
         BuildingSweep.spent(medic,medic.getInventory().removeItem(slot,1));
         var level=(ServerLevel)hurt.level();
         level.sendParticles(ParticleTypes.HEART,hurt.getX(),hurt.getY()+1.85,hurt.getZ(),4,.24,.16,.24,.01);
@@ -160,6 +162,7 @@ final class SquadSupport {
         nextScan=now+10;
         expiry=now+100;
         if(now>=careCooldown){
+            members.sort(Comparator.comparingInt(a->SurvivorLife.role(a)==SurvivorLife.Role.Medic?0:1));
             Villager mostHurt=null;
             for(var hurt:members){
                 if(hurt.getMaxHealth()-hurt.getHealth()<2 || hurt.hurtTime>0)continue;
@@ -177,7 +180,7 @@ final class SquadSupport {
             if(SquadLogistics.offer(from,to)==null)continue;
             worker=from.getId();receiver=to.getId();return;
         }
-        members.sort(Comparator.comparingInt(team.supplies::pickups));
+        members.sort(Comparator.comparingInt(a->team.supplies.pickups(a)-(SurvivorLife.role(a)==SurvivorLife.Role.Carrier?8:0)));
         for(var v:members){
             if(!hasRoom(v))continue;
             if(ArmedSurvivors.pose(v).loading())continue;

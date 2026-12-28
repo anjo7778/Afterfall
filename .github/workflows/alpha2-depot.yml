@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ReclamationTanks.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ReclamationSpouts.java; then
+            phases="block release verify"
+            export AF_RECLAIM_BOTTLES=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ReclamationTanks.java; then
             phases="block release verify"
             export AF_RECLAMATION=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/OutletUnload.java; then
@@ -132,7 +135,12 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_RECLAMATION:-}" == true ]]; then
+          if [[ "${AF_RECLAIM_BOTTLES:-}" == true ]]; then
+            for phase in $phases; do
+              grep -F "AF_BOTTLE HAZARD $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+            echo "::warning::Unrestricted spouts erase non-potable stages. Preserve isolation."
+          elif [[ "${AF_RECLAMATION:-}" == true ]]; then
             for phase in $phases; do
               grep -F "AF_RECLAIM PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

@@ -22,20 +22,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Fetch pinned ZCT Cities 0.58.0 for this run only
+      - name: Fetch and verify ZCT Cities 0.58.0 and TaCZ 1.2.0-hotfix2 on the runner
         run: |
           cd "$RUNNER_TEMP"
-          for url in \
-            https://www.cursemaven.com/curse/maven/zct-cities-1864445/10564822/zct-cities-1864445-10564822.jar \
-            https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar
-          do
-            if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-              --max-time 90 --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' "$url" -o zct.jar; then
-              echo '3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  zct.jar' | sha256sum --check
-              exit 0
-            fi
-          done
-          exit 1
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar -o zct.jar
+          echo '3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  zct.jar' | sha256sum --check
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum --check
       - name: Observe one fresh integrated world on a virtual display
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'

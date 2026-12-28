@@ -8,10 +8,13 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.GameRules;
@@ -47,6 +50,8 @@ public final class CityObservation {
     private static final Set<UUID> trial = new HashSet<>();
     private static final Set<UUID> confirmed = new HashSet<>();
     private static final Set<UUID> burning = new HashSet<>();
+    private static final Set<UUID> dead = new HashSet<>();
+    private static final Set<UUID> fireDeaths = new HashSet<>();
     private static final Set<UUID> seenByClient = new HashSet<>();
     private record Entry(Zombie mob, BlockPos pos) {}
     private static final ArrayList<Entry> arrivals = new ArrayList<>();
@@ -89,6 +94,7 @@ public final class CityObservation {
             LogUtils.getLogger().info("AF_CITY CLIENT naturalTracked={} trialTracked={}",
                     ambient.stream().filter(seenByClient::contains).count(),
                     trial.stream().filter(seenByClient::contains).count());
+            require(trial.stream().anyMatch(seenByClient::contains), "no trial zombie reached client");
             client.level.disconnect();
             client.disconnect(new TitleScreen());
             LogUtils.getLogger().info("AF_CITY DONE");
@@ -101,6 +107,14 @@ public final class CityObservation {
         var level = event.getServer().overworld();
         require(created && !event.getServer().isDedicatedServer() && level.players().isEmpty()
                 && level.getSeed() == 3770L, "unexpected server");
+        require(ModList.get().isLoaded("tacz") && BuiltInRegistries.ITEM.containsKey(
+                ResourceLocation.fromNamespaceAndPath("tacz", "attachment")), "missing TaCZ attachment");
+        var tables = event.getServer().reloadableRegistries().getKeys(Registries.LOOT_TABLE);
+        for (var tier : new String[] {"rare", "epic", "legendary"}) {
+            var key = ResourceLocation.fromNamespaceAndPath("zct", "mods/zct_lights/" + tier);
+            require(tables.contains(key), "missing loot table " + key);
+        }
+        LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3");
         // Choose the initial world spawn before first login, never teleport an entity.
         level.setDefaultSpawnPos(SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());
@@ -151,7 +165,19 @@ public final class CityObservation {
         }
         if (elapsed == END) {
             report(level, player, "TRIAL");
-            require(confirmed.equals(trial), "unconfirmed trial admission");
+            require(!trial.isEmpty() && confirmed.equals(trial), "missing or unconfirmed trial admission");
+            var area = player.getBoundingBox().inflate(64, 32, 64);
+            int inside = 0;
+            int beyond = 0;
+            for (var id : trial) {
+                if (level.getEntity(id) instanceof Zombie mob && mob.isAlive()) {
+                    require(!dead.contains(id), "death observation contradicted by live zombie");
+                    if (area.intersects(mob.getBoundingBox())) inside++;
+                    else beyond++;
+                }
+            }
+            LogUtils.getLogger().info("AF_CITY OUTCOME inside={} beyond={} deaths={} onFireDeaths={} unresolved={}",
+                    inside, beyond, dead.size(), fireDeaths.size(), trial.size() - inside - beyond - dead.size());
             done = true;
         }
     }
@@ -171,7 +197,14 @@ public final class CityObservation {
         }
         arrivals.clear();
         for (var id : trial) {
-            if (level.getEntity(id) instanceof Zombie mob && mob.isOnFire()) burning.add(id);
+            if (!(level.getEntity(id) instanceof Zombie mob)) continue;
+            if (mob.isOnFire()) burning.add(id);
+            if (mob.isDeadOrDying() && dead.add(id)) {
+                var source = mob.getLastDamageSource();
+                if (source != null && source.is(DamageTypes.ON_FIRE)) fireDeaths.add(id);
+                LogUtils.getLogger().info("AF_CITY DEATH tick={} id={} lastDamage={}", elapsed, mob.getId(),
+                        source == null ? "unknown" : source.getMsgId());
+            }
         }
     }
 

@@ -8,7 +8,7 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def city = new File(runner, 'fresh-city')
 if (!city.mkdir()) throw new GradleException('City profile already exists')
-dependencies { localRuntime files(new File(runner, 'zct.jar')) }
+dependencies { localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar')) }
 sourceSets.main.java.srcDir 'tools/alpha1-zct'
 runs.client.workingDirectory city
 tasks.withType(JavaExec).configureEach {
@@ -32,7 +32,8 @@ autoJump:false
     }
     doLast {
         def log = new File(city, 'logs/latest.log').readLines('UTF-8')
-        for (def key : ['AF_CITY SITE ', 'AF_CITY AMBIENT ', 'AF_CITY TRIAL ', 'AF_CITY CLIENT ', 'AF_CITY DONE', 'All dimensions are saved']) {
+        for (def key : ['AF_CITY TABLES tacz=present zctLights=3', 'AF_CITY SITE ', 'AF_CITY AMBIENT ',
+                         'AF_CITY TRIAL ', 'AF_CITY OUTCOME ', 'AF_CITY CLIENT ', 'AF_CITY DONE', 'All dimensions are saved']) {
             if (!log.any { it.contains(key) }) throw new GradleException("Missing city evidence for ${key}")
         }
     }

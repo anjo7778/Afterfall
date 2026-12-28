@@ -83,10 +83,26 @@
 +            var office=governors.office(site);
 +            if(office!=null && office.citizen().equals(id)) rememberLoss(site,id);
 +            boolean delegated = governors.removeOfficeOf(site, id);
-@@ -579,1 +635,1 @@
+@@ -367,1 +423,14 @@
+-    List<UUID> due(long now) {
++    List<UUID> due(ServerLevel level,long now) {
++        // A newer settlement snapshot can be ahead of the restored world clock.
++        // Observe living residents without moving their ration or work cursor backwards.
++        if(now%Ration.INTERVAL<20) {
++            for(var entry:rations.entrySet()) {
++                var id=entry.getKey();
++                if(entry.getValue().unloaded() && level.getEntity(id) instanceof AbstractVillager v && v.isAlive())
++                    presence(id,false);
++            }
++        }
++        return due(now);
++    }
++
++    List<UUID> due(long now) {
+@@ -579,1 +648,1 @@
 -        return readable && !placing && roster.current(site);
 +        return readable && !placing && roster.current(site) && !uncertainOffices.contains(site.id());
-@@ -645,1 +701,6 @@
+@@ -645,1 +714,6 @@
 -        governors.save(tag);
 +        governors.save(tag);
 +        if(!formerGovernors.isEmpty()) {
@@ -94,7 +110,7 @@
 +            for(var id:formerGovernors) lost.add(net.minecraft.nbt.NbtUtils.createUUID(id));
 +            tag.put("LostGovernors",lost);
 +        }
-@@ -692,1 +753,9 @@
+@@ -692,1 +766,9 @@
 -            data.governors.load(tag);
 +            data.governors.load(tag);
 +            if(tag.contains("LostGovernors")) {
@@ -105,6 +121,11 @@
 +                        throw new IllegalArgumentException("Conflicting governor identity");
 +                }
 +            }
+--- a/src/main/java/dev/afterfall/CampLife.java
++++ b/src/main/java/dev/afterfall/CampLife.java
+@@ -199,1 +199,1 @@
+-        for (var id : data.due(now)) {
++        for (var id : data.due(level,now)) {
 --- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
 +++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
 @@ -33,1 +33,1 @@

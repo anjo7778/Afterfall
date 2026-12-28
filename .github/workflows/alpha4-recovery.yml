@@ -1017,7 +1017,7 @@ jobs:
           test "$(git hash-object "$dir/GovernorAwayLoss.patch")" = 8d6bd637fc117c825439bca017aed5bf2b8d9039
           git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorLossCommit.patch"
           test "$(git hash-object "$dir/GovernorLossCommit.patch")" = 630a454c79fcd8e22f7b42331cca95f0ea6d353c
-          git apply --unidiff-zero --include=src/main/java/dev/afterfall/SettlementData.java --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorLostIdentity.patch"
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/CampLife.java --include=src/main/java/dev/afterfall/SettlementData.java --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorLostIdentity.patch"
           mkdir -p run/client
           test ! -e run/client/saves/afterfall-split-alive
           for pass in 1 3 8 9 4 5 6 7; do

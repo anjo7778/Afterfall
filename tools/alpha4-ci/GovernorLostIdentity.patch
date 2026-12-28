@@ -1,0 +1,181 @@
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -125,1 +125,51 @@
+-    boolean disputed(Settlement site) { return receipts.held(site) || refunds.held(site); }
++    private final java.util.Set<UUID> formerGovernors=new java.util.LinkedHashSet<>();
++    private final java.util.Set<UUID> uncertainOffices=new java.util.HashSet<>();
++    private java.nio.file.Path deaths;
++
++    boolean disputed(Settlement site) {
++        return uncertainOffices.contains(site.id()) || receipts.held(site) || refunds.held(site);
++    }
++
++    private static String evidence(Settlement site,UUID id) {
++        return "governor-loss-v1 "+site.id()+" "+site.owner()+" "+id;
++    }
++
++    private void rememberLoss(Settlement site,UUID id) {
++        if(!formerGovernors.add(id) || deaths==null) return;
++        try {
++            java.nio.file.Files.createDirectories(deaths);
++            java.nio.file.Files.writeString(deaths.resolve(id+".loss"),evidence(site,id),
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++        } catch(java.nio.file.FileAlreadyExistsException existing) {
++            // Never overwrite previous evidence.
++        } catch(java.io.IOException | SecurityException error) {
++            LogUtils.getLogger().warn("Governor loss recorded in settlement data only.");
++        }
++    }
++
++    private void recoverOffices(java.nio.file.Path directory) {
++        if(deaths!=null) return;
++        deaths=directory.resolveSibling("afterfall_governor_losses");
++        for(var site:settlements()) {
++            var office=governors.office(site);
++            if(office==null || site.kind()!=Owner.PLAYER) continue;
++            var id=office.citizen();
++            var file=deaths.resolve(id+".loss");
++            try {
++                if(java.nio.file.Files.notExists(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
++                if(java.nio.file.Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
++                        && java.nio.file.Files.size(file)==evidence(site,id).length()
++                        && evidence(site,id).equals(java.nio.file.Files.readString(file))
++                        && civilianHome(id)==site) {
++                    formerGovernors.add(id);
++                    residentKilled(id,0);
++                    continue;
++                }
++            } catch(java.io.IOException | SecurityException invalid) {
++                // An unreadable record is not proof of death.
++            }
++            governors.setMode(site,site.owner(),Governor.Mode.PAUSED);
++            uncertainOffices.add(site.id());
++            LogUtils.getLogger().warn("Governor evidence conflict. Holding work and preserving membership.");
++        }
++    }
+@@ -129,1 +179,2 @@
+-        refunds.attach(directory, this);
++        refunds.attach(directory, this);
++        recoverOffices(directory);
+@@ -168,1 +219,1 @@
+-        if (data == null) return Offer.UNAVAILABLE;
++        if (data == null || data.formerGovernors.contains(villager.getUUID())) return Offer.UNAVAILABLE;
+@@ -212,1 +263,1 @@
+-        return changed(readable && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
++        return changed(readable && !formerGovernors.contains(id) && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
+@@ -216,1 +267,1 @@
+-        return changed(readable && roster.recruit(id, home));
++        return changed(readable && !formerGovernors.contains(id) && roster.recruit(id, home));
+@@ -219,1 +270,2 @@
+-    boolean sponsor(UUID founder, int x, int z, long now) {
++    boolean sponsor(UUID founder, int x, int z, long now) {
++        if(formerGovernors.contains(founder)) return false;
+@@ -260,1 +312,2 @@
+-    boolean foundIndependent(UUID founder, int x, int z, long now) {
++    boolean foundIndependent(UUID founder, int x, int z, long now) {
++        if(formerGovernors.contains(founder)) return false;
+@@ -293,1 +346,2 @@
+-    boolean joinCamp(Settlement site, UUID id, long now, Role role) {
++    boolean joinCamp(Settlement site, UUID id, long now, Role role) {
++        if(formerGovernors.contains(id)) return false;
+@@ -325,1 +379,3 @@
+-            boolean delegated = governors.removeOfficeOf(site, id);
++            var office=governors.office(site);
++            if(office!=null && office.citizen().equals(id)) rememberLoss(site,id);
++            boolean delegated = governors.removeOfficeOf(site, id);
+@@ -579,1 +635,1 @@
+-        return readable && !placing && roster.current(site);
++        return readable && !placing && roster.current(site) && !uncertainOffices.contains(site.id());
+@@ -645,1 +701,6 @@
+-        governors.save(tag);
++        governors.save(tag);
++        if(!formerGovernors.isEmpty()) {
++            var lost=new net.minecraft.nbt.ListTag();
++            for(var id:formerGovernors) lost.add(net.minecraft.nbt.NbtUtils.createUUID(id));
++            tag.put("LostGovernors",lost);
++        }
+@@ -692,1 +753,9 @@
+-            data.governors.load(tag);
++            data.governors.load(tag);
++            if(tag.contains("LostGovernors")) {
++                var lost=(net.minecraft.nbt.ListTag)tag.get("LostGovernors");
++                for(var entry:lost) {
++                    var id=net.minecraft.nbt.NbtUtils.loadUUID(entry);
++                    if(!data.formerGovernors.add(id) || data.roster.survivor(id).isPresent())
++                        throw new IllegalArgumentException("Conflicting governor identity");
++                }
++            }
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-losscommit";
++    private static final String WORLD="afterfall-split-"+(PASS==1?"alive":PASS==3?"dead":PASS==8?"entity":PASS==9?"conflict":"roster");
+@@ -152,24 +152,34 @@
+-    private static boolean armed;
+-
+-    static void cutAfterVacancy(SettlementData ledger,UUID lost) {
+-        if(PASS!=2) return;
+-        require(armed && !done && ledger==data && lost.equals(officer) && founder!=null,"unexpected loss");
+-        var l=founder.serverLevel();
+-        var server=l.getServer();
+-        var s=site();
+-        require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
+-                && server.isSingleplayer() && !server.isPublished() && server.isSameThread()
+-                && server.getTickCount()<2100 && server.getPlayerList().getPlayer(connected)==founder,"runner guard");
+-        require(data.governors.office(s)==null && data.memberHome(lost)==null && data.ration(lost)==null
+-                && data.memberHome(builder)==s && data.memberHome(successor)==s && data.depot(s).carrying()
+-                && data.depot(s).worker().orElseThrow().equals(builder) && data.depot(s).stone()==5
+-                && Construction.completed(s)==1 && s.queue().equals(List.of(ORDER)),"wrong cut boundary");
+-        checkReceipts(l,1);
+-        try {
+-            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
+-            require(root.getFileName().toString().equals(WORLD),"wrong world");
+-            java.nio.file.Files.writeString(IDS.resolveSibling("loss-cut"),"removed office carrying=1 paid=1 stock=5",
+-                    java.nio.file.StandardOpenOption.CREATE_NEW);
+-            Runtime.getRuntime().halt(86);
+-        } catch(java.io.IOException error) { throw new IllegalStateException(error); }
+-    }
++    private static void split(ServerLevel l,long now) {
++        var s=site();
++        var gov=data.governors;
++        var depot=data.depot(s);
++        require(l.getEntity(officer) instanceof Villager v && v.isAlive(),"old entity missing");
++        if(PASS==8) {
++            held(l,true);
++            require(data.memberHome(officer)==null && data.ration(officer)==null
++                    && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,
++                    "stale entity re-enrolled");
++            if(now-start>=420) {
++                require(SettlementData.offer((Villager)l.getEntity(officer),connected)==SettlementRoster.Offer.UNAVAILABLE
++                        && !data.register(officer,SettlementRoster.Role.CIVILIAN,new SettlementRoster.Skills(2,1,1),
++                                new SettlementRoster.Needs(0,0,0),SettlementRoster.Personality.BOLD)
++                        && !data.recruit(officer,SITE) && !gov.appoint(s,connected,officer,now) && command("auto")==0,
++                        "stale authority");
++                held(l,true);
++                LogUtils.getLogger().info("AF_SPLIT old entity isolated vacancy members=2 stock=5 paid=1");
++            }
++        } else {
++            require(data.memberHome(officer)==s && gov.office(s).citizen().equals(officer)
++                    && gov.office(s).mode()==Governor.Mode.PAUSED && data.disputed(s)
++                    && !gov.permitted(s,id->true) && !gov.setMode(s,connected,Governor.Mode.AUTO)
++                    && !gov.appoint(s,connected,successor,now)
++                    && depot.carrying() && depot.stone()==5 && depot.worker().orElseThrow().equals(builder)
++                    && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==1,"conflict bypass");
++            checkReceipts(l,1);
++            if(now-start>=420) LogUtils.getLogger().info("AF_SPLIT conflict held no purge stock=5 paid=1");
++        }
++        if(now-start>=420) {
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++            done=true;
++        }
++    }
+@@ -241,1 +251,1 @@
+-                    || (PASS==2 || PASS==3) && l.getEntity(UUID.fromString(EXPECT.get(3)))==null
++                    || (PASS>=8 || PASS==3) && l.getEntity(UUID.fromString(EXPECT.get(3)))==null
+@@ -290,1 +300,2 @@
+-        if(distantPass()) require(absent(l),"rejoin loaded settlement");
++        if(PASS>=8) { split(l,now); return; }
++        if(distantPass()) require(absent(l),"rejoin loaded settlement");
+@@ -314,1 +325,1 @@
+-            armed=true;
++            require(PASS==3,"only kill on isolated death copy");

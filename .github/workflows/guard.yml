@@ -15,6 +15,7 @@ on:
       - '!src/alpha5/guardholdcheck/**'
       - '!src/alpha5/guardrecover/**'
       - '!src/alpha5/guardrecovercheck/**'
+      - '!src/alpha5/guardsignal/**'
       - '!src/alpha5/guardthreat/**'
       - '!src/alpha5/guardreopencheck/**'
       - 'src/alpha5/light/**'

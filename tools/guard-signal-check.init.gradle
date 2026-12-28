@@ -1,0 +1,83 @@
+// GitHub-hosted only, passed with a single -I. Starts the client next to the real TaCZ JAR, Zombie Awareness and CoroUtil in a new
+// folder. GuardSignalCheck creates its own single-player world there and lets a soldier fire one TaCZ round. Writes no EULA
+// file, because a single-player world does not ask for one, and opens no port. No bridge, Point Blank or vehicle mod.
+//  -PhearingDir=<folder>      holds exactly the two pinned JARs of Zombie Awareness and CoroUtil, under any name
+//  -PhearingConfig=<folder>   optional, the provider's config files as used in Phase 1's baseline
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1Profile',
+         'alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'vehicleDir', 'hearingBridge'].any {
+        providers.gradleProperty(it).isPresent()
+    }) throw new GradleException('Use this script without another check')
+    def tacz = new File(providers.gradleProperty('taczJar').getOrElse(''))
+    def folder = new File(providers.gradleProperty('hearingDir').getOrElse(''))
+    def settings = providers.gradleProperty('hearingConfig').getOrNull()
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (tacz.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' || !tacz.isFile())
+        throw new GradleException('Set -PtaczJar to the file from fetch_tacz.py')
+    def hearing = (folder.listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+    def hash = { File file, String kind ->
+        def digest = MessageDigest.getInstance(kind)
+        file.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+        digest.digest().encodeHex().toString()
+    }
+    // Zombie Awareness 1.21.0-1.13.2 and CoroUtil 1.21.0-1.3.9, from docs/REUSE_AUDIT.md.
+    def pinned = ['8152f9fa4c0c3cdb6541ac46d852902617e80ccd121cfa43412c0b56045b40ae',
+                  '097434e256a428335cc4e9b718ad7bb9c6804c2c775aa3dd7149a6904adca2bc'] as Set
+    if (hearing.size() != 2 || hearing.collect { hash(it, 'SHA-256') }.toSet() != pinned)
+        throw new GradleException('-PhearingDir has to hold exactly the pinned JARs of Zombie Awareness and CoroUtil')
+    if (hash(tacz, 'SHA-512') != 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40')
+        throw new GradleException('This is not the pinned TaCZ JAR')
+    if (settings != null && !new File(settings).isDirectory())
+        throw new GradleException('-PhearingConfig has to be a folder')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        // Compiled against, never packaged. The hearing mods are not needed for that, because no code here calls them.
+        dependencies { compileOnly files(tacz) }
+        sourceSets.main.java.srcDir 'src/alpha5/guardsignal'
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/guard-signal-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(12)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
+                    throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from tacz, hearing; into new File(root, 'mods') }
+                def config = new File(root, 'config')
+                config.mkdirs()
+                if (settings != null) project.copy { from settings; into config }
+                logger.lifecycle("AF5 signal provider config: ${settings == null ? 'defaults' : 'given'}")
+                new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n'
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 signal shot gun=tacz:aug pulls=1 fires=1 posts=1 paid=1',
+                 'AF5 signal native events=',
+                 'AF5 signal provider markers=',
+                 'AF5 signal PASS measured, world closed'].each {
+                    if (!log.contains(it)) throw new GradleException("The client ended without: ${it}")
+                }
+                // Not a condition. An absent response is a result of this check.
+                log.readLines().findAll { it.contains('AF5 signal ') }.each { logger.lifecycle(it) }
+            }
+        }
+    }
+}

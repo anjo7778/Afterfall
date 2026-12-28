@@ -1,0 +1,24 @@
+// Development only, passed with a second -I after alpha5-armory-check.init.gradle. Adds the checks against the real TaCZ
+// JAR and runs the GameTest server in a new folder with that JAR as its only external mod.
+rootProject {
+    def jarFile = new File(providers.gradleProperty('taczJar').getOrElse(''))
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (jarFile.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' || !jarFile.isFile())
+        throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/armory/tacz'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/tacz-ammo-${id}").get().asFile
+        def mods = new File(root, 'mods')
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            doFirst {
+                if (mods.exists()) throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from jarFile; into mods }
+            }
+        }
+    }
+}

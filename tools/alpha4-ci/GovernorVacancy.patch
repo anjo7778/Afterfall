@@ -1,0 +1,120 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-office";
++    private static final String WORLD="afterfall-vacancy";
+@@ -135,2 +135,2 @@
+-        require(office.citizen().equals(officer) && office.mode()==Governor.Mode.AUTO && office.order()==null
+-                && data.memberHome(officer)==s && data.memberHome(builder)==s && l.getEntity(officer)!=null
++        require(office.citizen().equals(successor) && office.mode()==Governor.Mode.AUTO && office.order()==null
++                && data.memberHome(successor)==s && data.memberHome(builder)==s && l.getEntity(successor)!=null
+@@ -143,1 +143,1 @@
+-    private static void held(ServerLevel l,UUID who,Governor.Mode mode) {
++    private static void held(ServerLevel l,boolean vacant) {
+@@ -148,4 +148,5 @@
+-        require(office.citizen().equals(who) && office.mode()==mode && ORDER.id().equals(office.order())
+-                && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==1 && !data.disputed(s)
+-                && depot.worker().orElseThrow().equals(builder) && depot.stone()==5 && !depot.ready()
+-                && !gov.permitted(s,id->true),"lost stop, worker, progress or supplies");
++        require(vacant?office==null:office!=null && office.citizen().equals(successor)
++                && office.mode()==Governor.Mode.ADVISORY && office.order()==null,"unauthorized succession");
++        require(s.queue().equals(List.of(ORDER)) && Construction.completed(s)==1 && !data.disputed(s)
++                && depot.worker().isEmpty() && depot.stone()==5 && !depot.ready()
++                && !gov.permitted(s,id->true),"lost order or duplicate debit");
+@@ -183,1 +184,1 @@
+-                var h=founder.blockPosition().east(28);
++                var h=founder.blockPosition().east(56);
+@@ -209,34 +210,56 @@
+-        require(s.owner().equals(connected) && data.survivors().stream()
+-                .filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==3,"membership");
+-        for(var id:java.util.Set.of(officer,successor,builder))
+-            require(data.memberHome(id)==s && l.getEntity(id) instanceof Villager v && v.isAlive(),"citizen "+id);
+-        if(stage==1) {
+-            if(Construction.completed(s)==0) return;
+-            require(command("paused")==1,"founder pause");
+-            held(l,officer,Governor.Mode.PAUSED);
+-            require(!gov.appoint(s,builder,successor,now) && gov.appoint(s,connected,successor,now),"replace paused");
+-            stage=2;
+-            start=now;
+-        }
+-        if(stage==2) {
+-            if(PASS<=2) held(l,successor,Governor.Mode.PAUSED);
+-            else held(l,officer,Governor.Mode.ADVISORY);
+-            if(now-start<420) return;
+-            require(!gov.setMode(s,builder,Governor.Mode.AUTO) && command("decline barricade")==0,"override lost");
+-            if(PASS==1) {
+-                checkpoint(1);
+-                LogUtils.getLogger().info("AF_OFFICE paused replacement paid=1 stock=5");
+-                done=true;
+-            } else if(PASS==2) {
+-                require(command("auto")==1 && gov.permitted(s,id->true),"explicit authority");
+-                require(gov.appoint(s,connected,officer,now),"replace active");
+-                held(l,officer,Governor.Mode.ADVISORY);
+-                LogUtils.getLogger().info("AF_OFFICE reopened pause and replaced active governor");
+-                done=true;
+-            } else {
+-                require(command("auto")==1 && gov.permitted(s,id->true),"founder resume");
+-                LogUtils.getLogger().info("AF_OFFICE reopened advisory founder authorized");
+-                stage=3;
+-                start=now;
+-            }
+-        } else {
++        require(s.owner().equals(connected) && Math.hypot(s.x()-player.getX(),s.z()-player.getZ())>48,"founder");
++        for(var id:java.util.Set.of(successor,builder))
++            require(data.memberHome(id)==s && l.getEntity(id) instanceof Villager v && v.isAlive(),"citizen "+id);
++        if(stage==1) {
++            if(Construction.completed(s)==0 || !data.depot(s).carrying()) return;
++            require(Construction.completed(s)==1 && data.depot(s).stone()==5
++                    && data.depot(s).worker().orElseThrow().equals(builder)
++                    && gov.permitted(s,id->true) && gov.office(s).citizen().equals(officer),"active delivery");
++            checkReceipts(l,1);
++            var v=(Villager)l.getEntity(officer);
++            v.setInvulnerable(false);
++            require(v.hurt(l.damageSources().genericKill(),Float.MAX_VALUE) && v.isDeadOrDying(),"death");
++            LogUtils.getLogger().info("AF_VACANCY lost active governor carrying=true paid=1 stock=5");
++            stage=6;
++            start=now;
++            return;
++        }
++        if(stage==6) {
++            require(Construction.completed(s)==1 && data.depot(s).stone()==5,"charged after loss");
++            if(l.getEntity(officer)!=null || data.memberHome(officer)!=null) {
++                require(now-start<100,"confirmed death unresolved");
++                return;
++            }
++            stage=2;
++            start=now;
++        }
++        require(data.memberHome(officer)==null && data.ration(officer)==null && l.getEntity(officer)==null
++                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,
++                "vacancy or stale member");
++        if(stage==2 || stage==7) {
++            boolean vacant=PASS<3 && stage==2;
++            held(l,vacant);
++            if(now-start<420) return;
++            require(!gov.setMode(s,builder,Governor.Mode.AUTO),"non-founder");
++            if(PASS==1) {
++                checkpoint(1);
++                LogUtils.getLogger().info("AF_VACANCY vacant paid=1 stock=5");
++                done=true;
++            } else if(PASS==2 && vacant) {
++                require(command("auto")==0 && !gov.appoint(s,builder,successor,now)
++                        && !gov.appoint(s,connected,officer,now)
++                        && gov.appoint(s,connected,successor,now),"explicit appointment only");
++                stage=7;
++                start=now;
++                return;
++            } else if(PASS==2) {
++                LogUtils.getLogger().info("AF_VACANCY reopened vacant then advisory");
++                done=true;
++            } else {
++                require(command("decline barricade")==0 && command("auto")==1 && gov.permitted(s,id->true)
++                        && data.depot(s).worker().orElseThrow().equals(builder),"founder resume");
++                LogUtils.getLogger().info("AF_VACANCY reopened advisory founder authorized");
++                stage=3;
++                start=now;
++            }
++        } else {
+@@ -253,1 +276,1 @@
+-            LogUtils.getLogger().info("AF_OFFICE complete pass={} paid=3 stock=3 members=3",PASS);
++            LogUtils.getLogger().info("AF_VACANCY complete pass={} paid=3 stock=3 members=2",PASS);

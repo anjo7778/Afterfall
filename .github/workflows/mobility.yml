@@ -1,0 +1,56 @@
+name: Check bow quiver and sprint interactions across reload
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/mobilitycheck/**'
+      - 'tools/mobility-check.init.gradle'
+      - '.github/workflows/mobility.yml'
+permissions:
+  contents: read
+jobs:
+  mobility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check survival movement and quiver
+        run: |
+          set -euo pipefail
+          (
+          cd "$RUNNER_TEMP"
+          mkdir -p run/mods
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o run/mods/gun.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  run/mods/gun.jar' | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://www.cursemaven.com/curse/maven/tacz-simple-tactical-sprint-1548876/9277716/tacz-simple-tactical-sprint-1548876-9277716.jar' -o run/mods/sprint.jar
+          echo '97d25462f58d9e54cd2f91434c193a73f43866806d252efe5ba7467574bc8693  run/mods/sprint.jar' | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/Fsvx2bdR/versions/EGZXUNjA/ParCool-1.21.1-4.0.1.6.jar' -o run/mods/parcool.jar
+          echo '297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501  run/mods/parcool.jar' | sha512sum -c -
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://www.cursemaven.com/curse/maven/tacz-tactical-military-bow-1737749/10228662/tacz-tactical-military-bow-1737749-10228662.jar' -o run/mods/bow.jar
+          echo 'a4caba651069ca58e1a0bc24e96508e94484cc52c547067c225c925731d4d80f  run/mods/bow.jar' | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/vvuO3ImH/versions/8lywiRts/curios-neoforge-9.6.1%2B1.21.1.jar' -o run/mods/curios.jar
+          echo 'da2b98fac6c9c01cddbc37e35392f9ba4ef430b580549297bfbff2f04632d31b63da66f5db281e28bc7828f7a0f31672c0a71008ac8f2f530fe43e78ae0c4bc0  run/mods/curios.jar' | sha512sum -c -
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/8BmcQJ2H/versions/k7D9pAsm/geckolib-neoforge-1.21.1-4.9.6.jar' -o run/mods/geckolib.jar
+          echo '71c0a40068fcaeae30d22aae098de107a50d3584aac38f38e0479bd299e7bc1529c8bbdcf1176a7b92ed95fb841e636f07afeb41ab205a5e9ee857231409cf33  run/mods/geckolib.jar' | sha512sum -c -
+          )
+          jars="$RUNNER_TEMP/run/mods"
+          jar="$jars/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          mv "$jars/gun.jar" "$jar"
+          hash(){ sha512sum "$1" | cut -d' ' -f1; }
+          chmod +x gradlew
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          status=0
+          xvfb-run -a ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/mobility-check.init.gradle "-Palpha5Run=mb1-$GITHUB_RUN_ID" -Pneo_version=21.1.265 "-PtaczJar=$jar" \
+            "-PbowJar=$jars/bow.jar" "-PbowSha512=$(hash "$jars/bow.jar")" \
+            "-PsprintJar=$jars/sprint.jar" "-PsprintSha512=$(hash "$jars/sprint.jar")" \
+            "-PparcoolJar=$jars/parcool.jar" "-PparcoolSha512=$(hash "$jars/parcool.jar")" \
+            "-PlibraryJars=$jars/curios.jar,$jars/geckolib.jar" "-PlibrarySha512=$(hash "$jars/curios.jar"),$(hash "$jars/geckolib.jar")" runClient > "$RUNNER_TEMP/mb.log" 2>&1 || status=$?
+          grep -E 'error:|symbol:|location:|AF5 mobility|^Caused by:|^> |^FAILURE|Exception in thread|failure message|Exception caught' "$RUNNER_TEMP/mb.log" | tail -70 || true
+          test "$status" = 0
+          grep -F 'AF5 mobility PASS ' "$RUNNER_TEMP/mb.log"

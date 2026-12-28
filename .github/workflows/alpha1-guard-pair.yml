@@ -1,0 +1,65 @@
+name: Alpha 1 shared TaCZ preparation across rejoin
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-guard-pair.yml
+      - tools/alpha1-guard-pair/**
+
+permissions:
+  contents: read
+
+jobs:
+  pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select only the reviewed Phase 5 preparation source
+        uses: actions/checkout@v4
+        with:
+          ref: 3153f76aff0864912c6228d6e02768c7aa4e1224
+          path: phase5-pin
+          sparse-checkout-cone-mode: false
+          sparse-checkout: src/alpha5/guardprepared/dev/afterfall/PreparedGuns.java
+          persist-credentials: false
+      - name: Verify both Git blobs and isolate the exact source pair
+        run: |
+          fire=tools/alpha1-guard-api/SoldierFire.java
+          prep=phase5-pin/src/alpha5/guardprepared/dev/afterfall/PreparedGuns.java
+          test "$(git hash-object --no-filters "$fire")" = b11914a06e62ddcc986e3b71b5cd51701e0c2e60
+          test "$(git hash-object --no-filters "$prep")" = e24b27336f6a877dffa013d1b16d1815ad451958
+          mkdir "$RUNNER_TEMP/pair-source"
+          cp "$fire" "$prep" "$RUNNER_TEMP/pair-source/"
+          echo 'Verified SoldierFire 840b789 and PreparedGuns 3153f76'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify TaCZ 1.2.0-hotfix2 in the disposable runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar \
+            -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum -c -
+      - name: Use the existing paid-post probe with the isolated pair
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import runpy
+          build = Path("build.gradle")
+          original = build.read_text()
+          runpy.run_path("tools/alpha1-tacz/prepare.py")
+          if build.read_text() != original + "\napply from: 'tools/alpha1-tacz/trial.gradle'\n":
+              raise SystemExit("Review native trial setup")
+          build.write_text(original + "\napply from: 'tools/alpha1-guard-pair/client.gradle'\n")
+          PY
+      - name: Verify full-gun fire, rejoin, native reload and a second paid shot
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runClient

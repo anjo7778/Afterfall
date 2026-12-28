@@ -38,7 +38,7 @@ rootProject {
     def paths = list('libraryJars'), hashes = list('librarySha512')
     if (paths.size() != hashes.size()) throw new GradleException('Every library needs its SHA-512')
     def libraries = [paths, hashes].transpose().collect { verified('library', it[0], it[1]) }
-    def staged = [taczJar, *mods.values(), *libraries]
+    def staged = [taczJar, *mods.values().toList(), *libraries]
     if (staged*.name.toSet().size() != staged.size()) throw new GradleException('Two JARs have the same name')
 
     // The right file under the right name, so that a mix-up ends here.
@@ -48,7 +48,7 @@ rootProject {
         def found = []
         try {
             def entry = zip.getEntry('META-INF/neoforge.mods.toml')
-            if (entry == null || entry.size > 1 << 20) throw new GradleException("${name}: not a NeoForge mod")
+            if (entry == null || entry.size > (1 << 20)) throw new GradleException("${name}: not a NeoForge mod")
             def section = ''
             zip.getInputStream(entry).getText('UTF-8').eachLine { line ->
                 def table = line =~ /^\s*(\[\[?[^\]]+\]\]?)\s*(#.*)?$/

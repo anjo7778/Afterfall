@@ -1,0 +1,46 @@
+name: Ordinary build and trial isolation
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/ordinary-package.yml']
+permissions:
+  contents: read
+jobs:
+  ordinary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the default mod and verify isolation
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew test --rerun build --no-daemon --max-workers=1 --no-configuration-cache --console=plain
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as ET
+          reports = list(Path("build/test-results/test").glob("TEST-*.xml"))
+          tests = [t for f in reports for t in ET.parse(f).iter("testcase")]
+          if len(reports) != 8 or len(tests) != 20 or any(t.find(k) is not None for t in tests for k in ("error","failure","skipped")):
+              raise SystemExit(f"Review tests: {len(tests)} across {len(reports)} suites")
+          jars = [f for f in Path("build/libs").glob("*.jar") if not f.name.endswith(("-sources.jar","-javadoc.jar"))]
+          if len(jars) != 1:
+              raise SystemExit("Expected one ordinary mod jar")
+          root = Path("src/main/java")
+          allowed = {f.relative_to(root).with_suffix("").as_posix() for f in root.rglob("*.java")}
+          with ZipFile(jars[0]) as jar:
+              names = set(jar.namelist())
+              if not {"dev/afterfall/Afterfall.class","META-INF/neoforge.mods.toml"} <= names:
+                  raise SystemExit("Missing mod entry point or metadata")
+              for name in names:
+                  if name.lower().endswith(".jar") or (name.endswith(".class") and name[:-6].split("$")[0] not in allowed):
+                      raise SystemExit("Unexpected packaged dependency or class: "+name)
+          print("PASS 20 tests across 8 suites and ordinary JAR without trial classes or nested JARs")
+          PY

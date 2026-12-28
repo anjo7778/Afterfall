@@ -1,0 +1,133 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-vacancy";
++    private static final String WORLD="afterfall-awayloss";
+@@ -43,1 +43,4 @@
+-    private static int stage;
++    private static int stage;
++    private static volatile boolean shrink,observedLoad;
++    private static Villager oldWorker,oldSuccessor;
++    private static long unloadedSince=-1;
+@@ -100,1 +103,6 @@
+-            connected=mc.player.getUUID();
++            connected=mc.player.getUUID();
++            if(shrink) {
++                mc.options.renderDistance().set(3);
++                mc.options.simulationDistance().set(5);
++                shrink=false;
++            }
+@@ -143,1 +151,26 @@
+-    private static void held(ServerLevel l,boolean vacant) {
++    private static boolean distantPass() { return PASS==2; }
++
++    private static boolean inArea(int x,int z,int cx,int cz) {
++        return cx>=((x-16)>>4) && cx<=((x+26)>>4) && cz>=((z-16)>>4) && cz<=((z+16)>>4);
++    }
++
++    @SubscribeEvent
++    public static void load(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
++        if(!distantPass() || !(event.getLevel() instanceof ServerLevel level) || level.dimension()!=Level.OVERWORLD) return;
++        var c=event.getChunk().getPos();
++        if(inArea(Integer.parseInt(EXPECT.get(8)),Integer.parseInt(EXPECT.get(9)),c.x,c.z)) observedLoad=true;
++    }
++
++    private static boolean absent(ServerLevel l) {
++        var s=site();
++        for(int x=(s.x()-16)>>4;x<=((s.x()+26)>>4);x++) for(int z=(s.z()-16)>>4;z<=((s.z()+16)>>4);z++) {
++            var c=new ChunkPos(x,z);
++            if(l.getForcedChunks().contains(c.toLong()) || l.areEntitiesLoaded(c.toLong())
++                    || l.hasChunkAt(new BlockPos(x<<4,ORDER.y(),z<<4))
++                    || l.getChunkSource().getChunkNow(x,z)!=null) return false;
++        }
++        return !observedLoad && l.getEntity(successor)==null && l.getEntity(builder)==null
++                && data.ration(successor).unloaded() && data.ration(builder).unloaded();
++    }
++
++    private static void held(ServerLevel l,boolean vacant) {
+@@ -153,1 +186,5 @@
+-        int index=0;
++        if(stage==8 || distantPass()) {
++            checkReceipts(l,1);
++            return;
++        }
++        int index=0;
+@@ -165,1 +202,3 @@
+-        java.nio.file.Files.write(IDS,rows);
++        rows.add(Integer.toString(site().x()));
++        rows.add(Integer.toString(site().z()));
++        java.nio.file.Files.write(IDS,rows);
+@@ -176,1 +215,7 @@
+-        if(founder==null) {
++        if(founder==null) {
++            if(!distantPass() && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++                    || PASS>1 && (l.getEntity(UUID.fromString(EXPECT.get(4)))==null
++                    || l.getEntity(UUID.fromString(EXPECT.get(6)))==null))) {
++                require(player.tickCount<1500,"natural return");
++                return;
++            }
+@@ -184,1 +229,1 @@
+-                var h=founder.blockPosition().east(56);
++                var h=founder.blockPosition().east(160);
+@@ -203,1 +248,1 @@
+-                for(int i=0;i<(PASS==4?3:1);i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(7+i));
++                for(int i=0;i<(PASS==5?3:1);i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(7+i));
+@@ -204,1 +249,1 @@
+-                stage=PASS==4?5:2;
++                stage=PASS==5?5:2;
+@@ -211,2 +256,8 @@
+-        for(var id:java.util.Set.of(successor,builder))
+-            require(data.memberHome(id)==s && l.getEntity(id) instanceof Villager v && v.isAlive(),"citizen "+id);
++        for(var id:java.util.Set.of(successor,builder)) {
++            require(data.memberHome(id)==s && data.ration(id)!=null,"lost survivor "+id);
++            if(stage!=8 && !distantPass()) {
++                require(l.getEntity(id) instanceof Villager v && v.isAlive(),"citizen "+id);
++                if(now-start>=Ration.INTERVAL+20) require(!data.ration(id).unloaded(),"stale attendance");
++            }
++        }
++        if(distantPass()) require(absent(l),"rejoin loaded settlement");
+@@ -233,2 +284,6 @@
+-            stage=2;
+-            start=now;
++            held(l,true);
++            oldWorker=(Villager)l.getEntity(builder);
++            oldSuccessor=(Villager)l.getEntity(successor);
++            shrink=true;
++            stage=8;
++            start=now;
+@@ -239,1 +294,18 @@
+-        if(stage==2 || stage==7) {
++        if(stage==8 || distantPass()) {
++            held(l,true);
++            if(stage==8) {
++                if(!absent(l)) {
++                    require(unloadedSince<0,"site reloaded without request");
++                    return;
++                }
++                require(oldWorker.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && oldSuccessor.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
++            }
++            if(unloadedSince<0) unloadedSince=now;
++            if(now-unloadedSince<420) return;
++            require(command("auto")==0 && absent(l),"vacancy auto or load");
++            held(l,true);
++            if(PASS==1) checkpoint(1);
++            LogUtils.getLogger().info("AF_LOSS absent pass={} vacant paid=1 stock=5 members=2",PASS);
++            done=true;
++        } else if(stage==2 || stage==7) {
+@@ -240,1 +312,1 @@
+-            boolean vacant=PASS<3 && stage==2;
++            boolean vacant=PASS==3 && stage==2;
+@@ -244,5 +316,1 @@
+-            if(PASS==1) {
+-                checkpoint(1);
+-                LogUtils.getLogger().info("AF_VACANCY vacant paid=1 stock=5");
+-                done=true;
+-            } else if(PASS==2 && vacant) {
++            if(PASS==3 && vacant) {
+@@ -255,1 +323,1 @@
+-            } else if(PASS==2) {
++            } else if(PASS==3) {
+@@ -275,1 +343,1 @@
+-            if(PASS==3) checkpoint(3);
++            if(PASS==4) checkpoint(3);

@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import com.mojang.logging.LogUtils;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -19,7 +20,7 @@ final class ResidualCut {
         LogUtils.getLogger().info("AF_RESIDUAL_CUT restored source=7973 destination=27 clean=1000");
     }
 
-    static void interrupt(GameTestHelper h, ReclamationTanks unit, FluidStack moved) {
+    private static void requireDisposableBoot(GameTestHelper h) {
         var level = h.getLevel();
         var server = level.getServer();
         var root = Path.of(System.getenv("RUNNER_TEMP"), "depot-restart", "settle", "world");
@@ -29,6 +30,24 @@ final class ResidualCut {
                 || !(server instanceof GameTestServer) || level != server.overworld()
                 || !root.isAbsolute() || !server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().equals(root.normalize()))
             throw new IllegalStateException("Unexpected interruption target");
+    }
+
+    static void checkpoint(GameTestHelper h) {
+        requireDisposableBoot(h);
+        var level = h.getLevel();
+        // A hard stop skips finish() and ServerStoppingEvent. Do not persist this
+        // boot's forced test region as the next boot's initial ticket set.
+        var tickets = level.getForcedChunks().toLongArray();
+        for (long ticket : tickets)
+            level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
+        h.assertTrue(level.getForcedChunks().isEmpty(), "Test tickets remained at checkpoint");
+        LaundryCut.flush(h);
+        System.err.println("AF_RESIDUAL_CUT cleared=" + tickets.length + " remaining=0");
+    }
+
+    static void interrupt(GameTestHelper h, ReclamationTanks unit, FluidStack moved) {
+        requireDisposableBoot(h);
+        var level = h.getLevel();
         var target = unit.pos(0, 3);
         var stored = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,
                 target, net.minecraft.core.Direction.UP);

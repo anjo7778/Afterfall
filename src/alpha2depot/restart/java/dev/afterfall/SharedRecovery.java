@@ -63,7 +63,7 @@ final class SharedRecovery {
         var sample = from.drain(amount, SIMULATE);
         h.assertTrue(sample.getAmount() == amount && to.fill(sample, SIMULATE) == amount, "Export blocked");
         boolean cut = ResidualCut.ENABLED && amount == 1 && "settle".equals(System.getProperty("afterfall.depotBoot"));
-        if (cut) LaundryCut.flush(h);
+        if (cut) ResidualCut.checkpoint(h);
         var moved = from.drain(sample, EXECUTE);
         if (cut) ResidualCut.interrupt(h, unit, moved);
         h.assertTrue(moved.getAmount() == amount && to.fill(moved, EXECUTE) == amount, "Export mismatch");

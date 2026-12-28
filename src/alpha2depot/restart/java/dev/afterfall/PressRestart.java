@@ -87,6 +87,12 @@ final class PressRestart {
         level.setBlockAndUpdate(depot, WaterRig.state("create:depot"));
         level.setBlockAndUpdate(press, WaterRig.state("create:mechanical_press")
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH));
+        wheels(h, press);
+        drive();
+    }
+
+    static void wheels(GameTestHelper h, BlockPos press) {
+        var level = h.getLevel();
         var wheel = WaterRig.state("create:water_wheel").setValue(BlockStateProperties.FACING, Direction.SOUTH);
         var glass = Blocks.GLASS.defaultBlockState();
         for (int z = 1; z <= 5; z++) {
@@ -97,7 +103,6 @@ final class PressRestart {
             }
         }
         for (int z = 2; z <= 4; z++) level.setBlockAndUpdate(press.offset(-1, 1, z), Blocks.WATER.defaultBlockState());
-        drive();
     }
 
     private void drive() {

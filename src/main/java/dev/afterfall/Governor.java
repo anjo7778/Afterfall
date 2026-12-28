@@ -56,7 +56,9 @@ final class Governor {
         data.enroll(citizen, now);
         forgetNotice(site);
         var old = office(site);
-        offices.put(site.id(), new Office(citizen, Mode.ADVISORY, old == null ? null : old.order()));
+        // A replacement must not clear an explicit stop or inherit autonomous authority.
+        var mode = old != null && old.mode() == Mode.PAUSED ? Mode.PAUSED : Mode.ADVISORY;
+        offices.put(site.id(), new Office(citizen, mode, old == null ? null : old.order()));
         data.setDirty();
         return true;
     }

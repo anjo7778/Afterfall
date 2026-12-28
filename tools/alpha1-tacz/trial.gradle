@@ -2,7 +2,7 @@ import java.nio.file.Files
 import java.time.Duration
 
 def shot = providers.gradleProperty('shot').get()
-if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || !(shot in ['burst', 'glock_17', 'aa12', 'apart', 'near', 'empty', 'deny_trigger', 'deny_cycle'])
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || !(shot in ['player', 'burst', 'glock_17', 'aa12', 'apart', 'near', 'empty', 'deny_trigger', 'deny_cycle'])
         || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
     throw new GradleException('Only the dedicated hosted shot trial is supported')
 }
@@ -28,6 +28,7 @@ tasks.withType(JavaExec).configureEach {
     doLast {
         def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
         def expected = [
+            player: 'spent=3 projectiles=3 native=1 busyNative=0 requests=0/0 searches=0/0',
             burst: 'spent=6 projectiles=6 paths=2 staff=2 requests=6/6 searches=2/2',
             glock_17: 'spent=1 projectiles=1 paths=4 staff=1 requests=1/1 searches=1/1',
             aa12: 'spent=1 projectiles=10 paths=4 staff=1 requests=1/1 searches=1/1',
@@ -55,7 +56,7 @@ tasks.withType(JavaExec).configureEach {
                 || !lines.any { it.contains('AF_TEST_CHUNKS centerCount=') }
                 || !lines.any { it.contains('Game test server shutting down') }
                 || !lines.any { it.contains('All dimensions are saved') }) {
-            throw new GradleException("Incomplete NPC proof for ${shot}")
+            throw new GradleException("Incomplete shot proof for ${shot}")
         }
     }
 }

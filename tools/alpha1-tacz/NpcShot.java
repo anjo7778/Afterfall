@@ -47,6 +47,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class NpcShot {
     private static final IdentityHashMap<LivingEntity, NpcShot> shooters = new IdentityHashMap<>();
     private static final HashSet<UUID> ids = new HashSet<>();
+    private static PlayerCheck playerCase;
     private static long lastTick;
     static int requests, searches;
 
@@ -94,8 +95,9 @@ public final class NpcShot {
     // TaCZ uses elapsed time for draw. Pace only this short-lived server fixture.
     @SubscribeEvent
     public static void pace(ServerTickEvent.Pre event) {
-        if (shooters.isEmpty() || !(event.getServer() instanceof GameTestServer server)
-                || shooters.keySet().iterator().next().level().getServer() != server) return;
+        if (!(event.getServer() instanceof GameTestServer server)) return;
+        var source = playerCase != null ? playerCase.player : shooters.keySet().stream().findFirst().orElse(null);
+        if (source == null || source.level().getServer() != server) return;
         long remaining = 50_000_000L - (System.nanoTime() - lastTick);
         if (remaining > 0) LockSupport.parkNanos(remaining);
         lastTick = System.nanoTime();
@@ -109,6 +111,8 @@ public final class NpcShot {
 
     @SubscribeEvent
     public static void trigger(GunShootEvent e) {
+        if (playerCase != null && playerCase.player == e.getShooter() && e.getLogicalSide() == LogicalSide.SERVER)
+            playerCase.pulls++;
         var shot = shooters.get(e.getShooter());
         if (shot == null || e.getLogicalSide() != LogicalSide.SERVER) return;
         shot.triggers++;
@@ -120,6 +124,8 @@ public final class NpcShot {
 
     @SubscribeEvent
     public static void cycle(GunFireEvent e) {
+        if (playerCase != null && playerCase.player == e.getShooter() && e.getLogicalSide() == LogicalSide.SERVER)
+            playerCase.cycles++;
         var shot = shooters.get(e.getShooter());
         if (shot == null || e.getLogicalSide() != LogicalSide.SERVER) return;
         shot.cycles++;
@@ -132,6 +138,8 @@ public final class NpcShot {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void join(EntityJoinLevelEvent e) {
         if (e.getEntity() instanceof EntityKineticBullet b) {
+            if (playerCase != null && playerCase.player == b.getOwner() && e.getLevel() == playerCase.player.level())
+                playerCase.bullets.add(b);
             var shot = shooters.get(b.getOwner());
             if (shot != null && e.getLevel() == shot.gunner.level()) shot.joins.add(b);
         }
@@ -139,6 +147,8 @@ public final class NpcShot {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void post(GunFirePostEvent e) {
+        if (playerCase != null && playerCase.player == e.getShooter() && e.getLogicalSide() == LogicalSide.SERVER)
+            playerCase.observe(e);
         var shot = shooters.get(e.getShooter());
         if (shot != null && e.getLogicalSide() == LogicalSide.SERVER) shot.observe(e);
     }
@@ -175,8 +185,9 @@ public final class NpcShot {
         boolean apart = "apart".equals(name);
         boolean near = "near".equals(name);
         boolean bursts = "burst".equals(name);
-        h.assertTrue((apart || near || bursts || "glock_17".equals(name) || "aa12".equals(name) || Refusal.forCase(name) != Refusal.NONE)
-                && shooters.isEmpty() && level.getServer() instanceof GameTestServer
+        boolean player = "player".equals(name);
+        h.assertTrue((apart || near || bursts || player || "glock_17".equals(name) || "aa12".equals(name) || Refusal.forCase(name) != Refusal.NONE)
+                && shooters.isEmpty() && playerCase == null && level.getServer() instanceof GameTestServer
                 && level.players().isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                 && !AfterfallConfig.PERSONNEL.get(), "expected a clean NPC trial");
         for (int x = 0; x <= 22; x++) for (int z = 0; z <= 12; z++) {
@@ -185,6 +196,27 @@ public final class NpcShot {
             if (x == 0 || x == 22 || z == 0 || z == 12 || x == 11 && z >= 3 && z <= 9) {
                 for (int y = 1; y <= 3; y++) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
             }
+        }
+        if (player) {
+            playerCase = new PlayerCheck(h, medic(h, 18, 4));
+            h.runAfterDelay(80, () -> {
+                boolean scheduled = false;
+                try {
+                    playerCase.fire();
+                    h.runAfterDelay(24, () -> {
+                        try {
+                            playerCase.finish();
+                        } finally {
+                            stopPlayerCase();
+                        }
+                        h.succeed();
+                    });
+                    scheduled = true;
+                } finally {
+                    if (!scheduled) stopPlayerCase();
+                }
+            });
+            return;
         }
         var first = new NpcShot(h, apart ? "glock_17" : near ? "aa12" : name, apart ? 5 : 17, near ? 5 : 6);
         if (bursts) {
@@ -447,6 +479,12 @@ public final class NpcShot {
         } finally {
             if (!scheduled) disable();
         }
+    }
+
+    private static void stopPlayerCase() {
+        disable();
+        playerCase.discard();
+        playerCase = null;
     }
 
     private static void disable() {

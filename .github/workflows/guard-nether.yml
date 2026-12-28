@@ -1,0 +1,37 @@
+name: Guard depot Nether witness WD2
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/nethercheck/**'
+      - 'tools/guard-nether-check.init.gradle'
+      - '.github/workflows/guard-nether.yml'
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check a live Nether witness and retain the failure status for any duplicated ammunition
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          status=0
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/guard-trial.init.gradle -I tools/guard-nether-check.init.gradle -Palpha1GameTestCheck "-Palpha5Run=wd2-$GITHUB_RUN_ID" runGameTestServer 2>&1 | tee "$RUNNER_TEMP/wd2.log" || status=$?
+          if [ "$status" -ne 0 ]; then
+            if grep -Fq 'the depot handed out doubled rounds: NETHER handed=25 barrel=39 witness=25 held=false blocked=false' "$RUNNER_TEMP/wd2.log"; then
+              echo '::error::Confirmed duplicate issue across dimensions'
+            else
+              echo '::error::Nether witness check inconclusive, inspect diagnostics'
+            fi
+            exit "$status"
+          fi
+          grep -F 'AF5 nether NETHER handed=0' "$RUNNER_TEMP/wd2.log"

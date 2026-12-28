@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import com.thirstwastaken2.api.ThirstApi;
 import com.thirstwastaken2.data.HealthRegen;
@@ -9,6 +10,7 @@ import com.thirstwastaken2.effect.ThirstEffects;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -24,6 +26,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -59,7 +62,9 @@ public final class ContaminatedWater {
             for (int grade = 0; grade < 2; grade++) {
                 for (boolean treated : new boolean[] {false, true}) {
                     String id = grade + (treated ? "-suppressed" : "-active");
-                    var p = h.makeMockPlayer(GameType.SURVIVAL);
+                    // WaterPurity applies sickness only to ServerPlayer. Never join a player to the world.
+                    var p = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "WaterPatient"));
+                    p.setGameMode(GameType.SURVIVAL);
                     try {
                         h.assertTrue(!p.getPersistentData().contains(MARKER), "reused patient");
                         if (save) {
@@ -129,6 +134,9 @@ public final class ContaminatedWater {
                 && p.getInventory().getItem(12).is(Afterfall.BANDAGE.get())
                 && p.getInventory().countItem(Afterfall.BANDAGE.get()) == 1, "saved supplies changed");
         checkIllness(h, p, grade);
+        LogUtils.getLogger().info("AF_UNSAFE_TIMERS grade={} treated={} difficulty={} upset={} poison={}",
+                grade, treated, p.level().getDifficulty(), p.getEffect(ThirstEffects.UPSET_STOMACH).getDuration(),
+                p.getEffect(MobEffects.POISON).getDuration());
     }
 
     private record Symptoms(int upsetTicks, int amplifier, int poisonTicks) {}

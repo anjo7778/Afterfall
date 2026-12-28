@@ -1,0 +1,59 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -36,1 +36,15 @@
+-    private static boolean decided=REJOIN;
++    private static boolean decided=REJOIN,awayChecked;
++
++    private static void unloadedChoice(ServerLevel l) {
++        require(absent(l),"settlement reloaded by resolution");
++        identity();
++        var s=site();
++        require(data.governors.office(s).mode()==Governor.Mode.PAUSED
++                && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==2
++                && data.depot(s).equals(new Depot(HOME.getX(),190,HOME.getZ(),1,0,0,
++                        Optional.of(worker.getUUID()),false,1,Optional.empty())),"away mutation");
++        checkReceipts(l,2);
++        var file=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(ORDER.id().toString());
++        require(java.nio.file.Files.notExists(file.resolve("1.decision")),"consumed unavailable decision");
++    }
+@@ -345,1 +359,6 @@
+-        if (CHOICE) {
++        if (awayChecked) {
++            LogUtils.getLogger().info("AF_UNLOADED returned identities=2 paid=2 remaining=1 paused=true");
++            done=true;
++            return;
++        }
++        if (CHOICE) {
+@@ -408,1 +427,24 @@
+-        if (stage==12) {
++        if (stage==13) {
++            if (!absent(l)) return;
++            for (var v:List.of(governor,worker)) require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && data.ration(v.getUUID()).unloaded(),"resident still active");
++            unloadedChoice(l);
++            try {
++                require(server.getCommands().getDispatcher().execute("afterfall governor status",
++                        founder.createCommandSourceStack())==1,"status failed");
++            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) { throw new IllegalStateException(e); }
++            unloadedChoice(l);
++            require(request(ORDER.id(),2,false)==0,"unloaded restore");
++            unloadedChoice(l);
++            require(request(ORDER.id(),2,true)==0,"unloaded leave");
++            unloadedChoice(l);
++            absentAt=now;
++            stage=14;
++        } else if (stage==14) {
++            unloadedChoice(l);
++            if (now-absentAt<Ration.INTERVAL) return;
++            LogUtils.getLogger().info("AF_UNLOADED chunks=3 ticks={} restore=0 leave=0 decisions=0",now-absentAt);
++            awayChecked=true;
++            force(l,true);
++            stage=10;
++        } else if (stage==12) {
+@@ -422,2 +464,3 @@
+-                verifyPause(l,2);
+-                done=true;
++                verifyPause(l,2);
++                force(l,false);
++                stage=13;

@@ -25,6 +25,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorTravelCut.patch' \
               ':(exclude)tools/alpha4-ci/GovernorPaymentCut.patch' \
               ':(exclude)tools/alpha4-ci/GovernorChoice.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorChoiceAway.patch' \
               ':(exclude)src/main/java/dev/afterfall/PaidCellResolution.java' \
               ':(exclude)src/main/java/dev/afterfall/DeliveryReceipts.java' \
               ':(exclude)src/main/java/dev/afterfall/GovernorCommands.java' \
@@ -33,7 +34,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch)$'; then
             echo "terrain_only=true" >> "$GITHUB_OUTPUT"
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \

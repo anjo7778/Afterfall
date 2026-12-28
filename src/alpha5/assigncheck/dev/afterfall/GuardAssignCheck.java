@@ -285,8 +285,8 @@ public final class GuardAssignCheck {
         refused("unloaded", source(3), AWAY.getBlockAt(8, -60, 8), "failed", "argument.pos.unloaded");
         require(level().getChunkSource().getChunkNow(AWAY.x, AWAY.z) == null, "the command loaded a chunk");
         refused("level2", source(2), DEPOT, "none", UNKNOWN);
-        // The answer goes to the owner's chat and not to this check.
-        refused("owner", player.createCommandSourceStack(), DEPOT, "none", "");
+        // The player's own source with its own permissions. Only the answer comes here instead of the chat.
+        refused("owner", player.createCommandSourceStack(), DEPOT, "none", UNKNOWN);
         AfterfallConfig.ALPHA5_LOGISTICS.set(false);
         refused("off", source(4), DEPOT, "none", UNKNOWN);
         AfterfallConfig.ALPHA5_LOGISTICS.set(true);

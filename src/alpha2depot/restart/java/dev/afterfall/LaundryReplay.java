@@ -42,7 +42,7 @@ final class LaundryReplay extends SavedData {
         return level.getDataStorage().computeIfAbsent(FACTORY, "afterfall_trial_pair_grants");
     }
 
-    private static void issue(ServerLevel level, BlockPos p) {
+    static void issue(ServerLevel level, BlockPos p) {
         LaundryBinding.issue(level, p);
         var record = LaundryPair.ledger(level, p);
         var data = record.getPersistentData();
@@ -57,7 +57,7 @@ final class LaundryReplay extends SavedData {
         book.setDirty();
     }
 
-    private static CompoundTag entry(ServerLevel level, BlockPos p) {
+    static CompoundTag entry(ServerLevel level, BlockPos p) {
         return book(level).grants.getCompound(Long.toString(p.asLong()));
     }
 

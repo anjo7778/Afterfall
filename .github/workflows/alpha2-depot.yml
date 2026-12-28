@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReplay.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryFence.java; then
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true AF_PAIR_REPLAY=true AF_PAIR_FENCE=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReplay.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true AF_PAIR_REPLAY=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryPair.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true
@@ -198,7 +200,7 @@ jobs:
               grep -F 'non-zero exit value 87' "$acklog"
               continue
             fi
-            if [[ ( "${AF_EVAC_CUT:-}" == true || "${AF_WASH_CUT:-}" == true || "${AF_SWAP_CUT:-}" == true ) && "$phase" == block ]]; then
+            if [[ ( "${AF_PAIR_FENCE:-}" == true || "${AF_EVAC_CUT:-}" == true || "${AF_WASH_CUT:-}" == true || "${AF_SWAP_CUT:-}" == true ) && "$phase" == block ]]; then
               set -o pipefail
               cutlog="$RUNNER_TEMP/laundry-cut.txt"
               if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
@@ -206,7 +208,9 @@ jobs:
                   -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$cutlog"; then
                 exit 1
               fi
-              if [[ "${AF_EVAC_CUT:-}" == true ]]; then
+              if [[ "${AF_PAIR_FENCE:-}" == true ]]; then
+                grep -F 'AF_FENCE crash prepared=1 entered=1 missing=1 control=1 exit=86' "$cutlog"
+              elif [[ "${AF_EVAC_CUT:-}" == true ]]; then
                 grep -F 'AF_EVAC_CUT overflow=500 volatile=8000 exit=86' "$cutlog"
               elif [[ "${AF_SWAP_CUT:-}" == true ]]; then
                 grep -F 'AF_SWAP_CUT stale=7 replacement=500 evacuated=500 exit=86' "$cutlog"
@@ -220,7 +224,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_PAIR_REPLAY:-}" == true ]]; then
+          if [[ "${AF_PAIR_FENCE:-}" == true ]]; then
+            for phase in release verify; do
+              grep -F "AF_FENCE PASS $phase before=1 ambiguous=2 moved=1 retries=0 drops=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_PAIR_REPLAY:-}" == true ]]; then
             grep -F "AF_PAIR_REPLAY PASS block spent=1 copyHeld=false drops=0 disputed=held" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
             for phase in release verify; do
               grep -F "AF_PAIR_REPLAY PASS $phase spent=2 copyHeld=true drops=0 disputed=held" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"

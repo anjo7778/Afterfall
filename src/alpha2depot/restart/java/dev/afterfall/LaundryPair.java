@@ -95,6 +95,7 @@ final class LaundryPair {
         }
         h.assertTrue(level.isEmptyBlock(target) && level.isEmptyBlock(target.above()), "Occupied destination");
         if (LaundryReplay.ENABLED) LaundryReplay.consume(h, source);
+        if (LaundryFence.ENABLED && !LaundryFence.enter(h, source, target)) return;
         bearing.removeBlocksFromWorld(level, BlockPos.ZERO);
         h.assertTrue(level.isEmptyBlock(source) && level.isEmptyBlock(source.above()), "Source duplication");
         bearing.getStorage().initialize();

@@ -48,18 +48,46 @@ class SourceTests(unittest.TestCase):
         self.assertIn("RECONCILIATION: INCOMPLETE", out.getvalue())
         self.assertIn("STRICT VERDICT, unchanged: not available", out.getvalue())
 
+    def test_only_the_last_plain_coal_may_take_its_key_away(self):
+        """The real engine keeps its stack in Inventory.item and has no such key when it is empty."""
+        def engine(burn, item=None, **extra):
+            return {"BurnTime": burn, "Speed": 16, "Inventory": {**({"item": item} if item else {}), **extra}}
+
+        def coal(count, **extra):
+            return {"id": strict_reconcile.COAL, "count": count, **extra}
+
+        last, empty = engine(318, coal(1)), engine(1243)
+        self.assertEqual([], strict_reconcile.check_engine(last, empty, 1))
+        self.assertEqual([], strict_reconcile.check_engine(engine(318, coal(2)), engine(1243, coal(1)), 1))
+        for name, before, after, used, text in (
+                ("coal gone without use", last, empty, 0, "1 plain coal gone, but 0 used"),
+                ("more gone than used", engine(318, coal(2)), empty, 1, "2 plain coal gone, but 1 used"),
+                ("other item gone", engine(318, {"id": "minecraft:charcoal", "count": 1}), empty, 1, "Inventory.item removed"),
+                ("coal with data gone", engine(318, coal(1, components={"minecraft:custom_name": "x"})), empty, 1,
+                 "Inventory.item removed"),
+                ("other key gone too", engine(318, coal(1), Extra=1), empty, 1, "Inventory.Extra removed"),
+                ("other key added", last, engine(1243, Extra=1), 1, "Inventory.Extra added"),
+                ("other field changed", last, {**empty, "Speed": 8}, 1, "Speed changed"),
+                ("whole inventory gone", last, {"BurnTime": 1243, "Speed": 16}, 1, "Inventory removed"),
+                ("coal moved", last, engine(1243, spare=coal(1)), 1, "coal was added or moved")):
+            with self.subTest(name):
+                self.assertIn(text, "; ".join(strict_reconcile.check_engine(before, after, used)))
+
 
 @unittest.skipUnless(find_spec("nbtlib"), "nbtlib required to build synthetic saves")
 class ReconcileTests(unittest.TestCase):
-    def engine(self, pos, burn, coal, *, flat=False, slot=0):
+    def engine(self, pos, burn, coal, *, flat=False, slot=0, keyed=False):
         from nbtlib import Byte, Compound, Double, Int, List, String
 
+        if keyed:  # The shape that the kept report of run 52302273238 shows.
+            item = {"item": self.saves.builder.stack(strict_reconcile.COAL, coal)} if coal else {}
+            return self.saves.builder.entity(pos, reopen_check.ENGINE, BurnTime=Double(burn), Inventory=Compound(item))
         stacks = [Compound({"Slot": Byte(slot), "id": String(strict_reconcile.COAL), "count": Int(coal)})] if coal else []
         items = Compound({"Items": List[Compound](stacks)})
         return self.saves.builder.entity(pos, reopen_check.ENGINE, BurnTime=Double(burn),
                                          **(items if flat else {"Inventory": Compound({**items, "Size": Int(1)})}))
 
-    def build(self, change=lambda parts: None, *, coal=1, flat=False, stairs=None):
+    def build(self, change=lambda parts: None, *, coal=1, flat=False, keyed=False, stairs=None):
         """Three saves and the fuel records. The change is made to the third save only."""
         from nbtlib import Compound
 
@@ -74,7 +102,7 @@ class ReconcileTests(unittest.TestCase):
                 for name in ("engine0", "engine1"):
                     del parts[name]
                 for pos in accounting.ENGINES:
-                    parts[pos] = self.engine(pos, burn, held[strict_reconcile.COAL], flat=flat)
+                    parts[pos] = self.engine(pos, burn, held[strict_reconcile.COAL], flat=flat, keyed=keyed)
                 parts["cargo"] = self.saves.builder.entity(CARGO, "create:depot", HeldItem=Compound(
                     {"Item": self.saves.builder.stack("minecraft:iron_ingot", 3)}))
                 if number == 3:
@@ -102,6 +130,22 @@ class ReconcileTests(unittest.TestCase):
                 self.assertEqual(count, out.count("EXPLAINED Reopen 2"))
                 self.assertIn("RECONCILIATION: PASS", out)
                 self.assertIn(f"STRICT VERDICT, unchanged: NOT PASSED, {count} failures", out)
+
+    def test_a_missing_item_key_after_the_last_coal_is_reconciled(self):
+        from nbtlib import Int
+
+        code, out = self.judge(self.build(keyed=True))
+        self.assertEqual(0, code, out)
+        self.assertEqual(2, out.count("EXPLAINED Reopen 2"))
+        self.assertIn("STRICT VERDICT, unchanged: NOT PASSED, 2 failures", out)
+
+        def extra(parts):
+            parts[accounting.ENGINES[0]]["Inventory"]["Extra"] = Int(1)
+
+        code, out = self.judge(self.build(extra, keyed=True))
+        self.assertEqual(1, code, out)
+        self.assertIn("Inventory.Extra added", out)
+        self.assertIn("STRICT VERDICT, unchanged: NOT PASSED, 2 failures", out)
 
     def test_anything_else_is_unexplained(self):
         from nbtlib import Compound, Int, String

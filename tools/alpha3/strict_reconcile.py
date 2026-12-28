@@ -50,6 +50,11 @@ def fields(before, after):
 def check_engine(before, after, used):
     """Return what differs beyond BurnTime and the given number of coal."""
     counts = Counter(), Counter()
+    slot, left = before.get("Inventory"), after.get("Inventory")
+    # The engine removes this key with its last coal. The count below must still match the recorded use.
+    if (isinstance(slot, dict) and isinstance(left, dict) and "item" in slot and "item" not in left
+            and take(slot["item"], ".Inventory.item", counts[0])):
+        before = {**before, "Inventory": {key: value for key, value in slot.items() if key != "item"}}
     old, new = (without_coal({key: value for key, value in entity.items() if key != "BurnTime"}, "", found)
                 for entity, found in zip((before, after), counts))
     problems = []

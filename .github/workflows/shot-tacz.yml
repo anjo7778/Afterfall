@@ -1,0 +1,39 @@
+name: TaCZ native shot and magazine accounting
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/taczshotfix/dev/afterfall/TaczConsumptionGameTest.java'
+      - 'tools/tacz-shot-fixed-check.init.gradle'
+      - '.github/workflows/shot-tacz.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check pinned TaCZ ammunition in field magazines
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/alpha5-armory-check.init.gradle -I tools/tacz-ammo-check.init.gradle -I tools/mock-login.init.gradle -I tools/tacz-adapter-check.init.gradle -I tools/tacz-shot-fixed-check.init.gradle -I tools/tacz-pace-check.init.gradle \
+            -Palpha5Armory -Palpha1GameTestCheck "-Palpha5Run=f2-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer 2>&1 | tee "$RUNNER_TEMP/f2.log"
+          grep -F 'All 50 required tests passed' "$RUNNER_TEMP/f2.log"
+          grep -F 'AF5 mock login configured for test-mock-player' "$RUNNER_TEMP/f2.log"
+          test "$(grep -o 'AF5 TaCZ round .*' "$RUNNER_TEMP/f2.log" | sort -u | wc -l)" -eq 25
+          grep -F "AF5 tacz shot " "$RUNNER_TEMP/f2.log" | tee "$RUNNER_TEMP/events.txt"
+          test "$(wc -l < "$RUNNER_TEMP/events.txt")" -eq 2

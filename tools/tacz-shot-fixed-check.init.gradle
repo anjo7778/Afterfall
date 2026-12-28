@@ -1,0 +1,8 @@
+// Development only, passed with a fourth -I after the armory, tacz-ammo and tacz-adapter scripts, instead of
+// tacz-shot-check.init.gradle. Same GameTests from a copy that compiles. The original stays as it is and is left out.
+rootProject {
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/taczshotfix'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

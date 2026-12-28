@@ -25,7 +25,10 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food; then
             echo 'FOOD_CHECK=true' >> "$GITHUB_ENV"
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split/RetirementProofCheck.java; then
+            echo 'RETIRE_CHECK=true' >> "$GITHUB_ENV"
+          fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split/FoodSplitSaveCheck.java; then
             echo 'SPLIT_CHECK=true' >> "$GITHUB_ENV"
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash; then
@@ -70,6 +73,12 @@ jobs:
           if [[ "${AF_CHANGED_TARGET:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify changed acknowledged=2 held=4' "$RUNNER_TEMP/food-crash/logs/latest.log"
           fi
+      - name: Check missing and rolled-back retirement proofs
+        if: env.RETIRE_CHECK == 'true'
+        run: |
+          javac --release 21 -d "$RUNNER_TEMP/classes" \
+            src/main/java/dev/afterfall/ColdStorageExposure.java src/alpha2restore/split/RetirementProofCheck.java
+          java -cp "$RUNNER_TEMP/classes" dev.afterfall.RetirementProofCheck
       - name: Replay split chunk saves and interrupted recovery
         if: env.SPLIT_CHECK == 'true'
         run: |

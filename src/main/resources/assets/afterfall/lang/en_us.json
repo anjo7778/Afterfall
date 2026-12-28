@@ -1,4 +1,13 @@
 {
+  "item.afterfall.scout": "Scout .22",
+  "item.afterfall.ammo_light": ".22 Standard Rounds",
+  "item.afterfall.ammo_light_ap": ".22 AP Rounds",
+  "item.afterfall.sidearm": "Sidearm 9mm",
+  "item.afterfall.ammo_service": "9mm Standard Rounds",
+  "item.afterfall.ammo_service_ap": "9mm AP Rounds",
+  "item.afterfall.carbine": "Carbine 5.56",
+  "item.afterfall.ammo_rifle": "5.56 Standard Rounds",
+  "item.afterfall.ammo_rifle_ap": "5.56 AP Rounds",
   "key.afterfall.armor": "Armor equipment (sneak for squad)",
   "item.afterfall.plate_1": "Level 1 Reinforced Cloth Plate",
   "item.afterfall.plate_2": "Level 2 Soft Armor Plate",

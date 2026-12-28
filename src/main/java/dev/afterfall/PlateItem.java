@@ -66,6 +66,7 @@ final class PlateItem extends Item {
         lines.add(Component.literal(selected(stack).label + " • " + (stack.getMaxDamage()-stack.getDamageValue())
                 + "/" + stack.getMaxDamage() + " HP • Load " + rating.weight));
         lines.add(Component.literal("Coverage " + rating.coverage + "% • Blunt " + rating.blunt + "%"));
+        lines.add(Component.literal("Usually stops (75%+): "+Ballistics.stops(rating,stack.getMaxDamage()-stack.getDamageValue())));
         lines.add(Component.literal("Crouch-use to cycle • Use to fit • /afterfall armor"));
         lines.add(Component.literal("Repair with ").append(rating.repair.getDescription()));
     }

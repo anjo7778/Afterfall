@@ -47,6 +47,7 @@ public final class Afterfall {
         LOOT.register(bus);
         LIGHTS.register(bus);
         PlateItem.register(ITEMS);
+        Firearm.register(ITEMS);
         ITEMS.register(bus);
         NeoForge.EVENT_BUS.addListener(ArmorRig::damage);
         NeoForge.EVENT_BUS.addListener(ArmorRig::drops);

@@ -52,6 +52,12 @@ public final class ClientSurvivalCheck {
     private static volatile boolean droneSeen;
 
     private static volatile boolean screenSeen;
+    private static volatile boolean hpSeen;
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST,receiveCanceled=true)
+    public static void hp(net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre event) {
+        if (event.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.PLAYER_HEALTH)
+                && event.isCanceled() && HealthDisplay.number(3.3F).equals("3.3")) hpSeen=true;
+    }
     @SubscribeEvent
     public static void rendered(net.neoforged.neoforge.client.event.ScreenEvent.Render.Post event) {
         if (event.getScreen() instanceof PlateScreen && !screenSeen) {
@@ -160,6 +166,11 @@ public final class ClientSurvivalCheck {
                     == District.Stage.OFFLINE, "district stayed open");
             require(screenSeen,"equipment screen did not render");
             fieldSupply(player);
+            var gun=Firearm.Type.CARBINE.item.get();
+            var weapon=new ItemStack(gun);
+            player.getInventory().setItem(34,new ItemStack(Ballistics.Round.RIFLE_AP.item.get(),7));
+            gun.finishUsingItem(weapon,level,player);
+            player.getInventory().setItem(35,weapon);
             var runtime = Runtime.getRuntime();
             double rate = (server.getTickCount() - start) * 1e9 / (System.nanoTime() - startedAt);
             LogUtils.getLogger().info("AF_CLIENT day={} fps={} ticksPerSecond={} heapUsedMiB={} water={}",
@@ -296,6 +307,10 @@ public final class ClientSurvivalCheck {
                 && level.getEntity(resident) instanceof Survivor armored
                 && ArmorRig.get(armored,ArmorZone.LEFT_SHOULDER).is(PlateItem.Rating.ADVANCED.item.get()),
                 "armor missing after rejoin");
+        var saved=player.getInventory().getItem(35);
+        require(hpSeen && saved.getItem() instanceof Firearm gun && gun.read(saved).count()==7
+                && gun.read(saved).round()==Ballistics.Round.RIFLE_AP,"numeric health or saved ammo");
+        LogUtils.getLogger().info("AF_AMMO PASS health layer replaced and loaded AP magazine restored");
         LogUtils.getLogger().info("AF_ARMOR PASS player wear and squad slots restored");
         require(player.getOffhandItem().is(Afterfall.TERMINAL.get())
                 && FieldTerminal.power(FieldTerminal.data(player.getOffhandItem())) == 22, "lost terminal charge");

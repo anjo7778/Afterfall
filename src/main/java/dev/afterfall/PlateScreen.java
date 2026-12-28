@@ -147,12 +147,33 @@ public final class PlateScreen extends Screen {
             label(g,"Hold a plate, choose a slot and press Fit.",12,165,WHITE);
         } else {
             label(g,selected.label+"  /  L"+r.level()+"  "+hp+"/"+r.durability+"  "+Protection.stage(hp,r.durability),12,151,MINT);
+            label(g,"Hover for ammo",223,151,AMBER);
             label(g,String.format(Locale.ROOT,"10 HP hit  /  Normal %.1f   Heavy %.1f   Pierce %.1f",
                     through(r,hp,false,false),through(r,hp,false,true),through(r,hp,true,false)),12,165,WHITE);
         }
         String held=hand.isEmpty()?"Empty":hand.getHoverName().getString();
         label(g,font.plainSubstrByWidth("Hand  "+held,r==null?280:139),12,179,MUTED);
         if (r!=null) label(g,font.plainSubstrByWidth("Repair  "+r.repair.getDescription().getString(),142),158,179,AMBER);
+    }
+
+    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
+        super.render(g,mx,my,partial);
+        int i=hit(mx,my);
+        if (i<0) return;
+        int v=slot(ORDER[i]),hp=v&255;
+        var r=PlateSync.rating(v);
+        if (r==null) return;
+        var lines=new java.util.ArrayList<Component>();
+        lines.add(Component.literal(ORDER[i].label+"  /  L"+r.level()+"   "+hp+"/"+r.durability));
+        lines.add(Component.literal("Usually stops (75%+): "+Ballistics.stops(r,hp)));
+        lines.add(Component.literal("Round   /   Penetration   /   HP if stopped"));
+        for (var round:Ballistics.Round.values()) {
+            int odds=Ballistics.chance(round,r,hp);
+            String blunt=odds==100?"–":String.format(Locale.ROOT,"%.1f",Ballistics.resolve(round,r,hp,round.damage,99).hit().damage());
+            lines.add(Component.literal(round.label+"   /   "+odds+"%   /   "+blunt));
+        }
+        lines.add(Component.literal("Standard body hit before other defenses"));
+        g.renderComponentTooltip(font,lines,mx,my);
     }
 
     static float through(PlateItem.Rating r,int hp,boolean pierce,boolean heavy) {

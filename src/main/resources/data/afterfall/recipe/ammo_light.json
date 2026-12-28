@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " T ",
+    " M ",
+    " P "
+  ],
+  "key": {
+    "T": {
+      "item": "minecraft:iron_nugget"
+    },
+    "M": {
+      "item": "minecraft:copper_ingot"
+    },
+    "P": {
+      "item": "minecraft:blaze_powder"
+    }
+  },
+  "result": {
+    "id": "afterfall:ammo_light",
+    "count": 12
+  }
+}

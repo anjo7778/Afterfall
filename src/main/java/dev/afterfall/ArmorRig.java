@@ -156,14 +156,28 @@ final class ArmorRig {
         boolean piercing=actor instanceof AbstractArrow arrow && arrow.getPierceLevel()>0;
         boolean heavy=actor instanceof ThrownTrident || actor instanceof LivingEntity attacker
                 && (attacker.getMainHandItem().getItem() instanceof AxeItem || attacker.getMainHandItem().is(Items.MACE));
-        event.setNewDamage(absorb(target,ArmorZone.hit(target,source),event.getNewDamage(),piercing,heavy));
+        event.setNewDamage(absorb(target,ArmorZone.hit(target,source),event.getNewDamage(),piercing,heavy,
+                actor instanceof Ballistics.Impact bullet?bullet:null));
     }
 
     static float absorb(LivingEntity actor, ArmorZone zone, float amount, boolean piercing, boolean heavy) {
+        return absorb(actor,zone,amount,piercing,heavy,null);
+    }
+
+    private static float absorb(LivingEntity actor,ArmorZone zone,float amount,boolean piercing,boolean heavy,
+                                Ballistics.Impact bullet) {
         var stack=get(actor,zone);
         if (!(stack.getItem() instanceof PlateItem plate) || amount<=0) return amount;
         int max=stack.getMaxDamage(), points=max-stack.getDamageValue();
-        var hit=Protection.rated(amount,points,max,plate.rating,piercing,heavy);
+        Protection.Hit hit;
+        if (bullet==null) hit=Protection.rated(amount,points,max,plate.rating,piercing,heavy);
+        else {
+            var result=Ballistics.resolve(bullet.round,plate.rating,points,amount,actor.getRandom().nextInt(100));
+            hit=result.hit();
+            String info=zone.label+" • "+bullet.round.label+(result.penetrated()?" penetrated":" stopped • blunt impact");
+            if (actor instanceof Player wearer) notice(wearer,info);
+            if (bullet.getOwner() instanceof Player shooter) notice(shooter,info);
+        }
         if (hit.remaining()==0) {
             set(actor,zone,ItemStack.EMPTY);
             actor.playSound(SoundEvents.SHIELD_BREAK,.85F,1);

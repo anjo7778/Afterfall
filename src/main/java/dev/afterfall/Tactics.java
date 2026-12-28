@@ -22,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 
 final class Tactics extends Goal {
     private final Survivor npc;
+    private int volley;
     private int supplies, nextSearch, nextShot, until;
     private LivingEntity focus;
     private Vec3 refuge;
@@ -153,6 +154,8 @@ final class Tactics extends Goal {
         arrow.pickup=AbstractArrow.Pickup.DISALLOWED;
         if (level.addFreshEntity(arrow)) {
             supplies--;
+            if (focus instanceof Infected hostile && hostile.getTarget()!=null && supplies>0 && ++volley<3) nextShot=npc.tickCount+10;
+            else volley=0;
             npc.getMainHandItem().hurtAndBreak(1,npc,EquipmentSlot.MAINHAND);
             npc.playSound(SoundEvents.ARROW_SHOOT,1,1);
             ZombieHearing.investigate(level,npc.position(),12);

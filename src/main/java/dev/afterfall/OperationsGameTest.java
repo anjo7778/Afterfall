@@ -27,6 +27,7 @@ public final class OperationsGameTest {
         var infected=h.spawnWithNoFreeWill(Population.ZOMBIE.get(),6,1,4);
         try {
             flag.set(true);
+            h.assertTrue(TrailLoad.penalty(false,Fatigue.RESTED,0)==0 && TrailLoad.penalty(true,Fatigue.EXHAUSTED,30)==-.18,"trail load");
             var p=h.makeMockPlayer(GameType.SURVIVAL);
             p.moveTo(guard.position());
             guard.setRole(Survivor.GUARD);
@@ -44,21 +45,29 @@ public final class OperationsGameTest {
             copy.readAdditionalSaveData(saved);
             h.assertTrue(copy.tactics.stock()==3,"ammunition lost on load");
             p.setYRot(-90);
+            p.setYHeadRot(-90);
             p.setXRot(0);
             p.setOldPosAndRot();
             var tag=new CompoundTag();
             FieldOps.survey(level,p,tag);
             h.assertTrue(tag.getInt("AFResearch")!=0 && FieldTerminal.marker(tag,level)!=null,"no recon record");
+            h.assertTrue(guard.squad.sweep.begin(guard,infected.blockPosition()),"guard sweep blocked");
+            h.assertTrue(!guard.squad.sweep.begin(guard,infected.blockPosition().east(80)),"remote sweep allowed");
             var pos=new BlockPos(3,1,2);
             h.setBlock(pos,Blocks.OBSERVER.defaultBlockState().setValue(ObserverBlock.FACING,Direction.EAST));
             tag.putLong("AFWatch",h.absolutePos(pos).asLong());
             tag.putString("AFWatchDim",FieldOps.dim(level));
             tag.putInt("AFMode",FieldOps.WATCH);
             h.assertTrue(FieldOps.use(level,p,tag) && FieldOps.active(tag,level),"feed did not start");
+            tag.putInt("AFWear",3);
+            h.assertTrue(FieldOps.camera(level,p,tag)==null,"broken link worked");
+            tag.putInt("AFWear",0);
             h.setBlock(pos,Blocks.AIR);
             h.assertTrue(FieldOps.camera(level,p,tag)==null,"removed camera still connected");
             var at=h.absolutePos(pos);
             level.setBlock(at,Afterfall.BEAM.get().defaultBlockState(),2);
+            Afterfall.BEAM.get().tick(Afterfall.BEAM.get().defaultBlockState(),level,at,level.random);
+            h.assertTrue(level.getBlockState(at).isAir(),"light stayed after expiry");
             level.setBlock(at,Blocks.STONE.defaultBlockState(),2);
             Afterfall.BEAM.get().tick(Afterfall.BEAM.get().defaultBlockState(),level,at,level.random);
             h.assertTrue(level.getBlockState(at).is(Blocks.STONE),"beam removed replacement");

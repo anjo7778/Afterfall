@@ -103,6 +103,8 @@ public final class FieldView {
             }
             footer = hits.length + " returns / " + (4-age/20) + "s";
         }
+        if (mode==FieldOps.RECON && ReconPhoto.ready)
+            g.blit(ReconPhoto.ID,cx-32,cy-32,64,64,0F,0F,192,192,192,192);
         var facing = player.getLookAngle();
         for (int i=1;i<=6;i++) {
             int fx=cx+(int)(facing.x*i), fz=cy+(int)(facing.z*i);

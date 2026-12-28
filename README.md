@@ -6,6 +6,8 @@ The intended delivery is a curated modpack plus a custom Afterfall integration m
 
 See [Field kit](docs/FIELD.md) for the terminal recipe, squad orders and optional first-person camera.
 
+For parkour and sound, use **NeoForge 21.1.248** and the [field operations profile](docs/OPERATIONS.md). It also covers surveillance, lighting, reconnaissance and squad tactics.
+
 ## Outbreak population
 
 **Use a fresh world or a backup copy.** Enabling alpha1Outbreak filters every dimension, including mobs loaded from disk. Existing animals, pets, bosses and other mobs can disappear permanently on save. Turning the option off does not restore them. Keep this profile separate from ordinary worlds.

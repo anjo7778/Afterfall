@@ -49,6 +49,7 @@ public final class ClientSurvivalCheck {
     private static long startedAt;
     private static volatile int fps;
     private static boolean profileStarted;
+    private static volatile boolean droneSeen;
 
     private ClientSurvivalCheck() {}
 
@@ -65,6 +66,7 @@ public final class ClientSurvivalCheck {
             require(ClientSceneProfile.begin(8), "begin frame sample");
             profileStarted = true;
         }
+        if (stage == Stage.PLAYING && client.getCameraEntity() instanceof net.minecraft.world.entity.decoration.ArmorStand) droneSeen=true;
         if (stage == Stage.LEAVE) require(ClientSceneProfile.finished(), "incomplete frame sample");
         if (stage == Stage.TITLE && client.screen instanceof TitleScreen title) {
             stage = Stage.GENERATING;
@@ -113,6 +115,20 @@ public final class ClientSurvivalCheck {
                 pursuer = null;
             }
             int elapsed = server.getTickCount() - start;
+            if (elapsed==160) {
+                var device=player.getOffhandItem();
+                var tag=FieldTerminal.data(device);
+                tag.putInt("AFMode",FieldOps.DRONE);
+                device.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA,net.minecraft.world.item.component.CustomData.of(tag));
+                Afterfall.TERMINAL.get().use(level,player,InteractionHand.OFF_HAND);
+                require(FieldOps.active(FieldTerminal.data(device),level),"drone deployment");
+            }
+            if (elapsed==220) {
+                require(droneSeen,"client failed to receive aerial view");
+                Afterfall.TERMINAL.get().use(level,player,InteractionHand.OFF_HAND);
+                require(!FieldOps.active(FieldTerminal.data(player.getOffhandItem()),level),"drone recall");
+                LogUtils.getLogger().info("AF_OPS aerial view and recall passed");
+            }
             if (elapsed < 120 || elapsed % 20 != 0) return;
             if (elapsed == 120) {
                 require(pursuer == null, "no visual pursuit");
@@ -258,7 +274,7 @@ public final class ClientSurvivalCheck {
         require(level.getEntity(resident) instanceof Survivor recruit && recruit.squad.belongs(player)
                 && recruit.squad.order() == Squad.Order.FOLLOW, "lost squad order");
         require(player.getOffhandItem().is(Afterfall.TERMINAL.get())
-                && FieldTerminal.power(FieldTerminal.data(player.getOffhandItem())) == 23, "lost terminal charge");
+                && FieldTerminal.power(FieldTerminal.data(player.getOffhandItem())) == 22, "lost terminal charge");
         LogUtils.getLogger().info("AF_FIELD PASS squad and pulse charge restored");
         require(level.getBlockEntity(cache) instanceof ChestBlockEntity chest && chest.isEmpty()
                 && chest.getLootTable() == null, "depleted chest");

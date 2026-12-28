@@ -49,6 +49,13 @@ final class FieldOps {
                 || FieldTerminal.mode(tag)!=WATCH || !level.getBlockState(ctx.getClickedPos()).is(Blocks.OBSERVER))
             return InteractionResult.PASS;
         if (!level.isClientSide) {
+            if (tag.getInt("AFWear")>=3) {
+                var copper=p.getItemInHand(ctx.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND?
+                        net.minecraft.world.InteractionHand.OFF_HAND:net.minecraft.world.InteractionHand.MAIN_HAND);
+                if (!copper.is(Items.COPPER_INGOT)) { tell(p,"Damaged link • copper ingot in other hand"); return InteractionResult.CONSUME; }
+                if (!p.isCreative()) copper.shrink(1);
+                tag.putInt("AFWear",0);
+            }
             tag.putLong("AFWatch",ctx.getClickedPos().asLong());
             tag.putString("AFWatchDim",dim(level));
             tag.remove("AFView");
@@ -59,12 +66,26 @@ final class FieldOps {
     }
 
     static BlockPos camera(Level level, Player p, CompoundTag tag) {
-        if (!tag.contains("AFWatch") || !dim(level).equals(tag.getString("AFWatchDim"))) return null;
+        if (tag.getInt("AFWear")>=3 || !tag.contains("AFWatch") || !dim(level).equals(tag.getString("AFWatchDim"))) return null;
         var pos=BlockPos.of(tag.getLong("AFWatch"));
         if (!p.blockPosition().closerThan(pos,48) || !level.hasChunkAt(pos)
                 || !level.getBlockState(pos).is(Blocks.OBSERVER)) return null;
         var lens=pos.relative(level.getBlockState(pos).getValue(ObserverBlock.FACING));
         return level.hasChunkAt(lens) && level.getBlockState(lens).getCollisionShape(level,lens).isEmpty() ? pos : null;
+    }
+
+    static boolean wired(Level world,Player p,CompoundTag tag) {
+        if (FieldTerminal.mode(tag)!=WATCH) return false;
+        var pos=camera(world,p,tag);
+        return pos!=null && world.hasNeighborSignal(pos);
+    }
+
+    static boolean mounted(Player p, ItemStack stack) {
+        if (p.tickCount%5!=0) return false;
+        var tag=FieldTerminal.data(stack);
+        if (tag.getInt("AFLamp")!=LIGHT) return false;
+        return tag.getBoolean("AFHead") && !p.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                || tag.getBoolean("AFWeapon") && p.getMainHandItem().getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem;
     }
 
     static boolean active(CompoundTag tag, Level level) {
@@ -76,6 +97,7 @@ final class FieldOps {
         int mode=FieldTerminal.mode(tag);
         if (mode==WATCH || mode==DRONE) {
             if (active(tag,level)) { tag.remove("AFView"); return false; }
+            if (mode==WATCH && tag.getInt("AFWear")>=3) { tell(p,"Repair link with copper at an observer"); return false; }
             if (mode==WATCH && camera(level,p,tag)==null) {
                 tell(p,"Pair a clear observer within 48 m"); return false;
             }
@@ -98,14 +120,13 @@ final class FieldOps {
         if (mode==LIGHT || mode==NV) {
             boolean enable=tag.getInt("AFLamp")!=mode;
             tag.putInt("AFLamp",enable?mode:0);
+            tag.putBoolean("AFHead",enable && !p.getItemBySlot(EquipmentSlot.HEAD).isEmpty());
+            tag.putBoolean("AFWeapon",enable && p.getMainHandItem().getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem);
             tag.putLong("AFDrain",level.getGameTime()+200);
             tell(p,enable ? FieldTerminal.MODES[mode]+" on" : "Optics off");
-            return false;
+            return enable;
         }
-        if (mode==RECON) {
-            survey(level,p,tag);
-            return true;
-        }
+        if (mode==RECON) return survey(level,p,tag);
         var mark=FieldTerminal.marker(tag,level);
         if (mark==null) { tell(p,"Set a marker first"); return false; }
         var msg=Component.literal("Field mark / "+p.getName().getString()+" / "+mark.toShortString()
@@ -121,7 +142,7 @@ final class FieldOps {
         return true;
     }
 
-    static void survey(ServerLevel level,Player p,CompoundTag tag) {
+    static boolean survey(ServerLevel level,Player p,CompoundTag tag) {
         var origin=p.getEyePosition();
         var hit=p.pick(64,1,false);
         var finish=hit.getLocation();
@@ -136,12 +157,13 @@ final class FieldOps {
                     +" / helmet "+(!mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty()?"yes":"no")
                     +" / archive "+Integer.bitCount(records)+"/16"));
         } else if (hit.getType()==HitResult.Type.MISS) {
-            tell(p,"Out of range • 64 m"); return;
+            tell(p,"Out of range • 64 m"); return false;
         }
         BlockPos mark=BlockPos.containing(finish);
         tag.putLong("AFPoint",mark.asLong());
         tag.putString("AFDim",dim(level));
         tell(p,"Marked "+mark.toShortString()+" / "+Math.round(origin.distanceTo(finish))+" m");
+        return true;
     }
 
     static void tick(ItemStack stack,ServerLevel level,Player p) {
@@ -150,19 +172,20 @@ final class FieldOps {
         int lamp=tag.getInt("AFLamp");
         int power=FieldTerminal.power(tag);
         boolean dirty=false;
-        if ((lamp==LIGHT || lamp==NV) && power>0) {
+        if (lamp==LIGHT || lamp==NV) {
             long now=level.getGameTime(), due=tag.getLong("AFDrain");
             if (due<=now || due>now+200) {
+                if (power==0) { tag.putInt("AFLamp",0); stack.set(DataComponents.CUSTOM_DATA,CustomData.of(tag)); return; }
                 if (!p.isCreative()) tag.putInt("AFPower",--power);
                 tag.putLong("AFDrain",now+200);
-                if (power==0) tag.putInt("AFLamp",0);
+
                 dirty=true;
             }
-            if (power>0 && lamp==LIGHT) Beam.cast(level,p,power);
-            if (power>0 && lamp==NV && p.tickCount%20==0)
+            if (lamp==LIGHT) Beam.cast(level,p,power);
+            if (lamp==NV && p.tickCount%20==0)
                 p.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,240,0,true,false,false));
         }
-        if (FieldTerminal.mode(tag)==WATCH && p.tickCount%20==0) {
+        if (FieldTerminal.mode(tag)==WATCH && p.tickCount%20==0 && (stack==p.getMainHandItem() || stack==p.getOffhandItem())) {
             var pos=camera(level,p,tag);
             if (pos!=null && (power>0 || level.hasNeighborSignal(pos))) {
                 var dir=level.getBlockState(pos).getValue(ObserverBlock.FACING);
@@ -175,7 +198,8 @@ final class FieldOps {
                     tag.putLong("AFNextAlarm",level.getGameTime()+120);
                     level.playSound(null,pos,SoundEvents.BELL_BLOCK,SoundSource.BLOCKS,1,.85F);
                     ZombieHearing.investigate(level,eye,20);
-                    tell(p,"Perimeter breach / "+pos.toShortString());
+                    if (threats.stream().anyMatch(z -> z.distanceToSqr(eye)<4)) tag.putInt("AFWear",tag.getInt("AFWear")+1);
+                    tell(p,tag.getInt("AFWear")>=3 ? "Camera link broken • repair with copper" : "Perimeter breach / "+pos.toShortString());
                     if (!p.isCreative() && !level.hasNeighborSignal(pos)) tag.putInt("AFPower",Math.max(0,power-1));
                     dirty=true;
                 }

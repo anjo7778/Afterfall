@@ -12,6 +12,7 @@ final class SurvivalNeeds {
     static void tick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player && player.tickCount % 20 == 0) {
             second(player);
+            TrailLoad.update(player, Fatigue.at(awakeTicks(player), AfterfallConfig.FATIGUE_MINUTES.get()));
         }
     }
 

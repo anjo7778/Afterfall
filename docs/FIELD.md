@@ -2,6 +2,8 @@
 
 Enable alpha1Outbreak in a separate profile with a fresh world. The outbreak population filter can remove saved pets and other mobs. The three systems use the existing Afterfall entities and require no additional mods.
 
+See [Field operations](OPERATIONS.md) for the movement and sound mods, surveillance, optics, research and squad tactics.
+
 ## Field terminal
 
 Craft the following rows, left to right.

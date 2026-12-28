@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3;
 final class Squad extends Goal {
     enum Order { FOLLOW, HOLD, PATROL }
     private final Survivor member;
+    final Patrol sweep=new Patrol();
     private UUID leader;
     private Order order = Order.FOLLOW;
     private BlockPos post;
@@ -42,6 +43,7 @@ final class Squad extends Goal {
         if (leader != null && !belongs(player)) return "Already assigned to another squad";
         if (dismiss) {
             if (leader == null) return "Unassigned";
+            sweep.clear();
             leader = null;
             member.getNavigation().stop();
             member.setTarget(null);
@@ -62,6 +64,7 @@ final class Squad extends Goal {
         } else {
             order = Order.FOLLOW;
         }
+        sweep.clear();
         nextMove = 0;
         member.getNavigation().stop();
         return switch (order) {
@@ -114,6 +117,8 @@ final class Squad extends Goal {
             point = Vec3.atBottomCenterOf(dest);
             if (order == Order.PATROL && member.distanceToSqr(point) < 4) returning = !returning;
         }
+        point=sweep.next(member,point);
+        if (Patrol.pilot(member,point)) return;
         if (member.role() == Survivor.GUARD && member.getTarget() == null) {
             var threat = level.getNearestEntity(level.getEntitiesOfClass(Infected.class,
                     member.getBoundingBox().inflate(8), z -> z.isAlive() && member.hasLineOfSight(z)),

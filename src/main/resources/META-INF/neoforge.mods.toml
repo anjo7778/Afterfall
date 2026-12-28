@@ -11,7 +11,7 @@ description='''Apocalypse survival and settlements.'''
 [[dependencies.afterfall]]
 modId="neoforge"
 type="required"
-versionRange="[21.1,)"
+versionRange="[21.1.248,)"
 ordering="NONE"
 side="BOTH"
 

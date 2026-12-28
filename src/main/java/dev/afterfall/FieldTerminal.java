@@ -45,6 +45,11 @@ final class FieldTerminal extends Item {
     @Override public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
         if (!(target instanceof Survivor npc) || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return InteractionResult.PASS;
         if (!player.level().isClientSide) {
+            if (FieldTerminal.mode(data(stack))==FieldOps.SHARE && npc.squad.belongs(player) && !player.isShiftKeyDown()) {
+                boolean sent=npc.squad.sweep.begin(npc,marker(data(stack),player.level()));
+                message(player,sent?"Sweep ordered":"Needs an available guard and a nearby marker");
+                return InteractionResult.CONSUME;
+            }
             String result = npc.squad.command(player, player.isShiftKeyDown(), marker(data(stack), player.level()));
             player.displayClientMessage(npc.getDisplayName().copy().append("  /  " + result), true);
         }
@@ -54,13 +59,15 @@ final class FieldTerminal extends Item {
     @Override public InteractionResult useOn(net.minecraft.world.item.context.UseOnContext ctx) { return FieldOps.bind(ctx); }
 
     @Override public void inventoryTick(ItemStack stack, Level level, net.minecraft.world.entity.Entity entity, int slot, boolean selected) {
-        if (level instanceof ServerLevel server && entity instanceof Player p && (selected || p.getOffhandItem()==stack)
+        if (level instanceof ServerLevel server && entity instanceof Player p && (selected || p.getOffhandItem()==stack || FieldOps.mounted(p,stack))
                 && AfterfallConfig.ALPHA1_OUTBREAK.get()) FieldOps.tick(stack,server,p);
     }
 
     @Override public InteractionResultHolder<ItemStack> use(Level world, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!AfterfallConfig.ALPHA1_OUTBREAK.get() || player.isSpectator()) return InteractionResultHolder.pass(stack);
+        if (world.isClientSide && !player.isShiftKeyDown() && mode(data(stack))==FieldOps.RECON && power(data(stack))>0
+                && !player.getCooldowns().isOnCooldown(this)) ReconPhoto.shutter();
         if (world instanceof ServerLevel level && !player.getCooldowns().isOnCooldown(this)) {
             var tag = data(stack);
             int charge = power(tag);
@@ -75,7 +82,7 @@ final class FieldTerminal extends Item {
                     tag.putInt("AFMode", (mode(tag)+1) % MODES.length);
                     message(player, MODES[mode(tag)]);
                 }
-            } else if (charge == 0) {
+            } else if (charge == 0 && !(mode(tag)==tag.getInt("AFLamp") && mode(tag)>=FieldOps.LIGHT) && !FieldOps.active(tag,world) && !FieldOps.wired(world,player,tag)) {
                 message(player, "Empty • crouch-use with redstone in opposite hand");
                 return InteractionResultHolder.fail(stack);
             } else {
@@ -98,7 +105,7 @@ final class FieldTerminal extends Item {
                     }
                     default -> spend=FieldOps.use(level,player,tag);
                 }
-                if (spend && !player.isCreative()) tag.putInt("AFPower", charge - 1);
+                if (spend && !player.isCreative() && !FieldOps.wired(world,player,tag)) tag.putInt("AFPower", charge - 1);
             }
             stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
             player.getCooldowns().addCooldown(this, player.isShiftKeyDown() ? 5 : 20);

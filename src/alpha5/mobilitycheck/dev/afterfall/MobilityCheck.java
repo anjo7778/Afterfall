@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import com.alrex.parcool.common.Parkourability;
+import com.alrex.parcool.common.action.ParCoolActions;
 import com.korkuluk.standalonebow.CompoundBowItem;
 import com.korkuluk.standalonebow.QuiverStorage;
 import com.mojang.logging.LogUtils;
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -89,8 +91,8 @@ import org.bistroww.sprinttactiquetacz.network.SprintPacket;
  *
  * <p>Uses only public classes that the hosted reading of the JARs has named. What they cannot start or show is reported as a gap,
  * and with a gap there is no PASS. Movement goes through NeoForge's {@link MovementInputUpdateEvent}, and the tactical sprint
- * through its mod's own packet, so no key or mouse button is ever pressed. The bow's draw with the left button and ParCool's
- * actions therefore do not happen here.
+ * through its mod's own packet. For ParCool's crawl and the bow's draw the check sets Minecraft's {@link KeyMapping}s inside this
+ * client. No input reaches or comes from the operating system, and no input event is made up.
  */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class MobilityCheck {
@@ -101,7 +103,8 @@ public final class MobilityCheck {
     private static final int BOW = 7, EMPTY = 8, ROUNDS = 9, ARROWS = 10, QUIVER = 11, SIX = 12;
     /** Ticks of one measurement, of one step and of the whole check on the client. */
     private static final int WINDOW = 100, PATIENCE = 400, CLIENT = 20 * 60 * 14;
-    private static final int DRAW = 40;
+    private static final int DRAW = 40, PULL = 60, CRAWL = 20;
+    private static final String CRAWL_KEY = "key.parcool.crawl";
     private static final Map<String, String> VERSIONS = Map.of("tacz", "1.2.0", "tacticalmilitarybow", "1.0.6",
             "sprinttactiquetacz", "1.0.1", "parcool", "4.0.1.6");
     private static final String BOWS = "tacticalmilitarybow";
@@ -110,13 +113,13 @@ public final class MobilityCheck {
 
     private enum Stage { TITLE, RUNNING, QUIT, CLOSING, REOPEN, CLOSED }
 
-    private enum Ask { NOTHING, SPRINT, TACTICAL, NO_TACTICAL, AIM, UNAIM, RELOAD, USE, RELEASE }
+    private enum Ask { NOTHING, SPRINT, TACTICAL, NO_TACTICAL, AIM, UNAIM, RELOAD, USE, RELEASE, PULL, LOOSE }
 
     private record Drive(boolean forward, boolean sneak, boolean jump) {}
 
     /** The client's player, copied on its own thread. */
     private record Seen(int slot, ItemStack stack, boolean sprinting, boolean using, Pose pose, boolean active, boolean grabbed,
-                        String screen, List<ItemStack> arrows) {}
+                        String screen, boolean crawlKey, boolean crawling, List<ItemStack> arrows) {}
 
     private record Step(String name, Consumer<ServerPlayer> start, Predicate<ServerPlayer> done) {}
 
@@ -125,15 +128,16 @@ public final class MobilityCheck {
     // Written by one thread and read by the other.
     private static volatile Stage stage = Stage.TITLE;
     private static volatile int opening = 1, checked, saved;
-    private static volatile boolean leaving, warned;
+    private static volatile boolean leaving, warned, crawlHeld;
     private static volatile Ask ask = Ask.NOTHING;
     private static volatile Drive drive = STAND;
     private static volatile Seen seen;
     private static final Set<String> layers = ConcurrentHashMap.newKeySet();
     private static final Map<String, Integer> heard = new ConcurrentHashMap<>();
 
-    // Client thread, before the first world
+    // Client thread
     private static int clientTicks;
+    private static boolean pulling;
 
     // Server thread, one after another. Every hand-over passes a volatile field.
     private static final ArrayDeque<Step> steps = new ArrayDeque<>();
@@ -142,7 +146,8 @@ public final class MobilityCheck {
     private static int waited, started, finished, shots;
     private static long lastDraw;
     private static final List<Projectile> loosed = new ArrayList<>();
-    private static double looseSpeed;
+    private static double looseSpeed, restedSpeed;
+    private static int crawled;
     private static List<ItemStack> before = List.of();
     private static int foodBefore;
     private static final Set<String> covered = new TreeSet<>(), gaps = new TreeSet<>(), findings = new TreeSet<>();
@@ -277,6 +282,7 @@ public final class MobilityCheck {
         seen = null;
         ask = Ask.NOTHING;
         drive = STAND;
+        crawlHeld = pulling = false;
         stage = Stage.RUNNING;
     }
 
@@ -305,12 +311,42 @@ public final class MobilityCheck {
                     mc.gameMode.releaseUsingItem(player);
                     mc.setScreen(null);
                 }
+                case PULL -> {
+                    // The two public calls with which Minecraft's MouseHandler passes a pressed button on.
+                    var button = mc.options.keyAttack.getKey();
+                    KeyMapping.set(button, true);
+                    KeyMapping.click(button);
+                    pulling = true;
+                }
+                case LOOSE -> {
+                    pulling = false;
+                    KeyMapping.set(mc.options.keyAttack.getKey(), false);
+                    // Other actions share the button. None may find this click later, least of all TaCZ with a gun in the hand.
+                    for (var key : mc.options.keyMappings)
+                        if (key.getKey().equals(mc.options.keyAttack.getKey())) while (key.consumeClick()) { }
+                }
                 default -> { }
             }
             ask = Ask.NOTHING;
         }
+        // Again in every tick, because Minecraft lets go of all keys when a screen opens or the window gets the mouse.
+        if (pulling) mc.options.keyAttack.setDown(true);
+        var crawl = crawlKey(mc);
+        if (crawlHeld || crawl.isDown()) crawl.setDown(crawlHeld);
         seen = new Seen(player.getInventory().selected, player.getMainHandItem().copy(), player.isSprinting(), player.isUsingItem(),
-                player.getPose(), mc.isWindowActive(), mc.mouseHandler.isMouseGrabbed(), String.valueOf(mc.screen), arrows(player));
+                player.getPose(), mc.isWindowActive(), mc.mouseHandler.isMouseGrabbed(), String.valueOf(mc.screen), crawl.isDown(),
+                crawling(player), arrows(player));
+    }
+
+    /** Only ParCool's own mapping. Others on the same key stay untouched. */
+    private static KeyMapping crawlKey(Minecraft mc) {
+        for (var key : mc.options.keyMappings) if (key.getName().equals(CRAWL_KEY)) return key;
+        throw new IllegalStateException("AF5 mobility: no key mapping " + CRAWL_KEY);
+    }
+
+    private static boolean crawling(Player player) {
+        var ability = Parkourability.get(player);
+        return ability != null && ability.get(ParCoolActions.CRAWL).isDoing();
     }
 
     /** Empty, and does not pause. */
@@ -409,6 +445,7 @@ public final class MobilityCheck {
         hunger();
         guns();
         parcool();
+        crawl();
     }
 
     /** Everything the player carried has to come back, then sprint, hunger and aiming have to work again. */
@@ -440,15 +477,15 @@ public final class MobilityCheck {
     // Bow, ammo and quiver
 
     /**
-     * The bow is drawn with the left button, for which no public method is known. That stays a gap in any case. What Minecraft's
-     * ordinary use does with it is only noted.
+     * What Minecraft's ordinary use does with the bow is only noted. Its real draw belongs to the left button and is tried through
+     * Minecraft's attack mapping, once with loose arrows and once with a quiver. Only an arrow that flies and is used up counts.
+     * Otherwise the draw stays a gap, for example because the mod listens to the raw mouse event.
      */
     private static void bow() {
         require(item("compound_bow") instanceof CompoundBowItem, "compound_bow is a " + item("compound_bow").getClass().getName());
         for (var item : BuiltInRegistries.ITEM) if (id(item).getNamespace().equals(BOWS))
             log("item {} class={} components={}", id(item), item.getClass().getName(), new ItemStack(item).getComponents().keySet());
         covered.add("bow items");
-        gap("bow-draw", "the draw with the left button needs its own gate");
         add("hold bow", player -> {
             player.getInventory().setItem(BOW, new ItemStack(item("compound_bow")));
             player.getInventory().setItem(ARROWS, new ItemStack(item("normal_arrow"), 4));
@@ -465,16 +502,60 @@ public final class MobilityCheck {
             loosed.clear();
             return true;
         });
+        pull("loose", false);
+        pull("quiver", true);
         // The bow may hand back an arrow when it is put away. The quiver starts to count only after that.
-        add("put bow away", player -> select(player, EMPTY), player -> waited >= 20 && agreed(player));
+        add("put bow away", player -> {
+            select(player, EMPTY);
+            if (!covered.contains("bow draw")) gap("bow-draw", "the attack mapping does not shoot the bow, see the lines bow pull");
+        }, player -> waited >= 20 && agreed(player));
+    }
+
+    private static void pull(String name, boolean fromQuiver) {
+        add("lay out " + name, player -> {
+            var arrows = new ItemStack(item("normal_arrow"), 4);
+            var quiver = new ItemStack(item("quiver"));
+            if (fromQuiver) arrows = QuiverStorage.insert(quiver, arrows).copy();
+            // A new bow as well, because the last one may still hold an arrow.
+            clear(player);
+            player.getInventory().setItem(BOW, new ItemStack(item("compound_bow")));
+            player.getInventory().setItem(ARROWS, arrows);
+            player.getInventory().setItem(QUIVER, fromQuiver ? quiver : ItemStack.EMPTY);
+            select(player, BOW);
+        }, player -> agreed(player) && settled(player) && waited >= 20);
+        add("pull " + name, player -> {
+            loosed.clear();
+            ask = Ask.PULL;
+        }, player -> waited >= PULL);
+        add("let fly " + name, player -> {
+            log("bow pulled {} using={} ticks={} bow={}", name, player.isUsingItem(), player.getTicksUsingItem(),
+                    player.getMainHandItem().getComponentsPatch());
+            ask = Ask.LOOSE;
+        }, player -> {
+            if (waited < 20) return false;
+            int left = 0;
+            var arrow = item("normal_arrow");
+            for (var stack : inventory(player)) if (stack.is(arrow)) left += stack.getCount();
+            if (fromQuiver) left += inside(quiver(player)).getOrDefault(arrow, 0);
+            log("bow pull {} projectiles={} speed={} arrows left={} of 4", name, loosed.size(), round(looseSpeed), left);
+            if (!loosed.isEmpty() && left < 4) covered.add("bow draw");
+            else if (!loosed.isEmpty()) findings.add("the bow shoots without using an arrow, " + name);
+            loosed.clear();
+            return true;
+        });
+    }
+
+    /** Takes away everything of the bow mod. */
+    private static void clear(ServerPlayer player) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++)
+            if (id(player.getInventory().getItem(i).getItem()).getNamespace().equals(BOWS)) player.getInventory().setItem(i, ItemStack.EMPTY);
     }
 
     /** Six different stacks through the mod's own storage, from and to real inventory slots, and every change seen by the client. */
     private static void quiver() {
         add("lay out arrows", player -> {
-            for (int i = 0; i < player.getInventory().getContainerSize(); i++)
-                if (i != BOW && id(player.getInventory().getItem(i).getItem()).getNamespace().equals(BOWS))
-                    player.getInventory().setItem(i, ItemStack.EMPTY);
+            clear(player);
+            player.getInventory().setItem(BOW, new ItemStack(item("compound_bow")));
             player.getInventory().setItem(QUIVER, new ItemStack(item("quiver")));
             for (int i = 0; i < SIX_ARROWS.size(); i++) {
                 // Different counts, so that a mix-up shows.
@@ -588,6 +669,11 @@ public final class MobilityCheck {
     }
 
     private static Item item(String name) {
+        if ("compound_bow".equals(name)) {
+            var bows = BuiltInRegistries.ITEM.stream().filter(i -> i instanceof CompoundBowItem).toList();
+            require(bows.size() == 1, "expected exactly one registered compound bow " + bows);
+            return bows.getFirst();
+        }
         var key = ResourceLocation.fromNamespaceAndPath(BOWS, name);
         require(BuiltInRegistries.ITEM.containsKey(key), "no item " + key);
         return BuiltInRegistries.ITEM.get(key);
@@ -672,6 +758,9 @@ public final class MobilityCheck {
             if (cost > most + 0.02) findings.add("sprinting " + name + " cost " + round(cost - most) + " more than without the mods");
             require(layers.contains(VanillaGuiLayers.FOOD_LEVEL.toString()), "the food bar was cancelled while sprinting");
             covered.add("hud");
+            if (name.equals("rested")) restedSpeed = distance / ticks;
+            if (name.equals("after crawl")) require(Math.abs(distance / ticks - restedSpeed) <= 0.05 * restedSpeed,
+                    "the sprint after crawling has another speed than before, " + round(restedSpeed));
             if (!tactical && tacticalTicks > 0) findings.add("an ordinary sprint became tactical by itself");
             if (tactical && tacticalTicks >= 20) covered.add("tactical hunger");
             else if (tactical) gap("tactical-hunger", "only " + tacticalTicks + " tactical ticks measured");
@@ -787,14 +876,45 @@ public final class MobilityCheck {
             if (finished == 0) ask = Ask.RELOAD;
             log("overlap reloads={}/{} sprint={} tactical={} aim={} of {} poses={} events={}", started, finished, sprintTicks, tacticalTicks,
                     aimTicks, ticks, poses, new TreeMap<>(heard));
-            if (heard.isEmpty()) gap("parcool-action", "no action is known to have started");
-            else covered.add("parcool action");
+            if (heard.isEmpty()) gap("parcool-overlap", "no action is known to have started during the reload");
+            else covered.add("parcool overlap");
         }, MobilityCheck::reloaded);
         aim("aim after overlap");
         unaim();
         sprint("sprint after overlap");
         calm("stop after overlap");
         covered.add("recovery");
+    }
+
+    /** A real ParCool action: crawls on the spot with empty hands while its key is held, gets up afterwards and sprints as before. */
+    private static void crawl() {
+        add("empty hands", player -> select(player, EMPTY), player -> waited >= 20 && agreed(player));
+        calm("before crawl");
+        add("crawl", player -> {
+            require(!crawling(player) && !seen.crawling, "crawling before the key was held");
+            reset(player);
+            crawled = 0;
+            crawlHeld = true;
+        }, player -> {
+            boolean now = crawling(player) && seen.crawling && player.getPose() == Pose.SWIMMING && seen.pose == Pose.SWIMMING;
+            crawled = now ? crawled + 1 : 0;
+            if (crawled < CRAWL) return false;
+            require(sprintTicks == 0 && distance < 0.5, "not on the spot, " + state(player));
+            log("parcool crawl began after {} ticks, held for {} poses={}", waited - crawled + 1, crawled, poses);
+            return true;
+        });
+        add("get up", player -> crawlHeld = false, player -> {
+            require(waited < 100, "still crawling after the key was let go, " + state(player));
+            if (waited < 5 || seen.crawlKey || seen.crawling || crawling(player) || player.getPose() != Pose.STANDING
+                    || seen.pose != Pose.STANDING) return false;
+            log("parcool crawl ended after {} ticks", waited);
+            return true;
+        });
+        calm("after crawl");
+        sprint("sprint after crawl");
+        measure("after crawl", false, false);
+        calm("stop after crawl");
+        add("crawl result", player -> covered.add("parcool crawl"), player -> true);
     }
 
     private static void draw(int slot) {

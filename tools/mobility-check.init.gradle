@@ -2,7 +2,7 @@
 // Tactical Military Bow 1.0.6, Simple Tactical Sprint 1.0.1-NEO and ParCool 4.0.1.6, whose files the supervisor has staged and
 // screened. Every file needs its SHA-512. MobilityCheck creates its own single-player world there and opens it a second time. The
 // mods are compiled against and never packaged. Writes no EULA file, because a single-player world does not ask for one, opens no
-// port and presses no key.
+// port and sends no input through the operating system.
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.zip.ZipFile
@@ -64,10 +64,10 @@ rootProject {
 
     // Gaps that a review has accepted for this run. The result stays INCOMPLETE, but only a different list ends the script red.
     def known = list('mobilityKnownGaps')
-    if (!['bow-draw', 'parcool-action', 'quiver-six', 'tactical-hunger', 'tactical-sprint'].containsAll(known))
+    if (!['bow-draw', 'parcool-overlap', 'quiver-six', 'tactical-hunger', 'tactical-sprint'].containsAll(known))
         throw new GradleException("Unknown gap in ${known}")
 
-    // Classes of events that ParCool sends only when an action has started. Without them its actions stay a gap.
+    // Classes of events that ParCool sends only when an action has started. Without them actions during a reload stay a gap.
     def events = list('parcoolEvents')
     if (events.any { !(it ==~ /[A-Za-z_][\w$]*(\.[A-Za-z_][\w$]*)+/) }) throw new GradleException('parcoolEvents: class names only')
 
@@ -106,7 +106,9 @@ soundCategory_master:0.0
             doLast {
                 def lines = new File(root, 'logs/latest.log').getText('UTF-8').readLines().findAll { it.contains('AF5 mobility ') }
                 ['mod tacz ', "mod ${ids.bow} ", "mod ${ids.sprint} ", "mod ${ids.parcool} ", 'config disableHunger=false hideFood=false',
-                 'parcool actions n=', 'bow ordinary use ', 'quiver filled ', 'quiver cycle filled ', 'quiver kept ', 'hunger rested ',
+                 'parcool actions n=', 'bow ordinary use ', 'bow pull loose ', 'bow pull quiver ',
+                 'parcool crawl began ', 'parcool crawl ended ', 'hunger after crawl ',
+                 'quiver filled ', 'quiver cycle filled ', 'quiver kept ', 'hunger rested ',
                  'hunger tactical ', 'hunger exhausted ', 'hungry, no sprint', 'advance ', 'handoff sprint-aim ', 'overlap reloads=',
                  'reopened inventory equal', 'quiver cycle rejoined ', 'hunger rejoined ', 'findings='].each { wanted ->
                     if (!lines.any { it.contains("AF5 mobility ${wanted}") }) throw new GradleException("The client ended without: ${wanted}")

@@ -119,6 +119,9 @@ jobs:
               test "$result" -ne 0
               grep -F "AF_BANK cut $phase exit=$expected" "$trace"
               grep -F "finished with non-zero exit value $expected" "$trace"
+              if [[ "${AF_VAULT_CUT:-}" == true && "$phase" == split ]]; then
+                python3 -B tools/alpha2/capacity.py "$root" --vault-cut
+              fi
             fi
           done
       - name: Transfer and reopen in separate GameTest JVMs

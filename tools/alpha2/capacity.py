@@ -43,6 +43,13 @@ def block(x,y,z):
 import re
 if not __debug__:raise RuntimeError('assertions required')
 root=pathlib.Path(sys.argv[1])
+if sys.argv[2:]==['--vault-cut']:
+ p=root/'server/world/data/unused'
+ for x,y,z in [(312,73,8),(344,72,8),(312,72,40),(312,73,40),(344,72,40)]:
+  entry=block(x,y,z)
+  assert entry['id']=='createaddition:modular_accumulator'
+  print('AF_VAULT disk',x,y,z,'FE',entry.get('EnergyContent',{}).get('energy','member'))
+ sys.exit(0)
 one,two=[(root/k/'logs/latest.log').read_text(errors='replace') for k in ('server','reopen')]
 def banks(folder,i):
  global p

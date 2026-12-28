@@ -154,6 +154,13 @@ public final class VaultCut {
                 && ItemStack.matches(box().getItem(0), new ItemStack(Items.GOLD_INGOT, 3))
                 && ItemStack.matches(box().getItem(1), removed ? new ItemStack(WaterRig.state(BANK).getBlock()) : ItemStack.EMPTY)
                 && level.getEntitiesOfClass(ItemEntity.class, new AABB(source).inflate(5)).isEmpty(), "journal");
+        if (!removed && !level.isEmptyBlock(source)) {
+            LogUtils.getLogger().info("AF_VAULT live {} control={}/{} lower={} upper={} same={} lowerBound={} upperBound={} bank={} applied={}",
+                    amount, entity(source).isController(), entity(source.above()).isController(),
+                    energy(source).getEnergyStored(), energy(source.above()).getEnergyStored(),
+                    energy(source) == energy(source.above()), matches(source, id), matches(source.above(), id),
+                    energy(vault).getEnergyStored(), data(vault).getInt("Applied"));
+        }
         require((removed ? level.isEmptyBlock(source) && port(source, Direction.NORTH) == null
                 : matches(source, id) && entity(source).isController() && energy(source) == energy(source.above()))
                 && energy(source.above()).getEnergyStored() == (removed ? 0 : amount)
@@ -198,7 +205,7 @@ public final class VaultCut {
         boolean seed = phase.equals("split");
         a.open(seed);
         b.open(seed);
-        h.runAtTickTime(seed ? 340 : 100, () -> {
+        h.runAtTickTime(340, () -> {
             switch (phase) {
                 case "split" -> {
                     a.prepare();

@@ -15,8 +15,10 @@ import net.minecraft.world.phys.AABB;
 
 final class ArmorMenu {
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
-        var root = Commands.literal("armor").executes(c -> show(c.getSource().getPlayerOrException(),false));
-        root.then(Commands.literal("squad").executes(c -> show(c.getSource().getPlayerOrException(),true)));
+        var root = Commands.literal("armor").executes(c -> show(c.getSource().getPlayerOrException(),false,false));
+        root.then(Commands.literal("squad").executes(c -> show(c.getSource().getPlayerOrException(),true,false)));
+        root.then(Commands.literal("chat").executes(c -> show(c.getSource().getPlayerOrException(),false,true))
+                .then(Commands.literal("squad").executes(c -> show(c.getSource().getPlayerOrException(),true,true))));
         for (String action : new String[]{"fit","remove","repair"}) {
             var operation = Commands.literal(action);
             for (var zone : ArmorZone.values()) {
@@ -49,7 +51,7 @@ final class ArmorMenu {
         return ok?1:0;
     }
 
-    private static int show(ServerPlayer p, boolean squad) {
+    private static int show(ServerPlayer p, boolean squad, boolean chat) {
         LivingEntity target=p;
         if (squad) {
             var start=p.getEyePosition();
@@ -62,6 +64,7 @@ final class ArmorMenu {
             }
             target=npc;
         }
+        if (!chat) return PlateSync.open(p,target);
         p.sendSystemMessage(target.getDisplayName().copy().append(" • Plate load "+ArmorRig.load(target)));
         for (var z:ArmorZone.values()) p.sendSystemMessage(row(target,z));
         return 1;

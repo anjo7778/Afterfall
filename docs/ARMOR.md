@@ -1,8 +1,10 @@
 # Outbreak armor
 
-Enable `alpha1Outbreak`. Use `/afterfall armor` for yourself or look at a recruited survivor within six blocks and use `/afterfall armor squad`. Click **fit** with a plate in your main hand, **repair** with its material, or **remove**. Swaps return the old plate to inventory or drop it if full.
+Enable `alpha1Outbreak`. Press **J** (rebindable) for yourself, sneak and press **J** for a squad member, or use `/afterfall armor` for yourself or look at a recruited survivor within six blocks and use `/afterfall armor squad`. Click **fit** with a plate in your main hand, **repair** with its material, or **remove**. Swaps return the old plate to inventory or drop it if full.
 
-Alternatively, crouch-use a plate in the air to cycle its destination. Use it on yourself or on a squad member to fit it. Each actor has a helmet, face shield, front, back, left and right sides, two shoulders and two legs. These slots are separate from normal Minecraft equipment. The command interface uses chat, with no additional inventory screen or worn model.
+Alternatively, crouch-use a plate in the air to cycle its destination. Use it on yourself or on a squad member to fit it. Each actor has a helmet, face shield, front, back, left and right sides, two shoulders and two legs. These slots are separate from normal Minecraft equipment. Select a slot around the live preview. The readout shows HP passing through the current plate from 10 HP reaching that zone after earlier defenses, before absorption. It uses the same damage calculation as combat. The screen does not pause the world. Use /afterfall armor chat or /afterfall armor chat squad for the original text controls.
+
+Fitted pieces follow the wearer’s joints. Gold, orange and red details indicate intact, damaged and compromised plates. A destroyed plate disappears. Observers receive only rating and durability.
 
 ## Crafting
 

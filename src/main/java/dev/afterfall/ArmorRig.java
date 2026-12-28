@@ -33,6 +33,8 @@ final class ArmorRig {
         return root.getCompound(KEY);
     }
 
+    static boolean hasGear(LivingEntity wearer) { return !data(wearer,false).isEmpty(); }
+
     static ItemStack get(LivingEntity wearer, ArmorZone zone) {
         var tag = data(wearer,false);
         if (!tag.contains(zone.name())) return ItemStack.EMPTY;
@@ -47,6 +49,7 @@ final class ArmorRig {
             PlateItem.select(one,zone);
             data(wearer,true).put(zone.name(),one.save(wearer.registryAccess()));
         }
+        PlateSync.changed(wearer);
     }
 
     static void transfer(Survivor from, Infected to) {
@@ -54,6 +57,7 @@ final class ArmorRig {
         if (!gear.isEmpty()) {
             to.getPersistentData().put(KEY,gear.copy());
             from.getPersistentData().remove(KEY);
+            PlateSync.changed(to);
         }
     }
 

@@ -51,12 +51,25 @@ public final class ClientSurvivalCheck {
     private static boolean profileStarted;
     private static volatile boolean droneSeen;
 
+    private static volatile boolean screenSeen;
+    @SubscribeEvent
+    public static void rendered(net.neoforged.neoforge.client.event.ScreenEvent.Render.Post event) {
+        if (event.getScreen() instanceof PlateScreen && !screenSeen) {
+            var view=PlateSync.view(Minecraft.getInstance().player);
+            require(view[ArmorZone.RIGHT_LEG.ordinal()]==((6<<8)|81),"plate update missing");
+            require(Math.abs(PlateScreen.through(PlateItem.Rating.CERAMIC,54,false,false)-3.3F)<.001F,"damage preview");
+            screenSeen=true;
+            LogUtils.getLogger().info("AF_SCREEN PASS synchronized equipment screen and damage preview");
+        }
+    }
+
     private ClientSurvivalCheck() {}
 
     @SubscribeEvent
     public static void client(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         fps = client.getFps();
+        if (screenSeen && client.screen instanceof PlateScreen screen) screen.onClose();
         if (client.getOverlay() != null) return;
         if (stage == Stage.PLAYING && !profileStarted) {
             ModelCheck.run(client);
@@ -145,6 +158,7 @@ public final class ClientSurvivalCheck {
             }
             require(data.report(level.getSeed(), District.at(bell.getX(), bell.getZ())).stage()
                     == District.Stage.OFFLINE, "district stayed open");
+            require(screenSeen,"equipment screen did not render");
             fieldSupply(player);
             var runtime = Runtime.getRuntime();
             double rate = (server.getTickCount() - start) * 1e9 / (System.nanoTime() - startedAt);
@@ -250,6 +264,7 @@ public final class ClientSurvivalCheck {
         insert.setDamageValue(13);
         ArmorRig.set(player,ArmorZone.RIGHT_LEG,insert);
         ArmorRig.set(patient,ArmorZone.LEFT_SHOULDER,PlateItem.Rating.ADVANCED.stack());
+        PlateSync.open(player,player);
         Afterfall.TERMINAL.get().use(level, player, InteractionHand.OFF_HAND);
         require(FieldTerminal.power(FieldTerminal.data(terminal)) == 23, "pulse cost");
         LogUtils.getLogger().info("AF_CLIENT clinic exhausted, witness alerted and both patients treated");

@@ -16,6 +16,10 @@ final class ModelCheck implements VertexConsumer {
         Object renderer = client.getEntityRenderDispatcher().getRenderer(mob);
         if (!(renderer instanceof InfectedRenderer infected) || !(infected.getModel() instanceof InfectedModel model))
             throw new IllegalStateException("Infected renderer missing");
+        plates(client,client.player);
+        plates(client,Population.HUMAN.get().create(client.level));
+        plates(client,mob);
+        LogUtils.getLogger().info("AF_WORN PASS ten removable plates on player, survivor and infected");
         var shapes = new HashSet<Long>();
         for (var strain : Strain.values()) {
             mob.configure(strain);
@@ -30,6 +34,28 @@ final class ModelCheck implements VertexConsumer {
             }
         }
         LogUtils.getLogger().info("AF_MODELS PASS {} distinct moving meshes and shell removal", shapes.size());
+    }
+
+    private static void plates(Minecraft client,net.minecraft.world.entity.LivingEntity actor) {
+        var tag=actor.getPersistentData();
+        var original=PlateSync.view(actor);
+        int[] slots=new int[PlateSync.ZONES.length];
+        tag.putIntArray(PlateSync.VIEW,slots);
+        try {
+            int bare=vertices(client,actor);
+            for (int i=0;i<slots.length;i++) {
+                slots[i]=(4<<8)|54;
+                if (vertices(client,actor)<=bare) throw new IllegalStateException("Missing plate "+actor.getType()+" "+i);
+                slots[i]=0;
+            }
+            if (vertices(client,actor)!=bare) throw new IllegalStateException("Plate remained after removal");
+        } finally { tag.putIntArray(PlateSync.VIEW,original); }
+    }
+
+    private static int vertices(Minecraft client,net.minecraft.world.entity.LivingEntity actor) {
+        var sink=new ModelCheck();
+        client.getEntityRenderDispatcher().getRenderer(actor).render(actor,0,1,new PoseStack(),type->sink,0);
+        return sink.vertices;
     }
 
     private static ModelCheck draw(InfectedModel model, Infected mob, float swing) {

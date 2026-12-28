@@ -16,6 +16,7 @@ final class InfectedRenderer extends AbstractZombieRenderer<Zombie, ZombieModel<
         super(context, new InfectedModel(context.bakeLayer(ModelLayers.ZOMBIE)),
                 new ZombieModel<>(context.bakeLayer(ModelLayers.ZOMBIE_INNER_ARMOR)),
                 new ZombieModel<>(context.bakeLayer(ModelLayers.ZOMBIE_OUTER_ARMOR)));
+        addLayer(new PlateLayer<>(this));
     }
 
     @Override public ResourceLocation getTextureLocation(Zombie entity) { return CLOTH; }

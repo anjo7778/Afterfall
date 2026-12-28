@@ -31,3 +31,5 @@ jobs:
           bash tools/alpha1-client-check.sh
           grep -F "AF_OPS PASS" build/alpha1-client.log
           grep -F "AF_ARMOR PASS" build/alpha1-client.log
+          grep -F "AF_WORN PASS" build/alpha1-client.log
+          grep -F "AF_SCREEN PASS" build/alpha1-client.log

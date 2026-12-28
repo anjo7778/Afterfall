@@ -52,9 +52,14 @@ final class SupplyWarehouse {
     }
 
     private boolean editable(Settlement s,UUID owner) {
+        return editable(s,owner,false);
+    }
+
+    private boolean editable(Settlement s,UUID owner,boolean recall) {
         var office=data.governors.office(s);
-        return data.mutable(s) && !data.disputed(s) && s.owner().equals(owner)
-                && office!=null && office.mode()==Governor.Mode.PAUSED && !data.assigned(s);
+        return s.kind()==SettlementRoster.Owner.PLAYER && data.mutable(s) && !data.disputed(s)
+                && s.owner().equals(owner) && !data.assigned(s)
+                && (office==null ? recall : office.mode()==Governor.Mode.PAUSED);
     }
 
     boolean mark(Settlement s,UUID owner,BlockPos pickup) {
@@ -100,7 +105,7 @@ final class SupplyWarehouse {
 
     boolean recall(Settlement s,UUID owner,long now) {
         var w=get(s);
-        if (w==null || !editable(s,owner)) return false;
+        if (w==null || !editable(s,owner,true)) return false;
         if (busy(s)) {
             w.trip=null;
             data.setDirty();
@@ -185,6 +190,7 @@ final class SupplyWarehouse {
     int command(ServerPlayer p,Settlement s,String action) {
         var l=p.serverLevel();
         var pos=p.blockPosition();
+        boolean busyBefore=busy(s);
         boolean ok=switch(action) {
             case "status" -> true;
             case "mark" -> point(l,p,pos) && mark(s,p.getUUID(),pos);
@@ -192,7 +198,10 @@ final class SupplyWarehouse {
             default -> reserve(s,p.getUUID(),Good.valueOf(action.toUpperCase(java.util.Locale.ROOT)));
         };
         if (!ok) p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                "Pause an idle governor. Mark a clear spot 5 to 32 blocks from the depot at the same height. Reserve existing supplies only."));
+                action.equals("recall") ? "Recall needs available stock and an idle depot. Pause the governor if appointed."
+                : "Pause an idle governor. Mark a clear spot 5 to 32 blocks from the depot at the same height. Reserve existing supplies only."));
+        if (ok && action.equals("recall")) p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                busyBefore ? "Delivery canceled. Recall again to return one unit." : "Returned one reserved unit."));
         var w=get(s);
         String stock=w==null?"No warehouse marked.":("Warehouse at "+w.pickup.toShortString()+" to "+w.drop.toShortString()
                 +" • bread "+w.count(Good.BREAD)+" stone "+w.count(Good.STONE)+" logs "+w.count(Good.LOG)

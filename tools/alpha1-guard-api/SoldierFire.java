@@ -25,6 +25,9 @@ public final class SoldierFire {
     public interface Authority {
         /** Read current server assignment, issue and combat permission. Return the owning UUID or null to refuse. */
         UUID ownerOf(Responder soldier, ItemStack issued);
+
+        /** Read only. A grant alone cannot attest that the live pair finished preparation. */
+        default boolean preparedFor(Responder soldier, ItemStack issued) { return false; }
     }
 
     /** One synchronous trigger. Empty means not attempted. Even SUCCESS can precede a cancelled firing cycle. */
@@ -44,7 +47,7 @@ public final class SoldierFire {
                 || !server.isSingleplayerOwner(owner.getGameProfile()) || owner.connection == null
                 || !owner.connection.getConnection().isMemoryConnection()
                 || owner.gameMode.getGameModeForPlayer() != GameType.SURVIVAL
-                || !ready(level, soldier, issued)) return Optional.empty();
+                || !authority.preparedFor(soldier, issued) || !ready(level, soldier, issued)) return Optional.empty();
 
         var gun = IGun.getIGunOrNull(issued);
         if (gun == null || !AUG.equals(gun.getGunId(issued)) || gun.getFireMode(issued) != FireMode.SEMI

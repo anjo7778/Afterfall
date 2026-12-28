@@ -44,7 +44,7 @@ autoJump:false
         def markers = log.readLines().findAll { it.contains('AF_ACCESS ') }.collect {
             it.substring(it.indexOf('AF_ACCESS ') + 10).split(' ')[0]
         }
-        if (markers != ['DENY', 'CANCEL', 'PASS'] || log.count('All dimensions are saved') != 1
+        if (markers != ['DENY', 'PREPARE', 'RELOAD', 'CANCEL', 'PASS'] || log.count('All dimensions are saved') != 1
                 || log.contains('AF_GUARD ') || log.contains('IntegratedServer for invalid dist')) {
             throw new GradleException('Incomplete authorization proof, wrong trial or shutdown failure')
         }

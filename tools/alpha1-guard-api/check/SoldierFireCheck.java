@@ -1,11 +1,14 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.entity.ShootResult;
 import com.tacz.guns.api.event.common.GunFireEvent;
 import com.tacz.guns.api.event.common.GunFirePostEvent;
+import com.tacz.guns.api.event.common.GunReloadEvent;
 import com.tacz.guns.api.event.common.GunShootEvent;
+import com.tacz.guns.api.item.builder.AmmoItemBuilder;
 import com.tacz.guns.api.item.builder.GunItemBuilder;
 import com.tacz.guns.api.item.gun.FireMode;
 import com.tacz.guns.entity.EntityKineticBullet;
@@ -43,13 +46,29 @@ public final class SoldierFireCheck {
     private static final long START = System.nanoTime();
     private static boolean created;
     private static volatile boolean done;
-    private static long startTick;
+    private static long startTick, loadedTick = -1;
+    private static final ResourceLocation AUG = ResourceLocation.fromNamespaceAndPath("tacz", "aug");
     private static BlockPos observer;
     private static Responder guard, medic;
-    private static ItemStack issued;
+    private static ItemStack issued, prepared;
+    private static int queries, reloads, total;
+    private static boolean checkedBusy;
     private static UUID authorized;
     private static int permits, pulls, cycles, posts;
     private static EntityKineticBullet bullet;
+
+    // This test owns one native draw. Only its read-only preparation answer is synthetic.
+    private static final SoldierFire.Authority ACCESS = new SoldierFire.Authority() {
+        @Override public UUID ownerOf(Responder actor, ItemStack stack) {
+            return SoldierFireCheck.ownerOf(actor, stack);
+        }
+
+        @Override public boolean preparedFor(Responder actor, ItemStack stack) {
+            require(actor == guard && stack == issued, "wrong preparation lookup");
+            queries++;
+            return stack == prepared;
+        }
+    };
 
     private static void require(boolean ok, String why) {
         if (!ok) throw new IllegalStateException("AF_ACCESS ERROR " + why);
@@ -84,9 +103,14 @@ public final class SoldierFireCheck {
         guard = Responder.Role.SOLDIER.type.get().create(level);
         guard.moveTo(bell.offset(0, 0, 3).getBottomCenter());
         guard.station(bell);
-        issued = GunItemBuilder.create().setId(ResourceLocation.fromNamespaceAndPath("tacz", "aug"))
+        issued = GunItemBuilder.create().setId(AUG)
                 .setFireMode(FireMode.SEMI).setAmmoCount(2).setAmmoInBarrel(true).build();
         guard.setItemSlot(EquipmentSlot.MAINHAND, issued);
+        var data = TimelessAPI.getCommonGunIndex(AUG).orElseThrow().getGunData();
+        total = data.getAmmoAmount() + 1;
+        require(total == 31, "unexpected AUG capacity");
+        guard.setItemSlot(EquipmentSlot.OFFHAND, AmmoItemBuilder.create().setId(data.getAmmoId())
+                .setCount(total - 3).build());
         medic = Responder.Role.MEDIC.type.get().create(level);
         medic.moveTo(bell.offset(0, 0, -3).getBottomCenter());
         medic.station(bell);
@@ -106,12 +130,19 @@ public final class SoldierFireCheck {
     }
 
     private static void refused(Responder actor, ItemStack stack) {
-        require(SoldierFire.tryShoot(actor, stack, SoldierFireCheck::ownerOf, 80f, 0f).isEmpty(), "unexpected trigger");
+        require(SoldierFire.tryShoot(actor, stack, ACCESS, 80f, 0f).isEmpty(), "unexpected trigger");
     }
 
     private static void fire() {
-        require(SoldierFire.tryShoot(guard, issued, SoldierFireCheck::ownerOf, 80f, 0f).orElseThrow()
+        require(SoldierFire.tryShoot(guard, issued, ACCESS, 80f, 0f).orElseThrow()
                 == ShootResult.SUCCESS, "native trigger refused");
+    }
+
+    @SubscribeEvent
+    public static void reload(GunReloadEvent event) {
+        if (event.getLogicalSide() == LogicalSide.SERVER) {
+            require(event.getEntity() == guard && ++reloads == 1, "foreign or repeated reload");
+        }
     }
 
     @SubscribeEvent
@@ -142,7 +173,7 @@ public final class SoldierFireCheck {
         if (event.getLogicalSide() != LogicalSide.SERVER) return;
         var level = (ServerLevel) guard.level();
         require(++posts == 1 && event.getShooter() == guard && event.getGunItemStack() == issued
-                && GuardRoute.rounds(issued) == 2 && bullet != null && bullet.getOwner() == guard
+                && GuardRoute.rounds(issued) == total - 1 && bullet != null && bullet.getOwner() == guard
                 && !bullet.isRemoved() && level.getEntity(bullet.getUUID()) == bullet
                 && level.getEntity(bullet.getId()) == bullet, "post without one spent and admitted round");
         ShotListener.audit.observe(event, true, NpcShot.requests, ShotListener.staffRequests);
@@ -150,7 +181,8 @@ public final class SoldierFireCheck {
 
     private static void silent(int cancelled) {
         require(pulls == cancelled && cycles == cancelled && posts == 0 && bullet == null
-                && GuardRoute.rounds(issued) == 3 && GuardRoute.rounds(medic.getMainHandItem()) == 3
+                && GuardRoute.rounds(issued) + guard.getOffhandItem().getCount() == total
+                && GuardRoute.rounds(medic.getMainHandItem()) == 3
                 && !medic.alerted() && !guard.alerted()
                 && ShotListener.audit.matches(0, 0, NpcShot.requests, ShotListener.staffRequests, 0, 0), "phantom fire");
     }
@@ -187,23 +219,73 @@ public final class SoldierFireCheck {
             silent(0);
             LogUtils.getLogger().info("AF_ACCESS DENY disabled medic copy offDuty wrongOwner missing pulls=0");
             authorized = owner.getUUID();
+            var op = IGunOperator.fromLivingEntity(guard);
+            require(op.getCacheProperty() != null && op.needCheckAmmo() && op.consumesAmmoOrNot()
+                    && !op.getSynReloadState().getStateType().isReloading() && GuardRoute.rounds(issued) == 3,
+                    "preparation checks masked by native state");
+            // A bare grant and a lookup with no exact record must both fail with a live, loaded gun.
+            require(SoldierFire.tryShoot(guard, issued, SoldierFireCheck::ownerOf, 80f, 0f).isEmpty(),
+                    "owner-only callback allowed a shot");
+            refused(guard, issued);
+            prepared = issued.copy();
+            require(prepared != issued && ItemStack.matches(prepared, issued), "wrong copy control");
+            refused(guard, issued);
+            require(permits == 5 && queries == 2 && reloads == 0 && GuardRoute.rounds(issued) == 3,
+                    "preparation not checked on every valid grant");
+            silent(0);
+            LogUtils.getLogger().info("AF_ACCESS PREPARE bare=denied absent=denied copy=denied liveRounds=3 pulls=0");
+            prepared = issued;
+            op.reload();
+            return;
+        }
+        if (elapsed < 100) return;
+        if (loadedTick < 0) {
+            require(elapsed < 340, "native reload did not finish");
+            silent(0);
+            var op = IGunOperator.fromLivingEntity(guard);
+            if (op.getSynReloadState().getStateType().isReloading()) {
+                if (!checkedBusy) {
+                    require(reloads == 1 && op.getCacheProperty() != null && GuardRoute.rounds(issued) > 0
+                            && prepared == issued, "busy refusal masked by missing gun or preparation");
+                    refused(guard, issued);
+                    require(permits == 6 && queries == 3, "busy check missed the exact pair");
+                    silent(0);
+                    checkedBusy = true;
+                }
+                return;
+            }
+            if (!guard.getOffhandItem().isEmpty()) return;
+            require(checkedBusy && reloads == 1 && GuardRoute.rounds(issued) == total, "reload or busy guard missing");
+            loadedTick = level.getGameTime();
+            return;
+        }
+        long sinceReload = level.getGameTime() - loadedTick;
+        require(reloads == 1 && guard.getOffhandItem().isEmpty(), "unexpected resupply");
+        if (sinceReload == 20) {
+            // Same native cache and tick for a missing record and the valid first trigger.
+            prepared = null;
+            refused(guard, issued);
+            silent(0);
+            prepared = issued;
             fire();
             silent(1);
-        } else if (elapsed == 120) {
+            require(permits == 8 && queries == 5, "stale preparation reused after reload");
+            LogUtils.getLogger().info("AF_ACCESS RELOAD busy=denied reloads=1 total={} missingAfter=denied exact=trigger", total);
+        } else if (sinceReload == 40) {
             silent(1);
             authorized = null;
             refused(guard, issued);
             silent(1);
-            require(permits == 4, "revoked grant reused");
+            require(permits == 9 && queries == 5, "revoked grant reused");
             LogUtils.getLogger().info("AF_ACCESS CANCEL revoked=true spent=0 bullets=0 requests=0/0");
             authorized = owner.getUUID();
             fire();
-        } else if (elapsed == 140) {
+        } else if (sinceReload == 60) {
             authorized = null;
             refused(guard, issued);
             System.clearProperty(FLAG);
-            require(permits == 6 && pulls == 2 && cycles == 2 && posts == 1 && bullet != null
-                    && GuardRoute.rounds(issued) == 2 && GuardRoute.rounds(medic.getMainHandItem()) == 3
+            require(permits == 11 && queries == 6 && pulls == 2 && cycles == 2 && posts == 1 && bullet != null
+                    && GuardRoute.rounds(issued) == total - 1 && GuardRoute.rounds(medic.getMainHandItem()) == 3
                     && !guard.alerted() && medic.alerted() && ShotListener.alerted == 1
                     && NpcShot.searches == 1 && ShotListener.staffSearches == 1
                     && ShotListener.audit.matches(1, 1, NpcShot.requests, ShotListener.staffRequests, 1, 1),

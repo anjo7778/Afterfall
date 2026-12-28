@@ -22,7 +22,11 @@ jobs:
           fetch-depth: 2
       - name: Select replacement route when changed
         run: |
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankClaim.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankCrash.java; then
+            echo 'AF_BANK_CRASH=true' >> "$GITHUB_ENV"
+            echo 'AF_BANK_CLAIM=true' >> "$GITHUB_ENV"
+            echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankClaim.java; then
             echo 'AF_BANK_CLAIM=true' >> "$GITHUB_ENV"
             echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/AuditAccumulatorStorage.java; then
@@ -62,7 +66,38 @@ jobs:
             f3a3ddb5600189da818fc71ea659d17f0d1097c5ad664433eed400b3ecc67d0f9305b348e5b7c5fd872d7a6e51330c7158b3181e77192c576c205a74dd0298ff
           fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
             d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
+      - name: Interrupt opposite restoration orders in isolated GameTest JVMs
+        if: env.AF_BANK_CRASH == 'true'
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          set -o pipefail
+          root=build/alpha2-trial/capacity
+          for phase in split repair resume verify; do
+            export AF_BANK_PHASE="$phase"
+            pass=2
+            case "$phase" in
+              split) pass=1; expected=86 ;;
+              repair) expected=87 ;;
+              resume|verify) expected=0
+                mv "$root/server" "$root/prior-$phase"
+                mv "$root/reopen" "$root/server" ;;
+            esac
+            result=0
+            trace="$RUNNER_TEMP/bank-$phase.txt"
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              -Pneo_version=21.1.262 -Palpha1GameTestCheck -Palpha2Power \
+              "-Palpha2Trial=$RUNNER_TEMP/providers" "-Palpha2Capacity=$pass" 2>&1 | tee "$trace" || result=$?
+            if [[ "$expected" == 0 ]]; then
+              test "$result" -eq 0
+              grep -F "AF_GRID PASS 2 crash $phase supplied=769 spent=769 remaining=0" "$trace"
+            else
+              test "$result" -ne 0
+              grep -F "AF_BANK cut $phase exit=$expected" "$trace"
+              grep -F "finished with non-zero exit value $expected" "$trace"
+            fi
+          done
       - name: Transfer and reopen in separate GameTest JVMs
+        if: env.AF_BANK_CRASH != 'true'
         run: |
           for pass in 1 2; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
@@ -96,7 +131,7 @@ jobs:
           grep -F 'AF_GRID PASS 1 bank moved=512 replacement=77 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 bank moved=512 replacement=77 drawn=589' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Check single-use charged bank drop custody
-        if: env.AF_BANK_CLAIM == 'true'
+        if: env.AF_BANK_CLAIM == 'true' && env.AF_BANK_CRASH != 'true'
         run: |
           grep -F 'AF_GRID PASS 1 custody supplied=769 held=257 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 custody supplied=769 held=0 drawn=769' build/alpha2-trial/capacity/reopen/logs/latest.log

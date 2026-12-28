@@ -17,6 +17,21 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
         var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         return chunk != null && chunk.getBlockEntity(pos) == owner;
     }
+    private boolean locked() {
+        return "true".equals(System.getenv("AF_BANK_CRASH")) && owner.getPersistentData().contains("Locked");
+    }
+
+    boolean recover(java.util.UUID token, int amount) {
+        if (!locked() || !attached() || getEnergyStored() != 0 || amount <= 0 || amount > 5000) return false;
+        var proof = owner.getPersistentData();
+        if (proof.contains("Applied") || !proof.hasUUID("Installed") || !token.equals(proof.getUUID("Installed"))
+                || super.receiveEnergy(amount, true) != amount) return false;
+        if (super.receiveEnergy(amount, false) != amount) throw new IllegalStateException("Short credit");
+        proof.putInt("Applied", amount);
+        owner.setChanged();
+        return true;
+    }
+
     int notifiedFe;
     int creditedFe;
     int creditNotifications;
@@ -28,7 +43,7 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
 
     @Override
     public int extractEnergy(int requested, boolean simulate) {
-        if (FENCE && !attached()) return 0;
+        if (FENCE && (!attached() || locked())) return 0;
         int moved = super.extractEnergy(requested, simulate);
         if (!simulate && moved > 0 && markOwner()) notifiedFe += moved;
         return moved;
@@ -36,7 +51,7 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
 
     @Override
     public int receiveEnergy(int requested, boolean simulate) {
-        if (FENCE && !attached()) return 0;
+        if (FENCE && (!attached() || locked())) return 0;
         int accepted = super.receiveEnergy(requested, simulate);
         if (!simulate && accepted > 0 && markOwner()) {
             creditedFe += accepted;

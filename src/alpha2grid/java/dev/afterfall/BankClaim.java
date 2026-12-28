@@ -26,14 +26,14 @@ import net.neoforged.neoforge.event.level.BlockDropsEvent;
 /** Disposable single-block battery custody. No charge or placement NBT on the carrier. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class BankClaim {
-    private static final BlockPos STORE = new BlockPos(264, 72, 8);
+    static final BlockPos STORE = new BlockPos(264, 72, 8);
     private static final String BANK = "createaddition:modular_accumulator";
     private final GameTestHelper h;
 
     BankClaim(GameTestHelper helper) { h = helper; }
 
-    private static BlockPos source(int lane) { return STORE.south(5).east(lane * 16); }
-    private static BlockPos target(int lane) { return STORE.north(5).east(lane * 16); }
+    static BlockPos source(int lane) { return STORE.south(5).east(lane * 16); }
+    static BlockPos target(int lane) { return STORE.north("true".equals(System.getenv("AF_BANK_CRASH")) ? 21 : 5).east(lane * 16); }
     private static ItemStack ticket(UUID id) {
         var item = new ItemStack(WaterRig.state(BANK).getBlock());
         var tag = new CompoundTag();
@@ -66,14 +66,14 @@ public final class BankClaim {
         event.getDrops().getFirst().setItem(ticket(id));
     }
 
-    private BarrelBlockEntity box() { return (BarrelBlockEntity) h.getLevel().getBlockEntity(STORE); }
-    private CompoundTag record(int lane) { return box().getPersistentData().getCompound("Lane" + lane); }
-    private ItemStack slip(int lane) { return ticket(record(lane).getUUID("Claim")); }
-    private IEnergyStorage port(BlockPos pos) {
+    BarrelBlockEntity box() { return (BarrelBlockEntity) h.getLevel().getBlockEntity(STORE); }
+    CompoundTag record(int lane) { return box().getPersistentData().getCompound("Lane" + lane); }
+    ItemStack slip(int lane) { return ticket(record(lane).getUUID("Claim")); }
+    IEnergyStorage port(BlockPos pos) {
         return h.getLevel().getCapability(Capabilities.EnergyStorage.BLOCK, pos, Direction.NORTH);
     }
 
-    private boolean claim(int lane, ItemStack presented, BlockPos pos) {
+    boolean claim(int lane, ItemStack presented, BlockPos pos) {
         var level = h.getLevel();
         var r = record(lane);
         if (!"held".equals(r.getString("State")) || !r.hasUUID("Claim")
@@ -113,7 +113,7 @@ public final class BankClaim {
         return true;
     }
 
-    private void remove(int lane, int amount) {
+    void remove(int lane, int amount) {
         var level = h.getLevel();
         var pos = source(lane);
         var stale = port(pos);
@@ -129,7 +129,7 @@ public final class BankClaim {
                 && stale.receiveEnergy(10, false) == 0, "Orphan power");
     }
 
-    private void start(int lane) {
+    void start(int lane) {
         var copy = slip(lane);
         h.assertTrue(!claim(lane, slip(1 - lane), target(lane)) && !claim(lane, copy, STORE)
                 && claim(lane, copy, target(lane)) && !claim(lane, copy, target(lane))
@@ -164,6 +164,10 @@ public final class BankClaim {
     }
 
     void run(int pass) {
+        if ("true".equals(System.getenv("AF_BANK_CRASH"))) {
+            new BankCrash(h, this).run();
+            return;
+        }
         var level = h.getLevel();
         for (int lane = 0; lane < 2; lane++) {
             var pos = source(lane);

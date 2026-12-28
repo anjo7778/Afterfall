@@ -39,6 +39,11 @@ final class FullAssembly {
                 h.runAtTickTime(800, () -> audit(false));
             }
             case "release" -> {
+                trace(0);
+                for (int tick : new int[]{1, 5, 10, 20, 40, 80, 100, 179, 181, 220, 400}) {
+                    int sample = tick;
+                    h.runAtTickTime(tick, () -> trace(sample));
+                }
                 h.runAtTickTime(100, () -> audit(false));
                 h.runAtTickTime(180, () -> {
                     var preview = rig.port(OUTPUT).extractItem(SLOT, 64, true);
@@ -64,7 +69,19 @@ final class FullAssembly {
 
     private static ItemStack stone() { return new ItemStack(Items.STONE, 64); }
 
+    private void trace(int tick) {
+        var level = h.getLevel();
+        var cell = MaterialStarvation.cell(7);
+        var tag = level.getBlockEntity(cell).saveWithFullMetadata(level.registryAccess());
+        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(OUTPUT).inflate(7));
+        var items = drops.stream().map(entity -> entity.getItem().toString()).toList();
+        LogUtils.getLogger().info("AF_BUFFER tick={} phase={} grid={} slot={} spare={} drops={}", tick,
+                tag.getString("Phase"), tag.getCompound("GroupedItems"), rig.port(OUTPUT).getStackInSlot(SLOT),
+                rig.port(SPARE).getStackInSlot(0), items);
+    }
+
     private void audit(boolean delivered) {
+        trace(-1);
         var level = h.getLevel();
         int buffered = 0;
         var inlet = new ItemStack(ShelterInlet.BLOCK.get());

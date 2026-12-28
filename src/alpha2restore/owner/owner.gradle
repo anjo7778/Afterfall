@@ -1,0 +1,46 @@
+// Hosted-only integrated client. No packaging or access to existing profiles.
+rootProject { p ->
+    p.afterEvaluate {
+        def phase = p.findProperty('ownerBoot')
+        if (!(phase in ['debit', 'credit', 'resume', 'verify']) ||
+                p.gradle.startParameter.taskNames != ['runClient'] || p.neo_version != '21.1.262' ||
+                System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' ||
+                !System.getenv('RUNNER_TEMP') || System.getenv('AF_OWNER') != 'true')
+            throw new GradleException('Expected isolated owner trial')
+        p.sourceSets.main.java.srcDir('src/alpha2restore/owner/java')
+        def dir = new File(System.getenv('RUNNER_TEMP'), 'inlet-owner')
+        def expected = phase == 'debit' ? 86 : phase == 'credit' ? 87 : 0
+        def marker = new File(dir, "proof-${phase}")
+        p.tasks.withType(JavaExec).configureEach { task ->
+            if (task.name != 'runClient') return
+            task.ignoreExitValue = expected != 0
+            doFirst {
+                if (phase == 'debit') {
+                    if (!dir.mkdir()) throw new GradleException('Existing profile')
+                    p.copy {
+                        from new File(System.getenv('RUNNER_TEMP'), 'providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar')
+                        into new File(dir, 'mods')
+                    }
+                    new File(dir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:3
+simulationDistance:5
+enableVsync:false
+'''
+                } else if (!new File(dir, 'saves/MeterLab/level.dat').isFile()) {
+                    throw new GradleException('Missing owner world')
+                }
+                if (marker.exists()) throw new GradleException('Duplicate boot')
+                workingDir dir
+                if (!task.args.contains('--username')) args '--username', 'MeterOwner'
+                systemProperty 'afterfall.ownerBoot', phase
+            }
+            doLast {
+                if (task.executionResult.get().exitValue != expected || !marker.isFile()
+                        || marker.getText('UTF-8') != phase) throw new GradleException("Missing owner evidence ${phase}")
+                println "AF_OWNER verified ${phase} exit=${expected}"
+            }
+        }
+    }
+}

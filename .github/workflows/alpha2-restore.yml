@@ -46,7 +46,10 @@ jobs:
               echo 'AF_INLET_SPLIT=true' >> "$GITHUB_ENV"
             fi
           fi
-          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food src/alpha2restore/split src/alpha2restore/crash || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner; then
+            echo 'AF_OWNER=true' >> "$GITHUB_ENV"
+          fi
+          if git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner src/alpha2restore/food src/alpha2restore/split src/alpha2restore/crash || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
             echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-java@v4
@@ -54,7 +57,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Fetch pinned publisher releases for this runner only
-        if: env.WATER_CHECK == 'true' || env.AF_INLET_SPLIT == 'true'
+        if: env.WATER_CHECK == 'true' || env.AF_INLET_SPLIT == 'true' || env.AF_OWNER == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           mkdir providers
@@ -67,6 +70,22 @@ jobs:
           }
           fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
             d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
+      - name: Interrupt integrated owner inventory delivery
+        if: env.AF_OWNER == 'true'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          for phase in debit credit resume verify; do
+            trace="$RUNNER_TEMP/owner-$phase.txt"
+            result=0
+            timeout 9m xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache \
+              --init-script src/alpha2restore/owner/owner.gradle -Pneo_version=21.1.262 "-PownerBoot=$phase" > "$trace" 2>&1 || result=$?
+            grep -E 'AF_OWNER (verified|opening|PASS|failed)|: error:|^  symbol:|^> |^Caused by:|^Exception in thread|^FAILURE:|^Execution failed|[Ee]xception:|^BUILD ' "$trace" | tail -30 || true
+            test "$result" -eq 0
+          done
+          grep -F 'AF_OWNER PASS verify bottles=2 glass=1 water=250 fe=125 reserve=7250' "$trace"
       - name: Interrupt the disposable GameTest JVM and recover both chunk save orders
         if: env.CRASH_CHECK == 'true'
         env:

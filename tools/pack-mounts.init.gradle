@@ -1,0 +1,112 @@
+// GitHub-hosted only, passed with -I and without another check. Backpack gun mounts and reserve boxes, never part of another build.
+//   -PpackMode=fixture  runGameTestServer, synthetic guns, no external mod. Needs -Palpha1GameTestCheck.
+//   -PpackMode=tacz     runGameTestServer next to the real TaCZ. Needs -Palpha1GameTestCheck and -PtaczJar.
+//   -PpackMode=client   runClient next to the real TaCZ, own single-player world, opened twice. Needs -PtaczJar.
+//   -PpackMode=jar      jar, the playable trial without any check. Needs -PtaczJar to compile. TaCZ is not packaged.
+// Writes no EULA file, opens no port and sends no input through the operating system.
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This build runs on a GitHub-hosted runner only')
+    def text = { String name -> providers.gradleProperty(name).getOrElse('').trim() }
+    def mode = text('packMode')
+    if (!(mode in ['fixture', 'tacz', 'client', 'jar'])) throw new GradleException('Set -PpackMode to fixture, tacz, client or jar')
+    def server = mode in ['fixture', 'tacz']
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck',
+         'alpha1PackagedCheck', 'alpha1Profile'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    if (server != providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Set -Palpha1GameTestCheck for fixture and tacz, and only there')
+    def id = text('alpha5Run')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+
+    def taczJar = null
+    if (mode != 'fixture') {
+        taczJar = new File(text('taczJar'))
+        if (!taczJar.isAbsolute() || !taczJar.isFile() || taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar')
+            throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+        def digest = MessageDigest.getInstance('SHA-512')
+        taczJar.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+        if (digest.digest().encodeHex().toString() != 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+                '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40') throw new GradleException('taczJar: wrong SHA-512')
+    }
+
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        if (taczJar != null) dependencies { compileOnly files(taczJar) }
+        sourceSets.main.java {
+            srcDir 'src/alpha5/packmounts/java'
+            srcDir 'src/alpha5/packmounts/trial'
+            // Armory and the field magazine, both unchanged.
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/armory/java'
+            exclude 'dev/afterfall/LogisticsTrial.java', 'dev/afterfall/TrialMagazine.java'
+            // Exactly one host for the weapon mod.
+            srcDir "src/alpha5/packmounts/${mode == 'fixture' ? 'fixture' : 'tacz'}"
+            if (mode == 'fixture') srcDir 'src/alpha5/packmounts/check'
+            if (mode == 'tacz') {
+                srcDir 'src/alpha5/packmounts/taczcheck'
+                // TaCZ sends a packet to the pretend player when it joins.
+                srcDir 'src/alpha5/mocklogin'
+            }
+            if (mode == 'client') srcDir 'src/alpha5/packmounts/clientcheck'
+            // The ordinary tests would share the settings.
+            if (server) exclude 'dev/afterfall/*GameTest.java'
+        }
+        sourceSets.main.resources {
+            srcDir 'src/alpha5/armory/resources'
+            srcDir 'src/alpha5/packmounts/resources'
+            srcDir 'src/alpha5/packmounts/trialresources'
+        }
+        tasks.matching { it.name == 'jar' }.configureEach {
+            // A check must never end up in a JAR that someone plays with.
+            enabled = mode == 'jar'
+            archiveClassifier = 'packmounts'
+        }
+    }
+    if (mode == 'jar') return
+
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/pack-${mode}-${id}").get().asFile
+        def wantedTask = server ? 'runGameTestServer' : 'runClient'
+        if (server) runs.gameTestServer.workingDirectory root
+        else runs.client.workingDirectory root
+        tasks.matching { it.name == wantedTask }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'world', 'logs'].any { new File(root, it).exists() })
+                    throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+                if (taczJar != null) project.copy { from taczJar; into new File(root, 'mods') }
+                if (!server) {
+                    def config = new File(root, 'config')
+                    config.mkdirs()
+                    new File(config, 'afterfall-common.toml').text = 'alpha5Logistics=true\n'
+                    new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+                }
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                def wanted = [
+                    fixture: ['All 11 required tests passed'],
+                    tacz: ['AF5 pack sizes ', 'AF5 pack guns kept=', 'AF5 pack calibers kept=', 'All 4 required tests passed'],
+                    client: ['AF5 pack client stowed by key', 'AF5 pack client opening=1 drawn ', 'AF5 pack client refilled by key magazine=30 box=46',
+                             'AF5 pack client reopened, every slot equal', 'AF5 pack client opening=2 drawn ',
+                             'AF5 pack client drawn by key after reopening', 'AF5 pack client PASS ']
+                ][mode]
+                wanted.each { if (!log.contains(it)) throw new GradleException("The run ended without: ${it}") }
+            }
+        }
+    }
+}

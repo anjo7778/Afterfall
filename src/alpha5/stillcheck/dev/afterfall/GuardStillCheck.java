@@ -72,6 +72,9 @@ public final class GuardStillCheck {
     private static final int WIDE = 3, NARROW = 0;
     /** LONG is more than a guard's time for one way, so it has to give up and try again. */
     private static final int SHORT = 40, LONG = 700;
+    /** Blocks that count as walking, and the ticks a guard has for them after the first pause. */
+    private static final double PROGRESS = .3;
+    private static final int WALK_ON = 30;
     /** Ticks for one stage, client ticks for all. */
     private static final int PATIENCE = 2000, CLIENT = 20 * 60 * 10;
     private static final int OPENINGS = 2;
@@ -328,14 +331,23 @@ public final class GuardStillCheck {
                     && Objects.equals(saved.request(), request), "something moved before the collection, " + saved + ", " + state());
             switch (pauses) {
                 case 0 -> {
-                    if (step != Step.WALK || !reserved() || active < 3) return;
+                    require(!steps.contains(Step.RETURN), "gave up before the first time, " + state());
+                    if (step != Step.WALK || !reserved()) return;
+                    // A new guard is in mid-air for a moment and then waits 10 ticks for its route. The step alone does not
+                    // show that it walks.
+                    if (distance == 0) distance = distance();
+                    if (distance() >= distance - PROGRESS) return;
                     distance = distance();
                     freeze(SHORT);
                 }
                 case 1 -> {
                     require(step == Step.WALK && reserved(), "did not go on after the first time, " + state());
                     if (active < 10) return;
-                    require(distance() < distance - .3, "did not walk on, " + distance() + " after " + distance + ", " + state());
+                    if (distance() >= distance - PROGRESS) {
+                        require(active < WALK_ON, "did not walk on, " + distance() + " after " + distance + ", " + state());
+                        return;
+                    }
+                    LogUtils.getLogger().info("AF5 still walked on from {} to {} in {} ticks", distance, distance(), active);
                     freeze(LONG);
                 }
                 default -> {

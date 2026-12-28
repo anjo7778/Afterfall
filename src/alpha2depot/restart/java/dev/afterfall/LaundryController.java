@@ -22,9 +22,9 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 /** Controlled retirement only. Drain the whole tower before removing its controller. */
 final class LaundryController {
     static final boolean ENABLED = "true".equals(System.getenv("AF_CONTROLLER"));
-    private static final BlockPos BASE = LaundryPort.FEED, TOP = BASE.above();
-    private static final BlockPos BUFFER = BASE.north(4), EXTRA = BASE.south(4);
-    private static final String ID = "ReservedLowerTank";
+    static final BlockPos BASE = LaundryPort.FEED, TOP = BASE.above();
+    static final BlockPos BUFFER = BASE.north(4), EXTRA = BASE.south(4);
+    static final String ID = "ReservedLowerTank";
 
     static boolean reserve(BlockPos p) { return ENABLED && (BUFFER.equals(p) || EXTRA.equals(p)); }
 
@@ -42,11 +42,11 @@ final class LaundryController {
                 && controller.getPersistentData().getUUID(ID).equals(record.getPersistentData().getUUID(ID));
     }
 
-    private static IFluidHandler raw(LaundryCut rig, BlockPos pos) {
+    static IFluidHandler raw(LaundryCut rig, BlockPos pos) {
         return ((LaundryPort) rig.tank(pos)).original;
     }
 
-    private static boolean transfer(LaundryCut rig, BlockPos from, BlockPos to, int amount) {
+    static boolean transfer(LaundryCut rig, BlockPos from, BlockPos to, int amount) {
         var src = raw(rig, from);
         var dst = raw(rig, to);
         if (src.drain(ShelterInlet.pure(amount), SIMULATE).getAmount() != amount
@@ -66,7 +66,7 @@ final class LaundryController {
         return transfer(rig, BASE, EXTRA, 500) && transfer(rig, BASE, BUFFER, 8000);
     }
 
-    private static List<LaundryPort> ports(GameTestHelper h, BlockPos pos) {
+    static List<LaundryPort> ports(GameTestHelper h, BlockPos pos) {
         var result = new ArrayList<LaundryPort>();
         for (var side : new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH,
                 Direction.SOUTH, Direction.WEST, Direction.EAST}) {
@@ -105,6 +105,7 @@ final class LaundryController {
         var rig = new LaundryCut(h, 0);
         var cached = new ArrayList<LaundryPort>();
         boolean seed = phase.equals("block");
+        boolean split = seed || phase.equals("settle");
         rig.open(seed);
         if (seed) {
             for (var p : new BlockPos[]{BASE, rig.outlet}) {
@@ -130,7 +131,15 @@ final class LaundryController {
                     h.assertTrue(matches((LaundryPort) rig.tank(BASE)) && !evacuate(rig, false)
                             && rig.stock(TOP, ShelterInlet.pure(8500)) && rig.tank(BUFFER).getFluidInTank(0).isEmpty()
                             && rig.tank(EXTRA).getFluidInTank(0).isEmpty(), "Unsafe short evacuation");
+                    if (LaundryEvacuation.ENABLED) LaundryEvacuation.interrupt(h, rig);
                     h.assertTrue(evacuate(rig, true) && rig.tank(TOP).getFluidInTank(0).isEmpty(), "Evacuation");
+                    level.setBlockAndUpdate(BASE, Blocks.AIR.defaultBlockState());
+                    LaundryReform.stale(h, cached, 14);
+                }
+                case "settle" -> {
+                    h.assertTrue(LaundryEvacuation.ENABLED, "Expected evacuation");
+                    cached.addAll(LaundryPort.ports(h));
+                    LaundryEvacuation.resume(h, rig);
                     level.setBlockAndUpdate(BASE, Blocks.AIR.defaultBlockState());
                     LaundryReform.stale(h, cached, 14);
                 }
@@ -149,15 +158,18 @@ final class LaundryController {
             }
         });
         h.runAtTickTime(240, () -> {
-            if (seed) h.assertTrue(transfer(rig, BUFFER, TOP, 8000), "Survivor refill");
-            if (phase.equals("release")) h.assertTrue(transfer(rig, EXTRA, BASE, 500)
+            if (split) h.assertTrue(transfer(rig, BUFFER, TOP, 8000), "Survivor refill");
+            if (phase.equals("release") && LaundryEvacuation.ENABLED)
+                h.assertTrue(LaundryEvacuation.recover(h, rig), "Missing overflow");
+            else if (phase.equals("release")) h.assertTrue(transfer(rig, EXTRA, BASE, 500)
                     && !transfer(rig, EXTRA, BASE, 500), "Overflow recovery");
         });
         h.runAtTickTime(940, () -> {
-            if (!cached.isEmpty()) LaundryReform.stale(h, cached, seed ? 14 : 7);
-            audit(h, rig, seed);
+            if (!cached.isEmpty()) LaundryReform.stale(h, cached, split ? 14 : 7);
+            if (LaundryEvacuation.ENABLED) LaundryEvacuation.verify(h, rig, split);
+            audit(h, rig, split);
             LogUtils.getLogger().info("AF_CONTROLLER PASS {} shared={} overflow={} grey=300 held=1 washes=0",
-                    phase, seed ? 8000 : 8500, seed ? 500 : 0);
+                    phase, split ? 8000 : 8500, split ? 500 : 0);
             DepotRestartGameTest.finish(h, phase);
         });
     }

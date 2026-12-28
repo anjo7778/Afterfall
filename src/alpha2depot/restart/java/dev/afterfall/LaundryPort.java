@@ -132,7 +132,7 @@ public final class LaundryPort implements IFluidHandler {
     static boolean owner(LaundryCut rig) {
         var source = (LaundryPort) rig.tank(FEED);
         var dest = (LaundryPort) rig.tank(RETURN);
-        if (LaundryController.ENABLED && !LaundryController.matches(source)) return false;
+        if (LaundryEvacuation.ENABLED || (LaundryController.ENABLED && !LaundryController.matches(source))) return false;
         if (LaundryReform.ENABLED && !LaundryReform.matches(source)) return false;
         if (LaundrySwap.ENABLED && (!LaundrySwap.bound(source) || !LaundrySwap.bound(dest))) return false;
         if (!source.token(rig.order(false)) || !dest.token(rig.order(false))

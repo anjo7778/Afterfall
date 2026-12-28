@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryMining.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryEvacuation.java; then
+            phases="block settle release verify"
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_CONTROLLER=true AF_EVAC_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryMining.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryController.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_CONTROLLER=true
@@ -177,7 +180,7 @@ jobs:
               grep -F 'non-zero exit value 87' "$acklog"
               continue
             fi
-            if [[ ( "${AF_WASH_CUT:-}" == true || "${AF_SWAP_CUT:-}" == true ) && "$phase" == block ]]; then
+            if [[ ( "${AF_EVAC_CUT:-}" == true || "${AF_WASH_CUT:-}" == true || "${AF_SWAP_CUT:-}" == true ) && "$phase" == block ]]; then
               set -o pipefail
               cutlog="$RUNNER_TEMP/laundry-cut.txt"
               if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
@@ -185,7 +188,9 @@ jobs:
                   -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$cutlog"; then
                 exit 1
               fi
-              if [[ "${AF_SWAP_CUT:-}" == true ]]; then
+              if [[ "${AF_EVAC_CUT:-}" == true ]]; then
+                grep -F 'AF_EVAC_CUT overflow=500 volatile=8000 exit=86' "$cutlog"
+              elif [[ "${AF_SWAP_CUT:-}" == true ]]; then
                 grep -F 'AF_SWAP_CUT stale=7 replacement=500 evacuated=500 exit=86' "$cutlog"
               else
                 grep -F 'AF_WASH_CUT saved masks=0..7 conflict=medical exit=86' "$cutlog"
@@ -197,7 +202,13 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_WASH_MINING:-}" == true ]]; then
+          if [[ "${AF_EVAC_CUT:-}" == true ]]; then
+            grep -F 'AF_EVAC_CUT resumed=8000 overflow=500 extraDebit=0' "$RUNNER_TEMP/depot-restart/settle/logs/latest.log"
+            grep -F 'AF_CONTROLLER PASS settle shared=8000 overflow=500 grey=300 held=1 washes=0' "$RUNNER_TEMP/depot-restart/settle/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_CONTROLLER PASS $phase shared=8500 overflow=0 grey=300 held=1 washes=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_WASH_MINING:-}" == true ]]; then
             for phase in block release verify; do
               grep -F "AF_MINING native $phase remaining=" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
               grep -F "AF_MINING PASS $phase denied=4 clean=8500 grey=300 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"

@@ -37,9 +37,12 @@ final class SharedRecovery {
     private void audit(int batches, boolean washed) {
         shared.audit(1000 - 350 * batches, 8000, washed);
         unit.stock(0, 0, GREY, 8000);
-        unit.stock(0, 1, RECLAIMED, 8000);
-        unit.stock(0, 2, RESIDUAL, 28 * batches);
-        unit.stock(0, 3, RECLAIMED, 252 * batches);
+        if (ResidualLimit.ENABLED) ResidualLimit.audit(unit, batches, 0);
+        else {
+            unit.stock(0, 1, RECLAIMED, 8000);
+            unit.stock(0, 2, RESIDUAL, 28 * batches);
+            unit.stock(0, 3, RECLAIMED, 252 * batches);
+        }
         for (int i = 0; i < spare().getContainerSize(); i++) {
             var expected = i == 0 ? LaundryReturn.tunic(batches == 0 || (batches == 1 && washed)) : ItemStack.EMPTY;
             h.assertTrue(ItemStack.matches(spare().getItem(i), expected), "Spare inventory mismatch");
@@ -55,7 +58,7 @@ final class SharedRecovery {
     }
 
     private void export(int amount) {
-        var from = laundry.tank(unit.pos(0, 1));
+        var from = laundry.tank(unit.pos(0, ResidualLimit.ENABLED ? 2 : 1));
         var to = laundry.tank(unit.pos(0, 3));
         var sample = from.drain(amount, SIMULATE);
         h.assertTrue(sample.getAmount() == amount && to.fill(sample, SIMULATE) == amount, "Export blocked");
@@ -65,11 +68,16 @@ final class SharedRecovery {
 
     private void release(boolean washFirst, int batches) {
         blocked(washFirst, batches);
-        export(251);
+        export(ResidualLimit.ENABLED ? 27 : 251);
         h.assertTrue(!unit.process(0, 0, 280), "Partial output accepted");
-        unit.stock(0, 1, RECLAIMED, 7749);
-        unit.stock(0, 2, RESIDUAL, 28 * batches);
-        unit.stock(0, 3, RECLAIMED, 252 * batches + 251);
+        if (ResidualLimit.ENABLED) {
+            ResidualLimit.audit(unit, batches, 27);
+            h.assertTrue(!laundry.wash(FEED) && !shower.interval(FEED), "Partial release charged consumer");
+        } else {
+            unit.stock(0, 1, RECLAIMED, 7749);
+            unit.stock(0, 2, RESIDUAL, 28 * batches);
+            unit.stock(0, 3, RECLAIMED, 252 * batches + 251);
+        }
         shared.audit(1000 - 350 * batches, 8000, false);
         export(1);
         h.assertTrue(unit.process(0, 0, 280), "Recovery refused exact capacity");
@@ -97,7 +105,8 @@ final class SharedRecovery {
                 case "block" -> {
                     laundry.put(FEED, ShelterInlet.pure(1000));
                     laundry.put(RETURN, LaundryReturn.grey(8000));
-                    unit.fill(0, 1, RECLAIMED, 8000);
+                    if (ResidualLimit.ENABLED) unit.fill(0, 2, RESIDUAL, 8000);
+                    else unit.fill(0, 1, RECLAIMED, 8000);
                     audit(0, false);
                     blocked(true, 0);
                 }
@@ -122,9 +131,15 @@ final class SharedRecovery {
             int n = phase.equals("block") ? 0 : phase.equals("settle") ? 1 : 2;
             h.assertTrue(!shower.interval(FEED) && !laundry.wash(FEED), "Extra draw");
             audit(n, n > 0);
-            LogUtils.getLogger().info("AF_SHARED_RECOVERY PASS {} clean={} exported={} residual={}", phase,
-                    laundry.tank(FEED).getFluidInTank(0).getAmount(), laundry.tank(unit.pos(0, 3)).getFluidInTank(0).getAmount(),
-                    laundry.tank(unit.pos(0, 2)).getFluidInTank(0).getAmount());
+            if (ResidualLimit.ENABLED) {
+                LogUtils.getLogger().info("AF_RESIDUAL_LIMIT PASS {} clean={} exported={} reclaimed={}", phase,
+                        laundry.tank(FEED).getFluidInTank(0).getAmount(), laundry.tank(unit.pos(0, 3)).getFluidInTank(0).getAmount(),
+                        laundry.tank(unit.pos(0, 1)).getFluidInTank(0).getAmount());
+            } else {
+                LogUtils.getLogger().info("AF_SHARED_RECOVERY PASS {} clean={} exported={} residual={}", phase,
+                        laundry.tank(FEED).getFluidInTank(0).getAmount(), laundry.tank(unit.pos(0, 3)).getFluidInTank(0).getAmount(),
+                        laundry.tank(unit.pos(0, 2)).getFluidInTank(0).getAmount());
+            }
             DepotRestartGameTest.finish(h, phase);
         });
     }

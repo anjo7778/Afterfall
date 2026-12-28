@@ -1,0 +1,38 @@
+name: Shared TaCZ operator during guard reload
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guardoperator/**'
+      - 'tools/guard-operator-check.init.gradle'
+      - '.github/workflows/guard-operator.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned dependency and count rounds through reload
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/guard-operator-check.init.gradle \
+            -Palpha1GameTestCheck "-Palpha5Run=go1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer 2>&1 | tee "$RUNNER_TEMP/go1.log"
+          grep -F 'All 3 required tests passed' "$RUNNER_TEMP/go1.log"
+          for phase in DRAWING FEEDING FINISHING; do
+            grep -F "AF5 guard operator again=$phase " "$RUNNER_TEMP/go1.log" | grep -F 'total=31 '
+          done

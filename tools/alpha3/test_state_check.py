@@ -19,6 +19,7 @@ LOG = "\n".join(["[Render thread/INFO]: AF_ZCT_SAVE start scope=full screen=Titl
                    for text in (f"ready pass={number} chunks=81", f"copied pass={number}")),
                  "[Render thread/INFO]: AF_ZCT_SAVE DONE passes=3"])
 EMPTIED, KEPT, MEDICAL, INDUSTRIAL = ((1792 + 2 * i, 66, 6850) for i in (0, 1, 14, 21))
+DYING, GROWING = (1793, 66, 6905), (1805, 66, 6907)  # Changed between the saves of hosted run 52237549533.
 
 
 class SourceTests(unittest.TestCase):
@@ -26,7 +27,8 @@ class SourceTests(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf8")
         seed, x, z = compare.SITES["military"]
         for text in (f"SEED = {seed}L;", f"SITE = new ChunkPos({x}, {z});", '"AF_ZCT_SAVE start scope=full screen={}"',
-                     'recordState("given"', 'recordState("loaded"', 'recordState("left"', "GameType.SURVIVAL"):
+                     'recordState("given"', 'recordState("loaded"', 'recordState("left"', "GameType.SURVIVAL",
+                     "RULE_RANDOMTICKING).set(0, null)", "getInt(GameRules.RULE_RANDOMTICKING) == 0"):
             self.assertIn(text, source)
         main = REPO / "src/main/java/dev/afterfall"
         infection = (main / "Infection.java").read_text(encoding="utf8")
@@ -62,6 +64,8 @@ class StateTests(unittest.TestCase):
         story = {"live": {"1-fresh": ({}, [("afterfall:suppressant", 1), ("afterfall:bandage", 3)]),
                           "1-opened": (dict(rolled), None), "1-left": (dict(end), bag)},
                  "copies": {number: dict(end) for number in (1, 2, 3)}, "log": LOG,
+                 # The ground is dirt, with grass at these places. Random ticks are off.
+                 "grass": {number: [DYING] for number in (1, 2, 3)}, "ticks": {number: "0" for number in (1, 2, 3)},
                  # Time and remaining suppression at each record.
                  "state": {(1, "given"): (1000, 1800), (1, "left"): (1400, 1780), (1, "saved"): (1410, 1780)}}
         for number, (time, reserve) in ((2, (1500, 1780)), (3, (1900, 1760))):
@@ -81,16 +85,28 @@ class StateTests(unittest.TestCase):
                 "Player": Compound({state_check.ACTIVE: Int(active), state_check.RESERVE: Int(reserve),
                                     "PlayerPersisted": Compound({state_check.MARKER: Long(day)})})}
 
+    @staticmethod
+    def turf(y, places):
+        """The usual test section with dirt instead of stone, and grass instead of the stairs that face north."""
+        from nbtlib import Compound, String
+
+        section = test_world_checks.WorldCheckTests.section(y, places)
+        palette = section["block_states"]["palette"]
+        palette[0]["Name"] = String("minecraft:dirt")
+        if places:
+            palette[1] |= {"Name": String("minecraft:grass_block"), "Properties": Compound({"snowy": String("false")})}
+        return section
+
     def judge(self, change=lambda story: None):
         import nbtlib
-        from nbtlib import Compound, File, List
+        from nbtlib import Compound, File, List, String
 
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
         worlds = test_fresh_pair_check.FreshPairTests()
         builder = worlds.builder = test_world_checks.WorldCheckTests()
-        builder.root = root
+        builder.root, builder.section = root, self.turf
         story = self.story()
         change(story)
 
@@ -113,9 +129,11 @@ class StateTests(unittest.TestCase):
         (root / "state").mkdir()
         glue = [worlds.entity(place, 7) for place in test_fresh_pair_check.GLUE]
         for number, contents in story["copies"].items():
-            world = worlds.world(f"copies/{number}", number, parts(contents), glue)
+            grass = {place: "north" for place in story["grass"][number]}
+            world = worlds.world(f"copies/{number}", number, parts(contents), glue, stairs=grass)
             level, saved = nbtlib.load(world / "level.dat"), self.state(*story["state"][number, "saved"])
             level["Data"]["Time"] = saved["Time"]
+            level["Data"]["GameRules"] = Compound({"randomTickSpeed": String(story["ticks"][number])})
             level["Data"]["Player"] = Compound({"Inventory": items(story["live"][f"{number}-left"][1]),
                                                 "NeoForgeData": saved["Player"]})
             level.save(world / "level.dat", gzipped=True)
@@ -162,6 +180,20 @@ class StateTests(unittest.TestCase):
                 code, out = self.judge(change)
                 self.assertEqual(1, code, out)
                 self.assertIn(text, out)
+
+    def test_grass_changes_still_fail_with_random_ticks_off(self):
+        """The two changes of hosted run 52237549533. Turning random ticks off must not excuse any changed block."""
+        code, out = self.judge(lambda story: story.update(grass={1: [DYING], 2: [], 3: [GROWING]}))
+        self.assertEqual(1, code, out)
+        grass, dirt = "minecraft:grass_block[snowy=false]", "minecraft:dirt"
+        for number, place, change in ((1, DYING, (grass, dirt)), (2, GROWING, (dirt, grass))):
+            line = next(line for line in out.splitlines() if line.startswith(f"FAIL Reopen {number}: Building"))
+            self.assertIn(f"has 1 changed blocks, first at {place}: [({change}, 1)]", line)
+        self.assertEqual(2, out.count("FAIL"), out)
+
+        code, out = self.judge(lambda story: story["ticks"].update({2: "3"}))
+        self.assertEqual(1, code, out)
+        self.assertIn("FAIL Copy 2: random tick speed is 3, expected 0", out)
 
     def test_untested_category_is_incomplete(self):
         def empty(story):

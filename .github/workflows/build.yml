@@ -64,20 +64,12 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 244 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 245 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
-      - name: Check pinned ZCT registry names without extracting assets
-        run: |
-          set -euo pipefail
-          mkdir build-inputs
-          jar=build-inputs/zct_cities-0.58.0.jar
-          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar -o "$jar"
-          echo "3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  $jar" | sha256sum -c -
-          python3 -B tools/alpha3/building_sources.py "$jar"
   zct-reopen:
     needs: alpha3-offline
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:

@@ -113,6 +113,8 @@ public final class CityStateCheck {
             stage = Stage.JOINING;
             var rules = new GameRules();
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+            // Grass spreads and dies by random ticks. Without them, every changed block has another cause and must fail.
+            rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, null);
             // Survival, because Afterfall ignores invulnerable players. Peaceful, so nothing else can hurt this one.
             var settings = new LevelSettings(WORLD, GameType.SURVIVAL, false, Difficulty.PEACEFUL, true,
                     rules, WorldDataConfiguration.DEFAULT);
@@ -151,6 +153,7 @@ public final class CityStateCheck {
         switch (stage) {
             case JOINING -> {
                 require(level.getSeed() == SEED && player.gameMode.isSurvival(), "unexpected world or game mode");
+                require(level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) == 0, "random ticks are on");
                 if (pass == 1) recordDataPacks(server);
                 else recordState("loaded", player, level); // Before the timers run on.
                 if (server.getWorldData() instanceof PrimaryLevelData data) data.withConfirmedWarning(true);

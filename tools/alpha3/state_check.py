@@ -101,6 +101,19 @@ def check_items(root, kinds):
     return failures, review
 
 
+def check_random_ticks(root):
+    """The fixture turns random ticks off, so that grass does not grow or die. Blocks are still compared strictly."""
+    import nbtlib
+
+    failures = []
+    for number in range(1, PASSES + 1):
+        speed = nbtlib.load(root / "copies" / str(number) / "level.dat")["Data"].get("GameRules", {}).get("randomTickSpeed")
+        print(f"Random tick speed in copy {number}: {speed}")
+        if speed != "0":
+            failures.append(f"Copy {number}: random tick speed is {speed}, expected 0")
+    return failures, []
+
+
 def check_bulletin(log):
     count = sum("[CHAT]" in line and BULLETIN in line for line in log.splitlines())
     print("Daily bulletins shown", count)
@@ -117,7 +130,7 @@ def judge(root, code):
         return failures + ["Not all three saves exist, so none were compared"], review
     scope = SCOPES["full"]
     try:
-        results = [check_bulletin(log), check_items(root, scope["loot"]), (check_state(states(root)), []),
+        results = [check_random_ticks(root), check_bulletin(log), check_items(root, scope["loot"]), (check_state(states(root)), []),
                    loot_persist_check.check(root, scope["loot"], scope["boxes"])]
     except (KeyError, OSError, ValueError) as problem:
         results = [([f"The data could not be compared: {problem!r}"], [])]

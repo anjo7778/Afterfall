@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryPort.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundrySwap.java; then
+            export AF_WASH_PORT=true AF_WASH_SWAP=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryPort.java; then
             export AF_WASH_PORT=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryRace.java; then
             export AF_WASH_RACE=true
@@ -162,7 +164,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_WASH_PORT:-}" == true ]]; then
+          if [[ "${AF_WASH_SWAP:-}" == true ]]; then
+            for phase in block release verify; do
+              grep -F "AF_WASH_SWAP PASS $phase clean=1000 grey=300 washes=0 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_WASH_PORT:-}" == true ]]; then
             grep -F "AF_WASH_PORT PASS block guarded=14 washes=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
             for phase in release verify; do
               grep -F "AF_WASH_PORT PASS $phase guarded=14 washes=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"

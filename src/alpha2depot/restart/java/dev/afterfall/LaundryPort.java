@@ -27,11 +27,11 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 /** Disposable fixture only. Two fixed single-block tanks. No multiblock or direct BE access guarantee. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class LaundryPort implements IFluidHandler {
-    private static final BlockPos FEED = new BlockPos(264, 82, 8), RETURN = FEED.east(32);
+    static final BlockPos FEED = new BlockPos(264, 82, 8), RETURN = FEED.east(32);
     private static final ThreadLocal<Boolean> LOOKUP = new ThreadLocal<>();
-    private final ServerLevel world;
-    private final BlockEntity entity;
-    private final IFluidHandler original;
+    final ServerLevel world;
+    final BlockEntity entity;
+    final IFluidHandler original;
 
     private LaundryPort(ServerLevel world, BlockEntity entity, IFluidHandler original) {
         this.world = world;
@@ -55,19 +55,21 @@ public final class LaundryPort implements IFluidHandler {
         }, WaterRig.state("create:fluid_tank").getBlock());
     }
 
-    private boolean present() {
+    boolean present() {
         if (entity == null || entity.isRemoved() || entity.getLevel() != world) return false;
         var pos = entity.getBlockPos();
         var chunk = world.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         return chunk != null && chunk.getBlockEntity(pos) == entity;
     }
 
-    private boolean token(ItemStack expected) {
+    boolean token(ItemStack expected) {
         return present() && world.getBlockEntity(entity.getBlockPos().below()) instanceof BarrelBlockEntity b
                 && ItemStack.matches(b.getItem(0), expected);
     }
 
-    private boolean open() { return token(new ItemStack(Items.LIME_DYE)); }
+    private boolean open() {
+        return (!LaundrySwap.ENABLED || LaundrySwap.bound(this)) && token(new ItemStack(Items.LIME_DYE));
+    }
 
     @Override public int getTanks() { return original.getTanks(); }
     @Override public int getTankCapacity(int i) { return present() ? original.getTankCapacity(i) : 0; }
@@ -83,13 +85,13 @@ public final class LaundryPort implements IFluidHandler {
         return open() ? original.drain(f, a) : FluidStack.EMPTY;
     }
 
-    private static void mark(ServerLevel level, BlockPos p, ItemStack token) {
+    static void mark(ServerLevel level, BlockPos p, ItemStack token) {
         var b = (BarrelBlockEntity) level.getBlockEntity(p.below());
         b.setItem(0, token);
         b.setChanged();
     }
 
-    private static List<LaundryPort> ports(GameTestHelper h) {
+    static List<LaundryPort> ports(GameTestHelper h) {
         var result = new ArrayList<LaundryPort>();
         for (var pos : new BlockPos[]{FEED, RETURN}) {
             for (var side : new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH,
@@ -104,7 +106,7 @@ public final class LaundryPort implements IFluidHandler {
         return result;
     }
 
-    private static void probe(GameTestHelper h, List<LaundryPort> ports, boolean denied) {
+    static void probe(GameTestHelper h, List<LaundryPort> ports, boolean denied) {
         for (var p : ports) {
             var sample = p.getFluidInTank(0);
             h.assertTrue(sample.getAmount() >= 200, "No witness");
@@ -119,9 +121,10 @@ public final class LaundryPort implements IFluidHandler {
         }
     }
 
-    private static boolean owner(LaundryCut rig) {
+    static boolean owner(LaundryCut rig) {
         var source = (LaundryPort) rig.tank(FEED);
         var dest = (LaundryPort) rig.tank(RETURN);
+        if (LaundrySwap.ENABLED && (!LaundrySwap.bound(source) || !LaundrySwap.bound(dest))) return false;
         if (!source.token(rig.order(false)) || !dest.token(rig.order(false))
                 || !ItemStack.matches(rig.barrel().getItem(1), rig.order(false))) return false;
         rig.audit(0, false);
@@ -137,6 +140,10 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     static void run(GameTestHelper h, String phase) {
+        if (LaundrySwap.ENABLED) {
+            LaundrySwap.run(h, phase);
+            return;
+        }
         var level = h.getLevel();
         var rig = new LaundryCut(h, 0);
         var control = rig.bin.north(4);

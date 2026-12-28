@@ -190,13 +190,29 @@
 +            done=true;
 +        }
 +    }
-@@ -241,1 +251,1 @@
+@@ -188,1 +198,2 @@
+-    private static boolean absent(ServerLevel l) {
++    private static Ration firstWorker,firstCandidate;
++    private static boolean absent(ServerLevel l) {
+@@ -197,1 +208,2 @@
+-                && data.ration(successor).unloaded() && data.ration(builder).unloaded();
++                && data.ration(successor).unloaded()!=distantPass()
++                && data.ration(builder).unloaded()!=distantPass();
+@@ -241,1 +253,1 @@
 -                    || (PASS==2 || PASS==3) && l.getEntity(UUID.fromString(EXPECT.get(3)))==null
 +                    || (PASS>=8 || PASS==3) && l.getEntity(UUID.fromString(EXPECT.get(3)))==null
-@@ -290,1 +300,2 @@
+@@ -290,1 +302,10 @@
 -        if(distantPass()) require(absent(l),"rejoin loaded settlement");
 +        if(PASS>=8) { split(l,now); return; }
-+        if(distantPass()) require(absent(l),"rejoin loaded settlement");
-@@ -314,1 +325,1 @@
++        if(distantPass()) {
++            // This old roster predates the unload. Require no inferred absence credit.
++            require(absent(l),"area loaded or attendance inferred from missing entity");
++            if(firstWorker==null) {
++                firstWorker=data.ration(builder);
++                firstCandidate=data.ration(successor);
++            }
++            require(firstWorker.equals(data.ration(builder)) && firstCandidate.equals(data.ration(successor)),"ration advanced");
++        }
+@@ -314,1 +335,1 @@
 -            armed=true;
 +            require(PASS==3,"only kill on isolated death copy");

@@ -28,11 +28,18 @@ def look(side, visit, moment, text=WHOLE):
     return f"AF_LONG_TRAVEL {side} pass={visit} moment={moment} {text} data={'5c' if side == 'server' else 'none'}"
 
 
+STATE = "player=116,432 tracked=true pending=false holder=31_St:_minecraft:full_Ch:_minecraft:full_ENTITY_TICKING"
+
+
+def ready(visit):
+    return f"AF_LONG_TRAVEL ready pass={visit} ticks=60 serverHeld=40 clientHeld=30 {STATE}"
+
+
 def visit(number):
     looks = {moment: [look(side, number, moment) for side in ("server", "client")] for moment in ("baseline", "returned")}
     trips = [line for trip in (1, 2, 3) for line in (
         row("first", number, trip, "outbound", "false", 1), DROPPED, row("later", number, trip, "outbound", "false", 0))]
-    return [row("first", number, 0, "approach", "true", 1), *looks["baseline"], *trips,
+    return [row("first", number, 0, "approach", "true", 1), ready(number), *looks["baseline"], *trips,
             row("first", number, 4, "return", "true", 1), row("later", number, 4, "return", "true", 1), *looks["returned"],
             row("first", number, 4, "visit", "true", 1)]
 
@@ -88,6 +95,36 @@ class ZctGuardTests(unittest.TestCase):
                 code, out = self.judge(lines)
                 self.assertEqual(2, code, out)
                 self.assertIn(text, out)
+
+    def test_a_missing_chunk_is_named_and_the_rest_is_still_judged(self):
+        """The shape of the first failure of run 52287679097. It stays a failure."""
+        lines = self.change(look("server", 1, "baseline"), "AF_LONG_TRAVEL server pass=1 moment=baseline chunk=none "
+                            "serverHeld=0 clientHeld=0 player=116,432 tracked=true pending=false holder=31_St:_minecraft:carvers_FULL")
+        broken = look("client", 1, "returned")
+        lines[lines.index(broken)] = broken.replace("ab12", "ab13")
+        code, out = self.judge(lines)
+        self.assertEqual(1, code, out)
+        for text in ("FAIL visit 1: the chute's chunk was missing in a description, server baseline",
+                     "FAIL visit 1: ['blocks'] changed on the client", "FAIL visit 1: client and server blocks differ",
+                     "Visit 1 server baseline: chunk=none serverHeld=0", "holder=31_St:_minecraft:carvers_FULL"):
+            self.assertIn(text, out)
+        self.assertNotIn("changed on the server", out)
+
+    def test_readiness_is_bounded_and_recorded(self):
+        waiting = ready(1).replace("ready", "waiting").replace("clientHeld=30", "clientHeld=0")
+        code, out = self.judge([waiting, *GOOD])
+        self.assertEqual(0, code, out)
+        self.assertIn("Visit 1 waiting: ticks=60 serverHeld=40 clientHeld=0", out)
+        for lines in (self.change(ready(1), waiting), [*GOOD, ready(1)]):
+            code, out = self.judge(lines)
+            self.assertEqual(2, code, out)
+            self.assertIn("visit 1: not exactly one record that the chute's chunk was ready", out)
+        code, out = self.judge([*GOOD, f"AF_LONG_TRAVEL failed no progress at SETTLING of trip 0, ticks=1200 {STATE}"])
+        self.assertEqual(1, code, out)
+        self.assertIn("ticks=1200 player=116,432", out)
+        source = read("src/longtravel/java/dev/afterfall/LongTravel.java")
+        self.assertIn("waited < 60 || serverHeld < LATER || clientHeld < LATER", source)
+        self.assertIn("step == Step.SETTLING ? READY_LIMIT : LIMIT", source)
 
     def test_only_the_teleport_line_differs(self):
         frozen = read(f"{safe_travel_jar.FROZEN}/{safe_travel_jar.NAME}")

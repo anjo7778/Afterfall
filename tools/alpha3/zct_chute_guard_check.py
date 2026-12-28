@@ -14,6 +14,7 @@ import reopen_check
 
 RECORD = re.compile(r"AF_LONG_TRAVEL (first|later) pass=(\d+) trip=(\d+) kind=(\w+) reach=(\w+) chutes=(\d+) others=(\d+)")
 LOOK = re.compile(r"AF_LONG_TRAVEL (client|server) pass=(\d+) moment=(\w+) (chunk=.*)")
+WAIT = re.compile(r"AF_LONG_TRAVEL (waiting|ready) pass=(\d+) (ticks=.*)")
 STOPPED = re.compile(r"AF_LONG_TRAVEL failed .*")
 DROPPED = re.compile(r"AF_CHUTE_GUARD dropped pos=(\S+)")
 CHUTE = "1911,70,6925"
@@ -52,17 +53,19 @@ def check_looks(visit, looks):
     if absent := [key for key in wanted if len(looks.get(key, [])) != 1]:
         return [], [f"visit {visit}: not exactly one description for {absent}"]
     found = {key: dict(part.split("=", 1) for part in looks[key][0].split()) for key in wanted}
-    failures = []
-    if any(look["chunk"] != "found" for look in found.values()):
-        return [f"visit {visit}: the chute's chunk was missing in a description"], []
+    missing = [key for key in wanted if found[key]["chunk"] != "found"]
+    failures = [f"visit {visit}: the chute's chunk was missing in a description, {side} {moment}" for side, moment in missing]
+    for key in missing:
+        del found[key]  # Already a failure. The other descriptions are still compared.
     for (side, moment), look in found.items():
         if chute_fault_report.CHUTE not in look["chute"] or look["entity"] != chute_fault_report.CHUTE:
             failures.append(f"visit {visit}: no whole chute on the {side}, {moment}")
     for side in ("client", "server"):
-        before, after = found[side, "baseline"], found[side, "returned"]
-        if changed := [key for key in before if before[key] != after.get(key)]:
+        before, after = found.get((side, "baseline")), found.get((side, "returned"))
+        if before and after and (changed := [key for key in before if before[key] != after.get(key)]):
             failures.append(f"visit {visit}: {changed} changed on the {side}")
-    if found["client", "returned"]["blocks"] != found["server", "returned"]["blocks"]:
+    client, server = found.get(("client", "returned")), found.get(("server", "returned"))
+    if client and server and client["blocks"] != server["blocks"]:
         failures.append(f"visit {visit}: client and server blocks differ after the return")
     return failures, []
 
@@ -78,7 +81,16 @@ def check(log, code):
         rows.setdefault(int(visit), []).append((when, int(trip), kind, reach == "true", int(chutes), int(others)))
     for side, visit, moment, text in LOOK.findall(log):
         looks.setdefault(int(visit), {}).setdefault((side, moment), []).append(text)
+    waits = [(what, int(visit), text) for what, visit, text in WAIT.findall(log)]
     for visit in range(1, reopen_check.PASSES + 1):
+        # The raw evidence is always shown, so that a failure can be read without the whole log.
+        for what, _, text in (wait for wait in waits if wait[1] == visit):
+            print(f"Visit {visit} {what}: {text}")
+        for (side, moment), texts in looks.get(visit, {}).items():
+            for text in texts:
+                print(f"Visit {visit} {side} {moment}: {text}")
+        if [wait[:2] for wait in waits].count(("ready", visit)) != 1:
+            review.append(f"visit {visit}: not exactly one record that the chute's chunk was ready")
         seen = rows.get(visit, [])
         trips = check_trips(visit, [row for row in seen if row[2] in KINDS.values()])
         natural = sum(row[2] == "visit" and not row[3] and row[4] > 0 for row in seen)

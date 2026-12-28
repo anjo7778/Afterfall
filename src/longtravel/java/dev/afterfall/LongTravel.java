@@ -42,6 +42,8 @@ public final class LongTravel {
     private static final int OUTBOUND = 3;
     private static final int LATER = 20;
     private static final int LIMIT = 600;
+    /** The chute's chunk is outside the area that GunCityCheck loads, so a new world generates it only now. */
+    private static final int READY_LIMIT = 1200;
     private static final Set<String> CHUTES = Set.of("create:chute", "create:smart_chute");
 
     private enum Step { START, SETTLING, BASELINE, OUT, SENDING, WATCHING, RETURNED }
@@ -53,9 +55,13 @@ public final class LongTravel {
     // Set by the server and cleared by the client, or the other way round.
     private static volatile String ask;
     private static volatile int answered;
+    /** Client ticks in a row in which the client found the chute's chunk. Written on the client thread only. */
+    private static volatile int clientHeld;
     // Server thread only.
     private static Step step = Step.START;
     private static int since;
+    /** The same for the server, counted only while the first description waits. */
+    private static int serverHeld;
     private static boolean sent;
     private static boolean finished;
     // Client thread only.
@@ -74,6 +80,7 @@ public final class LongTravel {
         kind = "approach";
         ask = null;
         step = Step.START;
+        serverHeld = 0;
         sent = finished = false;
     }
 
@@ -83,15 +90,23 @@ public final class LongTravel {
         int now = level.getServer().getTickCount();
         if (step == Step.START) since = now;
         int waited = now - since;
-        require(waited < LIMIT, "no progress at " + step + " of trip " + trip);
+        if (waited >= (step == Step.SETTLING ? READY_LIMIT : LIMIT)) {
+            throw new IllegalStateException("AF_LONG_TRAVEL failed no progress at " + step + " of trip " + trip
+                    + ", ticks=" + waited + " " + state(player, level));
+        }
         switch (step) {
             case START -> {
                 go(player, level, NEAR);
                 next(Step.SETTLING, now);
             }
             case SETTLING -> {
-                if (waited < 60) return false;
-                look(level, "baseline");
+                serverHeld = level.getChunkSource().getChunkNow(HOME.x, HOME.z) == null ? 0 : serverHeld + 1;
+                if (waited < 60 || serverHeld < LATER || clientHeld < LATER) {
+                    if (waited % 100 == 0) report("waiting", waited, player, level);
+                    return false;
+                }
+                report("ready", waited, player, level);
+                look(player, level, "baseline");
                 next(Step.BASELINE, now);
             }
             case BASELINE -> {
@@ -116,7 +131,7 @@ public final class LongTravel {
                 if (answered != trip) return false;
                 if (trip <= OUTBOUND) next(Step.OUT, now);
                 else {
-                    look(level, "returned");
+                    look(player, level, "returned");
                     next(Step.RETURNED, now);
                 }
             }
@@ -163,6 +178,8 @@ public final class LongTravel {
     @SubscribeEvent
     public static void after(ClientTickEvent.Post event) {
         var level = Minecraft.getInstance().level;
+        var found = level == null ? null : level.getChunkSource().getChunk(HOME.x, HOME.z, ChunkStatus.FULL, false);
+        clientHeld = found == null ? 0 : clientHeld + 1;
         if (level == null) return;
         if (chunk != null && ticks >= 0 && ++ticks == LATER) {
             ticks = -1;
@@ -173,7 +190,8 @@ public final class LongTravel {
         }
         var moment = ask;
         if (moment != null) {
-            describe("client", moment, level.getChunkSource().getChunk(HOME.x, HOME.z, ChunkStatus.FULL, false), "none");
+            var player = Minecraft.getInstance().player;
+            describe("client", moment, found, "none", player == null ? "player=none" : "player=" + place(player.chunkPosition()));
             ask = null;
         }
     }
@@ -192,17 +210,33 @@ public final class LongTravel {
     }
 
     /** Describes the chute's chunk on the server now, and lets the client describe its own in its next tick. */
-    private static void look(ServerLevel level, String moment) {
+    private static void look(ServerPlayer player, ServerLevel level, String moment) {
         var here = level.getChunkSource().getChunkNow(HOME.x, HOME.z);
         var entity = here == null ? null : here.getBlockEntities().get(CHUTE);
         describe("server", moment, here, entity == null ? "none"
-                : Integer.toHexString(entity.saveWithFullMetadata(level.registryAccess()).toString().hashCode()));
+                : Integer.toHexString(entity.saveWithFullMetadata(level.registryAccess()).toString().hashCode()), state(player, level));
         ask = moment;
     }
 
-    private static void describe(String side, String moment, LevelChunk here, String data) {
+    private static void report(String what, int waited, ServerPlayer player, ServerLevel level) {
+        LogUtils.getLogger().info("AF_LONG_TRAVEL {} pass={} ticks={} {}", what, pass, waited, state(player, level));
+    }
+
+    /** Where the chute's chunk is on its way to the client. Only reads, and loads nothing. No value contains a space. */
+    private static String state(ServerPlayer player, ServerLevel level) {
+        return "serverHeld=" + serverHeld + " clientHeld=" + clientHeld + " player=" + place(player.chunkPosition())
+                + " tracked=" + player.getChunkTrackingView().contains(HOME)
+                + " pending=" + player.connection.chunkSender.isPending(HOME.toLong())
+                + " holder=" + level.getChunkSource().getChunkDebugData(HOME).replaceAll("\u00a7(\\d+|r)", "").replaceAll("\\s+", "_");
+    }
+
+    private static String place(ChunkPos pos) {
+        return pos.x + "," + pos.z;
+    }
+
+    private static void describe(String side, String moment, LevelChunk here, String data, String missing) {
         if (here == null) {
-            LogUtils.getLogger().info("AF_LONG_TRAVEL {} pass={} moment={} chunk=none", side, pass, moment);
+            LogUtils.getLogger().info("AF_LONG_TRAVEL {} pass={} moment={} chunk=none {}", side, pass, moment, missing);
             return;
         }
         long blocks = 0;
@@ -230,9 +264,5 @@ public final class LongTravel {
 
     private static String type(BlockEntity entity) {
         return String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(entity.getType()));
-    }
-
-    private static void require(boolean result, String check) {
-        if (!result) throw new IllegalStateException("AF_LONG_TRAVEL failed " + check);
     }
 }

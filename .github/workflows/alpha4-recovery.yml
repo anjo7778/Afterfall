@@ -27,6 +27,7 @@ jobs:
       warehouse: ${{ steps.diff.outputs.warehouse }}
       barrel: ${{ steps.diff.outputs.barrel }}
       intake_cost: ${{ steps.diff.outputs.intake_cost }}
+      scale: ${{ steps.diff.outputs.scale }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,6 +65,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorBarrel.patch' \
               ':(exclude)src/main/java/dev/afterfall/WarehouseBarrel.java' \
               ':(exclude)tools/alpha4-ci/GovernorIntakeCost.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorScale.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -76,7 +78,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -141,6 +143,14 @@ jobs:
               echo "warehouse=true" >> "$GITHUB_OUTPUT"
               echo "barrel=true" >> "$GITHUB_OUTPUT"
               echo "intake_cost=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorScale.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "warehouse=true" >> "$GITHUB_OUTPUT"
+              echo "barrel=true" >> "$GITHUB_OUTPUT"
+              echo "intake_cost=true" >> "$GITHUB_OUTPUT"
+              echo "scale=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -276,6 +286,10 @@ jobs:
                 test "$(git hash-object tools/alpha4-ci/GovernorBarrel.patch)" = 623d2759d1614eb9b1465052ca58c9c8bf2b561c
                 git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorIntakeCost.patch
               fi
+              if [ "${{ needs.scope.outputs.scale }}" = true ]; then
+                test "$(git hash-object tools/alpha4-ci/GovernorIntakeCost.patch)" = 51dc6f1e7c652d1a07215c1aa10aaca2dc219dd1
+                git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorScale.patch
+              fi
               for cut in 4 5; do
                 export A4_PASS="$cut"
                 test ! -e "$RUNNER_TEMP/cut-$cut"
@@ -309,6 +323,20 @@ jobs:
             else
               grep -F 'AF_HAUL unloaded carrying=1 stock=3 paid=0' "$RUNNER_TEMP/haul-1.log"
               grep -F 'AF_HAUL restored carrying=1 stock=3 pausedTicks=200' "$RUNNER_TEMP/haul-2.log"
+            fi
+            if [ "${{ needs.scope.outputs.scale }}" = true ]; then
+              grep -F 'AF_SCALE wallMs=' "$RUNNER_TEMP/haul-2.log"
+              grep -F 'AF_SCALE unloaded=81 prepared=3 charged=0' "$RUNNER_TEMP/haul-2.log"
+              for i in 1 2 3; do
+                grep -F "AF_SCALE placed=$i remaining=$((3-i))" "$RUNNER_TEMP/haul-2.log"
+              done
+              for i in 1 2; do
+                grep -F "AF_SCALE residents=24 chunks=81 changed=5184 sample=$i" "$RUNNER_TEMP/haul-3.log"
+                grep -F "AF_COST sample=$i " "$RUNNER_TEMP/haul-3.log"
+              done
+              grep -F 'AF_HAUL finished pass=3 receipts=3 remaining=0 residents=24' "$RUNNER_TEMP/haul-3.log"
+              echo "24 residents, 81 dirty chunks and three unloaded preparations survived two interruptions and two clean restarts." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
             for i in 1 2 3; do
               test "$(grep -hF "AF_HAUL picked=$i " "$RUNNER_TEMP"/haul-{1,2,3}.log | wc -l)" -eq 1

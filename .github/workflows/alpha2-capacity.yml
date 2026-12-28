@@ -146,6 +146,7 @@ jobs:
         if: env.AF_BOUND_SECTIONS == 'true'
         run: |
           for kind in true false; do
+            grep -F "AF_FACES controller=$kind detached=" build/alpha2-trial/capacity/server/logs/latest.log
             grep -F "AF_BOUND removedController=$kind stale=0 fresh=93" build/alpha2-trial/capacity/server/logs/latest.log
           done
           grep -F 'AF_GRID PASS 1 sections evacuated=770 charged=186 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log

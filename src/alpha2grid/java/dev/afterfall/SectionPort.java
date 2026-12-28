@@ -1,7 +1,6 @@
 package dev.afterfall;
 
 import com.mrh0.createaddition.blocks.modular_accumulator.ModularAccumulatorBlockEntity;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -13,6 +12,7 @@ import net.neoforged.neoforge.energy.IEnergyStorage;
 /** Opt-in bank trial only. Capture the queried section, never just its shared controller. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class SectionPort implements IEnergyStorage {
+    private static final ThreadLocal<Boolean> LOOKUP = new ThreadLocal<>();
     private final ServerLevel level;
     private final ModularAccumulatorBlockEntity section;
     private final AuditAccumulatorStorage shared;
@@ -21,9 +21,19 @@ public final class SectionPort implements IEnergyStorage {
     public static void register(RegisterCapabilitiesEvent event) {
         if (!"true".equals(System.getenv("AF_BOUND_SECTIONS"))) return;
         event.registerBlock(Capabilities.EnergyStorage.BLOCK, (world, pos, state, entity, side) -> {
-            if (side != Direction.NORTH || !(world instanceof ServerLevel server)
-                    || !(entity instanceof ModularAccumulatorBlockEntity bank)
-                    || !(bank.getEnergy() instanceof AuditAccumulatorStorage storage)) return null;
+            if (LOOKUP.get() != null || !(world instanceof ServerLevel server)
+                    || !(entity instanceof ModularAccumulatorBlockEntity bank)) return null;
+            // Consult the original provider for this exact side. Never invent an unsupported port.
+            LOOKUP.set(Boolean.TRUE);
+            IEnergyStorage raw;
+            try {
+                raw = server.getCapability(Capabilities.EnergyStorage.BLOCK, pos, side);
+            } finally {
+                LOOKUP.remove();
+            }
+            if (raw == null) return null;
+            if (!(raw instanceof AuditAccumulatorStorage storage) || storage != bank.getEnergy())
+                throw new IllegalStateException("Unrecognized accumulator capability");
             return new SectionPort(server, bank, storage);
         }, WaterRig.state("createaddition:modular_accumulator").getBlock());
     }

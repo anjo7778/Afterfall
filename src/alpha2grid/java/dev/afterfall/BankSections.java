@@ -20,6 +20,30 @@ final class BankSections {
     private BlockPos removed;
     private BlockPos survivor;
     private IEnergyStorage cached;
+    private final java.util.List<IEnergyStorage> formerFaces = new java.util.ArrayList<>();
+
+    private void inspectFaces(BlockPos pos, boolean capture) {
+        int supported = 0;
+        for (int index = 0; index <= Direction.values().length; index++) {
+            Direction side = index == Direction.values().length ? null : Direction.values()[index];
+            var handle = h.getLevel().getCapability(Capabilities.EnergyStorage.BLOCK, pos, side);
+            if (handle == null) continue;
+            h.assertTrue(handle instanceof SectionPort && handle.getEnergyStored() == (capture ? amount : 93)
+                    && handle.extractEnergy(1, true) == 1, "Unbound port " + side);
+            if (capture) formerFaces.add(handle);
+            supported++;
+        }
+        h.assertTrue(supported > 0, "No energy faces");
+        if (capture) return;
+        for (var stale : formerFaces) {
+            h.assertTrue(stale.getEnergyStored() == 0 && stale.getMaxEnergyStored() == 0
+                    && !stale.canReceive() && !stale.canExtract() && stale.receiveEnergy(1, true) == 0
+                    && stale.receiveEnergy(1, false) == 0 && stale.extractEnergy(1, true) == 0
+                    && stale.extractEnergy(1, false) == 0, "Stale face");
+        }
+        h.assertTrue(port(pos).getEnergyStored() == 93, "Stale face changed stock");
+        LogUtils.getLogger().info("AF_FACES controller={} detached={} live={}", controller, formerFaces.size(), supported);
+    }
 
     private BankSections(GameTestHelper helper, boolean removeController, int pass) {
         h = helper;
@@ -60,6 +84,7 @@ final class BankSections {
                 && cached instanceof SectionPort, "Provider precedence " + lower.getClass() + "/" + upper.getClass());
         h.assertTrue(cached.receiveEnergy(amount, false) == amount && lower.getEnergyStored() == amount
                 && upper.getEnergyStored() == amount, "No shared balance");
+        if (BOUND) inspectFaces(removed, true);
     }
 
     private void dismantle() {
@@ -127,6 +152,7 @@ final class BankSections {
                         && cached.extractEnergy(93, false) == 0 && cached.receiveEnergy(93, true) == 0
                         && cached.receiveEnergy(93, false) == 0 && live.getEnergyStored() == 93
                         && port(survivor).extractEnergy(93, true) == 93, "Stale section");
+                inspectFaces(survivor, false);
                 LogUtils.getLogger().info("AF_BOUND removedController={} stale=0 fresh=93", controller);
             }
             // In the raw profile only observe a preview. The old member may share the live controller.

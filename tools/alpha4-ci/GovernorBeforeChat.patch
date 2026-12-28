@@ -1,0 +1,52 @@
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -142,1 +142,4 @@
+-                .ifPresent(plan->player.sendSystemMessage(Component.literal(Governor.suggestionText(plan))));
++                .ifPresent(plan->{
++                    GovernorDistanceProof.beforeChat(level,site,plan);
++                    player.sendSystemMessage(Component.literal(Governor.suggestionText(plan)));
++                });
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-claim";
++    private static final String WORLD="afterfall-beforechat";
+@@ -140,1 +140,20 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==3; }
++    // Runner-only interruption at the claim-to-chat boundary. No save or world edits.
++    static void beforeChat(ServerLevel l,SettlementRoster.Settlement home,Construction.Plan plan) {
++        if(PASS!=2) return;
++        var server=l.getServer();
++        require(started && !done && stage==4 && home==site() && plan==Construction.Plan.SHELTER_V1
++                && server.getPlayerList().getPlayer(connected)==founder && absent(l),"unexpected cut");
++        intact(l);
++        try {
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++            require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
++                    && root.getFileName().toString().equals(WORLD) && server.isSingleplayer() && !server.isPublished()
++                    && server.getTickCount()<1200 && java.nio.file.Files.isRegularFile(root.resolve("data/afterfall_notices")
++                    .resolve(SITE+"-"+ORDER.id()+".claimed")),"hosted disposable interruption only");
++            java.nio.file.Files.writeString(IDS.resolveSibling("notice-cut"),"before chat receipts=3 logs=8 planks=9",
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++            Runtime.getRuntime().halt(86);
++        } catch(java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++
++    private static boolean distantPass() { return PASS==2 || PASS==3; }
+@@ -276,9 +295,7 @@
+-            if(PASS==2) {
+-                var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
+-                require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
+-                        && root.getFileName().toString().equals(WORLD) && server.isSingleplayer() && !server.isPublished()
+-                        && server.getTickCount()<1200 && absent(l),"hosted disposable interruption only");
+-                java.nio.file.Files.writeString(IDS.resolveSibling("notice-cut"),"absent receipts=3 logs=8 planks=9",
+-                        java.nio.file.StandardOpenOption.CREATE_NEW);
+-                Runtime.getRuntime().halt(86);
+-            }
++            require(PASS==3,"expected interruption");
++            if(stage==4) {
++                require(command("status")==1,"read-only fallback");
++                stage=7;
++                start=now;
++                return;
++            }

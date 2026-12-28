@@ -157,7 +157,7 @@
 +        if(!near(p,d,s)) return message(p,"Pause an idle governor and look at the linked barrel beside the pickup.",0);
 +        if(!reviewRetry(l,p,d,s,approval)) return message(p,"No matching interrupted withdrawal. No supplies taken.",0);
 +        review=new Review(p.getId(),d.governors.office(s),approval,l.getGameTime()+400);
-+        return message(p,"Checking the saved withdrawal. Keep looking at the barrel.",1);
++        return message(p,"Checking the saved withdrawal. Stay beside the pickup and keep looking at the barrel.",1);
 +    }
 +
 +    void poll(ServerLevel l,SettlementData d,Settlement s) {

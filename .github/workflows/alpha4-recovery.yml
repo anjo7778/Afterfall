@@ -545,6 +545,15 @@ jobs:
             echo "Three physical pickups and placements survived mid-trip pause, unload and two restarts." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+      - name: Non-warehouse founder scenarios
+        if: needs.scope.outputs.haul != 'true'
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
           if [ "${{ needs.scope.outputs.supply }}" = true ]; then
             test "$(git hash-object tools/alpha4-ci/GovernorDistanceProof.java)" = 30710b9df8ced0e2b9ecc1c39353e5cba5dcf734
             git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorSupply.patch

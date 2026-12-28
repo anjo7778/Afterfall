@@ -48,7 +48,7 @@ public final class InletRestorationGameTest {
         if ("true".equals(System.getenv("AF_INLET_REMOVAL"))) {
             level.setChunkForced(POS.getX() >> 4, POS.getZ() >> 4, true);
             level.getChunkAt(POS);
-            int start = "true".equals(System.getenv("AF_INLET_CLAIM")) && phase.equals("fill") ? 340 : 40;
+            int start = "true".equals(System.getenv("AF_INLET_CLAIM")) ? 340 : 40;
             h.runAtTickTime(start, () -> check(h, phase, absent));
         } else check(h, phase, absent);
     }

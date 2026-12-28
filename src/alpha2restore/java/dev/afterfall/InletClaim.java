@@ -52,14 +52,20 @@ final class InletClaim {
         return slip;
     }
 
-    private void pack(MunicipalWater ledger, District district) {
+    private void checkVisibility(String phase) {
         var level = h.getLevel();
+        int before = drops().size();
         var probe = SOURCE.above(2);
         level.setBlockAndUpdate(probe, Blocks.DIRT.defaultBlockState());
-        h.assertTrue(level.destroyBlock(probe, true) && drops().size() == 1
-                && drops().get(0).getItem().is(Items.DIRT), "Fresh chunk not exposing vanilla drops");
-        drops().get(0).discard();
-        h.assertTrue(drops().isEmpty(), "Probe still visible");
+        h.assertTrue(level.destroyBlock(probe, true) && drops().size() == before + 1,
+                "No vanilla drop on " + phase);
+        drops().stream().filter(e -> e.getItem().is(Items.DIRT)).findFirst().orElseThrow().discard();
+        h.assertTrue(drops().size() == before, "Probe still visible");
+        LogUtils.getLogger().info("AF_CLAIM {} visible before probe={}", phase, before);
+    }
+
+    private void pack(MunicipalWater ledger, District district) {
+        var level = h.getLevel();
         level.setBlockAndUpdate(RECORD, Blocks.BARREL.defaultBlockState());
         level.setBlockAndUpdate(OCCUPIED, Blocks.BARREL.defaultBlockState());
         inventory(OCCUPIED).setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
@@ -145,6 +151,7 @@ final class InletClaim {
         var district = District.at(SOURCE.getX(), SOURCE.getZ());
         AfterfallConfig.ALPHA2_UTILITIES.set(true);
         if (!phase.equals("fill") && !phase.equals("retired")) h.assertTrue(ledger.remaining(district) == 7375, "Unexpected prior debit");
+        checkVisibility(phase);
         switch (phase) {
             case "fill" -> pack(ledger, district);
             case "absent" -> {

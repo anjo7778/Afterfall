@@ -6,6 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -54,22 +55,29 @@ record PlateSync(int id, UUID uuid, int[] slots, boolean open) implements Custom
     }
 
     static void changed(LivingEntity actor) {
-        if (!actor.level().isClientSide && actor.isAddedToLevel() && actor.isAlive())
-            PacketDistributor.sendToPlayersTrackingEntityAndSelf(actor,snapshot(actor,false));
+        if (!(actor.level() instanceof ServerLevel level) || !actor.isAddedToLevel() || !actor.isAlive()) return;
+        var update=snapshot(actor,false);
+        if (actor instanceof ServerPlayer wearer) send(wearer,update);
+        for (var viewer:level.getChunkSource().chunkMap.getPlayersWatching(actor)) send(viewer,update);
+    }
+
+    private static void send(ServerPlayer viewer,PlateSync update) {
+        if (viewer.connection!=null && viewer.connection.hasChannel(TYPE))
+            PacketDistributor.sendToPlayer(viewer,update);
     }
 
     static void tracking(PlayerEvent.StartTracking event) {
         if (event.getEntity() instanceof ServerPlayer viewer && event.getTarget() instanceof LivingEntity actor
                 && (actor instanceof Player || actor instanceof Infected || actor instanceof Survivor)
-                && ArmorRig.hasGear(actor)) PacketDistributor.sendToPlayer(viewer,snapshot(actor,false));
+                && ArmorRig.hasGear(actor)) send(viewer,snapshot(actor,false));
     }
 
     static void self(Player player) {
-        if (player instanceof ServerPlayer p) PacketDistributor.sendToPlayer(p,snapshot(p,false));
+        if (player instanceof ServerPlayer p) send(p,snapshot(p,false));
     }
 
     static int open(ServerPlayer viewer,LivingEntity target) {
-        PacketDistributor.sendToPlayer(viewer,snapshot(target,true));
+        send(viewer,snapshot(target,true));
         return 1;
     }
 }

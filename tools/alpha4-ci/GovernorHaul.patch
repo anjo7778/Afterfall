@@ -1,0 +1,347 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,9 @@
+-    private static final String WORLD="afterfall-away-"+UUID.randomUUID();
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final String WORLD="afterfall-haul";
++    private static final java.nio.file.Path IDS=java.nio.file.Path.of(System.getenv("RUNNER_TEMP")).resolve("haul.ids");
++    private static List<String> expected() {
++        if (PASS==1) return List.of();
++        try { return java.nio.file.Files.readAllLines(IDS); }
++        catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++    private static final List<String> EXPECT=expected();
+@@ -34,1 +42,1 @@
+-    private static final BlockPos DESK=HOME.east(14).south(3), WORK=HOME.east(30).north(3);
++    private static final BlockPos DESK=HOME.east(20).south(3), WORK=HOME.east(30).north(3);
+@@ -36,23 +44,20 @@
+-    private static net.minecraft.world.phys.Vec3 departure,previous;
+-    private static int observedPaid,pathTicks;
+-    private static boolean crossedMiddle;
+-
+-    private static void observeTravel(ServerLevel level,int paid) {
+-        var builder=(Villager)level.getEntity(worker.getUUID());
+-        var here=builder.position();
+-        require(!builder.isNoAi() && !builder.isPassenger() && builder.getAttributeValue(Attributes.MOVEMENT_SPEED)>0,
+-                "immobile builder");
+-        require(here.distanceTo(previous)<1.5,"movement discontinuity");
+-        previous=here;
+-        var path=builder.getNavigation().getPath();
+-        if (path!=null && !path.isDone() && path.getTarget().closerThan(HOME.east(5),4)) pathTicks++;
+-        if (builder.chunkPosition().equals(new ChunkPos(DESK))) crossedMiddle=true;
+-        if (paid==observedPaid) return;
+-        require(paid==observedPaid+1 && pathTicks>=5 && crossedMiddle && here.distanceTo(departure)>15,
+-                "no continuous approach or skipped payment");
+-        var target=ConstructionCommands.position(ORDER,ORDER.plan().cells.get(observedPaid));
+-        require(target.closerToCenterThan(here,4.0),"outside reach");
+-        observedPaid=paid;
+-        LogUtils.getLogger().info("AF_MOBILE paid={} remaining={} pathTicks={} displacement={}",
+-                paid,3-paid,pathTicks,here.distanceTo(departure));
+-    }
++    private static UUID officer,builder;
++    private static int paid,picks,outbound;
++    private static net.minecraft.world.phys.Vec3 last;
++    private static final byte[][] receipts=new byte[3][];
++    private static void checkReceipts(ServerLevel level,int count) {
++        var folder=level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(ORDER.id().toString());
++        try {
++            for (int i=0;i<3;i++) {
++                var bill=folder.resolve(i+".paid");
++                require(java.nio.file.Files.notExists(folder.resolve(i+".pending")),"open delivery");
++                if (i>=count) require(java.nio.file.Files.notExists(bill),"early receipt");
++                else {
++                    var bytes=java.nio.file.Files.readAllBytes(bill);
++                    if (receipts[i]==null) receipts[i]=bytes;
++                    require(bytes.length>0 && java.util.Arrays.equals(bytes,receipts[i]),"changed payment");
++                }
++            }
++        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
+@@ -59,2 +64,2 @@
+-    private static final UUID SITE=UUID.randomUUID();
+-    private static final Construction.Order ORDER=new Construction.Order(UUID.randomUUID(),
++    private static final UUID SITE=PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
++    private static final Construction.Order ORDER=new Construction.Order(PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(1)),
+@@ -61,1 +66,1 @@
+-            Construction.Plan.BARRICADE_V1,HOME.getX()+5,HOME.getY(),HOME.getZ());
++            Construction.Plan.BARRICADE_V1,HOME.getX()+14,HOME.getY(),HOME.getZ());
+@@ -82,1 +87,5 @@
+-            started=true;
++            started=true;
++            if (PASS>1) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++                return;
++            }
+@@ -92,1 +101,1 @@
+-            LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
+@@ -114,1 +123,1 @@
+-        return l.getEntity(governor.getUUID())==null && l.getEntity(worker.getUUID())==null;
++        return l.getEntity(officer)==null && l.getEntity(builder)==null;
+@@ -128,1 +137,2 @@
+-        return v;
++        for (int i=1;i<5;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
++        return v;
+@@ -143,1 +153,4 @@
+-        worker=citizen(l,WORK,4);
++        worker=citizen(l,WORK,4);
++        builder=worker.getUUID();
++        officer=governor.getUUID();
++        last=worker.position();
+@@ -147,34 +160,80 @@
+-        mode(Governor.Mode.AUTO);
+-        GovernorCommands.dispatch(l,data,site());
+-        require(GovernorCommands.permitted(l,data,site()) && data.depot(site()).worker().orElseThrow().equals(worker.getUUID()),
+-                "dispatch");
+-        mode(Governor.Mode.PAUSED);
+-        force(l,false);
+-    }
+-
+-    private static void identity() {
+-        var s=site();
+-        require(s.owner().equals(founder.getUUID()) && data.memberHome(governor.getUUID())==s
+-                && data.memberHome(worker.getUUID())==s && data.governors.office(s).citizen().equals(governor.getUUID())
+-                && !data.disputed(s) && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,
+-                "identity or dispute");
+-    }
+-
+-    private static void stock(int prepared) {
+-        identity();
+-        var s=site();
+-        var depot=data.depot(s);
+-        require(s.queue().equals(List.of(ORDER)) && Construction.completed(s)==0
+-                && depot.equals(new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.of(worker.getUUID()),
+-                        false,prepared,Optional.empty())),"reservation or charge");
+-    }
+-
+-    private static void returned(ServerLevel l) {
+-        identity();
+-        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate entities");
+-        for (var old:List.of(governor,worker)) {
+-            var id=old.getUUID();
+-            require(l.getEntity(id) instanceof Villager v && v!=old && v.isAlive() && !data.ration(id).unloaded()
+-                    && v.getPersistentData().getInt("AwayRole")==old.getPersistentData().getInt("AwayRole"),"lost citizen");
+-        }
+-    }
++        mode(Governor.Mode.AUTO);
++    }
++
++    private static void identity() {
++        var s=site();
++        require(s.owner().equals(founder.getUUID()) && data.memberHome(officer)==s
++                && data.memberHome(builder)==s && data.governors.office(s).citizen().equals(officer)
++                && !data.disputed(s) && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,
++                "identity or dispute");
++    }
++
++    private static void cargo(ServerLevel l) {
++        identity();
++        var s=site();
++        require(data.governors.office(s).mode()==Governor.Mode.PAUSED && data.governors.managed(s)
++                && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==0
++                && data.depot(s).equals(new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.of(builder),
++                        true,0,Optional.empty())),"lost trip or pause");
++        checkReceipts(l,0);
++    }
++
++    private static Villager residents(ServerLevel l) {
++        identity();
++        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate entities");
++        for (var id:List.of(officer,builder)) {
++            require(l.getEntity(id) instanceof Villager v && v.isAlive() && !data.ration(id).unloaded()
++                    && v.getPersistentData().getInt("AwayRole")== (id.equals(officer)?2:4),"lost citizen");
++        }
++        return (Villager)l.getEntity(builder);
++    }
++
++    private static void travel(ServerLevel l,long now) {
++        var v=residents(l);
++        var p=v.position();
++        require(!v.isNoAi() && !v.isPassenger() && v.getAttributeValue(Attributes.MOVEMENT_SPEED)>0
++                && p.distanceTo(last)<1.5,"non-native movement");
++        double distance=p.distanceTo(HOME.getCenter());
++        var s=site();
++        var depot=data.depot(s);
++        require(data.governors.office(s).mode()==Governor.Mode.AUTO,"lost delegation");
++        int progress=s.queue().isEmpty()?3:Construction.completed(s);
++        terrain(l,progress);
++        if (progress!=paid) {
++            var pos=ConstructionCommands.position(ORDER,ORDER.plan().cells.get(paid));
++            require(PASS==2 && picks==paid+1 && progress==picks && outbound>=4
++                    && distance>8 && pos.closerToCenterThan(p,4) && (depot==null || !depot.carrying()),"invalid drop");
++            paid=progress;
++            checkReceipts(l,paid);
++            LogUtils.getLogger().info("AF_HAUL placed={} remaining={} outboundTicks={}",paid,3-paid,outbound);
++            outbound=0;
++        }
++        if (paid==3) {
++            require(depot==null && s.queue().isEmpty() && s.project().isEmpty(),"retained work");
++            pausedAt=now;
++            stage=8;
++            return;
++        }
++        require(s.queue().equals(List.of(ORDER)) && depot.stone()==3-paid && depot.prepared()==0
++                && depot.logs()==0 && depot.planks()==0 && depot.sponsor().isEmpty(),"stock or shortcut");
++        if (data.assigned(s)) {
++            require(data.governors.managed(s) && depot.worker().orElseThrow().equals(builder),"wrong carrier");
++            if (depot.carrying() && picks==paid) {
++                require(distance<2.1 && (PASS==1)==(paid==0),"duplicate or distant pickup");
++                picks++;
++                checkReceipts(l,paid);
++                LogUtils.getLogger().info("AF_HAUL picked={} stock={} distance={}",picks,depot.stone(),distance);
++            }
++            require(depot.carrying()==(picks==paid+1),"cargo vanished");
++            if (depot.carrying() && p.distanceTo(last)>0.02 && !v.getNavigation().isDone()
++                    && distance>last.distanceTo(HOME.getCenter())) outbound++;
++            if (PASS==1 && picks==1 && distance>=4 && outbound>=3) {
++                require(distance<8,"late pause");
++                mode(Governor.Mode.PAUSED);
++                cargo(l);
++                force(l,false);
++                stage=3;
++            }
++        } else require(PASS==1 && picks==0,"dropped assignment");
++        last=p;
++    }
+@@ -203,1 +262,13 @@
+-            data=SettlementData.get(server).orElseThrow();
++            data=SettlementData.get(server).orElseThrow();
++            if (PASS>1) {
++                require(founder.getUUID().toString().equals(EXPECT.get(2)),"wrong world");
++                officer=UUID.fromString(EXPECT.get(3));
++                builder=UUID.fromString(EXPECT.get(4));
++                picks=1;
++                if (PASS==3) {
++                    paid=picks=3;
++                    for (int i=0;i<3;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(5+i));
++                }
++                pausedAt=now;
++                stage=4;
++            }
+@@ -218,70 +289,55 @@
+-        } else if (stage==2 && absent(l)) {
+-            for (var v:List.of(governor,worker))
+-                require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK && data.ration(v.getUUID()).unloaded(),
+-                        "missing unload");
+-            stock(0);
+-            absentAt=now;
+-            clock=data.ration(worker.getUUID()).lastTick();
+-            mode(Governor.Mode.AUTO);
+-            stage=3;
+-        } else if (stage>=3 && stage<=5) {
+-            require(absent(l),"premature reload");
+-            long tick=data.ration(worker.getUUID()).lastTick();
+-            boolean paused=stage==4;
+-            require(GovernorCommands.permitted(l,data,site())!=paused,"wrong permission");
+-            if (tick==clock) {
+-                stock(prepared);
+-                return;
+-            }
+-            require(tick-clock>=Ration.INTERVAL,"early interval");
+-            clock=tick;
+-            if (!paused) prepared++;
+-            stock(prepared);
+-            if (stage==3) {
+-                stock(1);
+-                mode(Governor.Mode.PAUSED);
+-                pausedAt=now;
+-                stage=4;
+-            } else if (stage==4) {
+-                stock(1);
+-                mode(Governor.Mode.AUTO);
+-                stage=5;
+-            } else if (prepared==3) {
+-                stock(3);
+-                require(now-absentAt>=3*Ration.INTERVAL && now-pausedAt>=3*Ration.INTERVAL,"short absence");
+-                LogUtils.getLogger().info("AF_AWAY prepared=3 charged=0 absentTicks={} paused=1",now-absentAt);
+-                mode(Governor.Mode.PAUSED);
+-                force(l,true);
+-                stage=6;
+-            } else stock(2);
+-        } else if (stage==6 && ready(l) && l.getEntity(worker.getUUID())!=null && l.getEntity(governor.getUUID())!=null
+-                && !data.ration(worker.getUUID()).unloaded() && !data.ration(governor.getUUID()).unloaded()) {
+-            returned(l);
+-            stock(3);
+-            terrain(l,0);
+-            require(data.governors.office(site()).mode()==Governor.Mode.PAUSED,"pause lost");
+-            departure=previous=l.getEntity(worker.getUUID()).position();
+-            var first=ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst());
+-            require(!first.closerToCenterThan(departure,20),"worker returned too near the site");
+-            mode(Governor.Mode.AUTO);
+-            stage=7;
+-        } else if (stage==7) {
+-            returned(l);
+-            var s=site();
+-            int paid=s.queue().isEmpty()?3:Construction.completed(s);
+-            terrain(l,paid);
+-            observeTravel(l,paid);
+-            if (paid<3) {
+-                var depot=data.depot(s);
+-                require(s.queue().equals(List.of(ORDER)) && depot.stone()==3-paid && depot.prepared()==3-paid,"double charge");
+-            } else {
+-                require(data.depot(s)==null && s.project().isEmpty(),"unspent order");
+-                pausedAt=now;
+-                stage=8;
+-            }
+-        } else if (stage==8 && now-pausedAt>=Ration.INTERVAL) {
+-            returned(l);
+-            terrain(l,3);
+-            require(observedPaid==3,"missing payment evidence");
+-            require(data.depot(site())==null && site().queue().isEmpty(),"replayed order");
+-            force(l,false);
++        } else if (stage==2) {
++            travel(l,now);
++        } else if (stage==3) {
++            cargo(l);
++            if (!absent(l)) return;
++            for (var v:List.of(governor,worker)) require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && data.ration(v.getUUID()).unloaded(),"false unload");
++            try {
++                java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),founder.getUUID().toString(),
++                        officer.toString(),builder.toString()),java.nio.file.StandardOpenOption.CREATE_NEW);
++            } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++            LogUtils.getLogger().info("AF_HAUL unloaded carrying=1 stock=3 paid=0");
++            done=true;
++        } else if (stage==4) {
++            require(absent(l) && data.ration(officer).unloaded() && data.ration(builder).unloaded(),"premature reload");
++            if (PASS==2) cargo(l);
++            else {
++                identity();
++                checkReceipts(l,3);
++                require(site().queue().isEmpty() && data.depot(site())==null,"replayed on disk");
++            }
++            if (now-pausedAt<Ration.INTERVAL) return;
++            force(l,true);
++            stage=5;
++        } else if (stage==5 && ready(l) && l.getEntity(builder)!=null && l.getEntity(officer)!=null
++                && !data.ration(builder).unloaded() && !data.ration(officer).unloaded()) {
++            residents(l);
++            terrain(l,paid);
++            pausedAt=now;
++            stage=PASS==2?6:8;
++        } else if (stage==6) {
++            cargo(l);
++            var v=residents(l);
++            terrain(l,0);
++            if (now-pausedAt<Ration.INTERVAL) return;
++            LogUtils.getLogger().info("AF_HAUL restored carrying=1 stock=3 pausedTicks={}",now-pausedAt);
++            last=v.position();
++            mode(Governor.Mode.AUTO);
++            stage=2;
++        } else if (stage==8) {
++            residents(l);
++            terrain(l,3);
++            checkReceipts(l,3);
++            require(picks==3 && paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");
++            if (now-pausedAt<Ration.INTERVAL) return;
++            force(l,false);
++            stage=9;
++        } else if (stage==9 && absent(l)) {
++            if (PASS==2) {
++                try {
++                    for (byte[] bytes:receipts) java.nio.file.Files.write(IDS,List.of(java.util.Base64.getEncoder().encodeToString(bytes)),
++                            java.nio.file.StandardOpenOption.APPEND);
++                } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++            }
++            LogUtils.getLogger().info("AF_HAUL finished pass={} receipts=3 remaining=0 residents=2",PASS);

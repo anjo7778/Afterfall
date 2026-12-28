@@ -46,7 +46,9 @@ jobs:
         run: |
           printf "\napply from: 'tools/alpha1-zct/city.gradle'\n" >> build.gradle
           args=()
-          if ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/CityPersonnel.java src/main/java/dev/afterfall/ResponseTeam.java; then
+          if ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/PlacementCheck.java; then
+            args=(-PcityPlacement)
+          elif ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/CityPersonnel.java src/main/java/dev/afterfall/ResponseTeam.java; then
             args=(-PcityPersonnel)
           fi
           xvfb-run -a bash gradlew runClient "${args[@]}" -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

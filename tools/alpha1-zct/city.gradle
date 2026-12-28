@@ -6,13 +6,15 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
     throw new GradleException('Only the disposable hosted client is supported')
 }
 def personnel = providers.gradleProperty('cityPersonnel').isPresent()
+def placement = providers.gradleProperty('cityPlacement').isPresent()
+if (placement && personnel) throw new GradleException('Select a single observation')
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def city = new File(runner, 'fresh-city')
 if (!city.mkdir()) throw new GradleException('City profile already exists')
 dependencies {
     localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
 }
-if (!personnel) {
+if (!personnel && !placement) {
     // A synthetic mixin descriptor exists only in the hosted client's disposable checkout.
     def probe = file('src/main/resources/citycontrol.mixins.json')
     if (probe.exists()) throw new GradleException('Control already installed')
@@ -27,9 +29,10 @@ tasks.withType(JavaExec).configureEach {
     timeout = Duration.ofMinutes(9)
     maxHeapSize = '5G'
     systemProperty 'afterfall.cityPersonnel', personnel
+    systemProperty 'afterfall.cityPlacement', placement
     doFirst {
         new File(city, 'config').mkdirs()
-        new File(city, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n' +
+        new File(city, 'config/afterfall-common.toml').text = "alpha1Outbreak = ${!placement}\n" +
                 (personnel ? 'emergencyPersonnel = true\n' : '')
         for (def path : ['defaultconfigs', 'saves/City/serverconfig']) {
             def dir = new File(city, path)
@@ -53,16 +56,23 @@ autoJump:false
         if (log.any { it.contains("Couldn't parse element") && it.contains("minecraft:loot_table") && it.contains("zct:") }) {
             throw new GradleException('Failed to load ZCT loot')
         }
-        def required = ['AF_CITY TABLES tacz=present zctLights=3 police=present', 'AF_CITY SITE ',
+        def required = ['AF_CITY TABLES tacz=present zctLights=3 police=present',
                         'AF_CITY DONE', 'All dimensions are saved']
-        if (personnel) {
-            required += ['AF_CITY CENSUS Calvale ', 'AF_CITY CENSUS reference ', 'AF_CITY REFERENCE bell=',
+        if (placement) {
+            required += ['AF_CITY PLACEMENT phase=FIRST ', 'AF_CITY PLACEMENT phase=REOPEN ', 'AF_CITY REOPEN disk=true ']
+            if (log.count { it.contains('All dimensions are saved') } != 2 ||
+                    log.count { it.contains('AF_CITY PLACEMENT phase=') } != 2 ||
+                    log.any { it.contains('AF_CITY TRIAL ') || it.contains('AF_CITY CENSUS ') || it.contains('AF_CITY CONFIG ') }) {
+                throw new GradleException('Expected only two saved placement observations')
+            }
+        } else if (personnel) {
+            required += ['AF_CITY SITE ', 'AF_CITY CENSUS Calvale ', 'AF_CITY CENSUS reference ', 'AF_CITY REFERENCE bell=',
                          'AF_CITY PERSONNEL ticks=600 released=']
             if (log.any { it.contains('AF_CITY TRIAL ') || it.contains('AF_CITY CONFIG ') }) {
                 throw new GradleException('Unexpected daylight probe')
             }
         } else {
-            required += ['AF_CITY CONFIG common=true world=false defaults=false unspawned=2 toggle=on-off-on',
+            required += ['AF_CITY SITE ', 'AF_CITY CONFIG common=true world=false defaults=false unspawned=2 toggle=on-off-on',
                          'AF_CITY AMBIENT ', 'AF_CITY TRIAL ', 'AF_CITY OUTCOME ', 'AF_CITY CLIENT ']
         }
         for (def key : required) {

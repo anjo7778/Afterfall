@@ -30,6 +30,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -37,6 +38,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class CityObservation {
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
+    private static final boolean PLACEMENT = Boolean.getBoolean("afterfall.cityPlacement");
     private static final boolean PERSONNEL = Boolean.getBoolean("afterfall.cityPersonnel");
     private static final int BASELINE = 300;
     private static final int END = 900;
@@ -86,6 +88,10 @@ public final class CityObservation {
                     access -> access.registryOrThrow(Registries.WORLD_PRESET)
                             .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), screen);
         }
+        if (PLACEMENT) {
+            PlacementCheck.client(client, SHOP);
+            return;
+        }
         if (!PERSONNEL && client.level != null) {
             for (var entity : client.level.entitiesForRendering()) {
                 if (entity instanceof Zombie) seenByClient.add(entity.getUUID());
@@ -122,15 +128,21 @@ public final class CityObservation {
         require(tables.contains(ResourceLocation.fromNamespaceAndPath("zct", "mods/tacz/epic_police")),
                 "missing ZCT police loot");
         LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3 police=present");
-        if (!PERSONNEL) SunControl.verify(level);
+        if (PLACEMENT && PlacementCheck.returning()) return;
+        if (!PLACEMENT && !PERSONNEL) SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.
         level.setDefaultSpawnPos(SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());
     }
 
     @SubscribeEvent
+    public static void load(ChunkEvent.Load event) {
+        if (PLACEMENT) PlacementCheck.loaded(event, SHOP);
+    }
+
+    @SubscribeEvent
     public static void joined(EntityJoinLevelEvent event) {
-        if (!PERSONNEL && !event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
+        if (!PLACEMENT && !PERSONNEL && !event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
                 && event.getEntity() instanceof Zombie mob && mob.getSpawnType() == MobSpawnType.NATURAL) {
             arrivals.add(new Entry(mob, mob.blockPosition()));
         }
@@ -138,6 +150,10 @@ public final class CityObservation {
 
     @SubscribeEvent
     public static void tick(ServerTickEvent.Post event) {
+        if (PLACEMENT) {
+            PlacementCheck.observe(event.getServer(), SHOP);
+            return;
+        }
         if (done) return;
         var level = event.getServer().overworld();
         if (level.players().isEmpty()) {

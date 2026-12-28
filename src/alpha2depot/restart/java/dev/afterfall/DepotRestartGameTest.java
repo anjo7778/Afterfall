@@ -39,6 +39,10 @@ public final class DepotRestartGameTest {
                 "Requires isolated metered check");
         level.setChunkForced(DEPOT.getX() >> 4, DEPOT.getZ() >> 4, true);
         level.getChunkAt(DEPOT);
+        if ("true".equals(System.getenv("AF_BRANCH_ISOLATION"))) {
+            new BranchIsolation(h).run(phase);
+            return;
+        }
         if ("block".equals(phase) || "interrupt".equals(phase)) {
             for (var side : Direction.Plane.HORIZONTAL) {
                 for (int y = 0; y <= 2; y++)

@@ -296,7 +296,7 @@ final class ConstructionCommands {
                         ClipContext.Fluid.NONE, player)).getType() != HitResult.Type.MISS) {
             return fail(player, "blocked", pos.toShortString());
         }
-        var damaged = damaged(level, order, done);
+        var damaged = damaged(level, site, data.depot(site), done);
         if (damaged != null) return fail(player, "repair", damaged.toShortString());
         var builder = builder(level, site, pos);
         if (builder == null) return fail(player, "crew");
@@ -312,13 +312,15 @@ final class ConstructionCommands {
         return 1;
     }
 
-    static BlockPos damaged(ServerLevel level, Order order, int done) {
+    static BlockPos damaged(ServerLevel level, Settlement site, Depot depot, int done) {
+        var order=site.queue().getFirst();
         for (int i = 0; i <= done; i++) {
             var step = order.plan().cells.get(i);
             var prior = position(order, step);
             if (!level.hasChunkAt(prior) || (step.dy() == 0
                     && !level.getBlockState(prior.below()).isFaceSturdy(level, prior.below(), Direction.UP))
-                    || (i < done && !level.getBlockState(prior).is(block(step)))) {
+                    || (i < done && !level.getBlockState(prior).is(block(step))
+                    && !(level.isEmptyBlock(prior) && PaidCellResolution.left(level,site,i,depot)))) {
                 return prior;
             }
         }

@@ -98,16 +98,20 @@ final class GovernorSurvey {
 
     static Result check(ServerLevel level, SettlementData data, Settlement home, Player founder,
                         Order proposal, BlockPos supply, boolean justPlaced) {
-        return survey(level,data,home,founder,proposal,supply,justPlaced,data.lots.constraints(home));
+        return survey(level,data,home,founder,proposal,supply,justPlaced,data.lots.constraints(home),-1);
     }
 
     static Result checkLot(ServerLevel level, SettlementData data, Settlement home, Player founder,
                            GovernorLots.Choice choice) {
-        return survey(level,data,home,founder,choice.order(),null,false,List.of(choice));
+        return survey(level,data,home,founder,choice.order(),null,false,List.of(choice),-1);
+    }
+
+    static Result resolution(ServerLevel level,SettlementData data,Settlement home,Player founder,int index) {
+        return survey(level,data,home,founder,null,null,false,data.lots.constraints(home),index);
     }
 
     private static Result survey(ServerLevel level, SettlementData data, Settlement home, Player founder,
-                                 Order proposal, BlockPos supply, boolean justPlaced, List<GovernorLots.Choice> limits) {
+                                 Order proposal, BlockPos supply, boolean justPlaced, List<GovernorLots.Choice> limits,int resolving) {
         if (!level.getServer().isSameThread() || level.dimension()!=Level.OVERWORLD || founder.level()!=level
                 || home.kind()!=SettlementRoster.Owner.PLAYER || !home.owner().equals(founder.getUUID())
                 || !founder.isAlive() || !founder.mayBuild() || data.settlement(home.id())!=home
@@ -170,7 +174,9 @@ final class GovernorSurvey {
         int prefix=Construction.completed(home)+(justPlaced ? 1 : 0);
         for (int i=0;i<prefix;i++) {
             var cell=head.plan().cells.get(i);
-            paid.put(ConstructionCommands.position(head,cell),ConstructionCommands.block(cell));
+            var pos=ConstructionCommands.position(head,cell);
+            if (i==resolving || (level.isEmptyBlock(pos) && PaidCellResolution.left(level,home,i,stock))) continue;
+            paid.put(pos,ConstructionCommands.block(cell));
         }
         // This survey can authorize only these fixed lots and connectors. Unrelated columns
         // inside the bounding rectangle are never offered as free land to a planner.

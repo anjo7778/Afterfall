@@ -1,0 +1,59 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,1 +34,3 @@
+-    private static final int PASS=MISSING?RUN-2:RUN;
++    private static final boolean CHOICE=RUN>=7, LEAVE=RUN>=9, REJOIN=RUN==8 || RUN==10;
++    private static final int PASS=CHOICE?4:MISSING?RUN-2:RUN;
++    private static boolean decided=REJOIN;
+@@ -35,1 +37,1 @@
+-    private static final String WORLD=MISSING?"afterfall-pay-open":"afterfall-pay-saved";
++    private static final String WORLD=LEAVE?"afterfall-pay-left":MISSING?"afterfall-pay-open":"afterfall-pay-saved";
+@@ -77,1 +79,1 @@
+-        try { return java.nio.file.Files.readAllLines(expected(PASS==4?RUN-1:PASS-1)); }
++        try { return java.nio.file.Files.readAllLines(expected(CHOICE?5:PASS==4?RUN-1:PASS-1)); }
+@@ -187,1 +189,2 @@
+-            else if (MISSING) LogUtils.getLogger().info("AF_PAYMENT missing terrain held");
++            else if (CHOICE) LogUtils.getLogger().info("AF_CHOICE pass={} leave={} rejoin={}",RUN,LEAVE,REJOIN);
++            else if (MISSING) LogUtils.getLogger().info("AF_PAYMENT missing terrain held");
+@@ -281,1 +284,8 @@
+-    private static void verifyPause(ServerLevel l,int paid) {
++    private static int request(UUID order,int cell,boolean leave) {
++        try {
++            return founder.getServer().getCommands().getDispatcher().execute(
++                    "afterfall governor "+(leave?"leave ":"restore ")+order+" "+cell,founder.createCommandSourceStack());
++        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) { throw new IllegalStateException(e); }
++    }
++
++    private static void verifyPause(ServerLevel l,int paid) {
+@@ -284,1 +294,1 @@
+-        terrain(l,RUN==6?1:paid);
++        terrain(l,RUN==6 || (CHOICE && !decided)?1:paid);
+@@ -335,1 +345,18 @@
+-        if (PASS==3) {
++        if (CHOICE) {
++            var pos=ConstructionCommands.position(ORDER,ORDER.plan().cells.get(1));
++            require(request(UUID.randomUUID(),2,LEAVE)==0 && request(ORDER.id(),3,LEAVE)==0,"stale order or unpaid cell");
++            if (!REJOIN) {
++                if (!LEAVE && !l.isUnobstructed(null,net.minecraft.world.phys.shapes.Shapes.create(new AABB(pos)))) return;
++                require(request(ORDER.id(),2,LEAVE)==1,"choice rejected");
++                decided=true;
++            }
++            require(request(ORDER.id(),2,true)==0 && request(ORDER.id(),2,false)==0,"repeat choice");
++            verifyPause(l,2);
++            require(GovernorCommands.clear(l,data,site(),founder,false),"decision not recognized");
++            LogUtils.getLogger().info("AF_CHOICE verified pass={} paid=2 remaining=1 stale=0 repeat=0",RUN);
++            if (!REJOIN) {
++                done=true;
++                return;
++            }
++        }
++        if (PASS==3) {
+@@ -353,1 +380,3 @@
+-            require(i++<paid?state.is(ConstructionCommands.block(cell)):state.isAir(),"terrain vs charge");
++            boolean present=i<paid && !(LEAVE && decided && i==1);
++            require(present?state.is(ConstructionCommands.block(cell)):state.isAir(),"terrain vs charge");
++            i++;
+@@ -515,1 +544,2 @@
+-            require(observedPaid==3,"missing payment evidence");
++            require(observedPaid==3,"missing payment evidence");
++            if (CHOICE) require(request(ORDER.id(),2,false)==0 && request(ORDER.id(),2,true)==0,"completed replay");

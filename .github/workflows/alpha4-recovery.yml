@@ -20,6 +20,7 @@ jobs:
       route: ${{ steps.diff.outputs.route }}
       travel_cut: ${{ steps.diff.outputs.travel_cut }}
       payment_cut: ${{ steps.diff.outputs.payment_cut }}
+      choice: ${{ steps.diff.outputs.choice }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,9 +50,16 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorRouteRestart.patch' \
               ':(exclude)tools/alpha4-ci/GovernorTravelCut.patch' \
               ':(exclude)tools/alpha4-ci/GovernorPaymentCut.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorChoice.patch' \
+              ':(exclude)src/main/java/dev/afterfall/PaidCellResolution.java' \
+              ':(exclude)src/main/java/dev/afterfall/DeliveryReceipts.java' \
+              ':(exclude)src/main/java/dev/afterfall/GovernorCommands.java' \
+              ':(exclude)src/main/java/dev/afterfall/GovernorSurvey.java' \
+              ':(exclude)src/main/java/dev/afterfall/ConstructionCommands.java' \
+              ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -76,6 +84,13 @@ jobs:
               echo "detour=true" >> "$GITHUB_OUTPUT"
               echo "route=true" >> "$GITHUB_OUTPUT"
               echo "payment_cut=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorChoice.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "detour=true" >> "$GITHUB_OUTPUT"
+              echo "route=true" >> "$GITHUB_OUTPUT"
+              echo "payment_cut=true" >> "$GITHUB_OUTPUT"
+              echo "choice=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -167,7 +182,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.distance_only == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 34
     steps:
       - uses: actions/checkout@v4
         with:
@@ -208,15 +223,34 @@ jobs:
             if [ "${{ needs.scope.outputs.payment_cut }}" = true ]; then
               test "${{ needs.scope.outputs.travel_cut }}" != true
               test "$(git hash-object tools/alpha4-ci/GovernorRouteRestart.patch)" = 1015793c66931e81ed71a73e54b3d9e8602b5403
-              test "$(git hash-object src/main/java/dev/afterfall/DeliveryReceipts.java)" = ed978b7830850a78d6ddf93fd10b185010c9ba78
+              test "$(git hash-object src/main/java/dev/afterfall/DeliveryReceipts.java)" = 65a98305ceecd3282e0b2ebed2b3f15cd69063ad
               git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/DeliveryReceipts.java tools/alpha4-ci/GovernorPaymentCut.patch
               test ! -e run/client/saves/afterfall-pay-saved
               test ! -e run/client/saves/afterfall-pay-open
               passes="1 2 5 6 3 4"
+              if [ "${{ needs.scope.outputs.choice }}" = true ]; then
+                test "$(git hash-object tools/alpha4-ci/GovernorPaymentCut.patch)" = de7531ae8091ade437b0e58a2a2537351d4097a4
+                git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorChoice.patch
+                passes="1 2 5 6 7 8 9 10"
+              fi
             fi
             for pass in $passes; do
               export A4_PASS="$pass"
               if [ "${{ needs.scope.outputs.payment_cut }}" = true ]; then
+                if [ "$pass" -ge 7 ]; then
+                  if [ "$pass" = 7 ]; then
+                    test ! -e run/client/saves/afterfall-pay-left
+                    cp -a run/client/saves/afterfall-pay-open run/client/saves/afterfall-pay-left
+                  fi
+                  xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 | tee "$RUNNER_TEMP/trip-$pass.log"
+                  grep -F "AF_CHOICE verified pass=$pass paid=2 remaining=1 stale=0 repeat=0" "$RUNNER_TEMP/trip-$pass.log"
+                  grep -F "AF_CHOICE pass=$pass " "$RUNNER_TEMP/trip-$pass.log"
+                  if [ "$pass" = 8 ] || [ "$pass" = 10 ]; then
+                    grep -F 'AF_MOBILE paid=3 remaining=0' "$RUNNER_TEMP/trip-$pass.log"
+                    grep -F 'AF_DETOUR resumed receipts=3 remaining=0' "$RUNNER_TEMP/trip-$pass.log"
+                  fi
+                  continue
+                fi
                 if [ "$pass" = 5 ]; then
                   cp -a run/client/saves/afterfall-pay-saved run/client/saves/afterfall-pay-open
                 fi
@@ -261,6 +295,10 @@ jobs:
                 grep -F "AF_ROUTE restored paid=$((pass-2)) remaining=$((5-pass)) pauseTicks=200 identities=2" "$RUNNER_TEMP/trip-$pass.log"
               fi
             done
+            if [ "${{ needs.scope.outputs.choice }}" = true ]; then
+              echo "Restore and leave persisted across restart. Repeated and stale requests refused. Both orders finished once." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             cat "$RUNNER_TEMP"/trip-{1,2,3}.log > "$RUNNER_TEMP/away.log"
             if [ "${{ needs.scope.outputs.payment_cut }}" = true ]; then
               cat "$RUNNER_TEMP/trip-4.log" >> "$RUNNER_TEMP/away.log"

@@ -33,7 +33,7 @@ final class DeliveryReceipts {
     }
 
     // Match exactly against the older ledger before touching its stock. No worker or citizen recreation.
-    private static byte[] proof(Settlement site, Depot stock) {
+    static byte[] proof(Settlement site, Depot stock) {
         var order=site.queue().getFirst();
         return String.join("|","delivery-v1",site.id().toString(),site.kind().name(),site.owner().toString(),
                 order.id().toString(),order.plan().key,order.x()+","+order.y()+","+order.z(),

@@ -94,7 +94,7 @@ final class CivilianDelivery {
         }
 
         if (!level.getWorldBorder().isWithinBounds(pos) || !level.isEmptyBlock(pos)
-                || damaged(level, order, done) != null) return;
+                || damaged(level, site, depot, done) != null) return;
         if (autonomous) {
             if (data.deliver(site, depot, () -> CampExpansion.place(level, worker, pos, cell))) {
                 worker.swing(InteractionHand.MAIN_HAND, true);

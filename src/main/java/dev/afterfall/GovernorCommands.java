@@ -29,10 +29,11 @@ final class GovernorCommands {
         for (String action : new String[]{"appoint", "dismiss", "auto", "advisory", "paused", "status"}) {
             root.then(Commands.literal(action).executes(c -> run(c.getSource().getPlayerOrException(), action)));
         }
+        PaidCellResolution.register(root);
         return root;
     }
 
-    private static boolean founder(ServerLevel level, UUID owner) {
+    static boolean founder(ServerLevel level, UUID owner) {
         var server = level.getServer();
         return server.isSingleplayer() && !server.isPublished()
                 && level.getPlayerByUUID(owner) instanceof ServerPlayer p && p.isAlive() && p.mayBuild()
@@ -85,6 +86,7 @@ final class GovernorCommands {
         player.sendSystemMessage(Component.literal("Governor " + label(level, office.citizen()) + " • "
                 + office.mode().key + " • " + detail));
         ConstructionCommands.describeDepot(player, data.depot(site));
+        PaidCellResolution.describe(player,data,site);
         return 1;
     }
 

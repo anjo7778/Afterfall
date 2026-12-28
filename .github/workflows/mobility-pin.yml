@@ -1,0 +1,32 @@
+name: Pin bow and sprint builds
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/mobility-pin.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check official Curse Maven files without executing them
+        run: |
+          cd "$RUNNER_TEMP"
+          python3 -I - <<'PY'
+          import hashlib,urllib.request as u,io,zipfile,tomllib
+          for slug,file,size,etag in [
+              ('tacz-tactical-military-bow-1737749','10228662',2073271,'d53cf16f43ff484d8f62cdac58729895'),
+              ('tacz-simple-tactical-sprint-1548876','9277716',333368,'4a60f7fe67251e4913064e5cc380d65d')]:
+              url=f'https://www.cursemaven.com/curse/maven/{slug}/{file}/{slug}-{file}.jar'
+              with u.urlopen(url,timeout=45) as response:
+                  assert response.url.startswith('https://')
+                  data=response.read(size+1)
+              assert len(data)==size and hashlib.md5(hashlib.md5(data).digest()).hexdigest()==etag
+              print(slug,hashlib.sha256(data).hexdigest())
+              with zipfile.ZipFile(io.BytesIO(data)) as z:
+                  info=tomllib.loads(z.read('META-INF/neoforge.mods.toml').decode())
+                  print([(m['modId'],m['version']) for m in info['mods']])
+                  print([(d['modId'],d.get('type'),d.get('versionRange')) for ds in info['dependencies'].values() for d in ds])
+                  print([n for n in z.namelist() if n.endswith('.class') and any(s in n.lower() for s in ('config','sprint','quiver','bowitem'))][:24])
+          PY

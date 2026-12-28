@@ -10,6 +10,8 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
@@ -47,6 +49,9 @@ public final class SurvivorRehearsal {
             iris.setItemInHand(InteractionHand.OFF_HAND,gun.copy());
             iris.getInventory().setItem(0,new ItemStack(Items.TORCH,3));
             identity=seed(iris);
+            var draft=SupplyRuns.get(level).create(level,BASE);
+            draft.crew.move(iris.getUUID(),"alpha");
+            remember(cast.getFirst(),iris,10);
             bite(iris,6000,true);
         }else if(frame==113){
             check((flags(iris)&SICK)==0 && data(iris).getInt("infection")<6000,"concealed bite");
@@ -73,6 +78,13 @@ public final class SurvivorRehearsal {
             check(iris.isAlive() && retained(iris) && iris.getInventory().countItem(Items.TORCH)==3
                     && !data(iris).contains("pack") && !data(iris).contains("infection"),"cure and single inventory");
         }else if(frame==203){
+            var runs=SupplyRuns.get(level);
+            var draft=runs.bases.get(BASE);
+            check(draft!=null && draft.crew.contains(iris.getUUID()) && !draft.enabled
+                    && data(cast.getFirst()).getCompound("bonds").getInt(person(iris).toString())==10,
+                    "roster and friendship after cure");
+            if(draft!=null && iris.isAlive())housekeeping(level,draft);
+            runs.bases.remove(BASE);
             iris.discard();
             if(infected!=null && infected.isAlive())infected.discard();
             for(int i=0;i<cast.size();i++){
@@ -94,30 +106,70 @@ public final class SurvivorRehearsal {
             check(Settlement.mend(supplies,patient) && supplies.countItem(Items.STRING)==0
                     && Garment.wear(COAT.get(patient))==0,"tailoring");
             drill(level,cast.subList(0,3));
-        }else if(frame==258){
+        }else if(frame==260){
+            endDrill(cast.subList(0,3));
+        }else if(frame==318){
             SupplyRuns.get(level).bases.remove(BASE);
             for(var v:cast)v.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.5);
         }
     }
+    private void housekeeping(ServerLevel level,SupplyRuns.Watch draft){
+        var laundry=BASE.south(2).east();
+        var floor=level.getBlockState(laundry.below());
+        var air=level.getBlockState(laundry);
+        level.setBlockAndUpdate(laundry.below(),Blocks.CYAN_WOOL.defaultBlockState());
+        level.setBlockAndUpdate(laundry,Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3));
+        iris.moveTo(.5,-60,-7.5,180,0);
+        var dirty=COAT.get(iris).copy();
+        Garment.setDirt(dirty,75);COAT.put(iris,dirty);
+        int wear=Garment.wear(dirty);
+        check(CivilianClothes.washNearby(iris) && !Garment.bloody(COAT.get(iris))
+                && Garment.dirt(COAT.get(iris))==0 && Garment.wear(COAT.get(iris))==wear
+                && level.getBlockState(laundry).getValue(LayeredCauldronBlock.LEVEL)==2,
+                "laundry uses water and preserves damage");
+        level.setBlockAndUpdate(laundry,air);
+        level.setBlockAndUpdate(laundry.below(),floor);
+        var spot=BASE.west(2).south();
+        var previous=level.getBlockState(spot);
+        level.setBlockAndUpdate(spot,Blocks.BARREL.defaultBlockState());
+        var locker=SquadLogistics.storage(level,spot);
+        if(locker!=null){
+            locker.setCustomName(Component.literal("Iris"));
+            locker.setItem(0,new ItemStack(Afterfall.BANDAGE.get(),2));
+        }
+        check(locker!=null && Settlement.locker(level,BASE,iris)==locker
+                && Settlement.distribute(locker,iris)==1 && locker.getItem(0).getCount()==1
+                && iris.getInventory().countItem(Afterfall.BANDAGE.get())==1,"named supply locker");
+        if(locker!=null)locker.clearContent();
+        level.setBlockAndUpdate(spot,previous);
+        Settlement.order(level,iris,BASE,draft,"duty");
+        Settlement.order(level,iris,BASE,draft,"shift");
+        check(duty(iris)==Duty.Guard && data(iris).getBoolean("night")
+                && Settlement.assigned(data(iris),level,draft),"guard shift assigned");
+    }
+    private List<net.minecraft.world.phys.Vec3> spots;
     private void drill(ServerLevel level,List<Villager> crew){
         var trip=new SquadLogistics();
         var entry=new BlockPos(0,-60,-4);
         trip.alphaSize=3;
         var patient=crew.getFirst();
-        var spots=crew.stream().map(v->v.position()).toList();
+        spots=crew.stream().map(v->v.position()).toList();
         boolean started=trip.bind(level,entry,BASE) && BuildingSweep.dispatch(level,crew,entry,null,trip,3)==3;
         patient.setHealth(4);data(patient).putBoolean("down",true);
         if(started && trip.review(level))for(var v:crew)trip.rescue(level,v,BASE);
         check(patient.isPassenger(),"rescue pickup");
-        if(patient.getVehicle() instanceof Villager helper){
-            helper.setPos(.5,-60,-8.5);
-            trip.rescue(level,helper,BASE);
-        }
+        if(patient.getVehicle() instanceof Villager helper)
+            helper.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.22);
+    }
+    private void endDrill(List<Villager> crew){
+        var patient=crew.getFirst();
         check(!patient.isPassenger() && data(patient).getString("memory").startsWith("Helped by "),"rescue delivery");
         patient.stopRiding();patient.setHealth(20);data(patient).remove("down");
         for(int i=0;i<crew.size();i++){
             var v=crew.get(i);var p=spots.get(i);
-            BuildingSweep.forget(v);v.moveTo(p.x,p.y,p.z,180,0);
+            BuildingSweep.forget(v);v.getNavigation().stop();
+            v.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.0001);
+            v.moveTo(p.x,p.y,p.z,180,0);
         }
     }
 }

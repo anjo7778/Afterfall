@@ -362,18 +362,22 @@ final class Showcase {
             send("tp @s 7.78 -60.37 -8.79 0 6");
         }
         if(t==203){
+            focus=new net.minecraft.world.phys.Vec3(-1.1,-58.83,-6.55);
+            send("tp @s -5.05 -60.48 -8.35 0 5");
+        }
+        if(t==260){
             focus=new net.minecraft.world.phys.Vec3(.5,-59,-5.5);
             send("tp @s 0.5 -60.34 -10.35 0 6");
         }
-        if(t==214)send("afterfall squad board 0 -60 -10");
-        if(t==226 && mc.screen instanceof BoardScreen board){
+        if(t==270)send("afterfall squad board 0 -60 -10");
+        if(t==282 && mc.screen instanceof BoardScreen board){
             double gui=mc.getWindow().getGuiScale();
             float scale=(float)(Math.floor(Math.min((board.width-12f)/546,(board.height-12f)/324)*gui)/gui);
             board.mouseClicked(Math.round((board.width-546*scale)/2)+478*scale,
                     Math.round((board.height-324*scale)/2)+50*scale,0);
         }
-        if(t==254 && mc.screen instanceof BoardScreen board)board.onClose();
-        if(t==84 || t==113 || t==140 || t==166 || t==184 || t==203 || t==258){
+        if(t==312 && mc.screen instanceof BoardScreen board)board.onClose();
+        if(t==84 || t==113 || t==140 || t==166 || t==184 || t==203 || t==260 || t==318){
             var server=mc.getSingleplayerServer();
             server.execute(()->rehearsal.step(server.overworld(),cast,t));
         }
@@ -387,7 +391,7 @@ final class Showcase {
             send("tp @s "+(x+.22)+" -60.34 "+(t==0?-10.46:-8.24)+" 0 5");
         }
         if(t==84 && LIFE)lifeStep(84);
-        if(t==(LIFE?275:84)){
+        if(t==(LIFE?335:84)){
             focus=null;angle=-100;
             var server=mc.getSingleplayerServer();
             server.execute(()->{
@@ -399,14 +403,14 @@ final class Showcase {
         }
     }
     private void districtStep(int t){
-        if(t==(LIFE?274:CAST?83:BOARD_DEMO?249:0))for(int cx:new int[]{-15,15}){
+        if(t==(LIFE?334:CAST?83:BOARD_DEMO?249:0))for(int cx:new int[]{-15,15}){
             for(int z:new int[]{9,14,21})send("summon zombie "+(cx+.5)+" -60 "+z+" {IsBaby:0b,PersistenceRequired:1b}");
             for(int s:new int[]{-1,1})for(int z:new int[]{7,19})for(int dz:new int[]{-3,-1,1,3})
                 send("summon zombie "+(cx+s*9+.5)+" -60 "+(z+dz+.5)+" {IsBaby:0b,PersistenceRequired:1b}");
         }
         defenseStep("district",t);
-        if(LIFE && t>84 && t<275){lifeStep(t);return;}
-        if(CAST && t<=(LIFE?275:84)){castStep(t);return;}
+        if(LIFE && t>84 && t<335){lifeStep(t);return;}
+        if(CAST && t<=(LIFE?335:84)){castStep(t);return;}
         if(BOARD_DEMO && t<=278){operate(t);return;}
         int left=0;
         for(var e:mc.level.entitiesForRendering())if(e instanceof net.minecraft.world.entity.monster.Zombie && e.isAlive())left++;
@@ -426,10 +430,10 @@ final class Showcase {
                     (cx<0?100:200)+(side==0?(int)((z+2)/7):20+side+(z>13?10:0));
             if(stage==angle)continue;
             angle=stage;focus=point;
-            if(stage==0)send("tp @s 5.1 -58.7 -12.9 0 10");
-            else if(stage<3)send("tp @s "+(cx+(cx<0?4:-3))+" -58.4 -10.2 0 14");
+            if(stage==0)send("tp @s 3.1 -59.2 -9.45 0 10");
+            else if(stage<3)send("tp @s "+(cx+(cx<0?4:-3))+" -59.1 -7.8 0 14");
             else if(side!=0)send("tp @s "+(cx+.5+side*7.3)+" -58.85 "+(z>13?23.8:11.6)+" 0 10");
-            else send("tp @s "+(cx+2.6)+" -59.3 "+(z>=19?16.4:Math.min(25.6,8.2+7*(int)((z+2)/7)))+" 0 10");
+            else send("tp @s "+(cx+2.3)+" -59.6 "+(z>=19?16.4:Math.min(25.6,6.7+7*(int)((z+2)/7)))+" 0 10");
         }
     }
 

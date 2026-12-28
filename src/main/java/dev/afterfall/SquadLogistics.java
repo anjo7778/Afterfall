@@ -37,7 +37,7 @@ final class SquadLogistics {
 
     private final Map<Integer,Integer> patients=new HashMap<>();
     private final Set<UUID> leftBehind=new HashSet<>();
-    private long rescueUntil;
+    private final Map<Integer,Long> rescueUntil=new HashMap<>();
     private long lastCall;
     private boolean emergency;
     void radio(String text){
@@ -50,7 +50,7 @@ final class SquadLogistics {
     }
 
     boolean review(ServerLevel level){
-        if(ended || !hauling() || emergency)return false;
+        if(ended || !hauling())return false;
         var able=new ArrayList<Villager>();
         var hurt=new ArrayList<Villager>();
         int supplied=0,afraid=0;
@@ -61,25 +61,38 @@ final class SquadLogistics {
             if(SupplyRuns.ready(v))supplied++;
             if(SurvivorLife.panics(v))afraid++;
         }
-        if(hurt.isEmpty() && !LifeRules.retreat(roster.size(),able.size(),supplied,afraid))return false;
+        if(!emergency && hurt.isEmpty() && !LifeRules.retreat(roster.size(),able.size(),supplied,afraid))return false;
+        boolean starting=!emergency;
         emergency=true;
         if(able.isEmpty()){
             for(var v:hurt)BuildingSweep.forget(v);
             ended=true;
             radio("Squad down. Rescue needed.");return true;
         }
-        BuildingSweep.recall(level,this);
-        radio(hurt.isEmpty()?"Falling back. Check ammo, strength and morale.":"Survivor down. Evacuating.");
-        rescueUntil=level.getGameTime()+320;
+        if(starting){
+            BuildingSweep.recall(level,this);
+            radio(hurt.isEmpty()?"Falling back. Check ammo, strength and morale.":"Survivor down. Evacuating.");
+        }
+        // A rescuer can be bitten, wounded or lost on the way home.
+        // Preserve a healthy pair. Reassign the others without extending the deadline.
+        patients.entrySet().removeIf(pair->{
+            if(able.stream().anyMatch(a->a.getId()==pair.getKey())
+                    && hurt.stream().anyMatch(v->v.getId()==pair.getValue()))return false;
+            if(level.getEntity(pair.getValue()) instanceof Villager patient && patient.getVehicle()!=null
+                    && patient.getVehicle().getId()==pair.getKey())patient.stopRiding();
+            return true;
+        });
         for(var patient:hurt){
+            if(arrived.contains(patient.getId()) || patients.containsValue(patient.getId()))continue;
+            rescueUntil.putIfAbsent(patient.getId(),level.getGameTime()+320);
             var helper=able.stream().filter(a->!a.isVehicle() && !patients.containsKey(a.getId()))
                     .min(Comparator.comparingDouble(a->a.distanceToSqr(patient)
                             -(SurvivorLife.role(a)==SurvivorLife.Role.Medic?24:0)-SurvivorLife.loyalty(a)*.12
-                            -SurvivorLife.data(a).getCompound("bonds").getInt(patient.getUUID().toString()))).orElse(null);
+                            -SurvivorLife.data(a).getCompound("bonds").getInt(SurvivorLife.person(patient).toString()))).orElse(null);
             if(helper==null)abandon(patient);
             else patients.put(helper.getId(),patient.getId());
         }
-        return true;
+        return starting;
     }
     private void abandon(Villager patient){
         if(!leftBehind.add(patient.getUUID()))return;
@@ -102,14 +115,13 @@ final class SquadLogistics {
                 patients.remove(helper.getId());
                 delivered+=unload(patient,base.get());
                 arrived.add(id);
-                SurvivorLife.saved(patient,helper);
-                treat(helper,patient);
+                if(!treat(helper,patient))SurvivorLife.saved(patient,helper);
                 radio(name(helper)+" brought "+name(patient)+" home");
             }
             return null;
         }
         if(!SurvivorLife.down(patient)){patients.remove(helper.getId());return null;}
-        if(level.getGameTime()>rescueUntil){
+        if(level.getGameTime()>rescueUntil.getOrDefault(id,0L)){
             patients.remove(helper.getId());abandon(patient);return null;
         }
         if(helper.distanceToSqr(patient)<=3.24 && helper.hasLineOfSight(patient)

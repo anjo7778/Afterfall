@@ -962,8 +962,11 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         eyes.getChild("slate").visible=look==null && !turned && alley;
         boolean eating=dev.afterfall.SurvivorLife.has(mob,dev.afterfall.SurvivorLife.EAT) || mob.isUsingItem() && mob.getUseItem().has(net.minecraft.core.component.DataComponents.FOOD);
         float strain=Math.max(mo.at(mo.run)*.62f,attackTime>0?(float)Math.sin(Math.PI*attackTime):0);
+        float fever=turned?0:Math.max(0,(details.flags&3)-1)*.5f;
+        float worry=(details.flags&(dev.afterfall.SurvivorLife.PANIC|dev.afterfall.SurvivorLife.MOURN))!=0?.7f:0;
         expression(age+(mob.getId()%97)*7,yaw,turned?speed:0,mob.hurtTime>0 || alert,strain,
-                Math.clamp(mo.at(mo.flinch)*3,0,1),mo.at(mo.tired),eating);
+                Math.clamp(mo.at(mo.flinch)*3+fever*(.58f+.17f*(float)Math.sin(age*.29f)),0,1),
+                Math.max(mo.at(mo.tired),Math.max(fever,worry)),eating);
 
         boolean leftFree=UndeadGait.free(mob,net.minecraft.world.entity.HumanoidArm.LEFT);
         boolean rightFree=UndeadGait.free(mob,net.minecraft.world.entity.HumanoidArm.RIGHT);
@@ -978,6 +981,15 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         handPose(leftArm,1,turned,!leftFree,alert,phase,speed,age,strike);
         handPose(rightArm,-1,turned,!rightFree,alert,phase,speed,age,strike);
         grips(mob,(phase-.28f)/.65f,speed,age,strike,partial,false);
+        if(mob instanceof net.minecraft.world.entity.npc.Villager && mob.getVehicle() instanceof net.minecraft.world.entity.npc.Villager){
+            head.xRot=.66f;head.zRot=.22f;
+            body.xRot=.23f;
+            for(var arm:new ModelPart[]{leftArm,rightArm}){
+                arm.xRot=-1.75f;
+                arm.getChild("elbow").xRot=.71f;
+            }
+            leftLeg.yRot=.52f;rightLeg.yRot=-.52f;
+        }
     }
     /** Riding, swimming, gliding and sleeping keep the vanilla frame and only add the joints. */
     private void carried(T mob,float age,float speed){

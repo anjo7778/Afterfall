@@ -188,7 +188,7 @@ public final class RoxyClient {
                 @Override protected void renderArmWithItem(net.minecraft.world.entity.LivingEntity mob,
                         net.minecraft.world.item.ItemStack item, net.minecraft.world.item.ItemDisplayContext display,
                         net.minecraft.world.entity.HumanoidArm arm,PoseStack stack,MultiBufferSource buffers,int light){
-                    if(item.isEmpty())return;
+                    if(item.isEmpty() || mob.getVehicle() instanceof net.minecraft.world.entity.npc.Villager)return;
                     var model=getParentModel();
                     var grip=arm==net.minecraft.world.entity.HumanoidArm.LEFT?model.leftGrip:model.rightGrip;
                     if(grip==null || grip.kind==Grip.Kind.SPECIAL){
@@ -204,6 +204,8 @@ public final class RoxyClient {
         }
 
         @Override protected void scale(Mob entity,PoseStack stack,float partial){
+            if(entity.getVehicle() instanceof net.minecraft.world.entity.npc.Villager)
+                stack.translate(0,1.22f,.38f);
             float scale=RoxyModel.SCALE;
             float size=RoxyWardrobe.matches(entity)?1:dev.afterfall.LifeRules.height(dev.afterfall.SurvivorLife.seed(entity));
             stack.translate(0,1.501f*(1-size),0);

@@ -47,14 +47,14 @@ final class Settlement {
                     .map(BlockPos::immutable).min(Comparator.comparingDouble(p->p.distSqr(v.blockPosition())));
             if(at.isEmpty())return "No unused bed within six blocks of storage";
             var bed=level.getBlockEntity(at.get());
-            bed.getPersistentData().putUUID(CLAIM,v.getUUID());bed.setChanged();
+            bed.getPersistentData().putUUID(CLAIM,person(v));bed.setChanged();
             tag.putLong("bed",at.get().asLong());
         }
         tag.putLong("home",pos.asLong());tag.putUUID("baseId",w.id);
         tag.putString("dimension",level.dimension().location().toString());
         return action.equals("bed")?"Assigned bed":duty(v)+" / "+(tag.getBoolean("night")?"Night":"Day")+" shift";
     }
-    static boolean owns(CompoundTag t,Villager v){return t.hasUUID(CLAIM)&&v.getUUID().equals(t.getUUID(CLAIM));}
+    static boolean owns(CompoundTag t,Villager v){return t.hasUUID(CLAIM)&&person(v).equals(t.getUUID(CLAIM));}
     static boolean assigned(CompoundTag t,ServerLevel level,SupplyRuns.Watch w){
         return w!=null && t.hasUUID("baseId") && t.getUUID("baseId").equals(w.id)
                 && t.getString("dimension").equals(level.dimension().location().toString());
@@ -132,7 +132,7 @@ final class Settlement {
             }
         }
         if(t.getLong("until")>now){v.getNavigation().stop();return;}
-        if(t.getInt("fatigue")>35 && t.getLong("ate")<=now && pos.closerToCenterThan(v.position(),3)){
+        if(level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING) && t.getInt("fatigue")>35 && t.getLong("ate")<=now && pos.closerToCenterThan(v.position(),3)){
             int food=slot(box,Items.BREAD);
             if(food<0)food=slot(box,Items.BAKED_POTATO);
             if(food>=0){

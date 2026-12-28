@@ -98,6 +98,7 @@ public final class RoxyWardrobe {
         events.addListener(CivilianClothes::reserveInteraction);
         events.addListener(RoxyWardrobe::convert);
         events.addListener(SurvivorLife::converted);
+        events.addListener(SurvivorLife::firstAid);
         events.addListener(SurvivorLife::wounded);
         events.addListener(SurvivorLife::tick);
         events.addListener(SurvivorLife::drops);

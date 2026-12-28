@@ -41,7 +41,8 @@ final class SurvivorDetails {
             stains.box(0x742926,-2.77f+i*.21f,4.81f+.74f*i,-2.98f,.59f,.75f+i*.11f,.26f);
             tears.box(0x332f30,2.52f-i*.16f,6.8f+.31f*i,-2.69f,.89f,.19f,.14f);
         }
-        sweat.box(0xb8c7bb,-3.1f,-2.01f,-3.88f,.16f,.49f,.1f);
+        sweat.box(0xb8c7bb,-2.78f,-1.56f,-3.94f,.22f,.53f,.13f);
+        for(int s:new int[]{-1,1})sweat.box(0x995c53,s*1.85f,-1.79f,-3.77f,1.37f,.23f,.07f);
         sweat.box(0xb8c7bb,2.84f,-1.58f,-3.9f,.15f,.24f,.1f);
         for(int s:new int[]{-1,1})grey.box(0x978b7b,3.83f*s,-4.43f,-3.37f,.36f,1.59f,.76f);
         bread.box(0xbe7836,0,.61f,-.93f,2.12f,1.24f,1.51f);
@@ -101,6 +102,10 @@ final class SurvivorDetails {
         if(!aiming && !has(DOWN)){
             rig.head.yRot+=.27f*sin(age*.047f+(seed&63))*Math.max(0,1-speed*2);
             if(has(MOURN|TIRED))rig.head.xRot+=.21f;
+            if((flags&SICK)>1){
+                rig.head.xRot+=.27f+.09f*sin(age*.28f);
+                rig.head.zRot+=.11f;
+            }
             if(has(INSPECT))rig.head.xRot+=.33f;
             if(has(PANIC))rig.head.yRot+=.13f*sin(age*.65f);
             if(has(LEAN))rig.head.zRot+=.17f;

@@ -53,10 +53,16 @@ public final class SurvivorLife {
     static boolean panics(Villager v){
         return data(v).getInt("stress")>Math.min(96,53+LifeRules.courage(seed(v))/2);
     }
+    // Entity UUIDs change on every vanilla conversion. Claims and friendship
+    // ledgers use the survivor's first UUID, while orders use the live one.
+    static UUID person(Entity v){
+        var t=data(v);
+        return t.hasUUID("person")?t.getUUID("person"):v.getUUID();
+    }
     static void remember(Villager v,Villager friend,int change){
         if(v==friend)return;
         var t=data(v);
-        var id=friend.getUUID();
+        var id=person(friend);
         if(!t.contains("bonds"))t.put("bonds",new CompoundTag());
         var bonds=t.getCompound("bonds");
         int score=Math.clamp(bonds.getInt(id.toString())+change,-100,100);
@@ -84,7 +90,7 @@ public final class SurvivorLife {
         for(var v:level.getEntitiesOfClass(Villager.class,lost.getBoundingBox().inflate(22),
                 a->a!=lost && !a.isBaby() && SquadTactics.friendly(a,lost))){
             var t=data(v);
-            boolean friend=t.getCompound("bonds").getInt(lost.getUUID().toString())>=10;
+            boolean friend=t.getCompound("bonds").getInt(person(lost).toString())>=10;
             stress(v,friend?42:17);
             t.putLong("grief",level.getGameTime()+(friend?2400:400));
             t.putString("memory",msg);
@@ -94,6 +100,25 @@ public final class SurvivorLife {
     static void death(LivingDeathEvent event){
         if(!event.isCanceled() && event.getEntity() instanceof Villager v && !v.level().isClientSide && !v.isBaby())
             witness(v," was killed");
+    }
+    static void firstAid(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event){
+        var player=event.getEntity();
+        if(!(event.getTarget() instanceof Villager v) || !v.isAlive() || v.isBaby()
+                || player.isSpectator() || !player.isAlive() || !player.isShiftKeyDown()
+                || !event.getItemStack().is(Afterfall.BANDAGE.get()) || v.getHealth()>=v.getMaxHealth()
+                || player.distanceToSqr(v)>16 || !player.hasLineOfSight(v))return;
+        event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+        event.setCanceled(true);
+        if(player.level().isClientSide)return;
+        float previous=v.getHealth();
+        v.heal(6);
+        if(v.getHealth()<=previous)return;
+        if(!player.getAbilities().instabuild)event.getItemStack().shrink(1);
+        var t=data(v);
+        t.putString("memory","Bandaged by "+player.getName().getString());
+        t.putInt("trust",Math.min(35,t.getInt("trust")+4));
+        stress(v,-10);
+        v.playSound(net.minecraft.sounds.SoundEvents.WOOL_PLACE,.8f,1.3f);
     }
     static void wounded(LivingDamageEvent.Post event){
         if(!(event.getEntity() instanceof Villager v) || v.level().isClientSide || v.isBaby()
@@ -134,6 +159,8 @@ public final class SurvivorLife {
         t.remove("infection");t.remove("hidden");t.remove("down");t.remove("rescuer");
         t.remove("task");t.remove("until");
         if(from instanceof Villager v && to instanceof ZombieVillager){
+            t.putUUID("person",person(v));
+            t.putUUID("formerGuard",v.getUUID());
             var list=new ListTag();
             var inv=v.getInventory();
             for(int i=0;i<inv.getContainerSize();i++){
@@ -150,6 +177,19 @@ public final class SurvivorLife {
                 if(!left.isEmpty())v.spawnAtLocation(left);
             }
             t.remove("pack");
+            if(t.hasUUID("formerGuard")){
+                var previous=t.getUUID("formerGuard");
+                var runs=SupplyRuns.get((ServerLevel)v.level());
+                for(var w:runs.bases.values()){
+                    if(!w.crew.contains(previous))continue;
+                    var team=w.crew.alpha.contains(previous)?w.crew.alpha:w.crew.bravo;
+                    team.set(team.indexOf(previous),v.getUUID());
+                    w.enabled=false;
+                    w.report("Survivor cured. Review the roster and approve again.");
+                    runs.setDirty();
+                }
+                t.remove("formerGuard");
+            }
         }
         to.getPersistentData().put(KEY,t);
     }
@@ -178,7 +218,10 @@ public final class SurvivorLife {
             t.putInt("infection",--left);
             if(left==3600)announce(level,v.blockPosition(),SquadSupport.name(v)+" has a fever");
         }
-        if(v.getHealth()>4)t.remove("down");
+        if(v.getHealth()>4 && t.getBoolean("down")){
+            t.remove("down");
+            if(v.getVehicle() instanceof Villager)v.stopRiding();
+        }
         if(v.isPassenger() && v.getVehicle() instanceof Villager carrier
                 && (!BuildingSweep.busy(v) || !BuildingSweep.busy(carrier)))v.stopRiding();
         if(down(v)){v.getNavigation().stop();v.setSpeed(0);}

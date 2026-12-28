@@ -43,7 +43,7 @@ jobs:
           AFTERFALL_SHOWCASE: sweep_district
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
-          JAVA_TOOL_OPTIONS: -Dafterfall.life=true -Dafterfall.cast=true -Dafterfall.duration=700 -Dafterfall.rate=6
+          JAVA_TOOL_OPTIONS: -Dafterfall.life=true -Dafterfall.cast=true -Dafterfall.duration=850 -Dafterfall.rate=7
         run: |
           xvfb-run -a -s "-screen 0 960x540x24" bash ./gradlew runClient --no-daemon --no-configuration-cache --max-workers=3 -Dorg.gradle.jvmargs=-Xmx3g -PjellyDir="$RUNNER_TEMP/mods" > "$RUNNER_TEMP/client.txt" 2>&1 || {
             grep -Ei 'error:|error executing|what went wrong|exception|caused by|could not resolve|failed to|status code' "$RUNNER_TEMP/client.txt" | tail -30
@@ -58,12 +58,13 @@ jobs:
           echo "$count captured frames"
           test "$count" -gt 90
           ffmpeg -v error -framerate 15 -i "$d/%04d.png" -vf 'fps=30,format=yuv420p' -an -c:v libx264 -preset fast -crf 16 -movflags +faststart preview/Survivors.mp4
-          ffmpeg -v error -i preview/Survivors.mp4 -vf 'fps=1,scale=320:-2,tile=4x12' -frames:v 1 -q:v 2 preview/Overview.jpg
-          for n in 0016 0041 0067 0096 0127 0158 0175 0195 0233 0244 0315 0360 0390 0450 0530 0600 0650 0680; do
+          ffmpeg -v error -i preview/Survivors.mp4 -vf 'fps=1,scale=320:-2,tile=4x15' -frames:v 1 -q:v 2 preview/Overview.jpg
+          for n in 0016 0041 0067 0096 0127 0158 0175 0195 0213 0220 0233 0244 0294 0304 0360 0390 0420 0450 0480 0530 0600 0650 0680 0750 0820; do
             if test -f "$d/$n.png"; then cp "$d/$n.png" "preview/$n.png"; fi
           done
           ffmpeg -v error -i preview/Survivors.mp4 -t 6 -vf 'fps=8,scale=800:-2:flags=lanczos,split[v][p];[p]palettegen[p];[v][p]paletteuse=dither=bayer' preview/Squad.gif
           ffmpeg -v error -ss 5.65 -i preview/Survivors.mp4 -t 7.4 -vf 'fps=9,scale=800:-2:flags=lanczos,split[v][p];[p]palettegen[p];[v][p]paletteuse=dither=bayer' preview/Turning.gif
+          ffmpeg -v error -ss 13.65 -i preview/Survivors.mp4 -t 3.45 -vf 'fps=10,scale=800:-2:flags=lanczos,split[v][p];[p]palettegen[p];[v][p]paletteuse=dither=bayer' preview/Rescue.gif
       - uses: actions/upload-artifact@v4
         with:
           name: afterfall-survivors
@@ -72,7 +73,7 @@ jobs:
           retention-days: 7
       - name: Integrated checks
         run: |
-          test "$(grep -c '^[^[]*\[life\] PASS ' "$RUNNER_TEMP/client.txt")" -eq 8
+          test "$(grep -c '^[^[]*\[life\] PASS ' "$RUNNER_TEMP/client.txt")" -eq 12
       - name: Unit tests
         if: always()
         run: bash ./gradlew test --no-daemon --no-configuration-cache --max-workers=3 -Dorg.gradle.jvmargs=-Xmx3g -PjellyDir="$RUNNER_TEMP/mods" --console plain

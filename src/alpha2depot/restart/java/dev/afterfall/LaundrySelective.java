@@ -28,13 +28,22 @@ public final class LaundrySelective {
     private static final BlockPos HELD = WET.east(16), UNKNOWN = WET.east(32);
     // Keep the expected salvage outside the reserved inventory's five-block no-drop zone.
     private static final BlockPos FREE = HELD.south(10).above(12), STONE = WET.south(10);
-    private static final Set<BlockPos> denied = new HashSet<>();
-    private static int admitted;
+    static final Set<BlockPos> denied = new HashSet<>();
+    static int admitted;
 
     private static boolean empty(ServerLevel level, BlockPos p) {
         var access = level.getCapability(Capabilities.FluidHandler.BLOCK, p, null);
         return access != null && access.getTanks() == 1 && access.getTankCapacity(0) == 16000
                 && access.getFluidInTank(0).isEmpty();
+    }
+
+    static boolean releasedPair(ServerLevel level, BlockPos base) {
+        var tank = WaterRig.state("create:fluid_tank").getBlock();
+        return level.getBlockState(base).is(tank) && level.getBlockState(base.above()).is(tank) && !level.getBlockState(base.above(2)).is(tank)
+                && !level.getBlockState(base.below()).is(tank)
+                && level.getBlockEntity(base.below()) instanceof BarrelBlockEntity ledger
+                && ItemStack.matches(ledger.getItem(0), new ItemStack(Items.LIME_DYE))
+                && empty(level, base) && empty(level, base.above());
     }
 
     public static boolean refuse(BlockEntity drill, BlockState state) {
@@ -44,11 +53,8 @@ public final class LaundrySelective {
         var target = drill.getBlockPos().relative(drill.getBlockState().getValue(BlockStateProperties.FACING));
         if (!level.hasChunkAt(target) || !level.getBlockState(target).equals(state)) return true;
         var base = level.getBlockState(target.below()).is(tank) ? target.below() : target;
-        if (level.getBlockState(base.above()).is(tank) && !level.getBlockState(base.above(2)).is(tank)
-                && !level.getBlockState(base.below()).is(tank)
-                && level.getBlockEntity(base.below()) instanceof BarrelBlockEntity ledger
-                && ItemStack.matches(ledger.getItem(0), new ItemStack(Items.LIME_DYE))
-                && empty(level, base) && empty(level, base.above())) {
+        if (releasedPair(level, base) && (!LaundryBinding.ENABLED
+                || LaundryBinding.bound(level, base, (BarrelBlockEntity) level.getBlockEntity(base.below())))) {
             admitted++;
             return false;
         }

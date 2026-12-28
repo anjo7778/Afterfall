@@ -8,7 +8,8 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
 def personnel = providers.gradleProperty('cityPersonnel').isPresent()
 def placement = providers.gradleProperty('cityPlacement').isPresent()
 def dawn = providers.gradleProperty('cityDawn').isPresent()
-def pursuit = providers.gradleProperty('cityPursuit').isPresent()
+def bend = providers.gradleProperty('cityBend').isPresent()
+def pursuit = bend || providers.gradleProperty('cityPursuit').isPresent()
 def street = pursuit || providers.gradleProperty('cityStreet').isPresent()
 def noon = street || providers.gradleProperty('cityNoon').isPresent()
 if ([placement, personnel, dawn, noon].count(true) > 1) throw new GradleException('Select a single observation')
@@ -33,6 +34,7 @@ tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     timeout = Duration.ofMinutes((dawn || street) ? 14 : 9)
     maxHeapSize = '5G'
+    systemProperty 'afterfall.cityBend', bend
     systemProperty 'afterfall.cityPursuit', pursuit
     systemProperty 'afterfall.cityStreet', street
     systemProperty 'afterfall.cityNoon', noon
@@ -70,6 +72,7 @@ autoJump:false
         if (noon) {
             required += ['AF_CITY NOON ', 'AF_CITY DEFAULT ', 'AF_CITY NATURAL ', 'AF_CITY CONFIRMED ']
             if (pursuit) {
+                if (bend) required += ['AF_CITY BARRIER ', 'AF_CITY BYPASS ']
                 required += ['AF_CITY LANE ', 'AF_CITY LOCK ', 'AF_CITY APPROACH ', 'AF_CITY PURSUIT_SAFE ']
                 if (log.any { it.contains('AF_CITY STREET ') || it.contains('AF_CITY CONTROL ') ||
                         it.contains('AF_CITY PATH ') || it.contains('AF_CITY SAFE ') }) {

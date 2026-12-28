@@ -25,6 +25,7 @@ final class CityPursuit {
 
     // Find a dry, flat corridor at the actual birth site. The chosen NPC point need not be paved.
     private static BlockPos endpoint(ServerLevel world, Zombie mob, BlockPos site, ServerPlayer viewer) {
+        if (CityBend.ACTIVE) return CityBend.endpoint(world, mob, site, viewer);
         for (int radius : new int[]{14, 12, 10}) {
             for (int ray = 0; ray < 16; ++ray) {
                 double angle = ray * Math.PI / 8;
@@ -117,6 +118,7 @@ final class CityPursuit {
                 var path = mob.getNavigation().getPath();
                 boolean moving = mob.isAggressive() && path != null && !path.isDone()
                         && path.getTarget().distManhattan(civilian.blockPosition()) <= 1;
+                if (CityBend.ACTIVE) CityBend.measure(world, mob, previous, moving, now == acquired);
                 if (moving) following++;
                 if (moving && tracking && lastGap - gap > 0.02) {
                     closing++;
@@ -124,6 +126,7 @@ final class CityPursuit {
                 }
                 tracking = moving;
                 if (gap <= 3.0) {
+                    if (CityBend.ACTIVE) CityBend.verify(mob);
                     require(atLock - gap >= 6 && initial - gap >= 6 && closing >= 20 && trackedGain >= 5
                             && calls > callsAtStart && civilian.getHealth() == civilian.getMaxHealth(), "weak approach");
                     LogUtils.getLogger().info("AF_CITY APPROACH zombie={} civilian={} from={} to={} ticks={} nav={} closing={} gain={}",

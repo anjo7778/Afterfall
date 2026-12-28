@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryBearing.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryPair.java; then
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_PAIR=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryBearing.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true AF_DRY_BREAK=true AF_WASH_WRENCH=true AF_BEARING=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryBinding.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_DRILL_SELECT=true AF_DRILL_BIND=true
@@ -216,7 +218,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_BEARING:-}" == true ]]; then
+          if [[ "${AF_PAIR:-}" == true ]]; then
+            for phase in block release verify; do
+              grep -F "AF_PAIR PASS $phase moved=2 grey=8500 replay=denied identities=" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_BEARING:-}" == true ]]; then
             for phase in block release verify; do
               grep -F "AF_BEARING PASS $phase nativeGrey=790 wet=1 held=empty unknown=held emptyMoved=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

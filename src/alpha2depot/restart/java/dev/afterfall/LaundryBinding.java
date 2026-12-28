@@ -29,7 +29,7 @@ final class LaundryBinding {
         return id;
     }
 
-    private static void issue(ServerLevel level, BlockPos p) {
+    static void issue(ServerLevel level, BlockPos p) {
         var ledger = level.getBlockEntity(p.below());
         var data = ledger.getPersistentData();
         data.putUUID(LOWER, stamp(level, p));

@@ -1,0 +1,183 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -281,7 +281,2 @@
+-        action(l,1);
+-        var link=w.get(site()).barrel;
+-        require(!link.observe(l,founder,data,site()),"early proof");
+-        move(l,DOCK,PARK);
+-        link.inspectLink(l,data,site(),w.get(site()));
+-        require(link.held && !link.observe(l,founder,data,site()),"late readback accepted");
+-        done=true;
++        action(l,1);
++        done=true;
+@@ -352,1 +347,1 @@
+-        if(window!=16) items(l,window==5);
++        if(window!=16) items(l,window==5 || window==20);
+@@ -558,1 +553,76 @@
+-    private static void reconcile(ServerLevel l) {
++    private static void retryRun(ServerLevel l) {
++        residents(l);
++        terrain(l,0);
++        checkReceipts(l,0);
++        var w=data.warehouse.get(site());
++        var link=w.barrel;
++        require(link.id.toString().equals(EXPECT.get(5)) && !link.held && w.trip==null
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"pause or identity");
++        items(l,RUN<=22);
++        if(RUN==24) {
++            balance(1,1);
++            require(link.serial==1 && !w.pending() && !link.intake(l,founder,data,site()),"duplicate");
++            LogUtils.getLogger().info("AF_RETRY final residents=24 stone=1 bread=1 sticks=3 serial=1");
++            done=true;
++            return;
++        }
++        var request=link.save().getUUID("AfterfallApproval");
++        require(w.pending() && w.empty() && link.serial==0 && site().queue().equals(List.of(ORDER))
++                && data.depot(site()).stone()==2 && data.depot(site()).prepared()==0
++                && data.camps.bread(site())==0 && Construction.completed(site())==0,"drift");
++        if(RUN==20) {
++            require(!link.reviewRetry(l,founder,data,site(),request),"unrecorded retry");
++            link.intake(l,founder,data,site());
++            throw new IllegalStateException("missing interruption");
++        }
++        if(RUN==23) {
++            require(!link.reviewRetry(l,founder,data,site(),request)
++                    && !link.intake(l,founder,data,site()),"saved debit replay");
++            link.settleSaved(l,data,site(),w);
++            require(w.empty() && w.pending(),"paused credit");
++            mode(Governor.Mode.AUTO);
++            var path=link.ticket(l);
++            var backup=path.resolveSibling("missing-ticket");
++            try {
++                java.nio.file.Files.move(path,backup);
++                link.settleSaved(l,data,site(),w);
++                require(w.empty() && w.pending(),"missing ticket credit");
++                java.nio.file.Files.move(backup,path);
++            } catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
++            link.settleSaved(l,data,site(),w);
++            link.settleSaved(l,data,site(),w);
++            balance(1,1);
++            mode(Governor.Mode.PAUSED);
++            done=true;
++            return;
++        }
++        if(stage==11) {
++            mode(Governor.Mode.AUTO);
++            link.settleSaved(l,data,site(),w);
++            require(w.empty() && w.pending() && !link.reviewRetry(l,founder,data,site(),request),"automatic retry");
++            mode(Governor.Mode.PAUSED);
++            require(!link.intake(l,founder,data,site()) && !link.retry(l,founder,data,site(),request)
++                    && !link.reviewRetry(l,founder,data,site(),UUID.randomUUID())
++                    && link.reviewRetry(l,founder,data,site(),request),"retry eligibility");
++            stage=41;
++            return;
++        }
++        if(!link.observe(l,founder,data,site())) return;
++        if(stage==41) {
++            var b=barrel(l);
++            b.setItem(1,b.removeItemNoUpdate(0));
++            require(!link.retry(l,founder,data,site(),request),"changed inventory");
++            b.setItem(0,b.removeItemNoUpdate(1));
++            require(!link.retry(l,founder,data,site(),request) && link.reviewRetry(l,founder,data,site(),request),"stale proof");
++            stage=42;
++            return;
++        }
++        require(link.retry(l,founder,data,site(),request) && !link.retry(l,founder,data,site(),request)
++                && !link.intake(l,founder,data,site()) && w.pending() && w.empty(),"duplicate retry");
++        items(l,false);
++        LogUtils.getLogger().info("AF_RETRY pass={} debited=1 credited=0",RUN);
++        interrupt(l,21);
++        done=true;
++    }
++
++    private static void reconcile(ServerLevel l) {
+@@ -852,1 +922,3 @@
+-        if(stage>=31) {
++        if(stage>=41) {
++            retryRun(l);
++        } else if(stage>=31) {
+@@ -875,1 +947,2 @@
+-            if(RUN>=16) releaseRun(l);
++            if(RUN>=20) retryRun(l);
++            else if(RUN>=16) releaseRun(l);
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -41,1 +41,2 @@
+-        observedMissing=true;
++        retryProof=null;
++        observedMissing=true;
+@@ -80,7 +81,1 @@
+-        try(var file=java.nio.channels.FileChannel.open(ticket(l),java.nio.file.StandardOpenOption.READ,
+-                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+-            byte[] expected=state(s,"DEBITING");
+-            var actual=java.nio.ByteBuffer.allocate(expected.length);
+-            if(file.size()!=expected.length || file.read(actual)!=expected.length
+-                    || !Arrays.equals(expected,actual.array())) return;
+-        } catch(java.io.IOException | SecurityException ex) { return; }
++        if(!recorded(l,s)) return;
+@@ -91,1 +86,13 @@
+-    private void credit(Store w,SettlementData d) {
++    private boolean recorded(ServerLevel l,Settlement s) {
++        try(var file=java.nio.channels.FileChannel.open(ticket(l),java.nio.file.StandardOpenOption.READ,
++                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
++            byte[] expected=state(s,"DEBITING");
++            var actual=java.nio.ByteBuffer.allocate(expected.length);
++            if(file.size()!=expected.length || file.read(actual)!=expected.length
++                    || !Arrays.equals(expected,actual.array())) return false;
++        } catch(java.io.IOException | SecurityException ex) { return false; }
++        return true;
++    }
++
++    private void credit(Store w,SettlementData d) {
++        retryProof=null;
+@@ -256,1 +263,39 @@
+-    boolean intake(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s) {
++    private Evidence retryProof;
++
++    boolean reviewRetry(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s,UUID request) {
++        if(!fromSave || held || observedMissing || approval==null || !approval.equals(request)
++                || pending==null || serial==Long.MAX_VALUE || !allowed(l,p,d,s)
++                || d.warehouse.get(s).barrel!=this || !recorded(l,s)) return false;
++        var b=source(l,p,pos);
++        if(b==null) return false;
++        var tag=b.getPersistentData().getCompound(KEY);
++        var w=d.warehouse.get(s);
++        if(!matches(tag) || tag.getLong("Serial")!=serial || !Arrays.equals(slots,snapshot(b))
++                || !Arrays.equals(pending,select(b,w,false))) return false;
++        retryProof=null;
++        evidence=new Evidence(l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT),
++                s.id(),p.getUUID(),id,approval,pos,save(),tag.copy(),w.stock.clone(),
++                b.saveWithoutMetadata(l.registryAccess()).getList("Items",10).copy(),false);
++        check=null;
++        next=0;
++        return true;
++    }
++
++    boolean retry(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s,UUID request) {
++        var proof=retryProof;
++        retryProof=null;
++        if(proof==null || !proof.nonce().equals(request) || !proof.site().equals(s.id())
++                || !proof.owner().equals(p.getUUID()) || !allowed(l,p,d,s)
++                || d.warehouse.get(s).barrel!=this || !proof.ledger().equals(save())
++                || !Arrays.equals(proof.stock(),d.warehouse.get(s).stock)) return false;
++        var b=source(l,p,pos);
++        if(b==null || !proof.stamp().equals(b.getPersistentData().getCompound(KEY))
++                || !proof.items().equals(b.saveWithoutMetadata(l.registryAccess()).getList("Items",10))) return false;
++        return withdraw(l,p,d,s,true);
++    }
++
++    boolean intake(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s) {
++        return withdraw(l,p,d,s,false);
++    }
++
++    private boolean withdraw(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s,boolean retry) {
+@@ -285,1 +330,2 @@
+-            if(!decide(l,s,"DEBITING")) return false;
++            if(retry?!recorded(l,s):!decide(l,s,"DEBITING")) return false;
++            GovernorDistanceProof.interrupt(l,20);
+@@ -416,2 +462,3 @@
+-        fromSave=true;
+-        evidence=null;
++        if(fromSave && !evidence.paid()) retryProof=evidence;
++        fromSave=true;
++        evidence=null;

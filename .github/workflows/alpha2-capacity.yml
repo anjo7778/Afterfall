@@ -22,7 +22,14 @@ jobs:
           fetch-depth: 2
       - name: Select replacement route when changed
         run: |
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/ChargedSections.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/VaultCut.java; then
+            echo 'AF_VAULT_CUT=true' >> "$GITHUB_ENV"
+            echo 'AF_BANK_CRASH=true' >> "$GITHUB_ENV"
+            echo 'AF_CHARGED=true' >> "$GITHUB_ENV"
+            echo 'AF_BOUND_SECTIONS=true' >> "$GITHUB_ENV"
+            echo 'AF_SECTIONS=true' >> "$GITHUB_ENV"
+            echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/ChargedSections.java; then
             echo 'AF_CHARGED=true' >> "$GITHUB_ENV"
             echo 'AF_BOUND_SECTIONS=true' >> "$GITHUB_ENV"
             echo 'AF_SECTIONS=true' >> "$GITHUB_ENV"
@@ -101,7 +108,13 @@ jobs:
               "-Palpha2Trial=$RUNNER_TEMP/providers" "-Palpha2Capacity=$pass" 2>&1 | tee "$trace" || result=$?
             if [[ "$expected" == 0 ]]; then
               test "$result" -eq 0
-              grep -F "AF_GRID PASS 2 crash $phase supplied=769 spent=769 remaining=0" "$trace"
+              if [[ "${AF_VAULT_CUT:-}" == true ]]; then
+                grep -F "AF_GRID PASS 2 vault $phase held=8188 drawn=0" "$trace"
+                grep -F 'AF_VAULT disk missing=4093 stale=4095' "$RUNNER_TEMP/bank-repair.txt"
+                grep -F 'AF_VAULT disk repaired=4093 stale=4095' "$RUNNER_TEMP/bank-resume.txt"
+              else
+                grep -F "AF_GRID PASS 2 crash $phase supplied=769 spent=769 remaining=0" "$trace"
+              fi
             else
               test "$result" -ne 0
               grep -F "AF_BANK cut $phase exit=$expected" "$trace"
@@ -148,7 +161,7 @@ jobs:
           grep -F 'AF_GRID PASS 1 custody supplied=769 held=257 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 custody supplied=769 held=0 drawn=769' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Require exact balances after charged two-section splits
-        if: env.AF_CHARGED == 'true'
+        if: env.AF_CHARGED == 'true' && env.AF_VAULT_CUT != 'true'
         run: |
           first=build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_CHARGED lower=true saved=2000000 stale=7' "$first"

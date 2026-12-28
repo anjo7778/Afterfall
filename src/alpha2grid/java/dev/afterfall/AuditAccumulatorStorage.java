@@ -85,6 +85,15 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
                 || "true".equals(System.getenv("AF_BANK_CRASH")) && owner.getPersistentData().contains("Locked");
     }
 
+    boolean retireHeld(java.util.UUID token, int amount) {
+        if (!"true".equals(System.getenv("AF_VAULT_CUT")) || !locked() || !attached()
+                || amount <= 0 || amount != getEnergyStored() || getMaxEnergyStored() != 4_000_000) return false;
+        var proof = owner.getPersistentData();
+        if (!proof.hasUUID("Installed") || !token.equals(proof.getUUID("Installed"))
+                || super.extractEnergy(amount, true) != amount) return false;
+        return super.extractEnergy(amount, false) == amount;
+    }
+
     boolean recover(java.util.UUID token, int amount) {
         if (!"true".equals(System.getenv("AF_BANK_CRASH")) || !locked() || !attached() || getEnergyStored() != 0 || amount <= 0 || amount > 5000) return false;
         var proof = owner.getPersistentData();

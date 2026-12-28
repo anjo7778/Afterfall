@@ -156,6 +156,10 @@ public final class GridReopen {
     public static void nearCapacity(GameTestHelper h) {
         var level = h.getLevel();
         check(PASS == 1 || PASS == 2, "missing pass");
+        if ("true".equals(System.getenv("AF_VAULT_CUT"))) {
+            VaultCut.run(h);
+            return;
+        }
         if ("true".equals(System.getenv("AF_CHARGED"))) {
             ChargedSections.run(h, PASS);
             return;

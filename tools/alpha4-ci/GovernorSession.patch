@@ -1,0 +1,210 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -237,1 +237,1 @@
+-        for (int i=1;i<5;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
++        for (int i=1;i<16;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
+@@ -281,2 +281,45 @@
+-        done=true;
+-    }
++        action(l,1);
++    }
++
++    private static void action(ServerLevel l,int part) {
++        dirty(l,part);
++        var w=data.warehouse.get(site());
++        long before=System.nanoTime();
++        boolean ok=w.barrel.intake(l,founder,data,site());
++        long us=(System.nanoTime()-before)/1000;
++        require(ok && w.pending() && w.empty() && !w.barrel.intake(l,founder,data,site()),"premature repeat");
++        items(l,part==1);
++        LogUtils.getLogger().info("AF_SESSION part={} actionUs={} credit=0",part,us);
++        stage=20+part;
++    }
++
++    private static void session(ServerLevel l,long now) {
++        var w=data.warehouse.get(site());
++        var link=w.barrel;
++        require(w.pending() && w.empty() && !data.warehouse.busy(site())
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED
++                && site().queue().equals(List.of(ORDER)) && data.depot(site()).stone()==2
++                && data.depot(site()).prepared()==0 && data.camps.bread(site())==0,"pending drift");
++        if((now-start)%600==0) LogUtils.getLogger().info("AF_SESSION stage={} elapsed={} waiting={}",stage,now-start,link.waiting);
++        if(!link.observe(l,founder,data,site())) return;
++        residents(l);
++        items(l,stage==21);
++        LogUtils.getLogger().info("AF_SESSION verified={} ticks={}",stage,now-start);
++        if(stage==21) {
++            var b=barrel(l);
++            b.setItem(1,b.removeItemNoUpdate(0));
++            require(!link.intake(l,founder,data,site()),"changed slots");
++            b.setItem(0,b.removeItemNoUpdate(1));
++            action(l,2);
++            return;
++        }
++        link.settleSaved(l,data,site(),w);
++        require(w.empty() && w.pending(),"ignored founder pause");
++        mode(Governor.Mode.AUTO);
++        link.settleSaved(l,data,site(),w);
++        link.settleSaved(l,data,site(),w);
++        balance(1,1);
++        mode(Governor.Mode.PAUSED);
++        LogUtils.getLogger().info("AF_SESSION credited serial={} before interruption",link.serial);
++        interrupt(l,4);
++    }
+@@ -304,2 +347,5 @@
+-        require(data.warehouse.get(site()).pending() && data.warehouse.get(site()).empty()
+-                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"early credit");
++        if(window==4) {
++            balance(1,1);
++            require(!data.warehouse.get(site()).pending() && data.warehouse.get(site()).barrel.serial==1,"missing credit");
++        } else require(data.warehouse.get(site()).pending() && data.warehouse.get(site()).empty()
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"early credit");
+@@ -608,1 +654,1 @@
+-        require(now-start<3600,"timeout at "+now+" stock "+(site()==null?"none":data.depot(site())));
++        require(now-start<(RUN==4?16000:3600),"timeout at "+now+" stock "+(site()==null?"none":data.depot(site())));
+@@ -609,1 +655,3 @@
+-        if (stage>=12 && stage<=14) {
++        if(stage==21 || stage==22) {
++            session(l,now);
++        } else if (stage>=12 && stage<=14) {
+@@ -634,2 +682,1 @@
+-            setup(l);
+-            stage=10;
++            setup(l);
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -185,1 +185,1 @@
+-            // An explicit second founder action after a normal reopen, never an automatic debit.
++            // Second explicit action after disk verification or reopen.
+@@ -195,2 +195,9 @@
+-        fromSave=false;
+-        b.setChanged();
++        fromSave=false;
++        evidence=new Evidence(l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT),
++                s.id(),p.getUUID(),id,approval,pos,save(),b.getPersistentData().getCompound(KEY).copy(),
++                w.stock.clone(),b.saveWithoutMetadata(l.registryAccess()).getList("Items",10).copy(),
++                b.getPersistentData().getCompound(KEY).getLong("Serial")==serial+1);
++        next=0;
++        check=null;
++        waiting="initial";
++        b.setChanged();
+@@ -201,1 +208,118 @@
+-    CompoundTag save() {
++    // Runner-only probe. No chunk tickets or world calls on the file reader.
++    private record Evidence(java.nio.file.Path root, UUID site, UUID owner, UUID link, UUID nonce,
++                            BlockPos at, CompoundTag ledger, CompoundTag stamp, int[] stock,
++                            net.minecraft.nbt.ListTag items, boolean paid) {
++        private static net.minecraft.nbt.NbtAccounter limit() {
++            return net.minecraft.nbt.NbtAccounter.create(16L*1024*1024);
++        }
++
++        private CompoundTag read(String name) throws java.io.IOException {
++            return net.minecraft.nbt.NbtIo.readCompressed(root.resolve(name),limit());
++        }
++
++        private byte[] sector() throws java.io.IOException {
++            int x=at.getX()>>4,z=at.getZ()>>4;
++            var file=root.resolve("region/r."+(x>>5)+"."+(z>>5)+".mca");
++            try(var r=new java.io.RandomAccessFile(file.toFile(),"r")) {
++                int index=4*((x&31)+32*(z&31));
++                r.seek(index);
++                int header=r.readInt();
++                if((header>>>8)<2) throw new java.io.IOException();
++                r.seek(4096L*(header>>>8));
++                int n=r.readInt();
++                if(n<2 || n>4096*(header&255)-4 || r.readUnsignedByte()!=2) throw new java.io.IOException();
++                byte[] bytes=new byte[n-1];
++                r.readFully(bytes);
++                r.seek(index);
++                if(r.readInt()!=header) throw new java.io.IOException();
++                return bytes;
++            }
++        }
++
++        private CompoundTag persistent(CompoundTag tag) {
++            return tag.getCompound(tag.contains("NeoForgeData")?"NeoForgeData":"ForgeData");
++        }
++
++        private boolean player(CompoundTag tag) {
++            String key=PROOF+link;
++            var proof=persistent(tag);
++            return owner.equals(tag.getUUID("UUID")) && (paid?!proof.contains(key):
++                    proof.hasUUID(key) && nonce.equals(proof.getUUID(key)));
++        }
++
++        private boolean warehouse() throws java.io.IOException {
++            var rows=read("data/afterfall_settlements.dat").getCompound("data").getList("SupplyWarehouses",10);
++            int found=0;
++            for(var value:rows) {
++                var row=(CompoundTag)value;
++                if(!site.equals(row.getUUID("Site"))) continue;
++                if(!ledger.equals(row.getCompound("Barrel")) || !Arrays.equals(stock,row.getIntArray("Stock"))
++                        || row.contains("Carrier")) return false;
++                found++;
++            }
++            return found==1;
++        }
++
++        String inspect() {
++            String step="ledger";
++            try {
++                if(!warehouse()) return step;
++                step="level";
++                if(!player(read("level.dat").getCompound("Data").getCompound("Player"))) return step;
++                step="player";
++                if(!player(read("playerdata/"+owner+".dat"))) return step;
++                step="region";
++                byte[] raw=sector();
++                try(var input=new java.io.DataInputStream(new java.util.zip.InflaterInputStream(
++                        new java.io.ByteArrayInputStream(raw)))) {
++                    var chunk=net.minecraft.nbt.NbtIo.read(input,limit());
++                    if(input.read()!=-1 || chunk.getInt("xPos")!=(at.getX()>>4)
++                            || chunk.getInt("zPos")!=(at.getZ()>>4)) return step;
++                    int found=0;
++                    for(var value:chunk.getList("block_entities",10)) {
++                        var b=(CompoundTag)value;
++                        if(b.getInt("x")!=at.getX() || b.getInt("y")!=at.getY() || b.getInt("z")!=at.getZ()) continue;
++                        var mark=persistent(b);
++                        if(!"minecraft:barrel".equals(b.getString("id")) || !stamp.equals(mark.getCompound(KEY))
++                                || !items.equals(b.getList("Items",10))) return "barrel";
++                        if(paid?mark.contains(PROOF):!nonce.equals(mark.getUUID(PROOF))) return "binding";
++                        found++;
++                    }
++                    if(found!=1 || !Arrays.equals(raw,sector()) || !warehouse()) return "unstable";
++                    return "verified";
++                }
++            } catch(java.io.IOException | RuntimeException ex) {
++                return step+"-"+ex.getClass().getSimpleName();
++            }
++        }
++    }
++
++    private Evidence evidence;
++    private java.util.concurrent.CompletableFuture<String> check;
++    private long next;
++    String waiting="initial";
++
++    boolean observe(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s) {
++        var w=d.warehouse.get(s);
++        if(evidence==null || w==null || w.barrel!=this || !allowed(l,p,d,s)
++                || !p.getUUID().equals(evidence.owner()) || !s.id().equals(evidence.site())) return false;
++        if(check==null) {
++            if(l.getGameTime()<next) return false;
++            next=l.getGameTime()+100;
++            check=java.util.concurrent.CompletableFuture.supplyAsync(evidence::inspect,net.minecraft.Util.ioPool());
++            return false;
++        }
++        if(!check.isDone()) return false;
++        waiting=check.join();
++        check=null;
++        if(!"verified".equals(waiting)) return false;
++        var b=source(l,p,pos);
++        if(b==null || !evidence.ledger().equals(save()) || !Arrays.equals(w.stock,evidence.stock())
++                || !evidence.stamp().equals(b.getPersistentData().getCompound(KEY))
++                || !evidence.items().equals(b.saveWithoutMetadata(l.registryAccess()).getList("Items",10))) return false;
++        fromSave=true;
++        evidence=null;
++        return true;
++    }
++
++    CompoundTag save() {

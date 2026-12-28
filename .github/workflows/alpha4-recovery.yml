@@ -29,6 +29,7 @@ jobs:
       intake_cost: ${{ steps.diff.outputs.intake_cost }}
       scale: ${{ steps.diff.outputs.scale }}
       deferred: ${{ steps.diff.outputs.deferred }}
+      session: ${{ steps.diff.outputs.session }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,6 +69,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorIntakeCost.patch' \
               ':(exclude)tools/alpha4-ci/GovernorScale.patch' \
               ':(exclude)tools/alpha4-ci/GovernorDeferred.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorSession.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -80,7 +82,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -162,6 +164,16 @@ jobs:
               echo "intake_cost=true" >> "$GITHUB_OUTPUT"
               echo "scale=true" >> "$GITHUB_OUTPUT"
               echo "deferred=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorSession.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "warehouse=true" >> "$GITHUB_OUTPUT"
+              echo "barrel=true" >> "$GITHUB_OUTPUT"
+              echo "intake_cost=true" >> "$GITHUB_OUTPUT"
+              echo "scale=true" >> "$GITHUB_OUTPUT"
+              echo "deferred=true" >> "$GITHUB_OUTPUT"
+              echo "session=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -304,10 +316,18 @@ jobs:
               if [ "${{ needs.scope.outputs.deferred }}" = true ]; then
                 test "$(git hash-object tools/alpha4-ci/GovernorScale.patch)" = b214a8f0ff25c0e1240afb52168240a474e4ec55
                 git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorDeferred.patch
-                for pass in 4 5 6 7 8 9 10; do
+                passes="4 5 6 7 8 9 10"
+                cuts=" 5 7 "
+                if [ "${{ needs.scope.outputs.session }}" = true ]; then
+                  test "$(git hash-object tools/alpha4-ci/GovernorDeferred.patch)" = d4092a304973509839e84d4fff5fed53a58af029
+                  git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorSession.patch
+                  passes="4 9 10"
+                  cuts=" 4 "
+                fi
+                for pass in $passes; do
                   export A4_PASS="$pass"
                   log="$RUNNER_TEMP/defer-$pass.log"
-                  if [ "$pass" = 5 ] || [ "$pass" = 7 ]; then
+                  if [[ "$cuts" == *" $pass "* ]]; then
                     test ! -e "$RUNNER_TEMP/cut-$pass"
                     if xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 2>&1 | tee "$log"; then exit 1; fi
                     grep -F 'non-zero exit value 86' "$log"
@@ -318,6 +338,12 @@ jobs:
                     grep -F 'AF_HAUL closed pass=1' "$log"
                   fi
                 done
+                if [ "${{ needs.scope.outputs.session }}" = true ]; then
+                  grep -F 'AF_COST auto credit=1 saves=0 mismatchTicks=60 pauseTicks=200' "$RUNNER_TEMP/defer-9.log"
+                  grep -F 'AF_DEFER final residents=24 bread=1 stone=1 sticks=3 serial=1' "$RUNNER_TEMP/defer-10.log"
+                  echo "Same-session intake with disk readback, interrupted after credit, recovered once." >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
                 for pass in 6 8; do
                   grep -F "AF_DEFER run=$pass actionUs=" "$RUNNER_TEMP/defer-$pass.log"
                 done

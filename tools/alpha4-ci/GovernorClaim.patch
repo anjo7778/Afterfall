@@ -1,0 +1,100 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -119,1 +119,1 @@
+-    private final java.util.Set<UUID> awaitingAdvice=new java.util.HashSet<>();
++    private final Map<UUID,UUID> awaitingAdvice=new LinkedHashMap<>();
+@@ -122,1 +122,1 @@
+-    boolean pendingNotice(Settlement site) { return awaitingAdvice.contains(site.id()); }
++    boolean pendingNotice(Settlement site) { return awaitingAdvice.containsKey(site.id()); }
+@@ -124,1 +124,17 @@
+-    Optional<Construction.Plan> takeNotice(Settlement site,Predicate<UUID> present) {
++    // Claim before chat. A crash or disconnect after creation can lose a hint, never a payment.
++    // Status is always recomputed independently and remains available.
++    private boolean claim(java.nio.file.Path root,UUID site,UUID order) {
++        try {
++            var notices=root.resolve("data/afterfall_notices");
++            java.nio.file.Files.createDirectories(notices);
++            java.nio.file.Files.createFile(notices.resolve(site+"-"+order+".claimed"));
++            return true;
++        } catch(java.nio.file.FileAlreadyExistsException duplicate) {
++            return false;
++        } catch(java.io.IOException | SecurityException failure) {
++            com.mojang.logging.LogUtils.getLogger().warn("Governor notification unavailable. Check governor status.");
++            return false;
++        }
++    }
++
++    Optional<Construction.Plan> takeNotice(Settlement site,Predicate<UUID> present,java.nio.file.Path root) {
+@@ -127,3 +143,5 @@
+-        if(choice.isPresent()) {
+-            forgetNotice(site);
+-            data.setDirty();
++        if(choice.isPresent()) {
++            var order=awaitingAdvice.get(site.id());
++            forgetNotice(site);
++            data.setDirty();
++            if(!claim(root,site.id(),order)) return Optional.empty();
+@@ -256,1 +274,1 @@
+-        if(next.queue().isEmpty() && current.mode()==Mode.AUTO) awaitingAdvice.add(site.id());
++        if(next.queue().isEmpty() && current.mode()==Mode.AUTO) awaitingAdvice.put(site.id(),current.order());
+@@ -303,1 +321,4 @@
+-            if(awaitingAdvice.contains(site)) row.putBoolean("PendingAdvice",true);
++            if(awaitingAdvice.containsKey(site)) {
++                row.putBoolean("PendingAdvice",true);
++                row.putUUID("AdviceOrder",awaitingAdvice.get(site));
++            }
+@@ -329,1 +350,3 @@
+-            if(row.getBoolean("PendingAdvice") && site.queue().isEmpty() && order==null) awaitingAdvice.add(site.id());
++            // Old pending flags without a stable origin remain visible via status only.
++            if(row.getBoolean("PendingAdvice") && row.hasUUID("AdviceOrder") && site.queue().isEmpty() && order==null)
++                awaitingAdvice.put(site.id(),row.getUUID("AdviceOrder"));
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -140,1 +140,2 @@
+-        data.governors.takeNotice(site,id->available(level,data,site,id))
++        data.governors.takeNotice(site,id->available(level,data,site,id),
++                        level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT))
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-chatcut";
++    private static final String WORLD="afterfall-claim";
+@@ -45,1 +45,1 @@
+-    private static Construction.Order ORDER;
++    private static Construction.Order ORDER,second;
+@@ -55,1 +55,1 @@
+-                require(orders.count()==1,"unexpected payment folder");
++                require(orders.count()==(second==null?1:2),"unexpected payment folder");
+@@ -233,1 +233,1 @@
+-        if(stage==1 && !site().queue().isEmpty()) return;
++        if((stage==1 || stage==5) && !site().queue().isEmpty()) return;
+@@ -272,1 +272,4 @@
+-            require(!gov.pendingNotice(site()),"pending after review");
++            require(!gov.pendingNotice(site()),"pending after review");
++            var marker=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .resolve("data/afterfall_notices").resolve(SITE+"-"+ORDER.id()+".claimed");
++            require(java.nio.file.Files.isRegularFile(marker),"missing claim");
+@@ -298,2 +301,21 @@
+-            LogUtils.getLogger().info("AF_NOTICE reopened shelter veto logs=8 planks=9 receipts=3");
+-            done=true;
++            if(stage==4) {
++                LogUtils.getLogger().info("AF_NOTICE reopened shelter veto logs=8 planks=9 receipts=3");
++                var depot=data.depot(site());
++                second=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,
++                        depot.x()-10,depot.y(),depot.z());
++                require(data.enqueue(site(),second) && data.update(site(),depot,
++                        new Depot(depot.x(),depot.y(),depot.z(),3,8,9,Optional.empty(),false)),"second approval");
++                stage=5;
++                start=now;
++                return;
++            }
++            wall(l,second);
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
++            var bills=root.resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(second.id().toString());
++            for(int i=0;i<3;i++) require(java.nio.file.Files.size(bills.resolve(i+".paid"))>0
++                    && java.nio.file.Files.notExists(bills.resolve(i+".pending")),"second billing");
++            for(var order:List.of(ORDER,second)) require(java.nio.file.Files.isRegularFile(
++                    root.resolve("data/afterfall_notices").resolve(SITE+"-"+order.id()+".claimed")),"missing claim");
++            if(stage==5) { stage=6; start=now; return; }
++            LogUtils.getLogger().info("AF_NOTICE distinct approvals=2 receipts=6 logs=8 planks=9");
++            done=true;

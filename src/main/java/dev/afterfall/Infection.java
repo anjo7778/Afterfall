@@ -5,7 +5,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -14,6 +16,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -34,7 +38,7 @@ final class Infection {
     private record Grab(int attacker, long until) {}
     private static final Map<LivingEntity, Grab> grabs = new WeakHashMap<>();
 
-    private static final Set<Responder> turning = new HashSet<>();
+    private static final Set<AbstractVillager> turning = new HashSet<>();
 
     private Infection() {}
 
@@ -195,64 +199,75 @@ final class Infection {
             }
             return;
         }
-        if (patient instanceof Villager villager) {
-            turn(villager);
-        } else if (patient instanceof Responder staff && staff.level() instanceof ServerLevel level) {
-            turn(staff, level);
+        if (patient instanceof AbstractVillager source && (source instanceof Responder || source instanceof Villager)
+                && source.level() instanceof ServerLevel level) {
+            turn(source, level);
         } else if (patient instanceof Player player) {
             player.hurt(player.damageSources().magic(), player.getMaxHealth() + player.getAbsorptionAmount());
         }
     }
 
-    private static void turn(Responder staff, ServerLevel level) {
-        // Mob.convertTo discards the responder even if a join listener rejects the zombie.
-        // Keep the original off duty at one second and allow a later retry after a veto.
-        if (!staff.isAddedToLevel() || !turning.add(staff)) return;
+    private static void turn(AbstractVillager source, ServerLevel level) {
+        // Mob.convertTo can discard the source even when a join listener rejects the replacement.
+        if (!source.isAddedToLevel() || !turning.add(source)) return;
         try {
-            var district = staff.district();
-            var turned = EntityType.ZOMBIE.create(level);
+            var district = source instanceof Responder staff ? staff.district()
+                    : District.at(source.getBlockX(), source.getBlockZ());
+            Zombie turned = source instanceof Villager ? EntityType.ZOMBIE_VILLAGER.create(level)
+                    : EntityType.ZOMBIE.create(level);
             if (turned == null) return;
-            turned.copyPosition(staff);
-            turned.setBaby(staff.isBaby());
-            turned.setNoAi(staff.isNoAi());
-            turned.setCustomName(staff.getCustomName());
-            turned.setCustomNameVisible(staff.isCustomNameVisible());
-            turned.setInvulnerable(staff.isInvulnerable());
-            if (staff.isPersistenceRequired()) turned.setPersistenceRequired();
-            // Responder equipment stays out of the new zombie's inventory.
+            turned.copyPosition(source);
+            turned.setBaby(source.isBaby());
+            turned.setNoAi(source.isNoAi());
+            turned.setCustomName(source.getCustomName());
+            turned.setCustomNameVisible(source.isCustomNameVisible());
+            turned.setInvulnerable(source.isInvulnerable());
+            if (source.isPersistenceRequired()) turned.setPersistenceRequired();
             if (!level.addFreshEntity(turned)) return;
-            if (!turned.isAddedToLevel() || !turned.isAlive() || !staff.isAlive()
-                    || !staff.isAddedToLevel() || staff.level() != level || !offDuty(staff)) {
+            if (!turned.isAddedToLevel() || !turned.isAlive() || !source.isAlive()
+                    || !source.isAddedToLevel() || source.level() != level || !offDuty(source)) {
                 turned.discard();
                 return;
             }
-            var vehicle = staff.getVehicle();
+            // Only a committed civilian replacement takes equipment. Responders retain it for Post.
+            if (source instanceof Villager villager && turned instanceof ZombieVillager patient) {
+                transfer(villager, patient);
+            }
+            var vehicle = source.getVehicle();
             if (vehicle != null) {
-                staff.stopRiding();
+                source.stopRiding();
                 turned.startRiding(vehicle, true);
             }
-            staff.discard();
+            source.discard();
             if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
-            // Join can be vetoed or rolled back. Publish the exact pair only after successful replacement.
-            EventHooks.onLivingConvert(staff, turned);
+            EventHooks.onLivingConvert(source, turned);
         } finally {
-            turning.remove(staff);
+            turning.remove(source);
         }
     }
 
-    private static void turn(Villager villager) {
-        if (!(villager.level() instanceof ServerLevel level)) return;
-        var profession = villager.getVillagerData();
-        var trades = villager.getOffers().copy();
-        var gossip = villager.getGossips().store(NbtOps.INSTANCE);
-        int experience = villager.getVillagerXp();
-        var district = District.at(villager.getBlockX(), villager.getBlockZ());
-        var turned = villager.convertTo(EntityType.ZOMBIE_VILLAGER, true);
-        if (turned == null) return;
-        turned.setVillagerData(profession);
-        turned.setTradeOffers(trades);
-        turned.setGossips(gossip);
-        turned.setVillagerXp(experience);
-        if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
+    private static void transfer(Villager source, ZombieVillager turned) {
+        turned.setVillagerData(source.getVillagerData());
+        turned.setTradeOffers(source.getOffers().copy());
+        turned.setGossips(source.getGossips().store(NbtOps.INSTANCE));
+        turned.setVillagerXp(source.getVillagerXp());
+        turned.setCanPickUpLoot(source.canPickUpLoot());
+        // Mob's drop-chance getter is protected. Read only its saved probabilities before moving stacks.
+        CompoundTag data = null;
+        for (var slot : EquipmentSlot.values()) {
+            var stack = source.getItemBySlot(slot);
+            if (stack.isEmpty()) continue;
+            if (data == null) data = source.saveWithoutId(new CompoundTag());
+            turned.setItemSlot(slot, stack.copyAndClear());
+            if (slot == EquipmentSlot.BODY) {
+                if (data.contains("body_armor_drop_chance", Tag.TAG_FLOAT)) {
+                    turned.setDropChance(slot, data.getFloat("body_armor_drop_chance"));
+                }
+            } else {
+                var key = slot.getType() == EquipmentSlot.Type.HAND ? "HandDropChances" : "ArmorDropChances";
+                var chances = data.getList(key, Tag.TAG_FLOAT);
+                if (slot.getIndex() < chances.size()) turned.setDropChance(slot, chances.getFloat(slot.getIndex()));
+            }
+        }
     }
 }

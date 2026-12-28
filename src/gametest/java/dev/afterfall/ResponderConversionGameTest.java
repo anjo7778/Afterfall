@@ -15,6 +15,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -60,6 +63,29 @@ public final class ResponderConversionGameTest {
         return medic;
     }
 
+    private static Villager patient(GameTestHelper h) {
+        var villager = h.spawnWithNoFreeWill(EntityType.VILLAGER, 4, 2, 4);
+        villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.CLERIC));
+        villager.setVillagerXp(7);
+        villager.setCustomName(Component.literal("East Clinic"));
+        villager.getInventory().setItem(0, new ItemStack(Items.BREAD, 3));
+        villager.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.PAPER, 11));
+        villager.setDropChance(EquipmentSlot.OFFHAND, 0.75F);
+        h.assertTrue(Infection.expose(villager, Exposure.BITE, EquipmentSlot.HEAD, 0), "civilian infection missing");
+        for (int i = 1; i < Infection.ONSET; i++) Infection.second(villager);
+        return villager;
+    }
+
+    private static void checkPatient(GameTestHelper h, Villager villager) {
+        var food = villager.getInventory().getItem(0);
+        h.assertTrue(villager.isAlive() && h.getLevel().getEntity(villager.getUUID()) == villager
+                && Infection.remaining(villager) == 1 && villager.getVillagerXp() == 7
+                && villager.getVillagerData().getProfession() == VillagerProfession.CLERIC
+                && food.is(Items.BREAD) && food.getCount() == 3
+                && villager.getOffhandItem().is(Items.PAPER) && villager.getOffhandItem().getCount() == 11,
+                "rejected or rolled-back replacement lost a civilian or inventory");
+    }
+
     private static void conversion(GameTestHelper h) {
         var level = h.getLevel();
         var local = new BlockPos(4, 1, 4);
@@ -72,12 +98,16 @@ public final class ResponderConversionGameTest {
         boolean oldOutbreak = outbreak.get(), oldStaff = staff.get(), oldInfection = infection.get();
         var order = new StringBuilder();
         var posts = new ArrayList<LivingConversionEvent.Post>();
+        var civilianPosts = new ArrayList<LivingConversionEvent.Post>();
         Consumer<EntityLeaveLevelEvent> leave = event -> {
             if (event.getEntity() instanceof Responder r && r.assignedTo(bell) && r.role == Responder.Role.MEDIC) {
                 order.append(r.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK ? 'U' : 'D');
             }
         };
         Consumer<LivingConversionEvent.Post> post = event -> {
+            if (event.getEntity() instanceof Villager v && v.level() == level && area.contains(v.position())) {
+                civilianPosts.add(event);
+            }
             if (event.getEntity() instanceof Responder r && r.assignedTo(bell)) {
                 posts.add(event);
                 order.append('P');
@@ -109,18 +139,28 @@ public final class ResponderConversionGameTest {
             medic.setCustomName(Component.literal("Clinic One"));
             medic.setCustomNameVisible(true);
             medic.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.PAPER, 7));
-            int[] vetoes = {0};
+            var civilian = patient(h);
+            int[] vetoes = {0, 0};
             Consumer<EntityJoinLevelEvent> veto = event -> {
                 if (event.getLevel() == level && !event.loadedFromDisk()
                         && event.getEntity().getType() == EntityType.ZOMBIE && area.contains(event.getEntity().position())) {
                     vetoes[0]++;
                     if (vetoes[0] == 1) Infection.second(medic); // Reentry during the join callback.
                     event.setCanceled(true);
+                } else if (event.getLevel() == level && event.getEntity() instanceof ZombieVillager
+                        && event.getEntity().position().equals(civilian.position())) {
+                    if (++vetoes[1] == 1) Infection.second(civilian);
+                    event.setCanceled(true);
                 }
             };
             NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, veto);
             try {
                 Infection.second(medic);
+                Infection.second(civilian);
+                LogUtils.getLogger().info("AF_CIVILIAN veto={} alive={} held={} losses={}", vetoes[1],
+                        civilian.isAlive(), civilian.getOffhandItem().getCount(), losses(level, ledger, district) - before);
+                checkPatient(h, civilian);
+                h.assertTrue(vetoes[1] == 1 && civilianPosts.isEmpty(), "civilian veto reentered or notified");
             } finally {
                 NeoForge.EVENT_BUS.unregister(veto);
             }
@@ -139,11 +179,18 @@ public final class ResponderConversionGameTest {
                 if (event.getLevel() == level && event.getEntity().getType() == EntityType.ZOMBIE
                         && area.contains(event.getEntity().position())) {
                     h.assertTrue(Infection.suppress(returned), "late treatment failed");
+                } else if (event.getLevel() == level && event.getEntity() instanceof ZombieVillager
+                        && event.getEntity().position().equals(civilian.position())) {
+                    h.assertTrue(Infection.suppress(civilian), "late civilian treatment failed");
                 }
             };
             NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, treat);
             try {
                 Infection.second(returned);
+                Infection.second(civilian);
+                checkPatient(h, civilian);
+                h.assertTrue(Infection.reserve(civilian) == Infection.DOSE && civilianPosts.isEmpty(),
+                        "civilian suppression lost or rollback notified");
             } finally {
                 NeoForge.EVENT_BUS.unregister(treat);
             }
@@ -182,6 +229,20 @@ public final class ResponderConversionGameTest {
                     && losses(level, reopened, district) == before + 1 && !ResponseTeam.deploy(level, bell, reopened)
                     && LocalResponders.staff(level, bell, true) == null, "repeat loss or replacement medic");
             LogUtils.getLogger().info("AF_TURN PASS vetoPost=0 rollbackPost=0 order={} post=1 losses=1 survivors=3 redeployed=0", order);
+            for (int i = 0; i < Infection.DOSE; i++) Infection.second(civilian);
+            Infection.second(civilian);
+            var patients = level.getEntitiesOfClass(ZombieVillager.class, area);
+            h.assertTrue(civilian.isRemoved() && civilian.getOffhandItem().isEmpty()
+                    && patients.size() == 1 && losses(level, ledger, district) == before + 2, "bad civilian retry");
+            var patient = patients.getFirst();
+            h.assertTrue(civilianPosts.size() == 1 && civilianPosts.getFirst().getEntity() == civilian
+                    && civilianPosts.getFirst().getOutcome() == patient, "wrong civilian conversion pair");
+            h.assertTrue(patient.getOffhandItem().is(Items.PAPER) && patient.getOffhandItem().getCount() == 11
+                    && patient.saveWithoutId(new CompoundTag()).getList("HandDropChances", Tag.TAG_FLOAT).getFloat(1) == 0.75F
+                    && patient.getVillagerData().getProfession() == VillagerProfession.CLERIC
+                    && patient.getVillagerXp() == 7 && civilian.getCustomName().equals(patient.getCustomName()),
+                    "civilian identity or equipment lost after successful retry");
+            LogUtils.getLogger().info("AF_CIVILIAN PASS veto=1 rollback=1 retry=1 held=11 newLoss=1");
             h.succeed();
         } finally {
             NeoForge.EVENT_BUS.unregister(post);

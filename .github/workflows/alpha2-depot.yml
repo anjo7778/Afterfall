@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundrySwapCut.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCross.java; then
+            export AF_WASH_PORT=true AF_WASH_SWAP=true AF_SWAP_CUT=true AF_SWAP_CROSS=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundrySwapCut.java; then
             export AF_WASH_PORT=true AF_WASH_SWAP=true AF_SWAP_CUT=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundrySwap.java; then
             export AF_WASH_PORT=true AF_WASH_SWAP=true
@@ -170,7 +172,13 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_SWAP_CUT:-}" == true ]]; then
+          if [[ "${AF_SWAP_CROSS:-}" == true ]]; then
+            grep -F 'AF_SWAP_CROSS source saved destination omitted exit=86' "$cutlog"
+            grep -F 'AF_SWAP_CROSS missing=500 restored=500 wrong=denied' "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_WASH_SWAP PASS $phase clean=1000 grey=300 washes=0 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_SWAP_CUT:-}" == true ]]; then
             grep -F 'AF_SWAP_CUT gap feed=absent evacuated=500 standby=500 grey=300 held=1' "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
             for phase in release verify; do
               grep -F "AF_WASH_SWAP PASS $phase clean=1000 grey=300 washes=0 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"

@@ -44,7 +44,7 @@ public final class LaundryPort implements IFluidHandler {
         if (!"true".equals(System.getenv("AF_WASH_PORT"))) return;
         event.registerBlock(Capabilities.FluidHandler.BLOCK, (level, pos, state, be, side) -> {
             if (LOOKUP.get() != null || !(level instanceof ServerLevel server)
-                    || (!FEED.equals(pos) && !RETURN.equals(pos))) return null;
+                    || (!FEED.equals(pos) && !RETURN.equals(pos) && !LaundryCross.protectedTank(pos))) return null;
             LOOKUP.set(true);
             try {
                 var port = server.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
@@ -68,6 +68,7 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     private boolean open() {
+        if (entity == null || LaundryCross.protectedTank(entity.getBlockPos())) return false;
         return (!LaundrySwap.ENABLED || LaundrySwap.bound(this)) && token(new ItemStack(Items.LIME_DYE));
     }
 

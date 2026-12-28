@@ -15,7 +15,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 final class LaundrySwap {
     static final boolean ENABLED = "true".equals(System.getenv("AF_WASH_SWAP"));
     static final String ID = "TrialLaundryTank";
-    static final BlockPos STANDBY = LaundryPort.FEED.north(4);
+    static final BlockPos STANDBY = (LaundryCross.ENABLED ? LaundryPort.FEED.east(16) : LaundryPort.FEED).north(4);
     static final BlockPos EVACUATED = LaundryPort.FEED.south(4);
 
     private static void bind(LaundryPort port) {
@@ -69,10 +69,11 @@ final class LaundrySwap {
         level.setBlockAndUpdate(rig.feed, WaterRig.state("create:fluid_tank"));
         var fresh = (LaundryPort) rig.tank(rig.feed);
         h.assertTrue((old == null || fresh.entity != old.entity) && !bound(fresh) && !LaundryPort.owner(rig), "Unknown feed");
-        fresh.entity.getPersistentData().putUUID(ID, UUID.randomUUID());
+        fresh.entity.getPersistentData().putUUID(ID, LaundryCross.ENABLED ? LaundryCross.target(h, rig) : UUID.randomUUID());
         fresh.entity.setChanged();
-        var supply = rig.tank(STANDBY).drain(ShelterInlet.pure(500), FluidAction.EXECUTE);
+        var supply = LaundryCross.ENABLED ? LaundryCross.debit(h, rig) : rig.tank(STANDBY).drain(ShelterInlet.pure(500), FluidAction.EXECUTE);
         h.assertTrue(fresh.original.fill(supply, FluidAction.EXECUTE) == 500, "Replacement fill");
+        if (LaundryCross.ENABLED) LaundryCross.claim(h, rig);
     }
 
     static void run(GameTestHelper h, String phase) {
@@ -93,8 +94,12 @@ final class LaundrySwap {
                     bind((LaundryPort) rig.tank(p));
                 }
                 rig.reserve();
-                rig.fill(STANDBY, ShelterInlet.pure(500));
+                LaundryCross.seed(rig, STANDBY, ShelterInlet.pure(500));
                 for (var p : new BlockPos[]{rig.feed, rig.outlet}) LaundryPort.mark(level, p, rig.order(false));
+            }
+            if (LaundryCross.ENABLED && !seed) {
+                LaundryCross.check(h, rig, phase.equals("release"));
+                return;
             }
             if (LaundrySwapCut.ENABLED && phase.equals("release")) {
                 LaundrySwapCut.restore(h, rig);
@@ -106,7 +111,7 @@ final class LaundrySwap {
             var old = (LaundryPort) rig.tank(rig.feed);
             var saved = old.original.drain(ShelterInlet.pure(500), FluidAction.EXECUTE);
             h.assertTrue(saved.getAmount() == 500 && old.original.getFluidInTank(0).isEmpty(), "Short evacuation");
-            rig.fill(EVACUATED, saved);
+            LaundryCross.seed(rig, EVACUATED, saved);
             level.setBlockAndUpdate(rig.feed, Blocks.AIR.defaultBlockState());
             if (LaundrySwapCut.ENABLED) LaundrySwapCut.checkpoint(h, rig);
             install(h, rig, old);

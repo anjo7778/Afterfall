@@ -33,6 +33,7 @@ final class LaundrySwapCut {
         h.assertTrue("github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
                 && "true".equals(System.getenv("GITHUB_ACTIONS")), "Hosted only");
         gap(h, rig);
+        if (LaundryCross.ENABLED) LaundryCross.plan(h, rig);
         // halt skips ServerStoppingEvent. Do not seed the next batch with old fixture tickets.
         var level = h.getLevel();
         for (long ticket : level.getForcedChunks().toLongArray()) {
@@ -47,6 +48,7 @@ final class LaundrySwapCut {
         h.assertTrue("github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
                 && "true".equals(System.getenv("GITHUB_ACTIONS")), "Hosted only");
         h.assertTrue(h.getLevel().getChunkAt(rig.feed).isUnsaved(), "Replacement already flushed");
+        if (LaundryCross.ENABLED) LaundryCross.interrupt(h, rig);
         System.err.println("AF_SWAP_CUT stale=7 replacement=500 evacuated=500 exit=86");
         System.err.flush();
         Runtime.getRuntime().halt(86);

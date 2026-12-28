@@ -1,0 +1,7 @@
+// Used only by tools/alpha3-stack-limit.sh, together with -I tools/alpha3-gun.init.gradle, which makes the visits.
+// Adds a read-only log of stack limits. No submitted file changes.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/stacklimit/java'
+    }
+}

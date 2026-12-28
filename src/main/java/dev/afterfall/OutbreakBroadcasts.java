@@ -20,6 +20,7 @@ final class OutbreakBroadcasts {
         event.getDispatcher().register(Commands.literal("afterfall")
                 .requires(source -> source.getEntity() instanceof ServerPlayer && AfterfallConfig.ALPHA1_OUTBREAK.get())
                 .then(EmergencyDispatch.commands())
+                .then(ArmorMenu.commands())
                 .then(Commands.literal("status").executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     player.sendSystemMessage(SurvivalNeeds.report(player));

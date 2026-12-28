@@ -34,6 +34,15 @@ enum Strain {
 
     String key() { return name().toLowerCase(Locale.ROOT); }
     boolean heavy() { return this == BRUTE || this == BULWARK || this == OVERGROWN || this == ELDER; }
+    int naturalLevel() {
+        return switch (this) {
+            case THICKSKULL -> 3;
+            case OVERGROWN, CRUSTBORN -> 4;
+            case BULWARK -> 5;
+            case ELDER -> 6;
+            default -> 0;
+        };
+    }
     boolean plated() { return this == BULWARK || this == ELDER || this == OVERGROWN; }
 
     static Strain parse(String key) {

@@ -82,6 +82,7 @@ final class Survivor extends PathfinderMob {
 
     @Override
     protected void customServerAiStep() {
+        if (tickCount % 20 == 0) TrailLoad.mob(this);
         ((Brain<Survivor>) getBrain()).tick((ServerLevel) level(), this);
         super.customServerAiStep();
     }

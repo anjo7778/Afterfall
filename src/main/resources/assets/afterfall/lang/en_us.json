@@ -1,4 +1,10 @@
 {
+  "item.afterfall.plate_1": "Level 1 Reinforced Cloth Plate",
+  "item.afterfall.plate_2": "Level 2 Soft Armor Plate",
+  "item.afterfall.plate_3": "Level 3 Tactical Plate",
+  "item.afterfall.plate_4": "Level 4 Ceramic Plate",
+  "item.afterfall.plate_5": "Level 5 Advanced Plate",
+  "item.afterfall.plate_6": "Level 6 Experimental Composite Plate",
   "item.afterfall.field_terminal": "Field Terminal",
   "entity.afterfall.walker": "Walker",
   "entity.afterfall.fresh": "Fresh",

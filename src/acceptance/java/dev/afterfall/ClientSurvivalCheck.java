@@ -246,6 +246,10 @@ public final class ClientSurvivalCheck {
         player.setItemInHand(InteractionHand.OFF_HAND, terminal);
         Afterfall.TERMINAL.get().interactLivingEntity(terminal, player, patient, InteractionHand.OFF_HAND);
         require(patient.squad.belongs(player), "squad recruitment");
+        var insert=PlateItem.Rating.COMPOSITE.stack();
+        insert.setDamageValue(13);
+        ArmorRig.set(player,ArmorZone.RIGHT_LEG,insert);
+        ArmorRig.set(patient,ArmorZone.LEFT_SHOULDER,PlateItem.Rating.ADVANCED.stack());
         Afterfall.TERMINAL.get().use(level, player, InteractionHand.OFF_HAND);
         require(FieldTerminal.power(FieldTerminal.data(terminal)) == 23, "pulse cost");
         LogUtils.getLogger().info("AF_CLIENT clinic exhausted, witness alerted and both patients treated");
@@ -273,6 +277,11 @@ public final class ClientSurvivalCheck {
                 && Infection.remaining(patient) == Infection.ONSET, "missing resident or lost treatment");
         require(level.getEntity(resident) instanceof Survivor recruit && recruit.squad.belongs(player)
                 && recruit.squad.order() == Squad.Order.FOLLOW, "lost squad order");
+        require(ArmorRig.get(player,ArmorZone.RIGHT_LEG).getDamageValue()==13
+                && level.getEntity(resident) instanceof Survivor armored
+                && ArmorRig.get(armored,ArmorZone.LEFT_SHOULDER).is(PlateItem.Rating.ADVANCED.item.get()),
+                "armor missing after rejoin");
+        LogUtils.getLogger().info("AF_ARMOR PASS player wear and squad slots restored");
         require(player.getOffhandItem().is(Afterfall.TERMINAL.get())
                 && FieldTerminal.power(FieldTerminal.data(player.getOffhandItem())) == 22, "lost terminal charge");
         LogUtils.getLogger().info("AF_FIELD PASS squad and pulse charge restored");

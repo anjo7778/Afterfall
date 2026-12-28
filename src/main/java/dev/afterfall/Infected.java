@@ -88,6 +88,13 @@ final class Infected extends Zombie {
         Strain chosen = Strain.choose(day, level.isNight(), !level.canSeeSky(blockPosition()),
                 isInWaterRainOrBubble(), random);
         configure(chosen);
+        if (chosen == FALLEN_SOLDIER || chosen == RIOT_INFECTED) {
+            boolean riot = chosen == RIOT_INFECTED;
+            ArmorRig.set(this,ArmorZone.FRONT,(riot?PlateItem.Rating.CERAMIC:PlateItem.Rating.TACTICAL).stack());
+            ArmorRig.set(this,ArmorZone.BACK,PlateItem.Rating.TACTICAL.stack());
+            ArmorRig.set(this,ArmorZone.HELMET,PlateItem.Rating.TACTICAL.stack());
+            if (riot) ArmorRig.set(this,ArmorZone.FACE,PlateItem.Rating.SOFT.stack());
+        }
         if (chosen == FALLEN_SOLDIER || chosen == RIOT_INFECTED || random.nextInt(12) == 0) {
             if (getItemBySlot(EquipmentSlot.HEAD).isEmpty())
                 setItemSlot(EquipmentSlot.HEAD, new ItemStack(chosen == RIOT_INFECTED ? Items.DIAMOND_HELMET : Items.IRON_HELMET));
@@ -171,7 +178,7 @@ final class Infected extends Zombie {
     }
 
     private float absorb(EntityDataAccessor<Integer> part, float damage, boolean piercing, boolean heavy) {
-        var hit = Protection.hit(damage, entityData.get(part), strain().shell, piercing, heavy);
+        var hit = Protection.organic(damage, entityData.get(part), strain(), piercing, heavy);
         entityData.set(part, hit.remaining());
         playSound(hit.remaining() == 0 ? SoundEvents.BONE_BLOCK_BREAK : SoundEvents.BONE_BLOCK_HIT, 1, .7F);
         return hit.damage();
@@ -199,7 +206,10 @@ final class Infected extends Zombie {
         super.tick();
         if (!(level() instanceof ServerLevel level) || !isAlive() || isNoAi()) return;
         if (cooldown > 0) cooldown--;
-        if (tickCount % 20 == 0) ageAndRepair(level);
+        if (tickCount % 20 == 0) {
+            ageAndRepair(level);
+            TrailLoad.mob(this);
+        }
         var target = getTarget();
         if (target == null || cooldown > 0) return;
         double distance = distanceToSqr(target);

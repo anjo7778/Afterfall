@@ -214,6 +214,9 @@ public final class InfectionGameTest {
             var villager = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
             villager.setRole(Survivor.MEDIC);
             villager.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            var insert=PlateItem.Rating.CERAMIC.stack();
+            insert.setDamageValue(7);
+            ArmorRig.set(villager,ArmorZone.BACK,insert);
             var bounds = villager.getBoundingBox().inflate(0.5);
             Infection.expose(villager, Exposure.DEEP_SCRATCH, EquipmentSlot.CHEST, 14);
             player.setShiftKeyDown(true);
@@ -234,6 +237,7 @@ public final class InfectionGameTest {
             helper.assertTrue(villager.isRemoved() && turned.size() == 1
                     && turned.getFirst().strain() == Strain.FRESH
                     && turned.getFirst().getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET), "conversion failed");
+            helper.assertTrue(ArmorRig.get(turned.getFirst(),ArmorZone.BACK).getDamageValue()==7,"lost plate on turning");
             turned.getFirst().discard();
         });
     }

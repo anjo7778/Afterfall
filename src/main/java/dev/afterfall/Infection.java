@@ -76,13 +76,8 @@ final class Infection {
         } else {
             kind = event.getNewDamage() >= 3 ? Exposure.DEEP_SCRATCH : Exposure.SCRATCH;
         }
-        var slot = switch (victim.getRandom().nextInt(6)) {
-            case 0 -> EquipmentSlot.HEAD;
-            case 1 -> EquipmentSlot.FEET;
-            case 2, 3 -> EquipmentSlot.LEGS;
-            default -> EquipmentSlot.CHEST;
-        };
-        expose(victim, kind, slot, victim.getRandom().nextInt(100));
+        var zone = ArmorZone.hit(victim,event.getSource());
+        expose(victim,kind,zone.base,victim.getRandom().nextInt(100),zone);
     }
 
     static void grab(LivingEntity victim, Zombie attacker, long now) {
@@ -131,10 +126,15 @@ final class Infection {
     }
 
     static boolean expose(LivingEntity victim, Exposure kind, EquipmentSlot slot, int roll) {
+        return expose(victim,kind,slot,roll,kind==Exposure.BLOOD?ArmorZone.FACE:null);
+    }
+
+    private static boolean expose(LivingEntity victim, Exposure kind, EquipmentSlot slot, int roll, ArmorZone zone) {
         if (!enabled() || !eligible(victim) || remaining(victim) > 0) return false;
         var armor = victim.getItemBySlot(slot);
         int maximum = armor.isDamageableItem() ? armor.getMaxDamage() : 0;
         int risk = kind.risk(maximum - armor.getDamageValue(), maximum);
+        if (zone!=null) risk=ArmorRig.exposure(victim,zone,risk);
         if (roll >= risk) return false;
         victim.getPersistentData().putInt(ACTIVE, ONSET);
         if (victim instanceof Player player) {
@@ -181,6 +181,7 @@ final class Infection {
         var turned = villager.convertTo(Population.ZOMBIE.get(), true);
         if (turned == null) return;
         turned.configure(Strain.FRESH);
+        ArmorRig.transfer(villager,turned);
         if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
     }
 }

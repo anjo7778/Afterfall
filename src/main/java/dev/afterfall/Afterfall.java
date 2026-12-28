@@ -40,7 +40,10 @@ public final class Afterfall {
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
         LIGHTS.register(bus);
+        PlateItem.register(ITEMS);
         ITEMS.register(bus);
+        NeoForge.EVENT_BUS.addListener(ArmorRig::damage);
+        NeoForge.EVENT_BUS.addListener(ArmorRig::drops);
         RECIPES.register(bus);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ZombieHearing::onNoise);

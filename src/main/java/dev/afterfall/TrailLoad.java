@@ -2,6 +2,7 @@ package dev.afterfall;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 
@@ -20,7 +21,16 @@ final class TrailLoad {
         if (speed==null) return;
         double amount=AfterfallConfig.ALPHA1_OUTBREAK.get() && player.isAlive() && !player.isPassenger()
                 && !player.isSpectator() && !player.getAbilities().invulnerable
-                ? penalty(Wounds.remaining(player)>0,fatigue,player.getArmorValue()):0;
+                ? penalty(Wounds.remaining(player)>0,fatigue,player.getArmorValue())-ArmorRig.load(player)*.002:0;
+        apply(speed,amount);
+    }
+
+    static void mob(LivingEntity mob) {
+        var speed=mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed!=null) apply(speed,AfterfallConfig.ALPHA1_OUTBREAK.get()?-ArmorRig.load(mob)*.002:0);
+    }
+
+    private static void apply(net.minecraft.world.entity.ai.attributes.AttributeInstance speed,double amount) {
         var previous=speed.getModifier(ID);
         if (previous!=null && previous.amount()==amount) return;
         if (previous!=null) speed.removeModifier(ID);

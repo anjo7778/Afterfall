@@ -155,7 +155,7 @@ final class FieldOps {
             tag.putString("AFLast",mob.strain().key());
             p.sendSystemMessage(mob.getDisplayName().copy().append(" / skull "+mob.shell()+" / torso "+mob.plate()
                     +" / helmet "+(!mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty()?"yes":"no")
-                    +" / archive "+Integer.bitCount(records)+"/16"));
+                    +ArmorMenu.summary(mob)+" / archive "+Integer.bitCount(records)+"/16"));
         } else if (hit.getType()==HitResult.Type.MISS) {
             tell(p,"Out of range • 64 m"); return false;
         }

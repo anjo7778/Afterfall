@@ -1,0 +1,217 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -553,1 +553,81 @@
+-    private static void retryRun(ServerLevel l) {
++    private static UUID previous;
++    private static net.minecraft.world.phys.Vec3 origin;
++
++    private static int command(ServerPlayer p,String suffix) {
++        try {
++            return p.serverLevel().getServer().getCommands().getDispatcher().execute(
++                    "afterfall governor warehouse retry"+suffix,p.createCommandSourceStack());
++        } catch(com.mojang.brigadier.exceptions.CommandSyntaxException ex) {
++            throw new IllegalStateException(ex);
++        }
++    }
++
++    private static void control(ServerLevel l,long now) {
++        residents(l);
++        terrain(l,0);
++        checkReceipts(l,0);
++        var w=data.warehouse.get(site());
++        var link=w.barrel;
++        require(w.empty() && w.pending() && link.serial==0 && !link.held && w.trip==null
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED
++                && site().queue().equals(List.of(ORDER)) && data.depot(site()).stone()==2
++                && data.depot(site()).prepared()==0 && data.camps.bread(site())==0,"command drift");
++        items(l,true);
++        if(stage==11) {
++            require(command(founder,"")==0,"remote withdrawal");
++            origin=founder.position();
++            founder.teleportTo(STORE.getX()+0.5,STORE.getY(),STORE.getZ()-0.5);
++            stage=50;
++            return;
++        }
++        founder.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,DOCK.getCenter());
++        if(stage==50) {
++            require(command(founder,"")==1,"start review");
++            stage=51;
++            return;
++        }
++        if(stage==52) {
++            if(now-pausedAt<421) return;
++            require(command(founder," confirm "+previous)==0 && command(founder,"")==1,"expired confirmation");
++            stage=53;
++            return;
++        }
++        var key=link.currentConfirmation();
++        if(key==null) return;
++        String confirm=" confirm "+key;
++        if(stage==51) {
++            previous=key;
++            pausedAt=now;
++            stage=52;
++            return;
++        }
++        require(!key.equals(previous) && command(founder," confirm "+previous)==0,"old confirmation");
++        previous=key;
++        if(stage==53) {
++            mode(Governor.Mode.ADVISORY);
++            mode(Governor.Mode.PAUSED);
++            require(command(founder,confirm)==0 && command(founder,"")==1,"changed directive");
++            stage=54;
++            return;
++        }
++        if(stage==54) {
++            var b=barrel(l);
++            b.setItem(1,b.removeItemNoUpdate(0));
++            require(command(founder,confirm)==0,"changed slot");
++            b.setItem(0,b.removeItemNoUpdate(1));
++            require(command(founder,confirm)==0 && command(founder,"")==1,"replayed failed review");
++            stage=55;
++            return;
++        }
++        var other=net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(l);
++        require(!other.getUUID().equals(site().owner()) && command(other,confirm)==0
++                && link.prompt(other,data,site(),key)==0 && w.pending() && w.empty(),"wrong owner");
++        require(command(founder,confirm)==1 && command(founder,confirm)==0 && command(founder,"")==0
++                && w.empty() && w.pending() && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"confirmation");
++        items(l,false);
++        founder.teleportTo(origin.x,origin.y,origin.z);
++        LogUtils.getLogger().info("AF_CONTROL remote=0 expired=0 modeChange=0 edit=0 other=0 accepted=1 replay=0");
++        done=true;
++    }
++
++    private static void retryRun(ServerLevel l) {
+@@ -919,1 +999,1 @@
+-                && founder.mayBuild() && CampExpansion.enabled(l) && !HOME.closerToCenterThan(founder.position(),30000),
++                && founder.mayBuild() && CampExpansion.enabled(l) && ((RUN==22 && stage>=50) || !HOME.closerToCenterThan(founder.position(),30000)),
+@@ -922,1 +1002,3 @@
+-        if(stage>=41) {
++        if(stage>=50) {
++            control(l,now);
++        } else if(stage>=41) {
+@@ -947,1 +1029,2 @@
+-            if(RUN>=20) retryRun(l);
++            if(RUN==22) control(l,now);
++            else if(RUN>=20) retryRun(l);
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -263,1 +263,81 @@
+-    private Evidence retryProof;
++    private Evidence retryProof;
++
++    // Transient, tied to this link, the live player and the current appointment.
++    private record Review(int actor,Governor.Office office,UUID approval,long until) {}
++    private Review review;
++    private UUID confirmation;
++
++    UUID currentConfirmation() { return confirmation; }
++
++    private boolean near(ServerPlayer p,SettlementData d,Settlement s) {
++        var l=p.serverLevel();
++        if(held || pending==null || !allowed(l,p,d,s) || d.warehouse.get(s).barrel!=this
++                || !d.warehouse.get(s).pickup.closerToCenterThan(p.position(),4)
++                || !l.hasChunkAt(pos) || !p.canInteractWithBlock(pos,0)) return false;
++        var hit=p.pick(p.blockInteractionRange(),1,false);
++        return hit instanceof BlockHitResult block && hit.getType()==HitResult.Type.BLOCK
++                && pos.equals(block.getBlockPos());
++    }
++
++    private boolean current(ServerPlayer p,SettlementData d,Settlement s) {
++        return review!=null && p!=null && review.actor()==p.getId() && review.office()==d.governors.office(s)
++                && review.approval().equals(approval) && p.serverLevel().getGameTime()<review.until()
++                && p.getUUID().equals(s.owner()) && near(p,d,s);
++    }
++
++    private void abandon() {
++        if(review==null) return;
++        review=null;
++        confirmation=null;
++        check=null;
++        evidence=null;
++        retryProof=null;
++    }
++
++    private int message(ServerPlayer p,String text,int result) {
++        p.sendSystemMessage(net.minecraft.network.chat.Component.literal(text));
++        return result;
++    }
++
++    int prompt(ServerPlayer p,SettlementData d,Settlement s,UUID choice) {
++        var l=p.serverLevel();
++        if(!s.owner().equals(p.getUUID()) || !GovernorCommands.founder(l,s.owner())) return 0;
++        if(choice!=null) {
++            if(!choice.equals(confirmation)) return message(p,"That confirmation is stale. Request a new review.",0);
++            if(!current(p,d,s)) {
++                abandon();
++                return message(p,"Review expired or conditions changed. Request a new review.",0);
++            }
++            var request=review.approval();
++            confirmation=null;
++            review=null;
++            if(!retry(l,p,d,s,request)) return message(p,"The saved proof or barrel changed. Nothing taken.",0);
++            return message(p,"Withdrawal retried. Governor remains paused. Use Auto after the debit is saved.",1);
++        }
++        abandon();
++        if(!near(p,d,s)) return message(p,"Pause an idle governor and look at the linked barrel beside the pickup.",0);
++        if(!reviewRetry(l,p,d,s,approval)) return message(p,"No matching interrupted withdrawal. No supplies taken.",0);
++        review=new Review(p.getId(),d.governors.office(s),approval,l.getGameTime()+400);
++        return message(p,"Checking the saved withdrawal. Keep looking at the barrel.",1);
++    }
++
++    void poll(ServerLevel l,SettlementData d,Settlement s) {
++        if(review==null) return;
++        var p=l.getServer().getPlayerList().getPlayer(s.owner());
++        if(!current(p,d,s)) {
++            abandon();
++            if(p!=null) message(p,"Warehouse review ended. Request a new review to retry.",0);
++            return;
++        }
++        if(confirmation!=null || !observe(l,p,d,s)) return;
++        confirmation=UUID.randomUUID();
++        review=new Review(p.getId(),review.office(),approval,l.getGameTime()+400);
++        var quantities=new java.util.StringJoiner(", ");
++        for(int i=0;i<pending.length;i++) if(pending[i]>0)
++            quantities.add(pending[i]+" "+ITEMS[i].getDescription().getString());
++        String command="/afterfall governor warehouse retry confirm "+confirmation;
++        p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Withdraw "+quantities+" from "
++                +pos.toShortString()+"? ").append(net.minecraft.network.chat.Component.literal("[Confirm within 20 seconds]")
++                .withStyle(style->style.withUnderlined(true).withClickEvent(new net.minecraft.network.chat.ClickEvent(
++                        net.minecraft.network.chat.ClickEvent.Action.RUN_COMMAND,command)))));
++    }
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -154,1 +154,2 @@
+-                w.barrel.inspectLink(l,data,s,w);
++                w.barrel.inspectLink(l,data,s,w);
++                w.barrel.poll(l,data,s);
+@@ -227,1 +228,2 @@
+-                +(w.pending()?" • use intake to reconcile, or Auto to finish a saved debit":" • intake checkpoints the world");
++                +(w.pending()?" • use Auto for a saved debit or /afterfall governor warehouse retry for an interrupted withdrawal"
++                        :" • intake requests a supply transfer");
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -36,1 +36,6 @@
+-        root.then(warehouse);
++        warehouse.then(Commands.literal("retry")
++                .executes(c->run(c.getSource().getPlayerOrException(),"warehouse retry"))
++                .then(Commands.literal("confirm").then(Commands.argument("request",net.minecraft.commands.arguments.UuidArgument.uuid())
++                        .executes(c->run(c.getSource().getPlayerOrException(),"warehouse confirm",
++                                net.minecraft.commands.arguments.UuidArgument.getUuid(c,"request"))))));
++        root.then(warehouse);
+@@ -48,1 +53,5 @@
+-    private static int run(ServerPlayer player, String action) {
++    private static int run(ServerPlayer player, String action) {
++        return run(player,action,null);
++    }
++
++    private static int run(ServerPlayer player,String action,UUID confirmation) {
+@@ -60,1 +69,6 @@
+-        if (action.startsWith("warehouse ")) return data.warehouse.command(player,site,action.substring(10));
++        if(action.equals("warehouse retry") || action.equals("warehouse confirm")) {
++            var w=data.warehouse.get(site);
++            if(w==null || !w.pending()) return fail(player,"No interrupted warehouse withdrawal to retry.");
++            return w.barrel.prompt(player,data,site,confirmation);
++        }
++        if (action.startsWith("warehouse ")) return data.warehouse.command(player,site,action.substring(10));

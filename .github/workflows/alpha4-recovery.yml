@@ -34,6 +34,7 @@ jobs:
       hold: ${{ steps.diff.outputs.hold }}
       release: ${{ steps.diff.outputs.release }}
       retry: ${{ steps.diff.outputs.retry }}
+      control: ${{ steps.diff.outputs.control }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +79,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorHold.patch' \
               ':(exclude)tools/alpha4-ci/GovernorRelease.patch' \
               ':(exclude)tools/alpha4-ci/GovernorRetry.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorControl.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -90,7 +92,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -229,6 +231,20 @@ jobs:
               echo "hold=true" >> "$GITHUB_OUTPUT"
               echo "release=true" >> "$GITHUB_OUTPUT"
               echo "retry=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorControl.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "warehouse=true" >> "$GITHUB_OUTPUT"
+              echo "barrel=true" >> "$GITHUB_OUTPUT"
+              echo "intake_cost=true" >> "$GITHUB_OUTPUT"
+              echo "scale=true" >> "$GITHUB_OUTPUT"
+              echo "deferred=true" >> "$GITHUB_OUTPUT"
+              echo "session=true" >> "$GITHUB_OUTPUT"
+              echo "hold=true" >> "$GITHUB_OUTPUT"
+              echo "release=true" >> "$GITHUB_OUTPUT"
+              echo "retry=true" >> "$GITHUB_OUTPUT"
+              echo "control=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -395,6 +411,13 @@ jobs:
                         git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorRetry.patch
                         passes="4 20 21 22 23 24"
                         cuts=" 20 21 "
+                        if [ "${{ needs.scope.outputs.control }}" = true ]; then
+                          test "$(git hash-object tools/alpha4-ci/GovernorRetry.patch)" = 797c8f42fad15be93e3c53155d0eb3ac2d678120
+                          test "$(git hash-object src/main/java/dev/afterfall/GovernorCommands.java)" = 602ecd9f396703d7f1573db762664d8007ebe844
+                          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java --include=src/main/java/dev/afterfall/SupplyWarehouse.java --include=src/main/java/dev/afterfall/GovernorCommands.java tools/alpha4-ci/GovernorControl.patch
+                          passes="4 20 22 23 24"
+                          cuts=" 20 "
+                        fi
                       fi
                     fi
                   fi
@@ -420,6 +443,12 @@ jobs:
                   fi
                 done
                 if [ "${{ needs.scope.outputs.retry }}" = true ]; then
+                  if [ "${{ needs.scope.outputs.control }}" = true ]; then
+                    grep -F 'AF_CONTROL remote=0 expired=0 modeChange=0 edit=0 other=0 accepted=1 replay=0' "$RUNNER_TEMP/defer-22.log"
+                    grep -F 'AF_RETRY final residents=24 stone=1 bread=1 sticks=3 serial=1' "$RUNNER_TEMP/defer-24.log"
+                    echo "Confirmed one private founder retry after interruption with stale and unauthorized attempts rejected." >> "$GITHUB_STEP_SUMMARY"
+                    exit 0
+                  fi
                   grep -F 'AF_RETRY pass=22 debited=1 credited=0' "$RUNNER_TEMP/defer-22.log"
                   grep -F 'AF_RETRY final residents=24 stone=1 bread=1 sticks=3 serial=1' "$RUNNER_TEMP/defer-24.log"
                   echo "Two pre-save interruptions. Founder-confirmed debit retried with disk proof and credited once." >> "$GITHUB_STEP_SUMMARY"

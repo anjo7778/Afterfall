@@ -9,6 +9,9 @@
 +    private static long observed=-1;
 +    private static int credit=1;
 +    private static final byte[][] second=new byte[3][];
+@@ -55,1 +58,1 @@
+-                require(orders.count()==(stage>=6?2:1),"unexpected payment folder");
++                require(orders.count()==(stage==6?2:1),"unexpected payment folder");
 @@ -140,1 +143,1 @@
 -    private static boolean distantPass() { return PASS==2 || PASS==3; }
 +    private static boolean distantPass() { return PASS==3; }

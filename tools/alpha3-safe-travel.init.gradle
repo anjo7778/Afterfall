@@ -1,0 +1,14 @@
+// Used only by tools/alpha3-safe-travel.sh, as the last init script. No submitted file changes.
+// Compiles the derived gun fixture in place of the frozen one, and adds SafeTravel.
+rootProject { project ->
+    project.afterEvaluate {
+        def java = project.sourceSets.main.java
+        def frozen = project.file('src/guncity/java')
+        def derived = project.file('build/alpha3-safe-travel/java')
+        if (!java.srcDirs.contains(frozen)) throw new GradleException('The gun fixture is not part of this run')
+        if (!new File(derived, 'dev/afterfall/GunCityCheck.java').isFile()) {
+            throw new GradleException('Run safe_travel_jar.py prepare first')
+        }
+        java.setSrcDirs(java.srcDirs.findAll { it != frozen } + [derived, project.file('src/safetravel/java')])
+    }
+}

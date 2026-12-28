@@ -1,0 +1,17 @@
+// Used only by tools/alpha3-state-fuel-check.sh, always after -I tools/alpha3-state.init.gradle, which makes the visits.
+// Adds the opt-in engine fuel fix and a read-only fuel log. No submitted file changes.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/enginefuel/java'
+        project.sourceSets.main.java.srcDir 'src/cityfuel/java'
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            doFirst {
+                ['CityStateCheck', 'CityFuelWatch', 'EngineFuelSave'].each {
+                    if (!new File(classes, "${it}.class").isFile()) throw new GradleException("${it} was not compiled")
+                }
+            }
+        }
+    }
+}

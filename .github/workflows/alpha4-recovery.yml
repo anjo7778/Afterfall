@@ -36,6 +36,7 @@ jobs:
       retry: ${{ steps.diff.outputs.retry }}
       control: ${{ steps.diff.outputs.control }}
       partial: ${{ steps.diff.outputs.partial }}
+      property: ${{ steps.diff.outputs.property }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,6 +83,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorRetry.patch' \
               ':(exclude)tools/alpha4-ci/GovernorControl.patch' \
               ':(exclude)tools/alpha4-ci/GovernorPartial.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorProperty.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -94,7 +96,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -252,6 +254,11 @@ jobs:
               echo "haul=true" >> "$GITHUB_OUTPUT"
               echo "partial=true" >> "$GITHUB_OUTPUT"
             fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorProperty.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+              echo "property=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/SettlementUnloadProof.java' \
@@ -379,6 +386,10 @@ jobs:
           for variant in Mobile Haul Warehouse Partial; do
             git apply --unidiff-zero --include="$source" "$dir/Governor$variant.patch"
           done
+          if [ "${{ needs.scope.outputs.property }}" = true ]; then
+            test "$(git hash-object "$dir/GovernorPartial.patch")" = 30ba237c28dcb0b8bd56da3702b5586f8ce05261
+            git apply --unidiff-zero --include="$source" "$dir/GovernorProperty.patch"
+          fi
           mkdir -p run/client
           printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:3' 'simulationDistance:5' 'enableVsync:false' 'maxFps:30' > run/client/options.txt
           test ! -e run/client/saves/afterfall-haul
@@ -392,6 +403,11 @@ jobs:
           grep -F 'AF_PARTIAL paid=1 prepared=2 stock=2 after restart' "$RUNNER_TEMP/partial-3.log"
           grep -F 'AF_PARTIAL placed=3 remaining=0' "$RUNNER_TEMP/partial-3.log"
           grep -F 'AF_HAUL finished pass=4 receipts=3 remaining=0 residents=2' "$RUNNER_TEMP/partial-4.log"
+          if [ "${{ needs.scope.outputs.property }}" = true ]; then
+            grep -F 'AF_PROPERTY chestTicks=200 paid=1 stock=2' "$RUNNER_TEMP/partial-3.log"
+            grep -F 'AF_PROPERTY wireTicks=200 paid=1 stock=2' "$RUNNER_TEMP/partial-3.log"
+            echo "A stocked chest and then wiring in the last cell each blocked earlier work for 200 ticks." >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "Paused partway through an unloaded order. Resumed after restart with three receipts." >> "$GITHUB_STEP_SUMMARY"
       - name: Integrated Survival owner with an unloaded governor and builder
         if: needs.scope.outputs.partial != 'true'

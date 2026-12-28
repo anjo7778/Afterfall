@@ -1,0 +1,61 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -405,2 +405,35 @@
+-            directive("auto");
+-            stage=27;
++            if(!l.getEntitiesOfClass(Villager.class,new AABB(later())).isEmpty()) return;
++            require(l.setBlockAndUpdate(later(),Blocks.CHEST.defaultBlockState()),"fixture chest");
++            chest(l,later()).setItem(7,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND,7));
++            pausedAt=now;
++            directive("auto");
++            stage=28;
++            return;
++        }
++        if(stage==28 || stage==29) {
++            residents(l);
++            partial(l,2,Governor.Mode.AUTO);
++            require(l.getBlockState(ConstructionCommands.position(ORDER,ORDER.plan().cells.getFirst())).is(Blocks.COBBLESTONE)
++                    && l.isEmptyBlock(ConstructionCommands.position(ORDER,ORDER.plan().cells.get(1)))
++                    && GovernorSurvey.check(l,data,site(),founder,null,null,false)==GovernorSurvey.Result.BLOCKED,
++                    "stale approval");
++            verifyGoods(l,stage==28?later():safe());
++            if(stage==29) require(l.getBlockState(later()).is(Blocks.REDSTONE_WIRE),"wire lost");
++            if(now-pausedAt<200) return;
++            directive("paused");
++            if(stage==28) {
++                require(l.isEmptyBlock(safe()) && l.setBlockAndUpdate(safe(),Blocks.CHEST.defaultBlockState()),"fixture move");
++                chest(l,safe()).setItem(7,chest(l,later()).removeItemNoUpdate(7));
++                chest(l,safe()).setChanged();
++                require(l.setBlockAndUpdate(later(),Blocks.REDSTONE_WIRE.defaultBlockState()),"fixture wiring");
++                LogUtils.getLogger().info("AF_PROPERTY chestTicks=200 paid=1 stock=2");
++                stage=29;
++                pausedAt=now;
++                directive("auto");
++                return;
++            }
++            LogUtils.getLogger().info("AF_PROPERTY wireTicks=200 paid=1 stock=2");
++            require(l.removeBlock(later(),false),"clear fixture");
++            terrain(l,1);
++            directive("auto");
++            stage=27;
+@@ -430,1 +463,13 @@
+-    private static void appendAfterCheck(ServerLevel l) {
++    private static BlockPos later() { return ConstructionCommands.position(ORDER,ORDER.plan().cells.get(2)); }
++    private static BlockPos safe() { return HOME.east(36).south(5); }
++
++    private static net.minecraft.world.level.block.entity.ChestBlockEntity chest(ServerLevel l,BlockPos at) {
++        return (net.minecraft.world.level.block.entity.ChestBlockEntity)l.getBlockEntity(at);
++    }
++
++    private static void verifyGoods(ServerLevel l,BlockPos at) {
++        var stack=chest(l,at).getItem(7);
++        require(stack.is(net.minecraft.world.item.Items.DIAMOND) && stack.getCount()==7,"changed chest contents");
++    }
++
++    private static void appendAfterCheck(ServerLevel l) {
+@@ -534,2 +579,3 @@
+-            terrain(l,3);
+-            checkReceipts(l,3);
++            terrain(l,3);
++            verifyGoods(l,safe());
++            checkReceipts(l,3);

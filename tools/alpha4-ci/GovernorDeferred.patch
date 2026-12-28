@@ -1,0 +1,185 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -281,2 +281,1 @@
+-        w.get(site()).barrel.intake(l,founder,data,site());
+-        throw new IllegalStateException("expected interruption before debit");
++        done=true;
+@@ -304,1 +303,1 @@
+-        items(l,window==4);
++        items(l,window==5);
+@@ -318,11 +317,41 @@
+-        require(w.pending() && w.empty() && w.barrel.id.toString().equals(EXPECT.get(5))
+-                && w.barrel.serial==0 && data.governors.office(site()).mode()==Governor.Mode.PAUSED
+-                && !data.warehouse.reserve(site(),founder.getUUID(),ROCK) && data.depot(site()).stone()==2
+-                && data.camps.bread(site())==0,"bad checkpoint");
+-        items(l,RUN==5);
+-        if (RUN==5) {
+-            require(!w.barrel.intake(l,founder,data,site()) && w.empty() && !w.pending(),"unpaid credit");
+-            items(l,true);
+-            w.barrel.intake(l,founder,data,site());
+-            throw new IllegalStateException("expected interruption after debit");
+-        }
++        require(w.barrel.id.toString().equals(EXPECT.get(5))
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"identity or pause");
++        items(l,RUN<=8);
++        if(RUN==10) {
++            balance(1,1);
++            untouched(l);
++            require(!w.pending() && w.barrel.serial==1,"duplicate after reopen");
++            LogUtils.getLogger().info("AF_DEFER final residents=24 bread=1 stone=1 sticks=3 serial=1");
++            done=true;
++            return;
++        }
++        require(w.empty() && w.barrel.serial==0 && w.pending()==(RUN>=7)
++                && data.depot(site()).stone()==2 && data.camps.bread(site())==0,"reopened stock");
++        if(RUN<=8) {
++            var b=barrel(l);
++            if(RUN>=7) {
++                String key="AfterfallApproval"+w.barrel.id;
++                var originalProof=founder.getPersistentData().getUUID(key);
++                founder.getPersistentData().putUUID(key,UUID.randomUUID());
++                require(!w.barrel.intake(l,founder,data,site()),"wrong founder save");
++                founder.getPersistentData().putUUID(key,originalProof);
++                var tag=b.getPersistentData().getUUID("AfterfallApproval");
++                b.getPersistentData().putUUID("AfterfallApproval",UUID.randomUUID());
++                require(!w.barrel.intake(l,founder,data,site()),"wrong barrel save");
++                b.getPersistentData().putUUID("AfterfallApproval",tag);
++                b.setItem(1,b.removeItemNoUpdate(0));
++                require(!w.barrel.intake(l,founder,data,site()),"changed slots");
++                b.setItem(0,b.removeItemNoUpdate(1));
++            }
++            dirty(l,RUN<=6?1:2);
++            long before=System.nanoTime();
++            boolean ok=w.barrel.intake(l,founder,data,site());
++            long elapsed=System.nanoTime()-before;
++            require(ok && w.pending() && w.empty() && !w.barrel.intake(l,founder,data,site())
++                    && !data.warehouse.reserve(site(),founder.getUUID(),ROCK),"early repeat");
++            items(l,RUN<=6);
++            LogUtils.getLogger().info("AF_DEFER run={} actionUs={} pending=true credit=0",RUN,elapsed/1000);
++            if(RUN==5 || RUN==7) interrupt(l,RUN);
++            done=true;
++            return;
++        }
+@@ -362,2 +391,3 @@
+-            LogUtils.getLogger().info("AF_COST auto credit=1 saves=0 mismatchTicks=60 pauseTicks=200");
+-            stage=10;
++            LogUtils.getLogger().info("AF_COST auto credit=1 saves=0 mismatchTicks=60 pauseTicks=200");
++            mode(Governor.Mode.PAUSED);
++            done=true;
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -29,1 +29,20 @@
+-    private boolean fromSave;
++    private boolean fromSave;
++    private UUID approval;
++    private int[] slots;
++    private static final String PROOF="AfterfallApproval";
++
++    private static int[] snapshot(BarrelBlockEntity b) {
++        int[] layout=new int[b.getContainerSize()];
++        for(int slot=0;slot<layout.length;slot++) {
++            var stack=b.getItem(slot);
++            if(stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) continue;
++            for(int i=0;i<ITEMS.length;i++) if(stack.is(ITEMS[i])) layout[slot]=(i+1)*128+stack.getCount();
++        }
++        return layout;
++    }
++
++    private CompoundTag debit() {
++        var tag=stamp(serial+1,pending);
++        tag.putUUID(PROOF,approval);
++        return tag;
++    }
+@@ -42,1 +61,1 @@
+-                || !stamp(serial+1,pending).equals(b.getPersistentData().getCompound(KEY))) return;
++                || approval==null || !debit().equals(b.getPersistentData().getCompound(KEY))) return;
+@@ -49,2 +68,4 @@
+-        pending=null;
+-        fromSave=false;
++        pending=null;
++        approval=null;
++        slots=null;
++        fromSave=false;
+@@ -153,43 +174,25 @@
+-        if (pending!=null) {
+-            if (t.getLong("Serial")==serial) {
+-                // No debit in the reopened chunk. Clear the intent only. A new intake requires another action.
+-                pending=null;
+-                fromSave=false;
+-                d.setDirty();
+-                return false;
+-            }
+-            if (!t.equals(stamp(serial+1,pending))) return false;
+-            if (fromSave) {
+-                credit(w,d);
+-                return true;
+-            }
+-            if (!d.warehouse.beginSave(l)) return false;
+-        } else {
+-            if (t.getLong("Serial")!=serial) return false;
+-            var batch=select(b,w,false);
+-            if (Arrays.stream(batch).sum()==0 || !d.warehouse.beginSave(l)) return false;
+-            pending=batch;
+-            d.setDirty();
+-            // Checkpoint the founder's inventory, original barrel and exact intent before changing any stack.
+-            GovernorDistanceProof.checkpoints++;
+-            long startSave=System.nanoTime();
+-            if (!l.getServer().saveEverything(false,true,true) || !allowed(l,p,d,s)
+-                    || source(l,p,pos)!=b || w.barrel!=this || !matches(b.getPersistentData().getCompound(KEY))
+-                    || b.getPersistentData().getCompound(KEY).getLong("Serial")!=serial
+-                    || !Arrays.equals(batch,select(b,w,false))) return false;
+-            GovernorDistanceProof.checkpointNs=System.nanoTime()-startSave;
+-            GovernorDistanceProof.interrupt(l,4);
+-            select(b,w,true);
+-            b.getPersistentData().put(KEY,stamp(serial+1,pending));
+-            b.setChanged();
+-        }
+-        // The changed stacks and debit stamp live in one block entity. Never credit a second copy on retry.
+-        GovernorDistanceProof.flushes++;
+-        long startFlush=System.nanoTime();
+-        l.getChunkSource().save(true);
+-        GovernorDistanceProof.flushNs=System.nanoTime()-startFlush;
+-        GovernorDistanceProof.interrupt(l,5);
+-        if (source(l,p,pos)!=b || !stamp(serial+1,pending).equals(b.getPersistentData().getCompound(KEY))
+-                || !allowed(l,p,d,s) || w.barrel!=this) return false;
+-        credit(w,d);
+-        return true;
++        if (t.getLong("Serial")!=serial) return false;
++        String proof=PROOF+id;
++        if (pending==null) {
++            var batch=select(b,w,false);
++            if (Arrays.stream(batch).sum()==0) return false;
++            pending=batch;
++            slots=snapshot(b);
++            approval=UUID.randomUUID();
++            b.getPersistentData().putUUID(PROOF,approval);
++            p.getPersistentData().putUUID(proof,approval);
++        } else {
++            // An explicit second founder action after a normal reopen, never an automatic debit.
++            if (!fromSave || approval==null || !b.getPersistentData().hasUUID(PROOF)
++                    || !approval.equals(b.getPersistentData().getUUID(PROOF))
++                    || !p.getPersistentData().hasUUID(proof) || !approval.equals(p.getPersistentData().getUUID(proof))
++                    || !Arrays.equals(slots,snapshot(b)) || !Arrays.equals(pending,select(b,w,false))) return false;
++            select(b,w,true);
++            b.getPersistentData().put(KEY,debit());
++            b.getPersistentData().remove(PROOF);
++            p.getPersistentData().remove(proof);
++        }
++        fromSave=false;
++        b.setChanged();
++        d.setDirty();
++        return true;
+@@ -203,1 +206,5 @@
+-        if (pending!=null) t.putIntArray("Pending",pending.clone());
++        if (pending!=null) t.putIntArray("Pending",pending.clone());
++        if (approval!=null) {
++            t.putUUID(PROOF,approval);
++            t.putIntArray("Layout",slots.clone());
++        }
+@@ -215,1 +222,5 @@
+-            link.fromSave=true;
++            link.fromSave=true;
++            if(t.hasUUID(PROOF)) {
++                link.approval=t.getUUID(PROOF);
++                link.slots=t.getIntArray("Layout");
++            }

@@ -233,7 +233,11 @@ def check_glue(before, after):
     lost = old - new
     if not lost:
         return []
-    kind, place, _ = min(lost, key=lambda row: row[:2])
+    kind, place, data = min(lost, key=lambda row: row[:2])
+    same = next((row for row in new - old if row[:2] == (kind, place)), None)
+    if same:  # Field names only, so a failed run shows what to look at.
+        a, b = dict(data), dict(same[2])
+        print("Changed fields of that glue entity", sorted(key for key in a.keys() | b.keys() if a.get(key) != b.get(key)))
     return [f"{sum(lost.values())} glue entities lost or changed, first {kind} at {place}"]
 
 

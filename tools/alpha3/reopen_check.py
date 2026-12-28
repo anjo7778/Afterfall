@@ -10,6 +10,7 @@ from pathlib import Path
 
 import compare
 import save_check
+from verify_vehicles import PARTS, vehicle_parts
 from visit_watch import ERROR, REGISTRATION
 
 PASSES = 3
@@ -17,9 +18,13 @@ CHUNKS = 81
 PROFILE_SCREEN = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen"
 SCOPES = {
     # Two rooms and 20 containers, the same in earlier trials with ZCT alone and with Create added.
-    "zct": {"site": "calvale", "loot": {"office": 18, "shop": 2}, "glue": False,
+    "zct": {"site": "calvale", "loot": {"office": 18, "shop": 2}, "glue": False, "parts": None, "mods": (),
             "boxes": [(3184, 68, -1937, 3193, 71, -1929), (3241, 87, -1917, 3247, 90, -1911)]},
     "full": {"site": "military", "loot": {"vehicle": 14, "medical": 7, "industrial": 8}, "glue": True,
+             "parts": PARTS,
+             # The seven files bring eight of these, because Create Aeronautics bundles Simulated.
+             "mods": ("zct_cities", "create", "railways", "createbigcannons", "ritchiesprojectilelib", "simulated",
+                      "aeronautics", "sable"),
              "boxes": [(1793, 66, 6877, 1805, 74, 6909), (1826, 67, 6880, 1857, 75, 6925)]},
 }
 # Each of these means that generated content was dropped, whatever the log level.
@@ -70,11 +75,26 @@ def check_saves(copies, scope="full"):
     """Compare each copy with the next, after proving that the first one holds the known site."""
     failures, review = [], []
     expected = SCOPES[scope]
-    _, loot = compare.sample(copies[0], expected["site"])
+    entities = []
+    _, loot = compare.sample(copies[0], expected["site"], entities=entities)
     kinds = dict(Counter(row[3].rsplit("/", 1)[-1] for row in loot))
     print(f"Fresh save, unopened containers at {expected['site']}", kinds)
     if kinds != expected["loot"]:
         failures.append(f"The fresh site differs from the earlier trials: expected {expected['loot']}, found {kinds}")
+    if expected["parts"]:
+        parts = dict(vehicle_parts(entities))
+        print("Fresh save, vehicle parts with their items", parts)
+        if parts != expected["parts"]:
+            failures.append(f"Vehicle parts differ from the earlier trials: expected {expected['parts']}, found {parts}")
+    if expected["mods"]:
+        import nbtlib
+
+        listed = nbtlib.load(copies[0] / "level.dat").get("fml", {}).get("LoadingModList", [])
+        versions = {str(mod["ModId"]): str(mod["ModVersion"]) for mod in listed}
+        print("Fresh save, trial mods", {name: versions.get(name) for name in expected["mods"]})
+        absent = [name for name in expected["mods"] if name not in versions]
+        if absent:
+            failures.append(f"Mods missing from the fresh save: {absent}")
     if expected["glue"] and not save_check.glue(copies[0]):
         review.append("No vehicle glue found in the fresh save, so glue was not checked")
     for number, (before, after) in enumerate(zip(copies, copies[1:]), 1):

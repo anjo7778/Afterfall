@@ -343,7 +343,10 @@ class SaveCheckTest(unittest.TestCase):
         self.assertIn("Glue entities 2 to 2", out)
         self.assert_problem("1 glue entities lost or changed, first simulated:honey_glue at (-6.5, 65.0, 3.5)",
                             a, self.glued("lost", left), buildings=[BOX])
-        self.assert_problem("2 glue entities lost", a, self.glued("smaller", left, right, size=1))
+        problems, out = self.run_check(a, self.glued("smaller", left, right, size=1))
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("2 glue entities lost", problems[0])
+        self.assertIn("Changed fields of that glue entity ['Size']", out)
         self.assert_problem("2 glue entities lost", a, self.world("none"))
         self.assertEqual([], self.run_check(self.world("before"), self.glued("more", left))[0])
         self.assertEqual([], self.run_check(self.glued("mob", left, kind="minecraft:zombie"), self.world("no_mob"))[0])

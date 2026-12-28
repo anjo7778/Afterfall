@@ -16,6 +16,7 @@ tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     timeout = Duration.ofMinutes(25)
     systemProperty 'afterfall.reopenScope', reopenScope
+    if (reopenScope == 'full') maxHeapSize = '4G' // Do not depend on the runner's memory. The baseline is unchanged.
     doFirst {
         // vehicle_profile.py checks every digest before it creates this folder.
         def jars = (new File(reopenDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }

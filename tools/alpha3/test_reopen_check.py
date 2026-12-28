@@ -122,7 +122,7 @@ class SaveTests(unittest.TestCase):
         (self.root / "logs").mkdir()
         (self.root / "logs/latest.log").write_text(LOG, encoding="utf8")
 
-    def copy(self, number, *, change=None, glue=(GLUE,), stairs=None):
+    def copy(self, number, *, change=None, glue=(GLUE,), stairs=None, without=None):
         """One copy of the base with its 29 loot barrels, vehicle parts and glue."""
         from nbtlib import Compound, Double, File, IntArray, List, Long, String
         import test_save_check
@@ -131,7 +131,8 @@ class SaveTests(unittest.TestCase):
         if change:
             change(parts)
         world = self.builder.world(f"copies/{number}", parts.values(), stairs=stairs)
-        mods = [Compound({"ModId": String("zct_cities"), "ModVersion": String("0.58.0")})]
+        mods = [Compound({"ModId": String(name), "ModVersion": String("1")})
+                for name in reopen_check.SCOPES["full"]["mods"] if name != without]
         File({"Data": Compound({
             "WorldGenSettings": Compound({"seed": Long(7211)}), "Player": Compound({"Inventory": List[Compound]([])}),
             "DataPacks": Compound({"Enabled": List[String]([String("vanilla")])})}),
@@ -207,6 +208,17 @@ class SaveTests(unittest.TestCase):
         code, out = self.judge()
         self.assertEqual(1, code)
         self.assertIn("FAIL The fresh site differs", out)
+
+    def test_full_profile_needs_every_vehicle_part_and_mod(self):
+        """All three saves are equal, but the fresh world never had the complete vehicles."""
+        self.copy(1, change=lambda parts: parts.pop("mount0"), without="sable")
+        self.repeat(1, 2, 3)
+        code, out = self.judge()
+        self.assertEqual(1, code)
+        self.assertIn("FAIL Vehicle parts differ", out)
+        self.assertIn("FAIL Mods missing from the fresh save: ['sable']", out)
+        self.assertNotIn("FAIL Reopen", out)
+        self.assertEqual((None, ()), tuple(reopen_check.SCOPES["zct"][key] for key in ("parts", "mods")))
 
     def test_absent_glue_is_incomplete(self):
         self.copy(1, glue=())

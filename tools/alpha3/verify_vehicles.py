@@ -33,14 +33,11 @@ def verify_links(world):
     print("PASS seven Simulated frequency stacks")
 
 
-def verify(reference, trial, *, visit=False):
-    _, expected_loot = sample(reference, "military")
-    entities = []
-    _, loot = sample(trial / "world", "military", entities=entities)
-    categories = Counter(table.rsplit("/", 1)[-1] for _, _, _, table, _ in loot)
-    if loot != expected_loot or categories != {"vehicle": 14, "medical": 7, "industrial": 8}:
-        raise ValueError("Expected all 29 original loot positions, tables and seeds")
+PARTS = {"plated": 68, "create:depot": 2, "create:smart_chute": 1, "mounts": 6}
 
+
+def vehicle_parts(entities):
+    """Count the vehicle block entities that still hold their mod items and materials."""
     counts = Counter()
     for entity in entities:
         kind = entity["id"]
@@ -58,7 +55,19 @@ def verify(reference, trial, *, visit=False):
                 counts[str(kind)] += 1
         elif kind == "createbigcannons:cannon_mount":
             counts["mounts"] += 1
-    if counts != {"plated": 68, "create:depot": 2, "create:smart_chute": 1, "mounts": 6}:
+    return counts
+
+
+def verify(reference, trial, *, visit=False):
+    _, expected_loot = sample(reference, "military")
+    entities = []
+    _, loot = sample(trial / "world", "military", entities=entities)
+    categories = Counter(table.rsplit("/", 1)[-1] for _, _, _, table, _ in loot)
+    if loot != expected_loot or categories != {"vehicle": 14, "medical": 7, "industrial": 8}:
+        raise ValueError("Expected all 29 original loot positions, tables and seeds")
+
+    counts = vehicle_parts(entities)
+    if counts != PARTS:
         raise ValueError(f"Unexpected vehicle data in the 25 sampled chunks: {counts}")
 
     log = (trial / "logs/latest.log").read_text(encoding="utf-8", errors="replace")

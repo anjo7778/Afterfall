@@ -512,6 +512,7 @@ jobs:
           grep -F 'AF_NOTICE shortage saved' "$RUNNER_TEMP/absent-1.log"
           grep -F 'AF_NOTICE unloaded delivery' "$RUNNER_TEMP/absent-2.log"
           grep -F 'AF_NOTICE distant shelter veto' "$RUNNER_TEMP/absent-3.log"
+          grep -F 'AF_NOTICE returned attendance confirmed' "$RUNNER_TEMP/absent-4.log"
           grep -F 'AF_NOTICE reopened shelter veto' "$RUNNER_TEMP/absent-4.log"
           for pass in 1 2 3 4; do
             expected=0

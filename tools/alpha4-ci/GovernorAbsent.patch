@@ -50,15 +50,19 @@
 -                && l.getEntity(builder)!=null && !data.disputed(s) && !data.assigned(s)
 +                && data.memberHome(officer)==s && data.memberHome(builder)==s
 +                && !data.disputed(s) && !data.assigned(s)
-@@ -141,1 +174,6 @@
+@@ -141,1 +174,10 @@
 -        wall(l,ORDER);
 +        if(distantPass() || stage==2) require(absent(l),"loaded during absence");
 +        else {
-+            require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager
-+                    && !data.ration(officer).unloaded() && !data.ration(builder).unloaded(),"missing citizens");
++            require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"missing citizens");
++            // Presence follows the next due ration step, independently of native chunk arrival.
++            boolean waiting=data.ration(officer).unloaded() || data.ration(builder).unloaded();
++            if(waiting) require(PASS==4 && stage==3 && l.getGameTime()-start<Ration.INTERVAL+20,"stale attendance");
++            if(PASS==4 && stage==3 && !waiting && l.getGameTime()-start>=240)
++                LogUtils.getLogger().info("AF_NOTICE returned attendance confirmed");
 +            wall(l,ORDER);
 +        }
-@@ -153,1 +191,10 @@
+@@ -153,1 +195,10 @@
 -        if(founder==null) {
 +        if(founder==null) {
 +            if(PASS==1 && !l.isPositionEntityTicking(player.blockPosition().east(172))) {
@@ -70,15 +74,15 @@
 +                require(player.tickCount<1500,"natural return");
 +                return;
 +            }
-@@ -161,1 +208,1 @@
+@@ -161,1 +212,1 @@
 -                var h=founder.blockPosition().east(56);
 +                var h=founder.blockPosition().east(160);
-@@ -182,1 +229,3 @@
+@@ -182,1 +233,3 @@
 -        if(stage==1 && !site().queue().isEmpty()) return;
 +        if(stage==1 && !site().queue().isEmpty()) return;
 +        if(distantPass()) require(absent(l),"unexpected terrain or worker load");
 +        if(stage==2 && !absent(l)) return;
-@@ -189,1 +238,10 @@
+@@ -189,1 +242,10 @@
 -            if(stage==1) { stage=2; start=now; }
 +            if(stage==1) {
 +                firstOfficer=(Villager)l.getEntity(officer);
@@ -90,11 +94,11 @@
 +            }
 +            require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
 +                    && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"not unloaded");
-@@ -195,1 +253,2 @@
+@@ -195,1 +257,2 @@
 -                    java.util.Base64.getEncoder().encodeToString(receipts[2])));
 +                    java.util.Base64.getEncoder().encodeToString(receipts[2]),
 +                    Integer.toString(site().x()),Integer.toString(site().z())));
-@@ -211,1 +270,6 @@
+@@ -211,1 +274,6 @@
 -            require(command("decline shelter")==1 && command("decline shelter")==0,"veto");
 +            LogUtils.getLogger().info("AF_NOTICE unloaded delivery");
 +            done=true;

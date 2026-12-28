@@ -12,7 +12,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.GameRules;
@@ -37,6 +36,8 @@ public final class CityObservation {
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
     private static final int BASELINE = 300;
     private static final int END = 900;
+    private static final long INIT = System.nanoTime();
+    private static String stage = "";
     private static boolean created;
     private static volatile boolean done;
     private static int elapsed;
@@ -53,7 +54,20 @@ public final class CityObservation {
     @SubscribeEvent
     public static void client(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
-        if (!created && client.getOverlay() == null && client.screen instanceof TitleScreen title) {
+        var screen = client.screen;
+        var name = screen == null ? "-" : screen.getClass().getName();
+        var overlay = client.getOverlay() == null ? "-" : client.getOverlay().getClass().getSimpleName();
+        if (!stage.equals(name + "/" + overlay)) {
+            stage = name + "/" + overlay;
+            LogUtils.getLogger().info("AF_CITY STAGE {} ready={}", stage, client.level != null);
+        }
+        if (client.level == null && !done && System.nanoTime() - INIT > (created ? 300L : 75L) * 1_000_000_000L) {
+            LogUtils.getLogger().error("AF_CITY incomplete startup at {}", stage);
+            client.stop();
+            return;
+        }
+        if (!created && client.getOverlay() == null && (screen instanceof TitleScreen
+                || name.equals("net.minecraft.client.gui.screens.AccessibilityOnboardingScreen"))) {
             created = true;
             require(ModList.get().isLoaded("zct_cities"), "ZCT missing");
             var rules = new GameRules();
@@ -63,7 +77,7 @@ public final class CityObservation {
             LogUtils.getLogger().info("AF_CITY CREATE seed=3770 preset=normal structures=true");
             client.createWorldOpenFlows().createFreshLevel("City", settings, new WorldOptions(3770L, true, false),
                     access -> access.registryOrThrow(Registries.WORLD_PRESET)
-                            .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), title);
+                            .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), screen);
         }
         if (client.level != null) {
             for (var entity : client.level.entitiesForRendering()) {

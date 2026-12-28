@@ -50,6 +50,9 @@ public final class InletRestorationGameTest {
         try {
             flag.set(false);
             level.getChunkAt(POS);
+            if ("true".equals(System.getenv("AF_INLET_REMOVAL"))) {
+                new InletRemoval(h).run(phase);
+            } else {
             if ("fill".equals(phase)) {
                 h.assertTrue(level.isEmptyBlock(POS), "Reused fixture");
                 level.setBlockAndUpdate(POS, ShelterInlet.BLOCK.get().defaultBlockState());
@@ -105,6 +108,7 @@ public final class InletRestorationGameTest {
                 int water = "fill".equals(phase) || absent ? 375 : 0;
                 stock(h, inlet, charge, water);
                 LogUtils.getLogger().info("AF_RESTORE PASS {} charge={} pureMb={}", phase, charge, water);
+            }
             }
         } finally {
             flag.set(previous);

@@ -135,10 +135,17 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java/dev/afterfall/InletBrownout.java; then
             export AF_INLET_BROWNOUT=true
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java/dev/afterfall/InletRemoval.java; then
+            export AF_INLET_REMOVAL=true
+          fi
           for phase in fill absent restore empty; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase"
           done
+          if [[ "${AF_INLET_REMOVAL:-}" == true ]]; then
+            grep -F 'AF_RESTORE PASS empty removal reserve=6750' build/alpha2-water-check/water-check/empty/logs/latest.log
+            echo "::warning::Ordinary inlet destruction loses stock. Only the isolated drop handler preserves it."
+          fi
           if [[ "${AF_INLET_BROWNOUT:-}" == true ]]; then
             grep -F 'AF_RESTORE PASS empty brownout fe=50 water=1000' build/alpha2-water-check/water-check/empty/logs/latest.log
           fi

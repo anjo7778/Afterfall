@@ -33,7 +33,10 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash; then
             echo 'CRASH_CHECK=true' >> "$GITHUB_ENV"
-            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletSplit.java; then
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletConsumption.java; then
+              echo 'AF_CONSUMPTION=true' >> "$GITHUB_ENV"
+              echo 'AF_INLET_SPLIT=true' >> "$GITHUB_ENV"
+            elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletSplit.java; then
               echo 'AF_INLET_SPLIT=true' >> "$GITHUB_ENV"
             fi
           fi
@@ -81,7 +84,9 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/crash/crash.gradle -Pneo_version=21.1.262 "-PcrashBoot=$phase"
           done
-          if [[ "${AF_INLET_SPLIT:-}" == true ]]; then
+          if [[ "${AF_CONSUMPTION:-}" == true ]]; then
+            grep -F 'AF_CRASH PASS verify consumption cases=8 water=6000 energy=12000 reserve=58000' "$RUNNER_TEMP/food-crash/logs/latest.log"
+          elif [[ "${AF_INLET_SPLIT:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify inlet water=1500 energy=1500 reserve=14500' "$RUNNER_TEMP/food-crash/logs/latest.log"
           fi
           if [[ "${AF_BOUNDED:-}" == true ]]; then

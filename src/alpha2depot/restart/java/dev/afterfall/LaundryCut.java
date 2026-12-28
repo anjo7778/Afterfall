@@ -203,7 +203,14 @@ final class LaundryCut {
                 h.assertTrue(!l.reconcile(), "Late replay");
                 l.audit(l.lane == 8 ? 0 : 7, l.lane != 8);
             }
-            LogUtils.getLogger().info("AF_WASH_CUT PASS {} washes=8 draw=2000 grey=1600 loss=400 held=1", phase);
+            int draw = 0, grey = 0;
+            for (var l : lanes) {
+                draw += 500 - l.tank(l.feed).getFluidInTank(0).getAmount();
+                if (l.lane != 8) grey += l.tank(l.outlet).getFluidInTank(0).getAmount() - 300;
+            }
+            h.assertTrue(draw == 2000 && grey == 1600 && draw - grey == 400, "Water budget");
+            LogUtils.getLogger().info("AF_WASH_CUT PASS {} washes=8 draw={} grey={} loss={} held=1",
+                    phase, draw, grey, draw - grey);
             DepotRestartGameTest.finish(h, phase);
         });
     }

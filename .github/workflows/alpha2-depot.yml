@@ -143,6 +143,7 @@ jobs:
           fi
           for phase in $phases; do
             if [[ "${AF_WASH_CUT:-}" == true && "$phase" == block ]]; then
+              set -o pipefail
               cutlog="$RUNNER_TEMP/laundry-cut.txt"
               if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
                   --init-script src/alpha2depot/restart/depot.gradle \

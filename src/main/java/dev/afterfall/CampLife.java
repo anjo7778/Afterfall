@@ -134,6 +134,25 @@ final class CampLife {
         return 0;
     }
 
+    // Final world save can precede the normal entity leave events. Only hand off known live residents.
+    static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        var server = event.getServer();
+        if (!server.isSameThread() || !server.isSingleplayer() || server.isPublished()
+                || !AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return;
+        var level = server.overworld();
+        var data = SettlementData.fromStorage(level.getDataStorage()).orElse(null);
+        if (data == null) return;
+        for (var person : data.survivors()) {
+            var id = person.id();
+            var food = data.ration(id);
+            if (food == null || food.unloaded() || data.memberHome(id) == null) continue;
+            var entity = level.getEntity(id);
+            if (!(entity instanceof AbstractVillager v) || !v.isAlive() || v.isRemoved() || v.level() != level) continue;
+            if (v instanceof Villager && person.role() == SettlementRoster.Role.CIVILIAN
+                    || v instanceof Responder guard && person.role() == CampGuard.role(guard)) data.presence(id, true);
+        }
+    }
+
     static void leave(EntityLeaveLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
                 || !(event.getEntity() instanceof AbstractVillager v) || !level.getServer().isSameThread()) return;

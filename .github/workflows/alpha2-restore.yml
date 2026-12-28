@@ -49,10 +49,17 @@ jobs:
             export AF_CHANGED_TARGET=true
             phases="split resume verify"
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/HeldCustody.java; then
+            export AF_CUSTODY=true
+            phases="split repair resume verify"
+          fi
           for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/crash/crash.gradle -Pneo_version=21.1.262 "-PcrashBoot=$phase"
           done
+          if [[ "${AF_CUSTODY:-}" == true ]]; then
+            grep -F 'AF_CRASH PASS verify custody held=4 settled=1' "$RUNNER_TEMP/food-crash/logs/latest.log"
+          fi
           if [[ "${AF_CHANGED_TARGET:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify changed acknowledged=2 held=4' "$RUNNER_TEMP/food-crash/logs/latest.log"
           fi

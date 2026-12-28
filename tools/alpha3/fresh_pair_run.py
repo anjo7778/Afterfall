@@ -17,7 +17,8 @@ MEASURED = ("Seed ", "Pack files", "Block entities in", "Complete chunks", "Diff
             "Glue entities")
 LIMITS = """- One pair, one seed and one site. Other seeds and cities are not covered.
 - Blocks, vehicle parts and their stored items: 25 chunks, blocks at Y 48 to 159 only.
-- Loot tables, their seeds and glue: every chunk that is complete in both worlds.
+- Containers with their loot tables and seeds: every chunk that is complete in both worlds.
+- Glue and loot carried by entities: every saved entity record, also in chunks that are not complete.
 - No container was opened. Rolled loot is random and does not have to match.
 - Engine fuel, cannon directions and the number of other entities are listed above if they differ, never judged.
 - Not covered: driving vehicles, TaCZ, an installed client, multiplayer and performance.

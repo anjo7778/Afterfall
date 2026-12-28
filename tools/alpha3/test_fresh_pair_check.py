@@ -52,8 +52,11 @@ class FreshPairTests(unittest.TestCase):
         return Compound({"id": String(kind), "Pos": List[Double](map(Double, place)), "Size": Int(3),
                          "UUID": IntArray([uuid] * 4), **values})
 
-    def world(self, name, number, parts=None, moving=None, **options):
-        """The number stands for one generated world. It gives the save time and the random UUIDs."""
+    def world(self, name, number, parts=None, moving=None, chunk=(114, 430), **options):
+        """The number stands for one generated world. It gives the save time and the random UUIDs.
+
+        The entities are saved in the record of the given chunk, even if the world has no such chunk.
+        """
         import nbtlib
         from nbtlib import Compound, File, IntArray, List, Long, String
 
@@ -68,9 +71,10 @@ class FreshPairTests(unittest.TestCase):
         if moving is None:
             moving = [self.entity(place, 10 * number + i) for i, place in enumerate(GLUE)]
         out = BytesIO()
-        File({"Position": IntArray([114, 430]), "Entities": List[Compound](moving)}).write(out)
+        self.assertEqual((3, 13), (chunk[0] // 32, chunk[1] // 32))  # The region file below.
+        File({"Position": IntArray(chunk), "Entities": List[Compound](moving)}).write(out)
         packed = zlib.compress(out.getvalue())
-        region, slot = bytearray(8192), 4 * (114 % 32 + 32 * (430 % 32))
+        region, slot = bytearray(8192), 4 * (chunk[0] % 32 + 32 * (chunk[1] % 32))
         region[slot:slot + 4] = (2).to_bytes(3, "big") + b"\x01"
         region += (len(packed) + 1).to_bytes(4, "big") + b"\x02" + packed
         (world / "entities").mkdir()
@@ -145,6 +149,37 @@ class FreshPairTests(unittest.TestCase):
         carts = cart("cart", 4, 7)
         self.assertEqual([], self.check(cart("same_cart", 5, 7), carts)[0])
         self.assertIn("1 entities with a loot table only in the first", self.check(cart("other_cart", 6, 8), carts)[0][0])
+
+    def test_glue_in_unfinished_chunks_is_not_skipped(self):
+        """Hosted run 52231701587 reported no glue, because only chunks complete in both worlds were read.
+
+        The game saves an entity by its position, also when that chunk is not complete.
+        """
+        from nbtlib import Int
+
+        chunk, places = (116, 424), ((1860.5, 70.0, 6790.5), (1862.5, 70.0, 6790.5))
+
+        def world(name, number, rows, sizes=(3, 3)):
+            return self.world(name, number, chunk=chunk, moving=[
+                self.entity(place, 10 * number + i, Size=Int(size)) for i, (place, size) in enumerate(zip(rows, sizes))])
+
+        first, second = world("far1", 1, places), world("far2", 2, places)
+        self.assertNotIn(chunk, save_check.full_chunks(first))
+        self.assertEqual(2, sum(save_check.glue(first).values()))
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(([], []), fresh_pair_check.check(first, second, "full"))
+        for text in ("Glue entities 2 and 2", "Glue entities in chunk (116, 424): 2 and 2, chunk not complete in both worlds",
+                     "Glue entities still waiting in unfinished chunks 0 and 0"):
+            self.assertIn(text, out.getvalue())
+        # One world may have generated less out there, so a missing one is open. It is never a pass.
+        for name, rows in (("one", places[:1]), ("none", ())):
+            with self.subTest(name):
+                failures, review = self.check(world(name, 3, rows), first)
+                self.assertEqual(([], 1), (failures, len(review)), review)
+                self.assertIn("only in the first world in chunks not complete in both", review[0])
+        # Glue that both worlds have must be equal wherever it is.
+        failures, review = self.check(world("resized_far", 4, places, (3, 4)), first)
+        self.assertEqual((2, []), (len(failures), review), failures)
 
     def test_loot_outside_the_site(self):
         from nbtlib import Compound, List

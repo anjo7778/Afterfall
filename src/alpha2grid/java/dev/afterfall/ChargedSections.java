@@ -30,6 +30,11 @@ public final class ChargedSections {
         var escrow = event.getLevel().getCapability(Capabilities.EnergyStorage.BLOCK, VAULT, Direction.NORTH);
         LogUtils.getLogger().info("AF_CHARGED drop stock={} controller={}", storage.getEnergyStored(), owner.isController());
         if (!storage.quarantine(escrow)) throw new IllegalStateException("Quarantine refused");
+        var box = event.getLevel().getBlockEntity(VAULT);
+        box.getPersistentData().putLong("HeldSplit", CONTROL.asLong());
+        box.setChanged();
+        if (escrow.extractEnergy(1, true) != 0 || escrow.extractEnergy(1, false) != 0)
+            throw new IllegalStateException("Cached port leaked held stock");
     }
 
     private final GameTestHelper h;
@@ -129,17 +134,27 @@ public final class ChargedSections {
                 && live.getEnergyStored() == (controller ? 0 : amount) && stock.getEnergyStored() == amount
                 && ItemStack.matches(plain, box().getItem(0))
                 && level.getEntitiesOfClass(ItemEntity.class, new AABB(base).inflate(4)).isEmpty(), "Split balance");
+        if (controller) {
+            var key = section(VAULT).getPersistentData();
+            h.assertTrue(key.contains("HeldSplit", 4) && key.getLong("HeldSplit") == CONTROL.asLong(), "Lost lock");
+            for (int i = 0; i < 7; i++) {
+                var face = port(VAULT, i == 6 ? null : Direction.values()[i]);
+                h.assertTrue(face.extractEnergy(5000, true) == 0 && face.extractEnergy(5000, false) == 0
+                        && face.getEnergyStored() == amount, "Unassigned charge escaped");
+            }
+            LogUtils.getLogger().info("AF_CHARGED pass={} sealed=2000000 rejected=7", pass);
+        }
         if (pass == 1) {
             h.assertTrue(live.extractEnergy(1, false) == 0 && storage.finishSplit(survivor)
                     && !storage.finishSplit(survivor), "Ambiguous handoff");
             rejectStale();
-            h.assertTrue(stock.extractEnergy(1, true) == 1 && stock.getEnergyStored() == amount
+            h.assertTrue(stock.extractEnergy(1, true) == (controller ? 0 : 1) && stock.getEnergyStored() == amount
                     && (!controller || live.extractEnergy(1, false) == 0), "Unavailable or duplicated charge");
             LogUtils.getLogger().info("AF_CHARGED lower={} saved={} stale=7", controller, amount);
         } else {
             if (controller) {
                 // Do not choose a recipient. Verify the full balance and keep it in the sealed fixture bank.
-                h.assertTrue(stock.extractEnergy(5000, true) == 5000 && stock.getEnergyStored() == amount
+                h.assertTrue(stock.extractEnergy(5000, true) == 0 && stock.getEnergyStored() == amount
                         && live.extractEnergy(1, false) == 0 && !storage.finishSplit(survivor), "Held balance");
                 return;
             }

@@ -13,7 +13,7 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
     private int reserved;
 
     boolean prepareSplit(ModularAccumulatorBlockEntity survivor) {
-        if (!"true".equals(System.getenv("AF_CHARGED")) || pending != null || !attached()
+        if (!"true".equals(System.getenv("AF_CHARGED")) || locked() || !attached()
                 || member == null || member.isRemoved() || member.getEnergy() != this
                 || (survivor != owner && survivor != member) || getMaxEnergyStored() != 4_000_000
                 || getEnergyStored() <= 0 || getEnergyStored() > 2_000_000) return false;
@@ -80,11 +80,13 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
         return chunk != null && chunk.getBlockEntity(pos) == owner;
     }
     private boolean locked() {
-        return pending != null || "true".equals(System.getenv("AF_BANK_CRASH")) && owner.getPersistentData().contains("Locked");
+        return pending != null
+                || "true".equals(System.getenv("AF_CHARGED")) && owner.getPersistentData().contains("HeldSplit")
+                || "true".equals(System.getenv("AF_BANK_CRASH")) && owner.getPersistentData().contains("Locked");
     }
 
     boolean recover(java.util.UUID token, int amount) {
-        if (!locked() || !attached() || getEnergyStored() != 0 || amount <= 0 || amount > 5000) return false;
+        if (!"true".equals(System.getenv("AF_BANK_CRASH")) || !locked() || !attached() || getEnergyStored() != 0 || amount <= 0 || amount > 5000) return false;
         var proof = owner.getPersistentData();
         if (proof.contains("Applied") || !proof.hasUUID("Installed") || !token.equals(proof.getUUID("Installed"))
                 || super.receiveEnergy(amount, true) != amount) return false;

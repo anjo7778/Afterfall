@@ -155,6 +155,8 @@ jobs:
           grep -F 'AF_CHARGED lower=false saved=1999999 stale=7' "$first"
           grep -F 'AF_GRID PASS 1 charged supplied=4000002 priorDraw=3 remaining=3999999' "$first"
           grep -F 'AF_CHARGED drop stock=2000000 controller=true' "$first"
+          grep -F 'AF_CHARGED pass=1 sealed=2000000 rejected=7' "$first"
+          grep -F 'AF_CHARGED pass=2 sealed=2000000 rejected=7' build/alpha2-trial/capacity/reopen/logs/latest.log
           grep -F 'AF_GRID PASS 2 charged supplied=4000002 priorDraw=3 remaining=2000000' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Require detached connections to fail and both survivors to charge before restart
         if: env.AF_BOUND_SECTIONS == 'true' && env.AF_CHARGED != 'true'

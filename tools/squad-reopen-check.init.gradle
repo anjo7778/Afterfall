@@ -1,0 +1,61 @@
+// GitHub-hosted only, passed with -I. Starts the client without any weapon mod in a new folder. SquadReopenCheck creates its
+// own single-player world there, unloads the depot twice and reopens the world twice. Starts no dedicated server, writes no
+// EULA file and opens no port. Not together with other Alpha 5 scripts.
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck',
+         'alpha1DedicatedCheck', 'alpha1Profile'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/squadreopencheck'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/squad'
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/*Trial.java', 'dev/afterfall/TrialMagazine.java',
+                    'dev/afterfall/TrialClient.java', 'dev/afterfall/TransferCommand.java',
+                    'dev/afterfall/PlayerLedger.java', 'dev/afterfall/PlayerSync.java'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/squad-reopen-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(12)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
+                    throw new GradleException('Use a fresh alpha5Run')
+                def config = new File(root, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text =
+                        'alpha1Outbreak = true\nemergencyPersonnel = true\nalpha5Logistics = true\n'
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 supply load=1 after=unload own=45 other=22 magazines=8 replayed=0 records=5',
+                 'AF5 supply load=2 after=rejoin own=45 other=22 magazines=8 replayed=0 records=0',
+                 'AF5 supply load=3 after=unload own=45 other=22 magazines=8 replayed=0 records=4',
+                 'AF5 supply load=4 after=rejoin own=45 other=22 magazines=8 replayed=0 records=0',
+                 'AF5 supply PASS unloaded twice and reopened twice'].each {
+                    if (!log.contains(it)) throw new GradleException("The client ended without: ${it}")
+                }
+            }
+        }
+    }
+}

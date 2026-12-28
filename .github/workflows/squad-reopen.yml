@@ -1,0 +1,31 @@
+name: Squad supply after chunk unload and world rejoin
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/squadreopencheck/**'
+      - 'tools/squad-reopen-check.init.gradle'
+      - '.github/workflows/squad-reopen.yml'
+permissions:
+  contents: read
+jobs:
+  supply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify squad conservation after two unloads and two reopens
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          cp -n src/alpha5/squadcheck/dev/afterfall/SquadSupply.java src/alpha5/squadreopencheck/dev/afterfall/
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          xvfb-run -a ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/squad-reopen-check.init.gradle "-Palpha5Run=y4-$GITHUB_RUN_ID" runClient > "$RUNNER_TEMP/y4.log" 2>&1 || { grep -E 'error:|symbol:|AF5 supply|^Caused by:|^> |^FAILURE' "$RUNNER_TEMP/y4.log" | tail -50; exit 1; }
+          grep -F 'AF5 supply load=' "$RUNNER_TEMP/y4.log"
+          grep -F 'AF5 supply PASS unloaded twice and reopened twice' "$RUNNER_TEMP/y4.log"

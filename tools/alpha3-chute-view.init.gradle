@@ -1,0 +1,44 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-chute-view.sh, once with -PchuteGuard=off and once with -PchuteGuard=on.
+// The guard's source is only compiled when it is on. build.gradle and all submitted checks stay unchanged.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the render distance check without -P${it}")
+            }
+        }
+        def mode = project.providers.gradleProperty('chuteGuard').getOrElse('')
+        if (!(mode in ['on', 'off'])) throw new GradleException('Use -PchuteGuard=on or -PchuteGuard=off')
+        project.sourceSets.main.java.srcDir 'src/chuteview/java'
+        if (mode == 'on') project.sourceSets.main.java.srcDir 'src/chuteguard/java'
+        def root = project.layout.buildDirectory.dir("alpha3ChuteView-${mode}").get().asFile
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.runs.client.workingDirectory root
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(12)
+            doFirst {
+                if (!new File(classes, 'ChuteViewCheck.class').isFile()) throw new GradleException('The check was not compiled')
+                if (new File(classes, 'ChuteJumpCheck.class').isFile()) throw new GradleException('The teleport check is active')
+                if (new File(classes, 'ChuteReachGuard.class').isFile() != (mode == 'on')) {
+                    throw new GradleException("The guard does not match -PchuteGuard=${mode}")
+                }
+                def mods = (new File(root, 'mods').listFiles() ?: []).collect { it.name }
+                if (mods != ['create-1.21.1-6.0.10.jar']) throw new GradleException("Expected Create alone, found ${mods}")
+                if (new File(root, 'saves').exists()) throw new GradleException('Refusing to reuse a world')
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:8
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

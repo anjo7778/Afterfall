@@ -31,6 +31,7 @@ jobs:
       deferred: ${{ steps.diff.outputs.deferred }}
       session: ${{ steps.diff.outputs.session }}
       split: ${{ steps.diff.outputs.split }}
+      hold: ${{ steps.diff.outputs.hold }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,6 +73,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorDeferred.patch' \
               ':(exclude)tools/alpha4-ci/GovernorSession.patch' \
               ':(exclude)tools/alpha4-ci/GovernorSplit.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorHold.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -84,7 +86,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -187,6 +189,17 @@ jobs:
               echo "deferred=true" >> "$GITHUB_OUTPUT"
               echo "session=true" >> "$GITHUB_OUTPUT"
               echo "split=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorHold.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "warehouse=true" >> "$GITHUB_OUTPUT"
+              echo "barrel=true" >> "$GITHUB_OUTPUT"
+              echo "intake_cost=true" >> "$GITHUB_OUTPUT"
+              echo "scale=true" >> "$GITHUB_OUTPUT"
+              echo "deferred=true" >> "$GITHUB_OUTPUT"
+              echo "session=true" >> "$GITHUB_OUTPUT"
+              echo "hold=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -336,6 +349,14 @@ jobs:
                   git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorSession.patch
                   passes="4 9 10"
                   cuts=" 4 "
+                  if [ "${{ needs.scope.outputs.hold }}" = true ]; then
+                    test "${{ needs.scope.outputs.split }}" != true
+                    test "$(git hash-object tools/alpha4-ci/GovernorSession.patch)" = e63b12e08eac3c65aa54cd505e8d1e1658bd14c5
+                    test "$(git hash-object src/main/java/dev/afterfall/SupplyWarehouse.java)" = a4209db81ba6605a7219bcc8a8aba4f58348fdc9
+                    git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java --include=src/main/java/dev/afterfall/SupplyWarehouse.java tools/alpha4-ci/GovernorHold.patch
+                    passes="4 11 12 13 14 15"
+                    cuts=""
+                  fi
                   if [ "${{ needs.scope.outputs.split }}" = true ]; then
                     test "$(git hash-object tools/alpha4-ci/GovernorSession.patch)" = e63b12e08eac3c65aa54cd505e8d1e1658bd14c5
                     git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorSplit.patch
@@ -357,6 +378,14 @@ jobs:
                     grep -F 'AF_HAUL closed pass=1' "$log"
                   fi
                 done
+                if [ "${{ needs.scope.outputs.hold }}" = true ]; then
+                  grep -F 'AF_HOLD delivery=1 pausedTicks=200 recredited=0' "$RUNNER_TEMP/defer-13.log"
+                  for i in 14 15; do
+                    grep -F "AF_HOLD pass=$i original=1 replacement=untouched residents=24" "$RUNNER_TEMP/defer-$i.log"
+                  done
+                  echo "Held missing barrel, delivered independent cargo across restart, recovered original debit once." >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
                 if [ "${{ needs.scope.outputs.session }}" = true ]; then
                   grep -F 'AF_COST auto credit=1 saves=0 mismatchTicks=60 pauseTicks=200' "$RUNNER_TEMP/defer-9.log"
                   grep -F 'AF_DEFER final residents=24 bread=1 stone=1 sticks=3 serial=1' "$RUNNER_TEMP/defer-10.log"

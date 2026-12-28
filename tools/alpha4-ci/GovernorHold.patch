@@ -1,0 +1,213 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -281,1 +281,2 @@
+-        action(l,1);
++        action(l,1);
++        done=true;
+@@ -361,1 +362,130 @@
+-    private static void reconcile(ServerLevel l) {
++    private static final BlockPos DOCK=STORE.south(), PARK=STORE.south(2), SPARE=STORE.south(3);
++    private static final java.nio.file.Path TRIP=BATCH.resolveSibling("trip.ids");
++
++    private static net.minecraft.world.level.block.entity.BarrelBlockEntity box(ServerLevel l,BlockPos at) {
++        return (net.minecraft.world.level.block.entity.BarrelBlockEntity)l.getBlockEntity(at);
++    }
++
++    // Synthetic move, preserving the original items and receipt in exactly one barrel.
++    private static void move(ServerLevel l,BlockPos from,BlockPos to) {
++        var old=box(l,from);
++        require(l.isEmptyBlock(to) && l.setBlockAndUpdate(to,Blocks.BARREL.defaultBlockState()),"move destination");
++        var dest=box(l,to);
++        dest.getPersistentData().merge(old.getPersistentData().copy());
++        for(int i=0;i<old.getContainerSize();i++) dest.setItem(i,old.removeItemNoUpdate(i));
++        dest.setChanged();
++        require(l.removeBlock(from,false),"move source");
++    }
++
++    private static void replacement(ServerLevel l,BlockPos at) {
++        var b=box(l,at);
++        var stack=b.getItem(6);
++        require(stack.is(net.minecraft.world.item.Items.OAK_LOG) && stack.getCount()==1
++                && b.getPersistentData().getCompound("AfterfallSupply").getLong("Serial")==1,"replacement modified");
++    }
++
++    private static void heldRun(ServerLevel l,long now) {
++        residents(l);
++        terrain(l,0);
++        checkReceipts(l,0);
++        var w=data.warehouse.get(site());
++        var link=w.barrel;
++        var owner=founder.getUUID();
++        require(link.id.toString().equals(EXPECT.get(5)) && site().queue().equals(List.of(ORDER))
++                && data.depot(site()).prepared()==0 && Construction.completed(site())==0,"lost order");
++        if(stage==11) {
++            require(data.governors.office(site()).mode()==Governor.Mode.PAUSED,"pause not saved");
++            if(RUN==11) {
++                items(l,true);
++                require(link.intake(l,founder,data,site()) && w.empty() && w.pending(),"confirmation");
++                items(l,false);
++                done=true;
++                return;
++            }
++            if(RUN==12) {
++                items(l,false);
++                require(w.pending() && !link.held && w.empty(),"missing original debit");
++                move(l,DOCK,PARK);
++                stage=31;
++                return;
++            }
++            if(RUN==13) {
++                try {carrier=UUID.fromString(java.nio.file.Files.readString(TRIP));}
++                catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
++                pausedAt=now;
++                stage=33;
++            }
++            if(RUN==14) {
++                items(l,false);
++                replacement(l,SPARE);
++                require(link.held && w.pending() && w.empty() && !link.intake(l,founder,data,site()),"lost hold");
++                link.settleSaved(l,data,site(),w);
++                require(w.empty() && w.pending(),"paused credit");
++                mode(Governor.Mode.AUTO);
++                link.settleSaved(l,data,site(),w);
++                link.settleSaved(l,data,site(),w);
++                mode(Governor.Mode.PAUSED);
++            }
++            if(RUN>=14) {
++                balance(1,1);
++                items(l,false);
++                replacement(l,SPARE);
++                require(!link.held && !w.pending() && link.serial==1 && w.trip==null,"duplicate credit");
++                LogUtils.getLogger().info("AF_HOLD pass={} original=1 replacement=untouched residents=24",RUN);
++                done=true;
++                return;
++            }
++        }
++        require(w.pending() && link.serial==0 && w.count(FOOD)==0 && data.camps.bread(site())==0
++                && w.count(ROCK)+data.depot(site()).stone()==2,"unproved stock");
++        if(stage==31) {
++            require(l.isEmptyBlock(DOCK) && w.empty(),"missing barrel refilled");
++            if(!link.held) return;
++            require(l.setBlockAndUpdate(DOCK,Blocks.BARREL.defaultBlockState()),"replacement");
++            var b=barrel(l);
++            var impostor=box(l,PARK).getPersistentData().getCompound("AfterfallSupply").copy();
++            impostor.putUUID("Id",UUID.randomUUID());
++            b.getPersistentData().put("AfterfallSupply",impostor);
++            b.setItem(6,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG));
++            b.setChanged();
++            require(!WarehouseBarrel.bind(l,founder,data,site(),DOCK)
++                    && !link.intake(l,founder,data,site()) && data.warehouse.reserve(site(),owner,ROCK),"hold reserve");
++            mode(Governor.Mode.AUTO);
++            stage=32;
++            return;
++        }
++        replacement(l,DOCK);
++        require(link.held && !link.intake(l,founder,data,site()),"replayed");
++        if(stage==32) {
++            if(w.trip==null || !w.trip.carrying()) return;
++            carrier=w.trip.carrier();
++            mode(Governor.Mode.PAUSED);
++            try {java.nio.file.Files.writeString(TRIP,carrier.toString(),java.nio.file.StandardOpenOption.CREATE_NEW);}
++            catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
++            done=true;
++            return;
++        }
++        if(stage==33) {
++            require(new SupplyWarehouse.Trip(carrier,ROCK,ORDER.id(),true).equals(w.trip)
++                    && w.count(ROCK)==1 && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"lost cargo");
++            if(now-pausedAt<200) return;
++            mode(Governor.Mode.AUTO);
++            stage=34;
++            return;
++        }
++        if(w.trip!=null) {
++            require(w.trip.carrier().equals(carrier) && w.trip.carrying(),"courier changed");
++            return;
++        }
++        require(w.empty() && data.depot(site()).stone()==2 && HOME.closerToCenterThan(l.getEntity(carrier).position(),2.5),"delivery");
++        mode(Governor.Mode.PAUSED);
++        move(l,DOCK,SPARE);
++        move(l,PARK,DOCK);
++        items(l,false);
++        link.settleSaved(l,data,site(),w);
++        require(w.empty() && link.held,"early credit");
++        LogUtils.getLogger().info("AF_HOLD delivery=1 pausedTicks=200 recredited=0");
++        done=true;
++    }
++
++    private static void reconcile(ServerLevel l) {
+@@ -655,1 +785,3 @@
+-        if(stage==21 || stage==22) {
++        if(stage>=31) {
++            heldRun(l,now);
++        } else if(stage==21 || stage==22) {
+@@ -676,1 +808,2 @@
+-            reconcile(l);
++            if(RUN>=11) heldRun(l,now);
++            else reconcile(l);
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -29,1 +29,18 @@
+-    private boolean fromSave;
++    private boolean fromSave;
++    boolean held;
++    private boolean observedMissing;
++
++    void inspectLink(ServerLevel l,SettlementData d,Settlement s,Store w) {
++        if (pending==null || w.barrel!=this || !d.mutable(s) || d.disputed(s)
++                || !l.hasChunkAt(pos) || !l.isPositionEntityTicking(pos)) return;
++        if(l.getBlockEntity(pos) instanceof BarrelBlockEntity b && b.getClass()==BarrelBlockEntity.class
++                && matches(b.getPersistentData().getCompound(KEY))) return;
++        // Never use a late observation from before loss of the original link.
++        evidence=null;
++        check=null;
++        observedMissing=true;
++        if(!held) {
++            held=true;
++            d.setDirty();
++        }
++    }
+@@ -53,1 +70,1 @@
+-        if (!fromSave || pending==null || serial==Long.MAX_VALUE || w.barrel!=this || w.trip!=null
++        if (observedMissing || !fromSave || pending==null || serial==Long.MAX_VALUE || w.barrel!=this || w.trip!=null
+@@ -62,1 +79,3 @@
+-        credit(w,d);
++        for(int i=0;i<pending.length;i++) if(pending[i]>32-w.stock[i]) return;
++        held=false;
++        credit(w,d);
+@@ -168,1 +187,1 @@
+-        if (!allowed(l,p,d,s) || d.warehouse.get(s).barrel!=this || serial==Long.MAX_VALUE) return false;
++        if (held || !allowed(l,p,d,s) || d.warehouse.get(s).barrel!=this || serial==Long.MAX_VALUE) return false;
+@@ -330,1 +349,2 @@
+-        if (pending!=null) t.putIntArray("Pending",pending.clone());
++        if (held) t.putBoolean("Held",true);
++        if (pending!=null) t.putIntArray("Pending",pending.clone());
+@@ -345,1 +365,2 @@
+-            link.pending=t.getIntArray("Pending");
++            link.held=t.getBoolean("Held");
++            link.pending=t.getIntArray("Pending");
+@@ -351,1 +372,1 @@
+-            if (w.trip!=null || link.pending.length!=Good.values().length || Arrays.stream(link.pending).sum()<=0)
++            if ((w.trip!=null && !link.held) || link.pending.length!=Good.values().length || Arrays.stream(link.pending).sum()<=0)
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -32,1 +32,3 @@
+-        boolean pending() { return barrel!=null && barrel.pending!=null; }
++        boolean pending() { return barrel!=null && barrel.pending!=null; }
++        boolean blocked() { return pending() && !barrel.held; }
++        int reserved(Good g) { return pending()?barrel.pending[g.ordinal()]:0; }
+@@ -82,1 +84,1 @@
+-        if (w==null || w.pending() || !editable(s,owner) || busy(s) || w.count(g)>=32) return false;
++        if (w==null || w.blocked() || !editable(s,owner) || busy(s) || w.count(g)+w.reserved(g)>=32) return false;
+@@ -113,1 +115,1 @@
+-        if (w==null || w.pending() || !editable(s,owner)) return false;
++        if (w==null || w.blocked() || !editable(s,owner)) return false;
+@@ -151,2 +153,6 @@
+-            if (w.pending()) w.barrel.settleSaved(l,data,s,w);
+-            else if (!w.empty()) step(l,s,w);
++            if (w.pending()) {
++                w.barrel.inspectLink(l,data,s,w);
++                w.barrel.settleSaved(l,data,s,w);
++                if (!w.pending() || w.blocked()) continue;
++            }
++            if (!w.empty()) step(l,s,w);

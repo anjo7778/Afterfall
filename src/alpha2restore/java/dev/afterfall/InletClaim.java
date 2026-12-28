@@ -193,6 +193,15 @@ final class InletClaim {
         h.assertTrue(ledger.remaining(district) == remaining && level.isEmptyBlock(SOURCE) && level.isEmptyBlock(OTHER)
                 && ItemStack.matches(inventory(OCCUPIED).getItem(0), new ItemStack(Items.GOLD_INGOT, 3))
                 && drops().size() == (phase.equals("fill") || phase.equals("absent") ? 1 : 0), "Balance changed");
+        if (phase.equals("restore") && "pending".equals(System.getenv("AF_CLAIM_CRASH"))) {
+            h.assertTrue(is("pending") && "true".equals(System.getenv("GITHUB_ACTIONS"))
+                    && "github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT")), "Wrong crash scope");
+            h.assertTrue(level.getServer().saveEverything(true, true, true), "Cannot flush pending placement");
+            // Stop only this disposable GameTest JVM, before any retirement or graceful shutdown.
+            System.err.println("AF_CLAIM_FLUSHED pending 625 125 7375");
+            System.err.flush();
+            Runtime.getRuntime().halt(87);
+        }
         LogUtils.getLogger().info("AF_RESTORE PASS {} claim={} reserve={}", phase, record().getString("State"), remaining);
     }
 }

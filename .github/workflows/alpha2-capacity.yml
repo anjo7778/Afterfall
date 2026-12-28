@@ -22,7 +22,10 @@ jobs:
           fetch-depth: 2
       - name: Select replacement route when changed
         run: |
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/AuditAccumulatorStorage.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankClaim.java; then
+            echo 'AF_BANK_CLAIM=true' >> "$GITHUB_ENV"
+            echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/AuditAccumulatorStorage.java; then
             echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
             echo 'AF_BANK_REMOVAL=true' >> "$GITHUB_ENV"
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankRemoval.java; then
@@ -92,6 +95,11 @@ jobs:
           fi
           grep -F 'AF_GRID PASS 1 bank moved=512 replacement=77 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 bank moved=512 replacement=77 drawn=589' build/alpha2-trial/capacity/reopen/logs/latest.log
+      - name: Check single-use charged bank drop custody
+        if: env.AF_BANK_CLAIM == 'true'
+        run: |
+          grep -F 'AF_GRID PASS 1 custody supplied=769 held=257 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
+          grep -F 'AF_GRID PASS 2 custody supplied=769 held=0 drawn=769' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Inspect persisted batteries before and after withdrawal
-        if: env.AF_GRID_REPLACE != 'true' && env.AF_HYDRO_RESTART != 'true' && env.AF_BANK_REMOVAL != 'true'
+        if: env.AF_BANK_CLAIM != 'true' && env.AF_GRID_REPLACE != 'true' && env.AF_HYDRO_RESTART != 'true' && env.AF_BANK_REMOVAL != 'true'
         run: python3 -B tools/alpha2/capacity.py build/alpha2-trial/capacity

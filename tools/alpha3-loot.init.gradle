@@ -1,0 +1,44 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-loot-check.sh, as ./gradlew -I tools/alpha3-loot.init.gradle runClient.
+// An init script keeps build.gradle and the submitted reopen profile unchanged.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the loot check without -P${it}")
+            }
+        }
+        project.sourceSets.main.java.srcDir 'src/loot/java'
+        def lootDir = project.layout.buildDirectory.dir('alpha3LootCheck').get().asFile
+        def fixture = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/LootCheck.class').get().asFile
+        project.runs.client.workingDirectory lootDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(25)
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!fixture.isFile()) throw new GradleException('LootCheck was not compiled')
+                def jars = (new File(lootDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+                if (jars.size() != 1) throw new GradleException("Expected ZCT Cities alone, found ${jars.size()} mods")
+                if (['saves', 'copies', 'live'].any { new File(lootDir, it).exists() }) {
+                    throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                }
+                project.copy {
+                    from 'tools/alpha3/no-tacz'
+                    into new File(lootDir, 'saves/zct-loot/datapacks/no-tacz')
+                }
+                new File(lootDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

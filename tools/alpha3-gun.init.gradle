@@ -1,0 +1,53 @@
+import java.nio.file.Files
+import java.time.Duration
+
+// Used only by tools/alpha3-gun-check.sh. build.gradle and the submitted ZCT checks stay unchanged.
+// Compiles the gun fixture, then runs Afterfall from the test JAR in the mods folder without its loose classes.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the gun check without -P${it}")
+            }
+        }
+        project.sourceSets.main.java.srcDir 'src/guncity/java'
+        def root = project.layout.buildDirectory.dir('alpha3GunCheck').get().asFile
+        def trial = project.layout.buildDirectory.file('alpha3-candidate/afterfall-candidate-trial.jar').get().asFile
+        project.runs.client.workingDirectory root
+        project.tasks.withType(JavaExec).configureEach { run ->
+            if (run.name != 'runClient') return
+            run.timeout = Duration.ofMinutes(30)
+            run.maxHeapSize = '5G' // 4G was enough without TaCZ.
+            run.doFirst {
+                def mods = new File(root, 'mods')
+                def names = (mods.listFiles() ?: []).collect { it.name }
+                if (names.size() != 9 || !names.containsAll(['tacz.jar', 'lrtactical.jar'])) {
+                    throw new GradleException("Expected the seven trial mods, tacz.jar and lrtactical.jar, found ${names}")
+                }
+                if (['saves', 'copies', 'live'].any { new File(root, it).exists() }) {
+                    throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                }
+                if (!trial.isFile()) throw new GradleException('The test JAR is missing')
+                Files.copy(trial.toPath(), new File(mods, trial.name).toPath())
+                // No data pack is added. The no-tacz pack would switch gun loot off.
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+                def loose = project.sourceSets.main.output
+                run.classpath = run.classpath.minus(loose)
+                if (run.classpath.files.any { it in loose.files }) {
+                    throw new GradleException('Loose Afterfall classes are still on the classpath')
+                }
+                run.environment 'MOD_CLASSES', ''
+                println "AF_CANDIDATE running ${trial.name} from ${mods}"
+            }
+        }
+    }
+}

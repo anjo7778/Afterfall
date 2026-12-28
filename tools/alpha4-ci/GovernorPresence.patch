@@ -1,0 +1,50 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-relief";
++    private static final String WORLD="afterfall-presence";
+@@ -156,1 +156,24 @@
+-    private static boolean absent(ServerLevel l) {
++    private static long formerTick=-1, newTick;
++    private static void sample(ServerLevel l,boolean report) {
++        var h=site();
++        int forced=0, entities=0, loaded=0, cached=0;
++        for(int x=(h.x()-16)>>4;x<=((h.x()+26)>>4);x++) for(int z=(h.z()-16)>>4;z<=((h.z()+16)>>4);z++) {
++            var c=new ChunkPos(x,z);
++            if(l.getForcedChunks().contains(c.toLong())) forced++;
++            if(l.areEntitiesLoaded(c.toLong())) entities++;
++            if(l.hasChunkAt(new BlockPos(x<<4,ORDER.y(),z<<4))) loaded++;
++            if(l.getChunkSource().getChunkNow(x,z)!=null) cached++;
++        }
++        var former=data.ration(officer);
++        var current=data.ration(successor);
++        if(formerTick<0) {
++            formerTick=former.lastTick();
++            newTick=current.lastTick();
++        }
++        String physical="forced="+forced+" entities="+entities+" loaded="+loaded+" cached="+cached+" observed="+observedLoad;
++        require(!observedLoad && forced+entities+loaded+cached==0,physical);
++        require(l.getEntity(officer)==null && l.getEntity(successor)==null && l.getEntity(builder)==null,"live entity");
++        if(report) LogUtils.getLogger().info("AF_PRESENCE {} unloaded={}/{} elapsed={}/{}",
++                physical,former.unloaded(),current.unloaded(),former.lastTick()-formerTick,current.lastTick()-newTick);
++    }
++    private static boolean absent(ServerLevel l) {
+@@ -290,1 +313,2 @@
+-        if(distantPass() || stage==2) require(absent(l),"unexpected load");
++        if(stage==2) require(absent(l),"unexpected load");
++        if(distantPass()) sample(l,formerTick<0);
+@@ -323,8 +347,2 @@
+-                if(PASS==3) {
+-                    if(!absent(l)) {
+-                        shrink=true;
+-                        return;
+-                    }
+-                    require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
+-                            && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"survivors did not unload");
+-                }
++                if(PASS==3) require(l.getEntity(officer)==firstOfficer && l.getEntity(successor)==firstBuilder
++                        && !data.ration(officer).unloaded() && !data.ration(successor).unloaded(),"not a loaded close");
+@@ -334,1 +352,2 @@
+-                LogUtils.getLogger().info("AF_RELIEF released pass={} citizens=2 paid=1 stock=5",PASS);
++                if(PASS==4) sample(l,true);
++                LogUtils.getLogger().info("AF_RELIEF released pass={} citizens=2 paid=1 stock=5",PASS);

@@ -16,7 +16,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 /** Single reserved replacement, source chunk saved first. Never use the disputed evacuation as supply. */
 final class LaundryCross {
     static final boolean ENABLED = "true".equals(System.getenv("AF_SWAP_CROSS"));
-    private static final String JOB = "TrialRefill", DEBIT = "TrialDebit", CLAIM = "TrialReceived";
+    static final String JOB = "TrialRefill", DEBIT = "TrialDebit", CLAIM = "TrialReceived";
 
     static boolean protectedTank(BlockPos p) {
         return ENABLED && (p.equals(LaundrySwap.STANDBY) || p.equals(LaundrySwap.EVACUATED));
@@ -32,7 +32,7 @@ final class LaundryCross {
             throw new IllegalStateException("Short reserve");
     }
 
-    private static BarrelBlockEntity ledger(GameTestHelper h, LaundryCut rig) {
+    static BarrelBlockEntity ledger(GameTestHelper h, LaundryCut rig) {
         return (BarrelBlockEntity) h.getLevel().getBlockEntity(rig.feed.below());
     }
 
@@ -41,6 +41,7 @@ final class LaundryCross {
                 "Expected separate chunks");
         var record = ledger(h, rig);
         record.getPersistentData().putUUID(JOB, UUID.randomUUID());
+        if (LaundryDestinationFirst.ENABLED) LaundryDestinationFirst.reserve(h, rig);
         record.setChanged();
     }
 
@@ -68,10 +69,11 @@ final class LaundryCross {
         var record = ledger(h, rig);
         h.assertTrue(!record.getPersistentData().contains(CLAIM), "Repeated claim");
         record.getPersistentData().putUUID(CLAIM, target(h, rig));
+        if (LaundryDestinationFirst.ENABLED) LaundryDestinationFirst.witness(h, rig);
         record.setChanged();
     }
 
-    private static boolean restore(GameTestHelper h, LaundryCut rig, UUID id) {
+    static boolean restore(GameTestHelper h, LaundryCut rig, UUID id) {
         var level = h.getLevel();
         var record = ledger(h, rig);
         var receipt = level.getBlockEntity(LaundrySwap.STANDBY).getPersistentData().getCompound(DEBIT);
@@ -95,6 +97,12 @@ final class LaundryCross {
     static void interrupt(GameTestHelper h, LaundryCut rig) {
         var level = h.getLevel();
         h.assertTrue(level.getChunkAt(LaundrySwap.STANDBY).isUnsaved(), "Missing debit write");
+        if (LaundryDestinationFirst.ENABLED) {
+            level.getChunkAt(LaundrySwap.STANDBY).setUnsaved(false);
+            LaundryCut.flush(h);
+            System.err.println("AF_DEST_FIRST destination saved source omitted exit=86");
+            return;
+        }
         level.getChunkAt(rig.feed).setUnsaved(false);
         LaundryCut.flush(h);
         System.err.println("AF_SWAP_CROSS source saved destination omitted exit=86");
@@ -111,6 +119,10 @@ final class LaundryCross {
                     h.assertTrue(port.fill(ShelterInlet.pure(1), mode) == 0 && port.drain(1, mode).isEmpty()
                             && port.drain(ShelterInlet.pure(1), mode).isEmpty(), "Reserve accessible");
             }
+        if (LaundryDestinationFirst.ENABLED) {
+            LaundryDestinationFirst.check(h, rig, recover);
+            return;
+        }
         UUID id = target(h, rig);
         if (recover) {
             h.assertTrue(level.isEmptyBlock(rig.feed) && rig.tank(LaundrySwap.STANDBY).getFluidInTank(0).isEmpty()

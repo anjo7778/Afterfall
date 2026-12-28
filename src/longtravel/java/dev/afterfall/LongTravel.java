@@ -1,8 +1,10 @@
 package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -46,6 +48,15 @@ public final class LongTravel {
     private static final int READY_LIMIT = 1200;
     private static final Set<String> CHUTES = Set.of("create:chute", "create:smart_chute");
 
+    /** For each side and visit. Everything beyond this is only counted. */
+    private static final int MAX_BLOCKS = 40;
+    private static final int MAX_KINDS = 10;
+
+    /** The block states of a described chunk, in the order of the loop in describe, and the game time. */
+    private record Seen(int[] states, long time) {}
+    /** The first description of this visit by side. Each side uses only its own entry. */
+    private static final Map<String, Seen> BASELINE = new ConcurrentHashMap<>();
+
     private enum Step { START, SETTLING, BASELINE, OUT, SENDING, WATCHING, RETURNED }
     // Written on the server thread, read on both.
     private static volatile int pass;
@@ -81,6 +92,7 @@ public final class LongTravel {
         ask = null;
         step = Step.START;
         serverHeld = 0;
+        BASELINE.clear();
         sent = finished = false;
     }
 
@@ -240,11 +252,14 @@ public final class LongTravel {
             return;
         }
         long blocks = 0;
+        var states = new int[256 * here.getHeight()];
+        int index = 0;
         var pos = new BlockPos.MutableBlockPos();
         for (int y = here.getMinBuildHeight(); y < here.getMaxBuildHeight(); y++) {
             for (int x = 0; x < 16; x++) {
                 for (int z = 0; z < 16; z++) {
-                    blocks = blocks * 31 + Block.getId(here.getBlockState(pos.set(HOME.getMinBlockX() + x, y, HOME.getMinBlockZ() + z)));
+                    states[index] = Block.getId(here.getBlockState(pos.set(HOME.getMinBlockX() + x, y, HOME.getMinBlockZ() + z)));
+                    blocks = blocks * 31 + states[index++];
                 }
             }
         }
@@ -253,6 +268,31 @@ public final class LongTravel {
         LogUtils.getLogger().info("AF_LONG_TRAVEL {} pass={} moment={} chunk=found chute={} entity={} blocks={} entities={}:{} data={}",
                 side, pass, moment, here.getBlockState(CHUTE), entities.getOrDefault(CHUTE.toShortString(), "none"),
                 Long.toHexString(blocks), entities.size(), Integer.toHexString(entities.toString().hashCode()), data);
+        var now = new Seen(states, here.getLevel().getGameTime());
+        if (moment.equals("baseline")) BASELINE.put(side, now);
+        else changes(side, BASELINE.remove(side), now, here.getMinBuildHeight());
+    }
+
+    /** Lists what differs from the first description. Only reads the two stored copies, and judges nothing. */
+    private static void changes(String side, Seen before, Seen after, int bottom) {
+        if (before == null) return; // Its description is missing, which the judge already fails.
+        int total = 0;
+        var kinds = new TreeMap<String, Integer>();
+        for (int i = 0; i < after.states().length; i++) {
+            if (before.states()[i] == after.states()[i]) continue;
+            var old = Block.stateById(before.states()[i]);
+            var now = Block.stateById(after.states()[i]);
+            kinds.merge(BuiltInRegistries.BLOCK.getKey(old.getBlock()) + ">" + BuiltInRegistries.BLOCK.getKey(now.getBlock()), 1, Integer::sum);
+            if (total++ < MAX_BLOCKS) {
+                LogUtils.getLogger().info("AF_LONG_TRAVEL block side={} pass={} pos={},{},{} before={} after={}", side, pass,
+                        HOME.getMinBlockX() + i / 16 % 16, bottom + i / 256, HOME.getMinBlockZ() + i % 16, old, now);
+            }
+        }
+        kinds.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(MAX_KINDS)
+                .forEach(kind -> LogUtils.getLogger().info("AF_LONG_TRAVEL kind side={} pass={} count={} blocks={}",
+                        side, pass, kind.getValue(), kind.getKey()));
+        LogUtils.getLogger().info("AF_LONG_TRAVEL changed side={} pass={} total={} listed={} kinds={} time={}..{}", side, pass,
+                total, Math.min(total, MAX_BLOCKS), kinds.size(), before.time(), after.time());
     }
 
     private static void log(String when, ClientLevel level) {

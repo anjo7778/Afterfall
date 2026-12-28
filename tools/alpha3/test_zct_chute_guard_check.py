@@ -35,12 +35,22 @@ def ready(visit):
     return f"AF_LONG_TRAVEL ready pass={visit} ticks=60 serverHeld=40 clientHeld=30 {STATE}"
 
 
+def changed(side, visit, total=0, listed=0, kinds=0):
+    return f"AF_LONG_TRAVEL changed side={side} pass={visit} total={total} listed={listed} kinds={kinds} time=900..1400"
+
+
+def block(side, visit, x=1905):
+    return (f"AF_LONG_TRAVEL block side={side} pass={visit} pos={x},64,6920 "
+            "before=Block{minecraft:air} after=Block{minecraft:water}[level=3]")
+
+
 def visit(number):
     looks = {moment: [look(side, number, moment) for side in ("server", "client")] for moment in ("baseline", "returned")}
     trips = [line for trip in (1, 2, 3) for line in (
         row("first", number, trip, "outbound", "false", 1), DROPPED, row("later", number, trip, "outbound", "false", 0))]
     return [row("first", number, 0, "approach", "true", 1), ready(number), *looks["baseline"], *trips,
             row("first", number, 4, "return", "true", 1), row("later", number, 4, "return", "true", 1), *looks["returned"],
+            changed("server", number), changed("client", number),
             row("first", number, 4, "visit", "true", 1)]
 
 
@@ -125,6 +135,49 @@ class ZctGuardTests(unittest.TestCase):
         source = read("src/longtravel/java/dev/afterfall/LongTravel.java")
         self.assertIn("waited < 60 || serverHeld < LATER || clientHeld < LATER", source)
         self.assertIn("step == Step.SETTLING ? READY_LIMIT : LIMIT", source)
+
+    def with_changed_blocks(self, visits):
+        """The shape of run 52292392071: the blocks differ after the return, on both sides alike."""
+        lines = list(GOOD)
+        for number in visits:
+            for side in ("server", "client"):
+                old = look(side, number, "returned")
+                lines[lines.index(old)] = old.replace("ab12", "ff" + str(number))
+                at = lines.index(changed(side, number))
+                lines[at:at + 1] = [block(side, number), f"AF_LONG_TRAVEL kind side={side} pass={number} count=1 "
+                                    "blocks=minecraft:air>minecraft:water", changed(side, number, 1, 1, 1)]
+        return lines
+
+    def test_changed_blocks_are_listed_and_still_fail(self):
+        code, out = self.judge(self.with_changed_blocks((1, 2)))
+        self.assertEqual(1, code, out)
+        for number in (1, 2):
+            for side in ("server", "client"):
+                self.assertIn(f"FAIL visit {number}: ['blocks'] changed on the {side}", out)
+                self.assertIn(f"Visit {number} {side} kind: count=1 blocks=minecraft:air>minecraft:water", out)
+        for side in ("server", "client"):
+            self.assertIn(f"Visit 1 {side} block: pos=1905,64,6920 before=Block{{minecraft:air}} after=Block{{minecraft:water}}[level=3]", out)
+        self.assertNotIn("Visit 2 server block:", out)  # Only the first failure is printed in full.
+        self.assertNotIn("INCOMPLETE", out)
+
+    def test_a_missing_or_wrong_list_is_incomplete(self):
+        for name, lines in (("missing", self.change(changed("server", 2), None)),
+                            ("twice", [*GOOD, changed("server", 2)]),
+                            ("claims a change", self.change(changed("server", 2), changed("server", 2, 1, 0, 1))),
+                            ("too few listed", self.change(changed("server", 2), changed("server", 2, 0, 1)))):
+            with self.subTest(name):
+                code, out = self.judge(lines)
+                self.assertEqual(2, code, out)
+                self.assertIn("visit 2: the list of changed blocks on the server is missing or does not fit", out)
+        hidden = [line for line in self.with_changed_blocks((1,)) if " block side=" not in line and " kind side=" not in line]
+        hidden[hidden.index(changed("server", 1, 1, 1, 1))] = changed("server", 1)
+        code, out = self.judge(hidden)
+        self.assertEqual(1, code, out)
+        self.assertIn("FAIL visit 1: ['blocks'] changed on the server", out)
+        self.assertIn("INCOMPLETE visit 1: the list of changed blocks on the server", out)
+        source = read("src/longtravel/java/dev/afterfall/LongTravel.java")
+        self.assertIn("if (total++ < MAX_BLOCKS)", source)
+        self.assertIn("limit(MAX_KINDS)", source)
 
     def test_only_the_teleport_line_differs(self):
         frozen = read(f"{safe_travel_jar.FROZEN}/{safe_travel_jar.NAME}")

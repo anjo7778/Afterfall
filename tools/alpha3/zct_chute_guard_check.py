@@ -15,6 +15,7 @@ import reopen_check
 RECORD = re.compile(r"AF_LONG_TRAVEL (first|later) pass=(\d+) trip=(\d+) kind=(\w+) reach=(\w+) chutes=(\d+) others=(\d+)")
 LOOK = re.compile(r"AF_LONG_TRAVEL (client|server) pass=(\d+) moment=(\w+) (chunk=.*)")
 WAIT = re.compile(r"AF_LONG_TRAVEL (waiting|ready) pass=(\d+) (ticks=.*)")
+CHANGE = re.compile(r"AF_LONG_TRAVEL (changed|kind|block) side=(client|server) pass=(\d+) (.*)")
 STOPPED = re.compile(r"AF_LONG_TRAVEL failed .*")
 DROPPED = re.compile(r"AF_CHUTE_GUARD dropped pos=(\S+)")
 CHUTE = "1911,70,6925"
@@ -70,6 +71,22 @@ def check_looks(visit, looks):
     return failures, []
 
 
+def check_changes(visit, looks, changes):
+    """The list of changed blocks must exist and fit the hashes. It explains a failure and never replaces or excuses one."""
+    review = []
+    for side in ("server", "client"):
+        texts = [looks.get((side, moment), []) for moment in ("baseline", "returned")]
+        if any(len(text) != 1 or not text[0].startswith("chunk=found") for text in texts):
+            continue  # check_looks reports this.
+        before, after = (re.search(r"blocks=(\S+)", text[0])[1] for text in texts)
+        rows = [text for what, where, text in changes if (what, where) == ("changed", side)]
+        numbers = re.match(r"total=(\d+) listed=(\d+) ", rows[0]) if len(rows) == 1 else None
+        listed = sum((what, where) == ("block", side) for what, where, _ in changes)
+        if not numbers or (int(numbers[1]) == 0) != (before == after) or int(numbers[2]) != listed:
+            review.append(f"visit {visit}: the list of changed blocks on the {side} is missing or does not fit its descriptions")
+    return review
+
+
 def check(log, code):
     failures, review = [], []
     if code or chute_fault_report.FAULT.search(log):
@@ -82,7 +99,15 @@ def check(log, code):
     for side, visit, moment, text in LOOK.findall(log):
         looks.setdefault(int(visit), {}).setdefault((side, moment), []).append(text)
     waits = [(what, int(visit), text) for what, visit, text in WAIT.findall(log)]
+    listed = None  # The first visit with changed blocks. Its positions are printed, those of later visits stay in the log.
     for visit in range(1, reopen_check.PASSES + 1):
+        changes = [(what, side, text) for what, side, number, text in CHANGE.findall(log) if int(number) == visit]
+        if listed is None and any(what == "block" for what, *_ in changes):
+            listed = visit
+        for what, side, text in changes:
+            if what != "block" or visit == listed:
+                print(f"Visit {visit} {side} {what}: {text}")
+        review += check_changes(visit, looks.get(visit, {}), changes)
         # The raw evidence is always shown, so that a failure can be read without the whole log.
         for what, _, text in (wait for wait in waits if wait[1] == visit):
             print(f"Visit {visit} {what}: {text}")

@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/QueuedArm.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ArmDrain.java; then
+            phases="block release verify"
+            export AF_ARM_QUEUE=true AF_ARM_DRAIN=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/QueuedArm.java; then
             phases="block release verify"
             export AF_ARM_QUEUE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ArmTransfer.java; then
@@ -117,6 +120,9 @@ jobs:
           if [[ "${AF_ARM_QUEUE:-}" == true ]]; then
             for phase in $phases; do
               grep -F "AF_QUEUE PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+              if [[ "${AF_ARM_DRAIN:-}" == true ]]; then
+                grep -F "AF_DRAIN PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+              fi
             done
           elif [[ "${AF_ARM_TRANSFER:-}" == true ]]; then
             for phase in $phases; do

@@ -50,7 +50,7 @@ final class QueuedArm {
                     audit(false);
                     move(TO, STORE);
                     trace("free");
-                    unlock();
+                    if (!ArmDrain.ENABLED) unlock();
                 });
                 for (int t = 161; t < 910; t++) h.runAtTickTime(t, this::collectFirst);
                 h.runAtTickTime(920, () -> audit(true));
@@ -64,6 +64,7 @@ final class QueuedArm {
             audit(done);
             LogUtils.getLogger().info("AF_QUEUE PASS {} held={} delivered={} gold=1 iron=1 stone=64 drops=0", phase,
                     done ? 0 : 1, done ? 2 : 0);
+            if (ArmDrain.ENABLED) LogUtils.getLogger().info("AF_DRAIN PASS {}", phase);
             DepotRestartGameTest.finish(h, phase);
         });
     }
@@ -144,12 +145,21 @@ final class QueuedArm {
     private void collectFirst() {
         if (collected || port(TO).getStackInSlot(0).isEmpty()) return;
         trace("first");
+        if (ArmDrain.ENABLED) {
+            var tag = state();
+            h.assertTrue(ArmDrain.ready(payload, port(TO).getStackInSlot(0), held(tag), tag.getBoolean("Powered")),
+                    "Missing proof of first delivery while locked");
+        }
         var first = port(TO).extractItem(0, 1, true);
         h.assertTrue(ItemStack.matches(first, payload), "Iron must arrive first");
         var actual = port(TO).extractItem(0, 1, false);
         h.assertTrue(ItemStack.matches(actual, payload) && port(STORE).insertItem(1, actual, false).isEmpty(),
                 "Cannot archive first delivery");
         collected = true;
+        if (ArmDrain.ENABLED) {
+            conserve();
+            unlock();
+        }
     }
 
     private void conserve() {

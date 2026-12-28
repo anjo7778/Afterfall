@@ -42,6 +42,9 @@ public final class GuardRecoverCheck {
             TicketType.create("afterfall_guard_recover", Comparator.comparingLong((BlockPos pos) -> pos.asLong()));
     /** Long enough for the guard to ask, and for the surroundings to load. */
     private static final int BLOCKED = 120, CALM = 40;
+    /** After settling: until the new goal runs, and until the guard is served. One walk and one reload take 800 at most. */
+    private static final int START = 20, SERVED = 1000;
+    private static final int LINES = 12;
 
     private final GameTestHelper helper;
     private final ServerLevel level;
@@ -56,6 +59,9 @@ public final class GuardRecoverCheck {
     private int stock;
     private int waited;
     private boolean started, confirmed;
+    /** Ticks since the depot was settled, and what was printed about them. */
+    private int since, lines;
+    private String progress = "";
 
     private GuardRecoverCheck(GameTestHelper helper, Consumer<GuardRecoverCheck> steps) {
         this.helper = helper;
@@ -238,16 +244,23 @@ public final class GuardRecoverCheck {
             stock -= needed;
             owner.closeContainer();
             refused(GuardRecovery.review(owner, depot), Answer.DONE);
+            // Otherwise this would not test the change from one running goal to the next.
+            helper.assertTrue(goals(true) == 1, "the guard's old goal is not running: " + state());
             expect(GuardRecovery.confirm(owner, depot), Answer.DONE);
+            helper.assertTrue(goals(false) == 1 && goals(true) == 0, "the old goal was not replaced: " + state());
             confirmed = true;
             waited = 0;
             helper.assertTrue(!blocked() && stock() == stock, "not settled, or the stock changed: " + state());
             expect(GuardRecovery.confirm(owner, depot), Answer.NOT_BLOCKED);
             return;
         }
+        since++;
+        progress();
         helper.assertTrue(guard.isAlive() && stock() + carried() == stock + 2, "rounds lost or doubled: " + state());
         helper.assertTrue(!blocked(), "blocked again without a reason: " + state());
+        helper.assertTrue(since != START || goals(true) == 1, "the guard's new goal never started: " + state());
         if (carried() != needed + 2 || !guard.getOffhandItem().isEmpty()) {
+            helper.assertTrue(since < SERVED, "not served " + since + " ticks after settling: " + state());
             waited = 0;
             return;
         }
@@ -256,6 +269,31 @@ public final class GuardRecoverCheck {
         helper.assertTrue(receipts.size() == 1 && receipts.getFirst().guard().equals(guard.getUUID())
                 && receipts.getFirst().count() == needed, "wrong receipts: " + receipts);
         finish("confirmed");
+    }
+
+    /** One line for each new step of the guard, but never more than LINES. */
+    private void progress() {
+        var now = duty();
+        if (now.equals(progress) || lines >= LINES) return;
+        progress = now;
+        lines++;
+        System.out.println("AF5 guard TaCZ recover progress " + since + " " + now + " barrel=" + stock() + " guard=" + carried()
+                + " hand=" + guard.getOffhandItem().getCount() + " at=" + guard.blockPosition().toShortString());
+    }
+
+    private long goals(boolean running) {
+        return guard.goalSelector.getAvailableGoals().stream()
+                .filter(goal -> goal.getGoal() instanceof GuardGoal && (!running || goal.isRunning())).count();
+    }
+
+    /** What the guard's goal is doing. Without the request, which is only a random number. */
+    private String duty() {
+        var text = new StringBuilder();
+        for (var goal : guard.goalSelector.getAvailableGoals())
+            if (goal.getGoal() instanceof GuardGoal own) text.append("step=").append(own.duty().step()).append(" running=")
+                    .append(goal.isRunning()).append(" held=").append(own.duty().saved().held()).append(" asked=")
+                    .append(own.duty().saved().request() != null).append(" duty=").append(guard.onDuty());
+        return text.isEmpty() ? "no goal" : text.toString();
     }
 
     /** Through the menu, as a player does. */
@@ -269,7 +307,7 @@ public final class GuardRecoverCheck {
         refused(GuardRecovery.review(owner, depot), Answer.DONE);
     }
 
-    private void command(CommandSourceStack source,String name, String end) {
+    private void command(CommandSourceStack source, String name, String end) {
         level.getServer().getCommands().performPrefixedCommand(source,
                 name + " " + depot.getX() + " " + depot.getY() + " " + depot.getZ() + end);
     }
@@ -318,6 +356,7 @@ public final class GuardRecoverCheck {
     }
 
     private String state() {
-        return "barrel " + stock() + " of " + stock + ", guard " + carried() + ", ledger " + GuardGoal.ledger(barrel).save();
+        return "barrel " + stock() + " of " + stock + ", guard " + carried() + " at " + guard.blockPosition().toShortString()
+                + " " + duty() + ", ledger " + GuardGoal.ledger(barrel).save();
     }
 }

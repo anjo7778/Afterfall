@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/HopperAssembly.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SaturatedAssembly.java; then
+            phases="block release verify"
+            export AF_SATURATED_ASSEMBLY=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/HopperAssembly.java; then
             phases="block release verify"
             export AF_HOPPER_ASSEMBLY=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ContendedAssembly.java; then
@@ -96,7 +99,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_HOPPER_ASSEMBLY:-}" == true ]]; then
+          if [[ "${AF_SATURATED_ASSEMBLY:-}" == true ]]; then
+            for phase in $phases; do
+              grep -F "AF_SATURATED PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_HOPPER_ASSEMBLY:-}" == true ]]; then
             for phase in $phases; do
               grep -F "AF_HOPPER PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

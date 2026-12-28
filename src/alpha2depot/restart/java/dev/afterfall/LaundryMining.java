@@ -24,22 +24,25 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class LaundryMining {
     static final boolean ENABLED = "true".equals(System.getenv("AF_WASH_MINING"));
-    private static final BlockPos CONTROL = LaundryPort.FEED.north(5);
-    private static final BlockPos WITNESS = CONTROL.west(3);
+    static final BlockPos CONTROL = LaundryPort.FEED.north(5);
+    static final BlockPos WITNESS = CONTROL.west(3);
     private static int denied;
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void beforeBreak(BlockEvent.BreakEvent event) {
         if (!ENABLED) return;
         var base = LaundryTower.base(event.getPos());
-        if (!base.equals(LaundryPort.FEED) && !base.equals(LaundryPort.RETURN)) return;
+        if (!base.equals(LaundryPort.FEED) && !base.equals(LaundryPort.RETURN)) {
+            if (LaundryDry.ENABLED) LaundryDry.guard(event);
+            return;
+        }
         if (event.getLevel().getBlockEntity(base.below()) instanceof BarrelBlockEntity ledger
                 && ledger.getItem(0).is(Items.LIME_DYE)) return;
         denied++;
         event.setCanceled(true);
     }
 
-    private static boolean mine(GameTestHelper h, FakePlayer player, BlockPos pos) {
+    static boolean mine(GameTestHelper h, FakePlayer player, BlockPos pos) {
         var level = h.getLevel();
         player.setPos(pos.getX() + 1.5, pos.getY(), pos.getZ() + 0.5);
         h.assertTrue(player.hasCorrectToolForDrops(level.getBlockState(pos), level, pos), "Mining tool");
@@ -77,6 +80,19 @@ public final class LaundryMining {
         LogUtils.getLogger().info("AF_MINING native {} remaining={} plainDrop={}", phase, count, ItemStack.matches(plain, drop));
     }
 
+    static void harvest(GameTestHelper h, LaundryCut rig, FakePlayer player, int amount) {
+        var level = h.getLevel();
+        h.assertTrue((amount == 0 ? rig.tank(CONTROL.above()).getFluidInTank(0).isEmpty()
+                : rig.stock(CONTROL.above(), ShelterInlet.pure(amount))) && mine(h, player, CONTROL),
+                "Native mining refused");
+        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(CONTROL).inflate(1));
+        h.assertTrue(drops.size() == 1, "Native drop count " + drops.size());
+        var witness = (BarrelBlockEntity) level.getBlockEntity(WITNESS);
+        witness.setItem(0, drops.getFirst().getItem().copy());
+        witness.setChanged();
+        drops.getFirst().discard();
+    }
+
     static void run(GameTestHelper h, String phase) {
         var level = h.getLevel();
         var rig = new LaundryCut(h, 0);
@@ -87,6 +103,7 @@ public final class LaundryMining {
                 level.setBlockAndUpdate(p.below(), Blocks.BARREL.defaultBlockState());
                 level.setBlockAndUpdate(p.above(), WaterRig.state("create:fluid_tank"));
             }
+            if (LaundryDry.ENABLED) LaundryDry.setup(level);
             level.setBlockAndUpdate(WITNESS, Blocks.BARREL.defaultBlockState());
             level.setBlockAndUpdate(CONTROL, WaterRig.state("create:fluid_tank"));
             level.setBlockAndUpdate(CONTROL.above(), WaterRig.state("create:fluid_tank"));
@@ -104,15 +121,9 @@ public final class LaundryMining {
                 rig.fill(rig.feed.above(), ShelterInlet.pure(8000));
                 for (var p : new BlockPos[]{rig.feed, rig.outlet}) LaundryPort.mark(level, p, rig.order(false));
                 rig.fill(CONTROL, ShelterInlet.pure(8500));
-                h.assertTrue(rig.stock(CONTROL.above(), ShelterInlet.pure(8500)) && mine(h, player, CONTROL),
-                        "Native mining refused");
-                var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(CONTROL).inflate(1));
-                h.assertTrue(drops.size() == 1, "Native drop count " + drops.size());
-                var witness = (BarrelBlockEntity) level.getBlockEntity(WITNESS);
-                witness.setItem(0, drops.getFirst().getItem().copy());
-                witness.setChanged();
-                drops.getFirst().discard();
+                if (!LaundryDry.ENABLED) harvest(h, rig, player, 8500);
             }
+            if (LaundryDry.ENABLED) LaundryDry.exercise(h, rig, player, phase);
             audit(h, rig);
             int wear = player.getMainHandItem().getDamageValue();
             int before = denied;
@@ -125,7 +136,11 @@ public final class LaundryMining {
         });
         h.runAtTickTime(940, () -> {
             audit(h, rig);
-            control(h, rig, phase);
+            if (LaundryDry.ENABLED) {
+                LaundryDry.check(h, rig, seed);
+                LogUtils.getLogger().info("AF_DRY PASS {} stored={} remaining={} drops={}",
+                        phase, seed ? 8499 : 8500, seed ? 1 : 0, seed ? 0 : 1);
+            } else control(h, rig, phase);
             LogUtils.getLogger().info("AF_MINING PASS {} denied=4 clean=8500 grey=300 held=1", phase);
             DepotRestartGameTest.finish(h, phase);
         });

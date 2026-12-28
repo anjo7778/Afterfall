@@ -1,0 +1,219 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -52,1 +52,1 @@
+-    private static final byte[][] receipts=new byte[3][];
++    private static final byte[][] receipts=new byte[6][];
+@@ -72,1 +72,3 @@
+-    private static volatile UUID connected;
++    private static final Construction.Order NEXT=new Construction.Order(PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(5)),
++            Construction.Plan.BARRICADE_V1,HOME.getX()+5,HOME.getY(),HOME.getZ()-4);
++    private static volatile UUID connected;
+@@ -162,3 +164,11 @@
+-        var depot=new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.empty(),false);
+-        require(data.enqueue(site(),ORDER) && data.update(site(),null,depot)
+-                && data.governors.appoint(site(),founder.getUUID(),governor.getUUID(),l.getGameTime()),"delegate");
++        var depot=new Depot(HOME.getX(),190,HOME.getZ(),6,0,0,Optional.empty(),false);
++        require(data.enqueue(site(),ORDER) && data.enqueue(site(),NEXT) && data.update(site(),null,depot)
++                && data.governors.appoint(site(),founder.getUUID(),governor.getUUID(),l.getGameTime()),"delegate");
++        if(PASS==1) {
++            try {
++                java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),founder.getUUID().toString(),
++                        officer.toString(),builder.toString(),NEXT.id().toString()),java.nio.file.StandardOpenOption.CREATE_NEW);
++            } catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
++            directive("auto");
++            return;
++        }
+@@ -444,2 +454,164 @@
+-    @SubscribeEvent
+-    public static void tick(ServerTickEvent.Post event) {
++    private static int ahead() {
++        var nbt=new net.minecraft.nbt.CompoundTag();
++        data.governors.save(nbt);
++        var row=nbt.getList("Governors",10).getCompound(0);
++        require(row.getUUID("Site").equals(SITE),"other governor");
++        int n=row.getInt("NextCells");
++        if(n>0) require(n<=3 && row.getUUID("NextOrder").equals(NEXT.id())
++                && row.getString("NextPlan").equals(NEXT.plan().key)
++                && java.util.Arrays.equals(row.getIntArray("NextPlot"),new int[]{NEXT.x(),NEXT.y(),NEXT.z()}),"wrong target");
++        return n;
++    }
++
++    private static void bills(ServerLevel l) {
++        checkReceipts(l,Math.min(paid,3));
++        var dir=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(NEXT.id().toString());
++        try {
++            for(int i=0;i<3;i++) {
++                var f=dir.resolve(i+".paid");
++                require(java.nio.file.Files.notExists(dir.resolve(i+".pending")),"pending second payment");
++                if(paid<=i+3) require(java.nio.file.Files.notExists(f),"early payment");
++                else {
++                    var bytes=java.nio.file.Files.readAllBytes(f);
++                    if(receipts[i+3]==null) receipts[i+3]=bytes;
++                    require(bytes.length>0 && java.util.Arrays.equals(bytes,receipts[i+3]),"changed second payment");
++                }
++            }
++        } catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
++    }
++
++    private static void ledger(ServerLevel l,Governor.Mode mode) {
++        identity();
++        var s=site();
++        var d=data.depot(s);
++        var office=data.governors.office(s);
++        require(office.mode()==mode,"lost override");
++        if(paid==6) require(d==null && s.queue().isEmpty() && s.project().isEmpty()
++                && !data.governors.managed(s) && ahead()==0,"retained work");
++        else {
++            require(s.queue().equals(paid<3?List.of(ORDER,NEXT):List.of(NEXT))
++                    && Construction.completed(s)==paid%3 && d.stone()==6-paid && d.logs()==0 && d.planks()==0
++                    && d.worker().orElseThrow().equals(builder) && office.order().equals(s.queue().getFirst().id()),
++                    "ledger mismatch paid="+paid+" depot="+d);
++            if(paid>=3) require(ahead()==0 && d.prepared()==6-paid && !d.carrying(),"lost promotion");
++        }
++        bills(l);
++    }
++
++    private static void pair(ServerLevel l,long now) {
++        if(stage==0) {
++            require(!l.hasChunkAt(HOME) && !l.hasChunkAt(WORK),"initial tickets");
++            force(l,true);
++            stage=1;
++            return;
++        }
++        if(stage==1) {
++            if(!ready(l)) return;
++            setup(l);
++            stage=2;
++        }
++        if(stage==3) {
++            ledger(l,Governor.Mode.PAUSED);
++            if(!absent(l)) return;
++            for(var v:List.of(governor,worker)) require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && data.ration(v.getUUID()).unloaded(),"false unload");
++            directive("auto");
++            if(paid==4) {
++                ledger(l,Governor.Mode.AUTO);
++                require(absent(l),"reload on resume");
++                LogUtils.getLogger().info("AF_PAIR second saved auto paid=4 prepared=2 stock=2");
++                done=true;
++                return;
++            }
++            prepared=0;
++            stage=4;
++        }
++        if(stage==4) {
++            require(absent(l) && data.ration(builder).unloaded() && data.ration(officer).unloaded(),"forced load");
++            ledger(l,Governor.Mode.AUTO);
++            int first=data.depot(site()).prepared(),second=ahead(),total=first+second;
++            require(first<=2 && (second==0 || first==2) && total>=prepared && total<=prepared+1,"duplicate work");
++            prepared=total;
++            if(PASS==1) {
++                if(second<1) return;
++                directive("paused");
++                ledger(l,Governor.Mode.PAUSED);
++                require(absent(l),"unexpected reload");
++                LogUtils.getLogger().info("AF_PAIR paused paid=1 first=2 ahead=1 stock=5");
++                done=true;
++                return;
++            }
++            if(total<5) return;
++            if(absentAt==0) absentAt=now;
++            if(now-absentAt<400) return;
++            LogUtils.getLogger().info("AF_PAIR unloaded first=2 ahead=3 stock=5 extraTicks=400");
++            force(l,true);
++            stage=6;
++            return;
++        }
++        if(stage==5) {
++            require(absent(l) && data.ration(builder).unloaded() && data.ration(officer).unloaded(),"early return");
++            ledger(l,PASS==2?Governor.Mode.PAUSED:Governor.Mode.AUTO);
++            if(PASS==2) require(data.depot(site()).prepared()==2 && ahead()==1,"pause failed");
++            if(now-start<400) return;
++            if(PASS==2) {
++                directive("auto");
++                prepared=3;
++                stage=4;
++            } else {
++                force(l,true);
++                stage=6;
++            }
++            return;
++        }
++        if(stage==6) {
++            if(!ready(l) || l.getEntity(builder)==null || l.getEntity(officer)==null) return;
++            worker=(Villager)l.getEntity(builder);
++            governor=(Villager)l.getEntity(officer);
++            stage=2;
++        }
++        var s=site();
++        if(PASS==1 && paid==0 && !data.assigned(s)) {
++            require(data.depot(s).stone()==6 && s.queue().equals(List.of(ORDER,NEXT))
++                    && Construction.completed(s)==0 && data.governors.office(s).mode()==Governor.Mode.AUTO,"early progress");
++            return;
++        }
++        int count=6-3*s.queue().size()+(s.queue().isEmpty()?0:Construction.completed(s));
++        terrain(l,Math.min(count,3));
++        for(int i=0;i<3;i++) {
++            var pos=ConstructionCommands.position(NEXT,NEXT.plan().cells.get(i));
++            require(i+3<count?l.getBlockState(pos).is(Blocks.COBBLESTONE):l.isEmptyBlock(pos),"second terrain");
++        }
++        if(count!=paid) {
++            var target=paid<3?ORDER:NEXT;
++            require(count==paid+1 && ConstructionCommands.position(target,target.plan().cells.get(paid%3))
++                    .closerToCenterThan(worker.position(),4),"nonlocal or duplicate placement");
++            paid=count;
++            ledger(l,Governor.Mode.AUTO);
++            appendReceipt(paid-1);
++            LogUtils.getLogger().info("AF_PAIR placed={} left={}",paid,6-paid);
++            if(paid==1 || paid==4) {
++                directive("paused");
++                force(l,false);
++                stage=3;
++                return;
++            }
++        }
++        ledger(l,Governor.Mode.AUTO);
++        if(paid==2) require(data.depot(s).prepared()==1 && ahead()==3,"lost preparation");
++        if(paid==6) {
++            if(data.ration(builder).unloaded() || data.ration(officer).unloaded()) return;
++            residents(l);
++            if(pausedAt==0) pausedAt=now;
++            if(now-pausedAt<200) return;
++            LogUtils.getLogger().info("AF_PAIR complete pass={} receipts=6 citizens=2 stock=0",PASS);
++            if(PASS==3) {
++                force(l,false);
++                stage=7;
++            } else done=true;
++        }
++    }
++
++    @SubscribeEvent
++    public static void tick(ServerTickEvent.Post event) {
+@@ -462,12 +634,4 @@
+-                carrier=UUID.fromString(EXPECT.get(5));
+-                picks=0;
+-                if (PASS==3) {
+-                    paid=picks=1;
+-                    receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
+-                }
+-                if (PASS==4) {
+-                    paid=picks=3;
+-                    for (int i=0;i<3;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(6+i));
+-                }
+-                pausedAt=now;
+-                stage=PASS==3?23:4;
++                paid=PASS==2?1:PASS==3?4:6;
++                require(EXPECT.size()==6+paid,"saved payment count");
++                for(int i=0;i<paid;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(6+i));
++                stage=5;
+@@ -482,1 +646,8 @@
+-        if(stage>=21) {
++        if(PASS>=1) {
++            if(stage==7) {
++                ledger(l,Governor.Mode.AUTO);
++                if(absent(l)) done=true;
++            } else pair(l,now);
++            return;
++        }
++        if(stage>=21) {

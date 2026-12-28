@@ -1,0 +1,247 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,9 @@
+-    private static final String WORLD="afterfall-away-"+UUID.randomUUID();
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final String WORLD=PASS==3?"afterfall-hungry-auto":"afterfall-hungry";
++    private static final java.nio.file.Path IDS=java.nio.file.Path.of(System.getenv("RUNNER_TEMP")).resolve("hungry.ids");
++    private static List<String> expected() {
++        if (PASS==1) return List.of();
++        try { return java.nio.file.Files.readAllLines(IDS); }
++        catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++    private static final List<String> EXPECT=expected();
+@@ -36,2 +44,2 @@
+-    private static final UUID SITE=UUID.randomUUID();
+-    private static final Construction.Order ORDER=new Construction.Order(UUID.randomUUID(),
++    private static final UUID SITE=PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
++    private static final Construction.Order ORDER=new Construction.Order(PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(1)),
+@@ -43,1 +51,6 @@
+-    private static Villager governor,worker;
++    private static Villager governor,worker;
++    private static UUID officer,builder;
++    private static int intervals,initialHunger;
++    private static int hunger(UUID id) {
++        return data.survivors().stream().filter(p->p.id().equals(id)).findFirst().orElseThrow().needs().hunger();
++    }
+@@ -59,1 +72,5 @@
+-            started=true;
++            started=true;
++            if (PASS>1) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++                return;
++            }
+@@ -69,1 +86,1 @@
+-            LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, two chunks, two citizens, three payments");
++            LogUtils.getLogger().info("AF_SUPPLY closed pass={}",PASS);
+@@ -91,1 +108,1 @@
+-        return l.getEntity(governor.getUUID())==null && l.getEntity(worker.getUUID())==null;
++        return l.getEntity(officer)==null && l.getEntity(builder)==null;
+@@ -104,2 +121,3 @@
+-                SettlementRoster.Personality.BOLD) && data.recruit(v.getUUID(),SITE)
+-                && data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"recruit");
++                SettlementRoster.Personality.BOLD) && data.recruit(v.getUUID(),SITE),"recruit");
++        data.enroll(v.getUUID(),l.getGameTime());
++        require(data.ration(v.getUUID()).bread()==0,"unexpected meal");
+@@ -122,1 +140,3 @@
+-        var depot=new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.empty(),false);
++        officer=governor.getUUID();
++        builder=worker.getUUID();
++        var depot=new Depot(HOME.getX(),190,HOME.getZ(),2,0,0,Optional.empty(),false);
+@@ -126,6 +146,2 @@
+-        GovernorCommands.dispatch(l,data,site());
+-        require(GovernorCommands.permitted(l,data,site()) && data.depot(site()).worker().orElseThrow().equals(worker.getUUID()),
+-                "dispatch");
+-        mode(Governor.Mode.PAUSED);
+-        force(l,false);
+-    }
++        pausedAt=l.getGameTime();
++    }
+@@ -135,1 +151,1 @@
+-        require(s.owner().equals(founder.getUUID()) && data.memberHome(governor.getUUID())==s
++        require(s.owner().equals(founder.getUUID()) && data.memberHome(officer)==s
+@@ -136,1 +152,1 @@
+-                && data.memberHome(worker.getUUID())==s && data.governors.office(s).citizen().equals(governor.getUUID())
++                && data.memberHome(builder)==s && data.governors.office(s).citizen().equals(officer)
+@@ -146,1 +162,1 @@
+-                && depot.equals(new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.of(worker.getUUID()),
++                && depot.equals(new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.of(builder),
+@@ -153,6 +169,17 @@
+-        for (var old:List.of(governor,worker)) {
+-            var id=old.getUUID();
+-            require(l.getEntity(id) instanceof Villager v && v!=old && v.isAlive() && !data.ration(id).unloaded()
+-                    && v.getPersistentData().getInt("AwayRole")==old.getPersistentData().getInt("AwayRole"),"lost citizen");
+-        }
+-    }
++        for (var id:List.of(officer,builder)) {
++            require(l.getEntity(id) instanceof Villager v && v.isAlive() && !data.ration(id).unloaded()
++                    && v.getPersistentData().getInt("AwayRole")== (id.equals(officer)?2:4),"lost citizen");
++        }
++    }
++
++    private static void balance() {
++        require(data.ration(officer).lastTick()==data.ration(builder).lastTick(),"asymmetric clock");
++        int consumed=0;
++        for (UUID id:List.of(officer,builder)) {
++            int spent=initialHunger+4*intervals-hunger(id);
++            require(spent>=0 && spent%Ration.MEAL==0,"hunger accounting");
++            consumed+=spent/Ration.MEAL;
++        }
++        require(data.camps.bread(site())+data.ration(officer).bread()+data.ration(builder).bread()+consumed==12,
++                "lost or duplicated meal");
++    }
+@@ -181,1 +208,8 @@
+-            data=SettlementData.get(server).orElseThrow();
++            data=SettlementData.get(server).orElseThrow();
++            if (PASS>1) {
++                require(founder.getUUID().toString().equals(EXPECT.get(2)),"founder");
++                officer=UUID.fromString(EXPECT.get(3));
++                builder=UUID.fromString(EXPECT.get(4));
++                require(hunger(builder)>=Integer.parseInt(EXPECT.get(5)) && absent(l),"hunger lost or loaded");
++                stage=20;
++            }
+@@ -195,42 +229,84 @@
+-            stage=2;
+-        } else if (stage==2 && absent(l)) {
+-            for (var v:List.of(governor,worker))
+-                require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK && data.ration(v.getUUID()).unloaded(),
+-                        "missing unload");
+-            stock(0);
+-            absentAt=now;
+-            clock=data.ration(worker.getUUID()).lastTick();
+-            mode(Governor.Mode.AUTO);
+-            stage=3;
+-        } else if (stage>=3 && stage<=5) {
+-            require(absent(l),"premature reload");
+-            long tick=data.ration(worker.getUUID()).lastTick();
+-            boolean paused=stage==4;
+-            require(GovernorCommands.permitted(l,data,site())!=paused,"wrong permission");
+-            if (tick==clock) {
+-                stock(prepared);
+-                return;
+-            }
+-            require(tick-clock>=Ration.INTERVAL,"early interval");
+-            clock=tick;
+-            if (!paused) prepared++;
+-            stock(prepared);
+-            if (stage==3) {
+-                stock(1);
+-                mode(Governor.Mode.PAUSED);
+-                pausedAt=now;
+-                stage=4;
+-            } else if (stage==4) {
+-                stock(1);
+-                mode(Governor.Mode.AUTO);
+-                stage=5;
+-            } else if (prepared==3) {
+-                stock(3);
+-                require(now-absentAt>=3*Ration.INTERVAL && now-pausedAt>=3*Ration.INTERVAL,"short absence");
+-                LogUtils.getLogger().info("AF_AWAY prepared=3 charged=0 absentTicks={} paused=1",now-absentAt);
+-                mode(Governor.Mode.PAUSED);
+-                force(l,true);
+-                stage=6;
+-            } else stock(2);
+-        } else if (stage==6 && ready(l) && l.getEntity(worker.getUUID())!=null && l.getEntity(governor.getUUID())!=null
+-                && !data.ration(worker.getUUID()).unloaded() && !data.ration(governor.getUUID()).unloaded()) {
++            stage=9;
++        } else if (stage==9 || stage==10) {
++            var s=site();
++            identity();
++            terrain(l,0);
++            require(s.queue().equals(List.of(ORDER)) && Construction.completed(s)==0
++                    && data.governors.office(s).mode()==Governor.Mode.AUTO,"lost order");
++            var depot=data.depot(s);
++            if (stage==9) {
++                require(!data.assigned(s) && depot.stone()==2 && depot.prepared()==0
++                        && data.governors.review(s,id->true).reason().equals("supply 1 COBBLESTONE"),"partial bill");
++                if (now-pausedAt<Governor.CADENCE) return;
++                var full=depot.supply(s,Construction.Material.COBBLESTONE,1);
++                require(full.stone()==3 && data.update(s,depot,full)
++                        && full.supply(s,Construction.Material.COBBLESTONE,1)==full,"duplicate supply");
++                pausedAt=now;
++                stage=10;
++            } else if (data.assigned(s)) {
++                stock(0);
++                require(data.governors.managed(s) && GovernorCommands.permitted(l,data,s),"automatic assignment");
++                LogUtils.getLogger().info("AF_SUPPLY auto assigned stock=3 orders=1 ticks={}",now-pausedAt);
++                mode(Governor.Mode.PAUSED);
++                force(l,false);
++                stage=2;
++            }
++        } else if (stage==2 && absent(l)) {
++            for (var v:List.of(governor,worker))
++                require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK && data.ration(v.getUUID()).unloaded(),
++                        "missing unload");
++            stock(0);
++            require(data.governors.office(site()).mode()==Governor.Mode.PAUSED,"pause lost");
++            if (hunger(builder)<Ration.MEAL || hunger(officer)<Ration.MEAL) return;
++            require(hunger(builder)==hunger(officer) && data.camps.bread(site())==0,"asymmetric hunger");
++            try {
++                java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),founder.getUUID().toString(),
++                        officer.toString(),builder.toString(),""+hunger(builder)),java.nio.file.StandardOpenOption.CREATE_NEW);
++            } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++            LogUtils.getLogger().info("AF_SUPPLY saved hungry={} stock=3 paused=true",hunger(builder));
++            done=true;
++        } else if (stage==20 || stage==21) {
++            require(absent(l) && data.ration(builder).unloaded() && data.ration(officer).unloaded(),"woke settlement");
++            stock(0);
++            require(!data.canWorkAway(builder) && !data.canWorkAway(officer) && data.camps.bread(site())==0
++                    && data.ration(builder).bread()==0 && data.ration(officer).bread()==0,"free meal");
++            if (stage==20) {
++                require(data.governors.office(site()).mode()==Governor.Mode.PAUSED,"restart override");
++                if (PASS==3) mode(Governor.Mode.AUTO);
++                absentAt=now;
++                stage=21;
++                return;
++            }
++            require(!GovernorCommands.permitted(l,data,site()),"hungry work");
++            if (now-absentAt<Ration.INTERVAL) return;
++            clock=data.ration(builder).lastTick();
++            initialHunger=hunger(builder);
++            require(initialHunger==hunger(officer),"meal clock");
++            for (int i=0;i<12;i++) require(data.deposit(site(),founder.getUUID(),now),"pantry");
++            balance();
++            stage=22;
++        } else if (stage==22) {
++            require(absent(l) && data.governors.office(site()).mode()==(PASS==2?Governor.Mode.PAUSED:Governor.Mode.AUTO),
++                    "premature load or changed mode");
++            long tick=data.ration(builder).lastTick();
++            int cells=data.depot(site()).prepared();
++            if (tick!=clock) {
++                require(tick-clock>=Ration.INTERVAL && cells>=prepared && cells<=prepared+1,"skipped work");
++                clock=tick;
++                intervals++;
++                prepared=cells;
++            }
++            balance();
++            stock(prepared);
++            if (PASS==2 || !data.canWorkAway(builder) || !data.canWorkAway(officer)) require(prepared==0,"early work");
++            if (intervals<5 || (PASS==3 && prepared<3)) return;
++            require(data.canWorkAway(builder) && data.canWorkAway(officer),"still hungry");
++            LogUtils.getLogger().info("AF_SUPPLY pass={} fed=2 prepared={} stock=3 intervals={} pantry={} hunger={}",
++                    PASS,prepared,intervals,data.camps.bread(site()),hunger(builder));
++            if (PASS==2) done=true;
++            else {
++                force(l,true);
++                stage=6;
++            }
++        } else if (stage==6 && ready(l) && l.getEntity(builder)!=null && l.getEntity(officer)!=null
++                && !data.ration(builder).unloaded() && !data.ration(officer).unloaded()) {
+@@ -237,6 +313,3 @@
+-            returned(l);
+-            stock(3);
+-            terrain(l,0);
+-            require(data.governors.office(site()).mode()==Governor.Mode.PAUSED,"pause lost");
+-            mode(Governor.Mode.AUTO);
+-            stage=7;
++            returned(l);
++            require(data.governors.office(site()).mode()==Governor.Mode.AUTO,"lost Auto");
++            stage=7;
+@@ -259,1 +332,6 @@
+-            require(data.depot(site())==null && site().queue().isEmpty(),"replayed order");
++            require(data.depot(site())==null && site().queue().isEmpty(),"replayed order");
++            var dir=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(ORDER.id().toString());
++            for (int i=0;i<3;i++) require(java.nio.file.Files.isRegularFile(dir.resolve(i+".paid"))
++                    && java.nio.file.Files.notExists(dir.resolve(i+".pending")),"receipt");
++            LogUtils.getLogger().info("AF_SUPPLY done citizens=2 payments=3 remaining=0");

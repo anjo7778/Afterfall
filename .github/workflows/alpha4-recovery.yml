@@ -22,6 +22,7 @@ jobs:
       payment_cut: ${{ steps.diff.outputs.payment_cut }}
       choice: ${{ steps.diff.outputs.choice }}
       choice_away: ${{ steps.diff.outputs.choice_away }}
+      supply: ${{ steps.diff.outputs.supply }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,6 +54,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorPaymentCut.patch' \
               ':(exclude)tools/alpha4-ci/GovernorChoice.patch' \
               ':(exclude)tools/alpha4-ci/GovernorChoiceAway.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorSupply.patch' \
               ':(exclude)src/main/java/dev/afterfall/PaidCellResolution.java' \
               ':(exclude)src/main/java/dev/afterfall/DeliveryReceipts.java' \
               ':(exclude)src/main/java/dev/afterfall/GovernorCommands.java' \
@@ -61,7 +63,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -101,6 +103,9 @@ jobs:
               echo "payment_cut=true" >> "$GITHUB_OUTPUT"
               echo "choice=true" >> "$GITHUB_OUTPUT"
               echo "choice_away=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorSupply.patch'; then
+              echo "supply=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -220,6 +225,27 @@ jobs:
           fi
           mkdir -p run/client
           printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:3' 'simulationDistance:5' 'enableVsync:false' 'maxFps:30' > run/client/options.txt
+          if [ "${{ needs.scope.outputs.supply }}" = true ]; then
+            test "$(git hash-object tools/alpha4-ci/GovernorDistanceProof.java)" = 30710b9df8ced0e2b9ecc1c39353e5cba5dcf734
+            git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorSupply.patch
+            test ! -e run/client/saves/afterfall-hungry
+            test ! -e run/client/saves/afterfall-hungry-auto
+            for pass in 1 2 3; do
+              export A4_PASS="$pass"
+              xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 | tee "$RUNNER_TEMP/supply-$pass.log"
+              grep -F "AF_SUPPLY closed pass=$pass" "$RUNNER_TEMP/supply-$pass.log"
+              if [ "$pass" = 1 ]; then
+                grep -F 'AF_SUPPLY auto assigned stock=3 orders=1' "$RUNNER_TEMP/supply-1.log"
+                grep -F 'AF_SUPPLY saved hungry=' "$RUNNER_TEMP/supply-1.log"
+                cp -a run/client/saves/afterfall-hungry run/client/saves/afterfall-hungry-auto
+              fi
+            done
+            grep -F 'AF_SUPPLY pass=2 fed=2 prepared=0 stock=3' "$RUNNER_TEMP/supply-2.log"
+            grep -F 'AF_SUPPLY pass=3 fed=2 prepared=3 stock=3' "$RUNNER_TEMP/supply-3.log"
+            grep -F 'AF_SUPPLY done citizens=2 payments=3 remaining=0' "$RUNNER_TEMP/supply-3.log"
+            echo "One short order resumed after delivery. Pantry refill fed both citizens and respected the paused copy." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "${{ needs.scope.outputs.route }}" = true ]; then
             test "$(git hash-object tools/alpha4-ci/GovernorDetour.patch)" = 2076f639711b0c8d3a275ded46acbdc483a25cff
             git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorRouteRestart.patch

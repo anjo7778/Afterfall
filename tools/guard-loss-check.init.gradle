@@ -1,0 +1,16 @@
+// Development only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. Loses guards that hold a player's
+// real TaCZ gun. -Palpha5NoGunDrop leaves the proposal out, and exactly the two tests of a turning guard with a gun must then
+// fail. All other GameTests are left out, because these leave the settings on.
+rootProject {
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardloss'
+            exclude 'dev/afterfall/*GameTest.java'
+            if (providers.gradleProperty('alpha5NoGunDrop').isPresent()) exclude 'dev/afterfall/GuardGunDrop.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

@@ -1,0 +1,47 @@
+name: Guard issued weapon loss
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guardloss/**'
+      - 'tools/guard-loss-check.init.gradle'
+      - '.github/workflows/guard-loss.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned dependency and count rounds through reload
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/tacz-pace-check.init.gradle -I tools/guard-loss-check.init.gradle \
+            -Palpha1GameTestCheck "-Palpha5Run=gl1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer 2>&1 | tee "$RUNNER_TEMP/gl1.log"
+          grep -F 'All 5 required tests passed' "$RUNNER_TEMP/gl1.log"
+          for stage in DIED TURNED; do
+            grep -E "AF5 guard loss ${stage}_RELOADING .* guns=1 loaded=2 loose=29 barrel=31" "$RUNNER_TEMP/gl1.log"
+            grep -E "AF5 guard loss ${stage}_ON_PATROL .* guns=1 loaded=31 loose=0 barrel=31" "$RUNNER_TEMP/gl1.log"
+          done
+          if ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/tacz-pace-check.init.gradle -I tools/guard-loss-check.init.gradle \
+            -Palpha1GameTestCheck -Palpha5NoGunDrop "-Palpha5Run=gl0-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer > "$RUNNER_TEMP/gl0.log" 2>&1; then exit 1; fi
+          grep -Ei '(^|[^0-9])2 required tests failed' "$RUNNER_TEMP/gl0.log"
+          for stage in RELOADING ON_PATROL; do
+            grep -F "TURNED_${stage}: guns on the ground: 0, expected 1" "$RUNNER_TEMP/gl0.log" | grep -F LogTestReporter
+          done

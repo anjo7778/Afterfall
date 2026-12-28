@@ -1,0 +1,44 @@
+name: Alpha 1 single-player hydration rejoin
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-rejoin.yml
+      - tools/alpha1-rejoin/**
+      - src/main/java/dev/afterfall/SurvivalNeeds.java
+      - src/main/java/dev/afterfall/ThirstWasTaken2.java
+      - src/main/java/dev/afterfall/Infection.java
+      - src/main/java/dev/afterfall/SuppressantItem.java
+      - src/main/java/dev/afterfall/BandageItem.java
+
+permissions:
+  contents: read
+
+jobs:
+  rejoin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the trial provider from Modrinth
+        working-directory: ${{ runner.temp }}
+        run: |
+          version='1.13.0+1.21.1-neoforge'
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            "https://api.modrinth.com/maven/maven/modrinth/thirst-was-taken-2/$version/thirst-was-taken-2-$version.jar" \
+            -o water.jar
+          echo 'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75  water.jar' | sha256sum -c -
+      - name: Create, save and reopen a single-player world on a virtual display
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          printf "\napply from: 'tools/alpha1-rejoin/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SideSalvage.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SaturatedSalvage.java; then
+            phases="block release verify"
+            export AF_SATURATED_SALVAGE=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SideSalvage.java; then
             phases="block release verify"
             export AF_SIDE_SALVAGE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/RecyclingLine.java; then
@@ -105,7 +108,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_SIDE_SALVAGE:-}" == true ]]; then
+          if [[ "${AF_SATURATED_SALVAGE:-}" == true ]]; then
+            for phase in $phases; do
+              grep -F "AF_SIDE_FULL PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_SIDE_SALVAGE:-}" == true ]]; then
             for phase in $phases; do
               grep -F "AF_SIDE PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

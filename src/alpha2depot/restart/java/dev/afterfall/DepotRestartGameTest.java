@@ -39,6 +39,10 @@ public final class DepotRestartGameTest {
                 "Requires isolated metered check");
         level.setChunkForced(DEPOT.getX() >> 4, DEPOT.getZ() >> 4, true);
         level.getChunkAt(DEPOT);
+        if ("true".equals(System.getenv("AF_SATURATED_SALVAGE"))) {
+            new SaturatedSalvage(h).run(phase);
+            return;
+        }
         if ("true".equals(System.getenv("AF_SIDE_SALVAGE"))) {
             new SideSalvage(h).run(phase);
             return;

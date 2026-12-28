@@ -243,6 +243,58 @@ class GovernorTest {
     }
 
     @Test
+    void modeEvidenceNeedsAnActualReload(@TempDir Path dir) throws IOException {
+        automatic();
+        String pending = "Mode active. Save unconfirmed. Use Save and Quit before leaving.";
+        String restored = "Mode restored from save.";
+        assertEquals(pending, gov.modeEvidence(site));
+        data.save(new CompoundTag(), null);
+        assertEquals(pending, gov.modeEvidence(site));
+        reload(dir.resolve("auto.dat"));
+        assertEquals(restored, gov.modeEvidence(site));
+        assertFalse(gov.setMode(site, id(8), Mode.PAUSED));
+        assertEquals(restored, gov.modeEvidence(site));
+        assertTrue(gov.setMode(site, id(2), Mode.PAUSED));
+        assertEquals(pending, gov.modeEvidence(site));
+        reload(dir.resolve("pause.dat"));
+        assertEquals(restored, gov.modeEvidence(site));
+        assertTrue(gov.setMode(site, id(2), Mode.PAUSED));
+        assertEquals(pending, gov.modeEvidence(site));
+    }
+
+    @Test
+    void modeEvidenceDoesNotTransferToSuccessor(@TempDir Path dir) throws IOException {
+        automatic();
+        assertTrue(gov.setMode(site, id(2), Mode.PAUSED));
+        reload(dir.resolve("before.dat"));
+        assertTrue(gov.appoint(site, id(2), id(4), 10));
+        assertEquals(Mode.PAUSED, gov.office(site).mode());
+        assertTrue(gov.modeEvidence(site).contains("Save unconfirmed"));
+        reload(dir.resolve("successor.dat"));
+        assertEquals(id(4), gov.office(site).citizen());
+        assertEquals("Mode restored from save.", gov.modeEvidence(site));
+        assertTrue(gov.dismiss(site, id(2)));
+        assertTrue(gov.appoint(site, id(2), id(4), 11));
+        assertTrue(gov.setMode(site, id(2), Mode.PAUSED));
+        assertTrue(gov.modeEvidence(site).contains("Save unconfirmed"));
+    }
+
+    @Test
+    void modeEvidenceRejectsFallbackPause() {
+        automatic();
+        for (String key : new String[]{"future", "", "AUTO"}) {
+            var tag = data.save(new CompoundTag(), null);
+            var row = tag.getList("Governors", Tag.TAG_COMPOUND).getCompound(0);
+            if (key.isEmpty()) row.remove("Mode");
+            else row.putString("Mode", key);
+            var loaded = SettlementData.load(tag, null);
+            var home = loaded.settlement(id(1));
+            assertEquals(Mode.PAUSED, loaded.governors.office(home).mode());
+            assertTrue(loaded.governors.modeEvidence(home).contains("Save unconfirmed"));
+        }
+    }
+
+    @Test
     void unknownModeFailsClosedAndCancelStopsNextOrder() {
         add(7, Plan.BARRICADE_V1);
         add(14, Plan.BARRICADE_V1);

@@ -43,6 +43,14 @@ final class Governor {
 
     Office office(Settlement site) { return offices.get(site.id()); }
 
+    // A dirty flag or an NBT serialization is not evidence of a completed disk write.
+    // Offices are immutable. A new command replaces the instance even for the same mode.
+    private final Map<UUID, Office> restored = new LinkedHashMap<>();
+    String modeEvidence(Settlement site) {
+        return office(site) != null && office(site) == restored.get(site.id())
+                ? "Mode restored from save." : "Mode active. Save unconfirmed. Use Save and Quit before leaving.";
+    }
+
     boolean managed(Settlement site) {
         return office(site) != null && office(site).order() != null;
     }
@@ -353,6 +361,7 @@ final class Governor {
             if(row.getBoolean("PendingAdvice") && row.hasUUID("AdviceOrder") && site.queue().isEmpty() && order==null)
                 awaitingAdvice.put(site.id(),row.getUUID("AdviceOrder"));
             loadNext(site, row);
+            if (office.mode().key.equals(row.getString("Mode"))) restored.put(site.id(), office);
         }
     }
 }

@@ -105,7 +105,7 @@ final class GovernorCommands {
             else if (!clear(level,data,site,player,false)) detail += " • check plot, access route or unloaded terrain";
         }
         player.sendSystemMessage(Component.literal("Governor " + label(level, office.citizen()) + " • "
-                + office.mode().key + " • " + detail));
+                + office.mode().key + " • " + detail + " • " + gov.modeEvidence(site)));
         ConstructionCommands.describeDepot(player, data.depot(site));
         PaidCellResolution.describe(player,data,site);
         return 1;

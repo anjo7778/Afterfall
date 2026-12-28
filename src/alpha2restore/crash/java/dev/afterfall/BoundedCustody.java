@@ -170,7 +170,23 @@ final class BoundedCustody {
                 && s.getLong("Floor1") == 0 && d.getLong("Floor1") == 0, "Conflict lost");
     }
 
+    private void checkpoint() {
+        // The normal finish helper releases the GameTest tickets. Keep both endpoints attached until done.
+        h.getLevel().getServer().saveEverything(true, true, true);
+        attached();
+    }
+
+    private void attached() {
+        h.assertTrue(!source.isRemoved() && !target.isRemoved() && h.getLevel().getBlockEntity(SOURCE) == source
+                && h.getLevel().getBlockEntity(TARGET) == target, "Detached custody endpoint");
+    }
+
     private void stock(int from, int to) {
+        attached();
+        System.out.println("AF_BOUNDED actual=" + source.getItem(0) + "/" + target.getItem(0)
+                + " expected=" + from + "/" + to + " floors=" + s.getLong("Floor0") + "/" + d.getLong("Floor0")
+                + " order=" + s.getCompound("Order0").getLong("Generation")
+                + " receipt=" + d.getCompound("Receipt0").getLong("Generation"));
         for (int i = 0; i < 27; i++) {
             var a = i == 0 ? lot(from, HISTORY) : i == 2 ? new ItemStack(Items.CARROT, 11) : ItemStack.EMPTY;
             var b = i == 0 ? lot(to, HISTORY) : i == 2 ? new ItemStack(Items.APPLE, 9) : ItemStack.EMPTY;
@@ -196,10 +212,10 @@ final class BoundedCustody {
                 d.put("Receipt1", old.copy()); // Inject a reused proof for the same goods, different lane.
                 dirty();
                 stock(6, 6);
-                FoodCrashGameTest.flush(h);
+                checkpoint();
                 h.assertTrue(ack(0, old) && !ack(0, old), "Duplicate acknowledgement");
                 pressure();
-                FoodCrashGameTest.flush(h);
+                checkpoint();
                 h.assertTrue(retire(0) && !free(0), "Early slot reuse");
                 FoodCrashGameTest.flush(h);
                 h.assertTrue(reclaim(0), "Reclaim failed");
@@ -212,9 +228,9 @@ final class BoundedCustody {
                 h.assertTrue(s.getLong("Floor0") == 0 && d.getLong("Floor0") == 1
                         && reclaim(0) && !reclaim(0) && reserve(), "Interrupted retirement");
                 stock(3, 6);
-                FoodCrashGameTest.flush(h);
+                checkpoint();
                 h.assertTrue(!deliver(0, old) && !ack(0, old) && deliver(0, next) && !deliver(0, next), "Stale delivery");
-                FoodCrashGameTest.flush(h);
+                checkpoint();
             }
             case "verify" -> stock(3, 9);
             default -> throw new IllegalArgumentException(phase);

@@ -13,6 +13,8 @@ on:
       - '!src/alpha5/guardconvert/**'
       - '!src/alpha5/guardhold/**'
       - '!src/alpha5/guardholdcheck/**'
+      - '!src/alpha5/guardrecover/**'
+      - '!src/alpha5/guardrecovercheck/**'
       - 'src/alpha5/light/**'
       - 'src/alpha5/orders/**'
       - 'tools/guard-trial.init.gradle'

@@ -26,14 +26,14 @@ final class LaundryPair {
     static final boolean ENABLED = "true".equals(System.getenv("AF_PAIR"));
     private static final BlockPos WET = LaundryPort.FEED.north(5), HELD = WET.east(16), LOOSE = WET.east(32);
     private static final BlockPos SOURCE = HELD.south(9).above(12), TARGET = SOURCE.east(4);
-    private static final String ORIGIN = "ApprovedBearingOrigin";
+    static final String ORIGIN = "ApprovedBearingOrigin";
     private static final Set<BlockPos> checked = new HashSet<>();
 
-    private static BarrelBlockEntity ledger(ServerLevel level, BlockPos p) {
+    static BarrelBlockEntity ledger(ServerLevel level, BlockPos p) {
         return (BarrelBlockEntity) level.getBlockEntity(p.below());
     }
 
-    private static void register() {
+    static void register() {
         BlockMovementChecks.registerMovementAllowedCheck((state, world, p) -> {
             if (!state.is(WaterRig.state("create:fluid_tank").getBlock())) return CheckResult.PASS;
             if (!(world instanceof ServerLevel level) || !level.hasChunkAt(p)) return CheckResult.FAIL;
@@ -43,19 +43,20 @@ final class LaundryPair {
                 var record = ledger(level, base);
                 var data = record.getPersistentData();
                 if (data.contains(ORIGIN) && data.getLong(ORIGIN) == base.asLong()
-                        && LaundryBinding.bound(level, base, record)) return CheckResult.PASS;
+                        && LaundryBinding.bound(level, base, record)
+                        && (!LaundryReplay.ENABLED || LaundryReplay.valid(level, base))) return CheckResult.PASS;
             }
             return CheckResult.FAIL;
         });
     }
 
-    private static void glue(GameTestHelper h, BlockPos from, BlockPos to) {
+    static void glue(GameTestHelper h, BlockPos from, BlockPos to) {
         var level = h.getLevel();
         h.assertTrue(level.addFreshEntity(new SuperGlueEntity(level, new AABB(from).minmax(new AABB(to)))),
                 "Glue not spawned");
     }
 
-    private static void blocked(GameTestHelper h, BlockPos p) {
+    static void blocked(GameTestHelper h, BlockPos p) {
         for (var part : new BlockPos[]{p, p.above()}) {
             checked.clear();
             try {
@@ -81,25 +82,26 @@ final class LaundryPair {
         }
     }
 
-    private static void move(GameTestHelper h) {
+    static void move(GameTestHelper h, BlockPos source, BlockPos target) {
         var level = h.getLevel();
         var bearing = new BearingContraption(false, Direction.EAST);
         checked.clear();
         try {
-            h.assertTrue(bearing.assemble(level, SOURCE.west()) && checked.containsAll(Set.of(SOURCE, SOURCE.above()))
+            h.assertTrue(bearing.assemble(level, source.west()) && checked.containsAll(Set.of(source, source.above()))
                     && bearing.getBlocks().keySet().equals(Set.of(BlockPos.ZERO, BlockPos.ZERO.above())),
                     "Expected both members");
         } catch (AssemblyException ex) {
             throw new IllegalStateException("Pair control failed", ex);
         }
-        h.assertTrue(level.isEmptyBlock(TARGET) && level.isEmptyBlock(TARGET.above()), "Occupied destination");
+        h.assertTrue(level.isEmptyBlock(target) && level.isEmptyBlock(target.above()), "Occupied destination");
+        if (LaundryReplay.ENABLED) LaundryReplay.consume(h, source);
         bearing.removeBlocksFromWorld(level, BlockPos.ZERO);
-        h.assertTrue(level.isEmptyBlock(SOURCE) && level.isEmptyBlock(SOURCE.above()), "Source duplication");
+        h.assertTrue(level.isEmptyBlock(source) && level.isEmptyBlock(source.above()), "Source duplication");
         bearing.getStorage().initialize();
-        bearing.addBlocksToWorld(level, new StructureTransform(TARGET, 0f, 0f, 0f));
-        var copy = ledger(level, TARGET);
-        copy.getPersistentData().merge(ledger(level, SOURCE).getPersistentData().copy());
-        copy.setItem(0, ledger(level, SOURCE).getItem(0).copy());
+        bearing.addBlocksToWorld(level, new StructureTransform(target, 0f, 0f, 0f));
+        var copy = ledger(level, target);
+        copy.getPersistentData().merge(ledger(level, source).getPersistentData().copy());
+        copy.setItem(0, ledger(level, source).getItem(0).copy());
         copy.setChanged();
     }
 
@@ -135,7 +137,7 @@ final class LaundryPair {
             }
             for (var p : new BlockPos[]{WET, HELD, LOOSE}) blocked(h, p);
             support(h);
-            if (seed) move(h);
+            if (seed) move(h, SOURCE, TARGET);
         });
         h.runAtTickTime(940, () -> {
             LaundryMining.audit(h, rig);

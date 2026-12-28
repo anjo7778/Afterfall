@@ -24,8 +24,8 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
  * The injected save mask is only used by the oracle, never for reconciliation. */
 final class LaundryCut {
     private final GameTestHelper h;
-    private final int lane;
-    private final BlockPos feed, bin, outlet;
+    final int lane;
+    final BlockPos feed, bin, outlet;
 
     LaundryCut(GameTestHelper h, int lane) {
         this.h = h;
@@ -35,17 +35,17 @@ final class LaundryCut {
         outlet = bin.east(16);
     }
 
-    private IFluidHandler tank(BlockPos p) {
+    IFluidHandler tank(BlockPos p) {
         var port = h.getLevel().getCapability(Capabilities.FluidHandler.BLOCK, p, Direction.UP);
         h.assertTrue(port != null && port.getTanks() == 1, "Missing tank");
         return port;
     }
 
-    private BarrelBlockEntity barrel() {
+    BarrelBlockEntity barrel() {
         return (BarrelBlockEntity) h.getLevel().getBlockEntity(bin);
     }
 
-    private FluidStack marked(String stage, int amount) {
+    FluidStack marked(String stage, int amount) {
         var stack = ShelterInlet.pure(amount);
         var tag = new CompoundTag();
         tag.putString("afterfall_trial_stage", stage);
@@ -53,7 +53,7 @@ final class LaundryCut {
         return stack;
     }
 
-    private ItemStack order(boolean done) {
+    ItemStack order(boolean done) {
         var paper = new ItemStack(Items.PAPER);
         paper.set(DataComponents.CUSTOM_NAME, Component.literal("Wash-" + lane + (done ? "-done" : "-reserved")));
         return paper;
@@ -67,17 +67,17 @@ final class LaundryCut {
         return item;
     }
 
-    private boolean stock(BlockPos p, FluidStack expected) {
+    boolean stock(BlockPos p, FluidStack expected) {
         var actual = tank(p).getFluidInTank(0);
         return actual.getAmount() == expected.getAmount() && FluidStack.isSameFluidSameComponents(actual, expected);
     }
 
-    private void fill(BlockPos p, FluidStack water) {
+    void fill(BlockPos p, FluidStack water) {
         int amount = water.getAmount();
         h.assertTrue(tank(p).fill(water, EXECUTE) == amount, "Short transfer");
     }
 
-    private void open(boolean seed) {
+    void open(boolean seed) {
         var level = h.getLevel();
         for (var p : new BlockPos[]{feed, bin, outlet}) {
             level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);
@@ -90,7 +90,7 @@ final class LaundryCut {
         }
     }
 
-    private void reserve() {
+    void reserve() {
         fill(feed, ShelterInlet.pure(500));
         fill(outlet, marked("GREY", 300));
         barrel().setItem(0, tunic(true));
@@ -99,7 +99,7 @@ final class LaundryCut {
         barrel().setChanged();
     }
 
-    private boolean reconcile() {
+    boolean reconcile() {
         var b = barrel();
         if (!ItemStack.matches(b.getItem(1), order(false))) return false;
         boolean draw = stock(feed, ShelterInlet.pure(500));
@@ -123,7 +123,7 @@ final class LaundryCut {
         return draw || collect || wash;
     }
 
-    private void audit(int mask, boolean done) {
+    void audit(int mask, boolean done) {
         h.assertTrue(stock(feed, ShelterInlet.pure((mask & 1) == 0 ? 500 : 250)), "Feed " + lane);
         h.assertTrue(stock(outlet, marked(lane == 8 ? "MEDICAL" : "GREY", (mask & 2) == 0 ? 300 : 500)),
                 "Return " + lane);
@@ -157,7 +157,7 @@ final class LaundryCut {
         if ((lane & 4) == 0) level.getChunkAt(bin).setUnsaved(false);
     }
 
-    private static void flush(GameTestHelper h) {
+    static void flush(GameTestHelper h) {
         h.assertTrue(h.getLevel().getServer().saveEverything(true, true, true), "Save failed");
     }
 

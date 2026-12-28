@@ -9,8 +9,11 @@ import java.util.Comparator;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.NumericTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.Difficulty;
@@ -18,8 +21,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.DataPackConfig;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.PrimaryLevelData;
@@ -29,6 +34,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
@@ -134,12 +140,44 @@ public final class ReopenCheck {
             if (ready < (2 * RADIUS + 1) * (2 * RADIUS + 1)) return;
             if (pass == 1) player.teleportTo(server.overworld(), VIEW.x, VIEW.y, VIEW.z, 0, 29);
             LogUtils.getLogger().info("AF_ZCT_SAVE ready pass={} chunks={}", pass, ready);
+            siteFuel("ready", server.overworld());
             heldFrom = server.getTickCount();
             stage = Stage.HOLDING;
         } else if (stage == Stage.HOLDING && server.getTickCount() - heldFrom >= HOLD_TICKS) {
             requireAtSite(player);
+            siteFuel("held", server.overworld());
             chunks.removeRegionTicket(TICKET, CENTER, RADIUS, CENTER);
             stage = Stage.LEAVE;
+        }
+    }
+
+    /** The game posts this after it restored the block entities of a chunk and before they tick again. */
+    @SubscribeEvent
+    public static void loaded(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && level.dimension() == Level.OVERWORLD
+                && event.getChunk() instanceof LevelChunk chunk) fuel("loaded", level, chunk);
+    }
+
+    private static void siteFuel(String when, ServerLevel level) {
+        for (int dx = -RADIUS; dx <= RADIUS; dx++) {
+            for (int dz = -RADIUS; dz <= RADIUS; dz++) {
+                var chunk = level.getChunkSource().getChunkNow(CENTER.x + dx, CENTER.z + dz);
+                if (chunk != null) fuel(when, level, chunk);
+            }
+        }
+    }
+
+    /** Logs the value that each portable engine would save now. Read only, for the fuel check of reopen_check.py. */
+    private static void fuel(String when, ServerLevel level, LevelChunk chunk) {
+        if (ZCT_ONLY) return;
+        for (var engine : List.copyOf(chunk.getBlockEntities().values())) {
+            var id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(engine.getType());
+            if (id == null || !id.toString().equals("simulated:portable_engine")) continue;
+            var pos = engine.getBlockPos();
+            var burn = engine.saveWithoutMetadata(level.registryAccess()).get("BurnTime") instanceof NumericTag number
+                    ? Double.toString(number.getAsDouble()) : "absent";
+            LogUtils.getLogger().info("AF_ZCT_SAVE fuel pass={} when={} time={} pos={},{},{} burn={}",
+                    pass, when, level.getGameTime(), pos.getX(), pos.getY(), pos.getZ(), burn);
         }
     }
 

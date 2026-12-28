@@ -15,8 +15,19 @@ import vehicle_profile
 
 SOURCE = Path(__file__).resolve().parents[2] / "src/reopen/java/dev/afterfall/ReopenCheck.java"
 START = "[Render thread/INFO]: AF_ZCT_SAVE start scope=full screen=net.minecraft.TitleScreen"
+ENGINES = ((1830, 68, 6884), (1832, 68, 6884))  # Inside the vehicle box.
+
+
+def fuel(number, *rows, pos=ENGINES[0]):
+    """Log lines of one engine during one visit, from (time, BurnTime) rows."""
+    return [f"[Server thread/INFO]: AF_ZCT_SAVE fuel pass={number} when={when} time={time} "
+            f"pos={','.join(map(str, pos))} burn={burn}" for when, (time, burn) in zip(("loaded", "ready", "held"), rows)]
+
+
 LOG = "\n".join([START] + [line for n in (1, 2, 3) for line in (f"[Server thread/INFO]: AF_ZCT_SAVE ready pass={n} chunks=81",
                                                       f"[Render thread/INFO]: AF_ZCT_SAVE copied pass={n}")]
+                + [line for n in (1, 2, 3) for pos in ENGINES
+                   for line in fuel(n, (1000, 900.0), (1010, 900.0), (1210, 900.0), pos=pos)]
                 + ["[Render thread/INFO]: AF_ZCT_SAVE DONE passes=3"])
 GLUE = (1830.5, 70.0, 6890.5)
 
@@ -80,10 +91,56 @@ class LogTests(unittest.TestCase):
                      '"AF_ZCT_SAVE DONE passes={}"', f"PASSES = {reopen_check.PASSES};", "RADIUS = 4;",
                      "else recordDataPacks(server);", "data.setDataConfiguration(", '"file/no-tacz"',
                      '"AF_ZCT_SAVE start scope={} screen={}"', f'"{reopen_check.PROFILE_SCREEN}"',
+                     '"AF_ZCT_SAVE fuel pass={} when={} time={} pos={},{},{} burn={}"', 'fuel("loaded"',
+                     'siteFuel("ready"', 'siteFuel("held"', f'"{reopen_check.ENGINE}"',
                      "SEED = ZCT_ONLY ? {}L : {}L;".format(*(compare.SITES[reopen_check.SCOPES[scope]["site"]][0]
                                                             for scope in ("zct", "full")))):
             self.assertIn(text, source)
         self.assertEqual((2 * 4 + 1) ** 2, reopen_check.CHUNKS)
+
+
+class FuelTests(unittest.TestCase):
+    """One engine and one reopen. The first save holds BurnTime 900 at tick 1000."""
+
+    def judge(self, rows, after, least=1):
+        pos = ENGINES[0]
+        with redirect_stdout(StringIO()):
+            return reopen_check.check_fuel("\n".join(fuel(2, *rows)), [{pos: (1000, 900.0)}, {pos: after}], least)
+
+    def test_fuel_used_while_running_passes(self):
+        burning = (1005, 900.0), (1150, 755.0), (1350, 555.0)
+        for name, rows, after in (
+                ("running", burning, (1400, 505.0)),
+                ("idle", ((1005, 900.0), (1150, 900.0), (1350, 900.0)), (1400, 900.0)),
+                ("chunk saved early", burning, (1100, 805.0)),
+                ("chunk not saved again", burning, (1000, 900.0)),
+                ("saved in the middle of a tick", burning, (1350, 556.0)),
+                ("loaded in the middle of a tick", ((1005, 900.0), (1005, 899.0), (1205, 699.0)), (1206, 698.0))):
+            with self.subTest(name):
+                self.assertEqual(([], []), self.judge(rows, after))
+
+    def test_reset_and_lost_fuel_fail(self):
+        for name, rows, after, text in (
+                ("reset by the reopen", ((1005, 1000.0), (1150, 855.0), (1350, 655.0)), (1400, 605.0), "loaded with 1000.0"),
+                ("lost by the reopen", ((1005, 0.0), (1150, 0.0), (1350, 0.0)), (1400, 0.0), "loaded with 0.0"),
+                ("small loss by the reopen", ((1005, 899.0), (1150, 754.0), (1350, 554.0)), (1400, 504.0), "loaded with 899.0"),
+                ("reset while running", ((1005, 900.0), (1150, 755.0), (1350, 1600.0)), (1400, 1550.0), "rose from 755.0 to 1600.0"),
+                ("lost while running", ((1005, 900.0), (1150, 755.0), (1350, 100.0)), (1400, 50.0), "lost 655.0 BurnTime in 200 ticks"),
+                ("lost by the save", ((1005, 900.0), (1150, 755.0), (1350, 555.0)), (1350, 0.0), "lost 555.0 BurnTime in 0 ticks")):
+            with self.subTest(name):
+                failures, review = self.judge(rows, after)
+                self.assertEqual((1, []), (len(failures), review), failures)
+                self.assertIn(text, failures[0])
+
+    def test_missing_fuel_evidence_is_incomplete(self):
+        rows = (1005, 900.0), (1150, 755.0), (1350, 555.0)
+        for name, seen, after, least, count in (("no last sample", rows[:2], (1400, 505.0), 1, 2),
+                                                ("no value", (*rows[:2], (1350, "absent")), (1400, 505.0), 1, 2),
+                                                ("not in the save", rows, (1400, None), 1, 2),
+                                                ("too few engines", rows, (1400, 505.0), 2, 1)):
+            with self.subTest(name):
+                failures, review = self.judge(seen, after, least)
+                self.assertEqual(([], count), (failures, len(review)), review)
 
 
 class DownloadTests(unittest.TestCase):
@@ -122,12 +179,14 @@ class SaveTests(unittest.TestCase):
         (self.root / "logs").mkdir()
         (self.root / "logs/latest.log").write_text(LOG, encoding="utf8")
 
-    def copy(self, number, *, change=None, glue=(GLUE,), stairs=None, without=None):
-        """One copy of the base with its 29 loot barrels, vehicle parts and glue."""
-        from nbtlib import Compound, Double, File, IntArray, List, Long, String
+    def copy(self, number, *, change=None, glue=(GLUE,), stairs=None, without=None, burn=900):
+        """One copy of the base with its 29 loot barrels, vehicle parts, two engines and glue."""
+        from nbtlib import Compound, Double, File, Int, IntArray, List, Long, String
         import test_save_check
 
         parts = self.builder.vehicles()
+        parts |= {f"engine{i}": self.builder.entity(pos, reopen_check.ENGINE, BurnTime=Int(burn))
+                  for i, pos in enumerate(ENGINES)}
         if change:
             change(parts)
         world = self.builder.world(f"copies/{number}", parts.values(), stairs=stairs)
@@ -177,6 +236,18 @@ class SaveTests(unittest.TestCase):
         code, out = self.judge()
         self.assertEqual(0, code, out)
         self.assertIn("Glue entities 1 to 1", out)
+
+    def test_fuel_lost_between_saves_fails(self):
+        """The building check alone only lists this as REVIEW, as in hosted run 52208521786."""
+        self.copy(1)
+        self.repeat(1, 2)
+        self.copy(3, burn=0)
+        code, out = self.judge()
+        self.assertEqual(1, code)
+        self.assertIn("REVIEW simulated:portable_engine BurnTime changed in 2 places", out)
+        for pos in ENGINES:
+            self.assertIn(f"FAIL Reopen 2: engine at {pos} lost 900.0 BurnTime in 0 ticks", out)
+        self.assertNotIn("FAIL Reopen 1", out)
 
     def test_fresh_save_without_data_packs_fails(self):
         """Hosted run 52201283278: only a reopened world listed its packs. The judge must keep refusing that."""

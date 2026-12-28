@@ -87,7 +87,8 @@ class WorldCheckTests(unittest.TestCase):
             inside = (x, z) in CENTER
             sections = [self.section(y, cells.get((x, y, z), {})) for y in range(3, 10)] if inside else []
             chunk = File({"Status": String(status if inside else border), "xPos": Int(x), "zPos": Int(z),
-                          "sections": List[Compound](sections), "block_entities": List[Compound](held.get((x, z), []))})
+                          "sections": List[Compound](sections), "block_entities": List[Compound](held.get((x, z), [])),
+                          "LastUpdate": Long(1000)})
             out = BytesIO()
             chunk.write(out)
             packed = b"\x02" + zlib.compress(out.getvalue())

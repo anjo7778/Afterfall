@@ -1,0 +1,156 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-cancel";
++    private static final String WORLD="afterfall-promote";
+@@ -46,1 +46,4 @@
+-    private static int stage;
++    private static int stage;
++    private static long observed=-1;
++    private static int credit=1;
++    private static final byte[][] second=new byte[3][];
+@@ -140,1 +143,1 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==3; }
++    private static boolean distantPass() { return PASS==3; }
+@@ -195,1 +198,1 @@
+-            if(PASS>=4 && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++            if((PASS==2 || PASS>=4) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -227,1 +230,5 @@
+-                stage=PASS==2?3:PASS==5?6:4;
++                if(PASS==5) {
++                    for(int i=1;i<=2;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(10+i));
++                    for(int i=0;i<3;i++) second[i]=java.util.Base64.getDecoder().decode(EXPECT.get(13+i));
++                }
++                stage=PASS==2?3:PASS==3?4:PASS==4?5:6;
+@@ -235,1 +242,3 @@
+-        require(data.memberHome(officer)==home && data.memberHome(builder)==home && office.citizen().equals(officer)
++        require(data.memberHome(officer)==home && data.memberHome(builder)==home && !builder.equals(officer)
++                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
++                && office.citizen().equals(PASS==1 || stage==3?officer:builder)
+@@ -250,4 +259,66 @@
+-        if(stage==5 && !home.queue().isEmpty()) return;
+-        if(stage==5) { stage=6; start=now; }
+-        if(now%20!=0) return;
+-        checkReceipts(l,1);
++        if(PASS==2 && stage==3) {
++            require(office.mode()==Governor.Mode.PAUSED && ahead()==1 && depot.prepared()==2,"pre-appointment");
++            original(l);
++            var food=data.ration(builder);
++            require(GovernorCommands.available(l,data,home,builder) && !gov.appoint(home,officer,builder,now)
++                    && gov.appoint(home,connected,builder,now) && data.ration(builder).equals(food),"promote");
++            firstOfficer=(Villager)l.getEntity(officer);
++            firstBuilder=(Villager)l.getEntity(builder);
++            stage=4;
++            shrink=true;
++            return;
++        }
++        if(stage==4) {
++            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++                    && depot.worker().orElseThrow().equals(builder) && depot.prepared()==2 && depot.stone()==5
++                    && ORDER.id().equals(office.order()) && office.mode()==Governor.Mode.PAUSED && ahead()==1,"lost hold");
++            if(!absent(l)) {
++                require(PASS==2 && observed<0,"reloaded during hold");
++                return;
++            }
++            if(observed<0) {
++                if(PASS==2) require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"second unload");
++                observed=data.ration(builder).lastTick();
++                start=now;
++            }
++            if(now-start<440) return;
++            require(data.ration(builder).lastTick()>observed,"no observations");
++            checkReceipts(l,1);
++            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=1 paid=1 stock=5",PASS);
++            if(PASS==2) {
++                done=true;
++                AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++                return;
++            }
++            require(command("auto")==1 && absent(l),"founder approval");
++            stage=7;
++            observed=data.ration(builder).lastTick();
++            return;
++        }
++        if(stage==7) {
++            int next=ahead();
++            long tick=data.ration(builder).lastTick();
++            require(office.mode()==Governor.Mode.AUTO && depot.prepared()==2 && depot.stone()==5
++                    && depot.worker().orElseThrow().equals(builder) && ORDER.id().equals(office.order())
++                    && next==credit+(tick>observed?1:0),"work must follow one personal clock");
++            observed=tick;
++            credit=next;
++            if(credit<3) return;
++            checkReceipts(l,1);
++            LogUtils.getLogger().info("AF_PROMOTE prepared=2 next=3 paid=1 stock=5");
++            done=true;
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++            return;
++        }
++        if(stage==5 && !home.queue().isEmpty()) {
++            int left=home.queue().size();
++            int remaining=left*3-Construction.completed(home);
++            require(home.queue().equals(List.of(ORDER,NEXT).subList(2-left,2)) && depot.stone()==remaining
++                    && depot.worker().orElseThrow().equals(builder) && home.queue().getFirst().id().equals(office.order())
++                    && depot.prepared()==3-Construction.completed(home),"bad handoff");
++            return;
++        }
++        if(stage==5) { stage=6; start=now; }
++        if(now%20!=0) return;
++        checkReceipts(l,stage==6?3:1);
+@@ -265,1 +336,1 @@
+-                require(depot.prepared()==2,"head not ready");
++                require(depot.prepared()==2 && ahead()==1 && command("paused")==1 && absent(l),"remote hold");
+@@ -272,24 +343,1 @@
+-            } else {
+-                require(depot.prepared()==2 && ahead()>0 && command("cancel 1")==1,"cancel while absent");
+-                require(!data.cancel(home,0) && command("cancel 2")==0 && absent(l),"stale cancellation");
+-                stage=4;
+-                start=now;
+-                return;
+-            }
+-        } else if(stage==4) {
+-            require(home.queue().equals(List.of(NEXT)) && Construction.completed(home)==0
+-                    && office.mode()==Governor.Mode.PAUSED && office.order()==null && !data.assigned(home)
+-                    && depot.stone()==5 && !depot.ready() && ahead()==0,"leaked approval or refund");
+-            if(PASS==4) {
+-                original(l);
+-                for(var cell:NEXT.plan().cells) require(l.isEmptyBlock(ConstructionCommands.position(NEXT,cell)),"early second");
+-            }
+-            if(now-start<440) return;
+-            LogUtils.getLogger().info("AF_CANCEL paused pass={} stock=5 paid=1",PASS);
+-            if(PASS==4) {
+-                require(command("auto")==1,"explicit resume");
+-                stage=5;
+-                start=now;
+-                return;
+-            }
+-            done=true;
++            }
+@@ -298,1 +346,1 @@
+-                    && home.queue().isEmpty() && home.project().isEmpty() && depot.stone()==2,"incorrect final balance");
++                    && home.queue().isEmpty() && home.project().isEmpty() && depot==null,"incorrect final balance");
+@@ -299,2 +347,2 @@
+-            original(l);
+-            wall(l,NEXT);
++            wall(l,ORDER);
++            wall(l,NEXT);
+@@ -304,4 +352,14 @@
+-            for(int i=0;i<3;i++) require(java.nio.file.Files.size(path.resolve(i+".paid"))>0
+-                    && java.nio.file.Files.notExists(path.resolve(i+".pending")),"next payment");
+-            if(now-start<420) return;
+-            LogUtils.getLogger().info("AF_CANCEL finished pass={} first=1 second=3 stock=2",PASS);
++            for(int i=0;i<3;i++) {
++                var bytes=java.nio.file.Files.readAllBytes(path.resolve(i+".paid"));
++                if(second[i]==null) second[i]=bytes;
++                require(bytes.length>0 && java.util.Arrays.equals(bytes,second[i])
++                        && java.nio.file.Files.notExists(path.resolve(i+".pending")),"second payment");
++            }
++            if(now-start<420) return;
++            if(PASS==4) {
++                var rows=new java.util.ArrayList<>(EXPECT);
++                for(int i=1;i<=2;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
++                for(var bytes:second) rows.add(java.util.Base64.getEncoder().encodeToString(bytes));
++                java.nio.file.Files.write(IDS,rows);
++            }
++            LogUtils.getLogger().info("AF_PROMOTE finished pass={} citizens=2 paid=6 stock=0",PASS);

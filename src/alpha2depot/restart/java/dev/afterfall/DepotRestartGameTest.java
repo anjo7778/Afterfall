@@ -39,6 +39,10 @@ public final class DepotRestartGameTest {
                 "Requires isolated metered check");
         level.setChunkForced(DEPOT.getX() >> 4, DEPOT.getZ() >> 4, true);
         level.getChunkAt(DEPOT);
+        if ("true".equals(System.getenv("AF_RECYCLING_LINE"))) {
+            new RecyclingLine(h).run(phase);
+            return;
+        }
         if ("true".equals(System.getenv("AF_SATURATED_ASSEMBLY"))) {
             new SaturatedAssembly(h).run(phase);
             return;

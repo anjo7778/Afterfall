@@ -1,0 +1,207 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -56,1 +56,2 @@
+-        data.enroll(citizen, now);
++        data.enroll(citizen, now);
++        forgetNotice(site);
+@@ -76,2 +77,3 @@
+-        offices.remove(site.id());
+-        data.setDirty();
++        offices.remove(site.id());
++        forgetNotice(site);
++        data.setDirty();
+@@ -86,2 +88,3 @@
+-        offices.remove(site.id());
+-        return current.order() != null;
++        offices.remove(site.id());
++        forgetNotice(site);
++        return current.order() != null;
+@@ -91,1 +94,2 @@
+-    void release(Settlement site, boolean override) {
++    void release(Settlement site, boolean override) {
++        forgetNotice(site);
+@@ -114,1 +118,17 @@
+-    private final Map<UUID,java.util.EnumSet<Construction.Plan>> declined=new LinkedHashMap<>();
++    // Set only when the final approved order finishes. No catch-up timers or per-tick reminders.
++    private final java.util.Set<UUID> awaitingAdvice=new java.util.HashSet<>();
++
++    void forgetNotice(Settlement site) { awaitingAdvice.remove(site.id()); }
++    boolean pendingNotice(Settlement site) { return awaitingAdvice.contains(site.id()); }
++
++    Optional<Construction.Plan> takeNotice(Settlement site,Predicate<UUID> present) {
++        if(!pendingNotice(site) || office(site)==null || office(site).mode()!=Mode.AUTO) return Optional.empty();
++        var choice=suggestion(site,present);
++        if(choice.isPresent()) {
++            forgetNotice(site);
++            data.setDirty();
++        }
++        return choice;
++    }
++
++    private final Map<UUID,java.util.EnumSet<Construction.Plan>> declined=new LinkedHashMap<>();
+@@ -123,2 +143,3 @@
+-            if(plans.isEmpty()) declined.remove(site.id());
+-        }
++            if(plans.isEmpty()) declined.remove(site.id());
++        }
++        forgetNotice(site);
+@@ -234,1 +255,2 @@
+-        release(site, false);
++        release(site, false);
++        if(next.queue().isEmpty() && current.mode()==Mode.AUTO) awaitingAdvice.add(site.id());
+@@ -281,1 +303,2 @@
+-            saveNext(site, row);
++            if(awaitingAdvice.contains(site)) row.putBoolean("PendingAdvice",true);
++            saveNext(site, row);
+@@ -306,1 +329,2 @@
+-            loadNext(site, row);
++            if(row.getBoolean("PendingAdvice") && site.queue().isEmpty() && order==null) awaitingAdvice.add(site.id());
++            loadNext(site, row);
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -442,1 +442,2 @@
+-        lots.override(site.id());
++        governors.forgetNotice(site);
++        lots.override(site.id());
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -137,1 +137,9 @@
+-    static void dispatch(ServerLevel level, SettlementData data, Settlement site) {
++    static void notifyFounder(ServerLevel level, SettlementData data, Settlement site) {
++        if(!data.governors.pendingNotice(site) || !CampExpansion.enabled(level) || !founder(level,site.owner())
++                || !(level.getPlayerByUUID(site.owner()) instanceof ServerPlayer player)) return;
++        data.governors.takeNotice(site,id->available(level,data,site,id))
++                .ifPresent(plan->player.sendSystemMessage(Component.literal(Governor.suggestionText(plan))));
++    }
++
++    static void dispatch(ServerLevel level, SettlementData data, Settlement site) {
++        notifyFounder(level,data,site);
+--- a/src/main/java/dev/afterfall/CivilianDelivery.java
++++ b/src/main/java/dev/afterfall/CivilianDelivery.java
+@@ -126,7 +126,1 @@
+-                    if(governed) {
+-                        var next=data.settlement(site.id());
+-                        var office=data.governors.office(next);
+-                        if(office!=null && office.mode()==Governor.Mode.AUTO)
+-                            data.governors.suggestion(next,id->GovernorCommands.available(level,data,next,id))
+-                                    .ifPresent(plan->player.sendSystemMessage(Component.literal(Governor.suggestionText(plan))));
+-                    }
++                    if(governed) GovernorCommands.notifyFounder(level,data,data.settlement(site.id()));
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-advice";
++    private static final String WORLD="afterfall-notice";
+@@ -41,1 +41,1 @@
+-    private static UUID officer,builder,npc,camp;
++    private static UUID officer,builder;
+@@ -42,1 +42,1 @@
+-    private static Construction.Order ORDER,chosen;
++    private static Construction.Order ORDER;
+@@ -138,1 +138,3 @@
+-                && s.queue().isEmpty() && s.project().isEmpty() && data.depot(s).stone()==3,"unauthorized work");
++                && s.queue().isEmpty() && s.project().isEmpty() && data.depot(s).stone()==0
++                && data.depot(s).logs()==8 && data.depot(s).planks()==(PASS==1 || stage==3 && PASS==2?8:9)
++                && Math.hypot(s.x()-founder.getX(),s.z()-founder.getZ())>48,"distance or unauthorized work");
+@@ -159,1 +161,1 @@
+-                var h=founder.blockPosition().east(28);
++                var h=founder.blockPosition().east(56);
+@@ -166,1 +168,1 @@
+-                        new Depot(h.getX(),h.getY(),h.getZ(),6,0,0,Optional.empty(),false))
++                        new Depot(h.getX(),h.getY(),h.getZ(),3,8,8,Optional.empty(),false))
+@@ -179,1 +181,1 @@
+-        require(now-start<3400,"timeout "+site()+" "+data.depot(site())+" "+(camp==null?"":data.camps.get(data.settlement(camp))));
++        require(now-start<3400,"timeout "+site()+" "+data.depot(site()));
+@@ -183,48 +185,44 @@
+-        var offer=data.governors.suggestion(site(),id->GovernorCommands.available(l,data,site(),id));
+-        if(stage==1) {
+-            require(offer.orElseThrow()==Construction.Plan.BARRICADE_V1 && command("decline barricade")==1
+-                    && command("decline barricade")==0,"veto");
+-            LogUtils.getLogger().info("AF_ADVICE veto after one approved wall");
+-            stage=2;
+-            start=now;
+-            return;
+-        }
+-        require(offer.isEmpty(),"veto lost");
+-        if(stage==2 && now-start>=120) {
+-            java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
+-                    officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
+-                    java.util.Base64.getEncoder().encodeToString(receipts[0]),
+-                    java.util.Base64.getEncoder().encodeToString(receipts[1]),
+-                    java.util.Base64.getEncoder().encodeToString(receipts[2])));
+-            done=true;
+-        }
+-        if(stage==3) {
+-            require(command("decline barricade")==0 && command("status")==1,"saved veto");
+-            var pos=founder.blockPosition().west(36);
+-            require(l.isPositionEntityTicking(pos),"camp loaded");
+-            var v=EntityType.VILLAGER.create(l);
+-            v.setPersistenceRequired();
+-            v.setPos(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5);
+-            npc=v.getUUID();
+-            require(l.addFreshEntity(v) && data.foundIndependent(npc,pos.getX(),pos.getZ(),now),"independent");
+-            var other=data.memberHome(npc);
+-            camp=other.id();
+-            data.camps.put(other,new CampStock(8,3,0,0,false,0,now,0).observe(1,0,now));
+-            data.setDirty();
+-            stage=4;
+-        }
+-        if(stage==4) {
+-            var other=data.memberHome(npc);
+-            require(other.id().equals(camp) && other.owner().equals(npc) && l.getEntity(npc)!=null,"faction identity");
+-            if(!other.queue().isEmpty()) chosen=other.queue().getFirst();
+-            var stock=data.camps.get(other);
+-            if(stock.built()==0 || now-start<300) return;
+-            require(stock.built()==1 && stock.stone()==0 && chosen!=null
+-                    && chosen.plan()==Construction.Plan.BARRICADE_V1,"separate payment");
+-            wall(l,chosen);
+-            require(command("reconsider barricade")==1 && data.governors.suggestion(site(),
+-                    id->GovernorCommands.available(l,data,site(),id)).orElseThrow()==Construction.Plan.BARRICADE_V1,"restore");
+-            intact(l);
+-            LogUtils.getLogger().info("AF_ADVICE reopened veto independent wall founderStone=3 factionStone=0 receipts=3");
+-            done=true;
+-        }
++        var gov=data.governors;
++        var offer=gov.suggestion(site(),id->GovernorCommands.available(l,data,site(),id));
++        if(PASS==1) {
++            require(offer.isEmpty() && gov.pendingNotice(site()),"one plank short");
++            if(stage==1) { stage=2; start=now; }
++            if(now-start<240) return;
++            java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
++                    officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
++                    java.util.Base64.getEncoder().encodeToString(receipts[0]),
++                    java.util.Base64.getEncoder().encodeToString(receipts[1]),
++                    java.util.Base64.getEncoder().encodeToString(receipts[2])));
++            LogUtils.getLogger().info("AF_NOTICE shortage saved");
++            done=true;
++        } else if(PASS==2) {
++            if(stage==3) {
++                require(gov.pendingNotice(site()) && offer.isEmpty(),"lost pending notice");
++                var depot=data.depot(site());
++                // One synthetic replenishment. No approval, new order or payment.
++                require(data.update(site(),depot,new Depot(depot.x(),depot.y(),depot.z(),0,8,9,
++                        Optional.empty(),false)),"last plank");
++                stage=4;
++                start=now;
++                return;
++            }
++            if(now-start<500) return;
++            require(!gov.pendingNotice(site()) && offer.orElseThrow()==Construction.Plan.SHELTER_V1,"deliver once");
++            require(command("decline shelter")==1 && command("decline shelter")==0,"veto");
++            LogUtils.getLogger().info("AF_NOTICE distant shelter veto");
++            done=true;
++        } else {
++            require(!gov.pendingNotice(site()),"replayed notice");
++            if(stage==3) {
++                require(offer.isEmpty(),"veto lost");
++                if(now-start<240) return;
++                require(command("decline shelter")==0 && command("reconsider shelter")==1,"saved preference");
++                stage=4;
++                start=now;
++                return;
++            }
++            require(offer.orElseThrow()==Construction.Plan.SHELTER_V1,"reconsider");
++            if(now-start<440) return;
++            LogUtils.getLogger().info("AF_NOTICE reopened shelter veto logs=8 planks=9 receipts=3");
++            done=true;
++        }

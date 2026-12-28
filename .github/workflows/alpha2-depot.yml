@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryWrench.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryDrill.java; then
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true AF_DRY_BREAK=true AF_WASH_WRENCH=true AF_WASH_DRILL=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryWrench.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true AF_DRY_BREAK=true AF_WASH_WRENCH=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryDry.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true AF_DRY_BREAK=true
@@ -192,24 +194,7 @@ jobs:
                   -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$cutlog"; then
                 exit 1
               fi
-              if [[ "${AF_WASH_WRENCH:-}" == true ]]; then
-            grep -F 'AF_DRY PASS block stored=8499 remaining=1 drops=0' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
-            grep -F 'AF_WRENCH salvage=1' "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
-            for phase in release verify; do
-              grep -F "AF_DRY PASS $phase stored=8500 remaining=0 drops=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
-            done
-            for phase in block release verify; do
-              grep -F "AF_WRENCH PASS $phase denied=4 clean=8500 grey=300 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
-            done
-          elif [[ "${AF_DRY_BREAK:-}" == true ]]; then
-            grep -F 'AF_DRY PASS block stored=8499 remaining=1 drops=0' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
-            for phase in release verify; do
-              grep -F "AF_DRY PASS $phase stored=8500 remaining=0 drops=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
-            done
-            for phase in block release verify; do
-              grep -F "AF_MINING PASS $phase denied=4 clean=8500 grey=300 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
-            done
-          elif [[ "${AF_EVAC_CUT:-}" == true ]]; then
+              if [[ "${AF_EVAC_CUT:-}" == true ]]; then
                 grep -F 'AF_EVAC_CUT overflow=500 volatile=8000 exit=86' "$cutlog"
               elif [[ "${AF_SWAP_CUT:-}" == true ]]; then
                 grep -F 'AF_SWAP_CUT stale=7 replacement=500 evacuated=500 exit=86' "$cutlog"
@@ -223,7 +208,12 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_WASH_WRENCH:-}" == true ]]; then
+          if [[ "${AF_WASH_DRILL:-}" == true ]]; then
+            grep -F 'AF_DRILL PASS block tag=false control=broken other=8500 held=1' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_DRILL PASS $phase tag=true control=broken other=8500 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_WASH_WRENCH:-}" == true ]]; then
             grep -F 'AF_DRY PASS block stored=8499 remaining=1 drops=0' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
             grep -F 'AF_WRENCH salvage=1' "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
             for phase in release verify; do

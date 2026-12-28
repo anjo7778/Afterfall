@@ -49,7 +49,7 @@ public final class LaundryMining {
         return player.gameMode.destroyBlock(pos);
     }
 
-    private static void audit(GameTestHelper h, LaundryCut rig) {
+    static void audit(GameTestHelper h, LaundryCut rig) {
         var level = h.getLevel();
         for (var p : new BlockPos[]{rig.feed, rig.outlet}) {
             h.assertTrue(((LaundryPort) rig.tank(p)).token(rig.order(false)), "Reservation lost");
@@ -62,7 +62,7 @@ public final class LaundryMining {
         LaundryPort.probe(h, LaundryPort.ports(h), true);
     }
 
-    private static void control(GameTestHelper h, LaundryCut rig, String phase) {
+    static void control(GameTestHelper h, LaundryCut rig, String phase) {
         var level = h.getLevel();
         var witness = (BarrelBlockEntity) level.getBlockEntity(WITNESS);
         var survivor = rig.tank(CONTROL.above());

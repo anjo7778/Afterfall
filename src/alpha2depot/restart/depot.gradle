@@ -32,6 +32,13 @@ rootProject { p ->
             p.sourceSets.main.java.srcDir("src/${dir}/java")
         }
         p.tasks.named('processResources').configure {
+            if (System.getenv('AF_WASH_DRILL') == 'true' && phase != 'block') {
+                def trial = new File(target.parentFile, 'drill-tag')
+                def tag = new File(trial, 'data/create/tags/block/non_breakable.json')
+                tag.parentFile.mkdirs()
+                tag.setText('{"replace":false,"values":["create:fluid_tank"]}', 'UTF-8')
+                from(trial)
+            }
             from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_restart/structure' }
         }
         p.tasks.withType(JavaExec).configureEach {

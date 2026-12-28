@@ -150,6 +150,10 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     static void run(GameTestHelper h, String phase) {
+        if (LaundryDrill.ENABLED) {
+            LaundryDrill.run(h, phase);
+            return;
+        }
         if (LaundryMining.ENABLED) {
             LaundryMining.run(h, phase);
             return;

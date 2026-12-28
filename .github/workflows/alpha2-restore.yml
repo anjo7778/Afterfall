@@ -48,6 +48,9 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner; then
             echo 'AF_OWNER=true' >> "$GITHUB_ENV"
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InletFence.java src/alpha2restore/owner/owner.gradle; then
+              echo 'AF_FENCE=true' >> "$GITHUB_ENV"
+            fi
             if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/PendingBottle.java; then
               echo 'AF_FIRST=true' >> "$GITHUB_ENV"
               echo 'AF_PENDING=true' >> "$GITHUB_ENV"
@@ -97,7 +100,12 @@ jobs:
             grep -E 'AF_OWNER (verified|opening|PASS|failed)|: error:|^  symbol:|^> |^Caused by:|^Exception in thread|^FAILURE:|^Execution failed|[Ee]xception:|^BUILD ' "$trace" | tail -30 || true
             test "$result" -eq 0
           done
-          if [[ "${AF_FIRST:-}" == true ]]; then
+          if [[ "${AF_FENCE:-}" == true ]]; then
+            for row in 'debit false 7125' 'credit true 7000' 'resume true 6875' 'verify true 6750'; do
+              read -r boot receipt balance <<< "$row"
+              grep -F "AF_OWNER fence $boot held=750 fe=125 receipt=$receipt healthy=125 reserve=$balance" "$RUNNER_TEMP/owner-$boot.txt"
+            done
+          elif [[ "${AF_FIRST:-}" == true ]]; then
             grep -F "AF_OWNER first $profile held=false" "$RUNNER_TEMP/owner-credit.txt"
             grep -F "AF_OWNER held $profile reserved=250 stock=750 fe=125" "$trace"
             grep -F "AF_OWNER PASS verify $profile persisted" "$trace"

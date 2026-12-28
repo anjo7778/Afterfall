@@ -8,6 +8,20 @@ rootProject { p ->
                 !System.getenv('RUNNER_TEMP') || System.getenv('AF_OWNER') != 'true')
             throw new GradleException('Expected isolated owner trial')
         p.sourceSets.main.java.srcDir('src/alpha2restore/owner/java')
+        if (System.getenv('AF_FENCE') == 'true') {
+            // Compile a disposable test-only variant. Never write or package production sources.
+            def original = p.file('src/main/java/dev/afterfall/ShelterInlet.java')
+            def text = original.getText('UTF-8')
+            def guard = 'return !isRemoved() && level != null'
+            if (text.count(guard) != 1) throw new GradleException('Inlet activation guard changed')
+            def generated = new File(System.getenv('RUNNER_TEMP'), 'owner-fence-src')
+            def variant = new File(generated, 'dev/afterfall/ShelterInlet.java')
+            variant.parentFile.mkdirs()
+            variant.setText(text.replace(guard, 'return !getPersistentData().contains("TrialHold") && !isRemoved() && level != null'), 'UTF-8')
+            p.sourceSets.main.java.exclude { entry -> entry.file == original }
+            p.sourceSets.main.java.srcDir(generated)
+            p.tasks.named('jar').configure { doFirst { throw new GradleException('No trial packaging') } }
+        }
         def observation = System.getenv('AF_OBSERVATION')
         if (!(observation in [null, 'replacement', 'missing'])) throw new GradleException('Unknown fixture')
         def dir = new File(System.getenv('RUNNER_TEMP'), observation ? "inlet-owner-${observation}" : 'inlet-owner')

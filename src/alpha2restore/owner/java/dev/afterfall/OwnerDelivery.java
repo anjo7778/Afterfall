@@ -91,7 +91,8 @@ public final class OwnerDelivery {
         boolean pending = "true".equals(System.getenv("AF_PENDING"));
         AfterfallConfig.ALPHA2_UTILITIES.set(!pending || PHASE.equals("debit"));
         var trial = new Trial(player);
-        if (pending) new PendingBottle(trial).run(PHASE);
+        if ("true".equals(System.getenv("AF_FENCE"))) new InletFence(trial).run(PHASE);
+        else if (pending) new PendingBottle(trial).run(PHASE);
         else trial.run();
         AfterfallConfig.ALPHA2_UTILITIES.set(false);
         done = true;
@@ -186,6 +187,7 @@ public final class OwnerDelivery {
         boolean repair(UUID token, int n) {
             if (!id().equals(token) || !data().getUUID("Meter").equals(token)
                     || !data().getUUID("Owner").equals(player.getUUID()) || data().getInt("Requested") != n) return false;
+            if (data().contains("TrialHold")) return false;
             if ("true".equals(System.getenv("AF_PENDING")) && !new PendingBottle(this).authorize()) return false;
             int a = data().getInt("Applied"), d = receipt.getInt("Delivered");
             if (a == n && d == n - 1 && player.getInventory().getFreeSlot() == n) {

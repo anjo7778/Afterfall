@@ -1,0 +1,106 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,2 +32,40 @@
+-    private static final String WORLD="afterfall-detour-restart";
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int RUN=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final boolean MISSING=RUN>4;
++    private static final int PASS=MISSING?RUN-2:RUN;
++    private static final String WORLD=MISSING?"afterfall-pay-open":"afterfall-pay-saved";
++    private static byte[] savedLedger;
++    private static java.nio.file.Path ledger(ServerLevel l) {
++        var root=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .toAbsolutePath().normalize();
++        var sandbox=java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toAbsolutePath().normalize()
++                .resolve("run/client/saves").resolve(WORLD);
++        require(root.equals(sandbox) && !l.getServer().isDedicatedServer(),"isolated world only");
++        return root.resolve("data").resolve(SettlementData.FILE_NAME+".dat");
++    }
++
++    // Hosted copy only. Placement accepted and intent renamed, before stock or progress advances.
++    static void paymentBoundary(SettlementRoster.Settlement current,java.nio.file.Path paid) throws java.io.IOException {
++        if (PASS!=3) return;
++        require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
++                && current==site() && stage==7 && paid.getFileName().toString().equals("1.paid"),"payment guard");
++        var l=founder.serverLevel();
++        returned(l);
++        require(current.queue().equals(List.of(ORDER)) && Construction.completed(current)==1
++                && data.depot(current).stone()==2 && data.depot(current).prepared()==2
++                && data.governors.office(current).mode()==Governor.Mode.AUTO,"premature charge");
++        terrain(l,2);
++        observeTravel(l,2);
++        if (!MISSING) l.getChunkSource().save(true);
++        require(savedLedger.length>0 && java.util.Arrays.equals(savedLedger,java.nio.file.Files.readAllBytes(ledger(l))),
++                "ledger changed before interruption");
++        var expectation=new java.util.ArrayList<>(EXPECT);
++        expectation.add(java.util.Base64.getEncoder().encodeToString(receipts[1]));
++        java.nio.file.Files.write(expected(RUN),expectation,java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().addShutdownHook(new Thread(()->{
++            try { java.nio.file.Files.createFile(expected(90+RUN)); }
++            catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        }));
++        java.nio.file.Files.writeString(expected(80+RUN),"placed=2 receipts=2 ledger=1 stock=2 flushed="+!MISSING,
++                java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
+@@ -39,1 +77,1 @@
+-        try { return java.nio.file.Files.readAllLines(expected(PASS-1)); }
++        try { return java.nio.file.Files.readAllLines(expected(PASS==4?RUN-1:PASS-1)); }
+@@ -149,1 +187,2 @@
+-            else LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
++            else if (MISSING) LogUtils.getLogger().info("AF_PAYMENT missing terrain held");
++            else LogUtils.getLogger().info("AF_AWAY PASS connected Survival owner, three chunks, two citizens, three payments");
+@@ -245,3 +284,3 @@
+-        terrain(l,paid);
+-        checkReceipts(l,paid);
+-        var s=site();
++        terrain(l,RUN==6?1:paid);
++        checkReceipts(l,paid);
++        var s=site();
+@@ -284,1 +323,1 @@
+-            if (paid==1) receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(9));
++            for (int i=0;i<paid;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(9+i));
+@@ -286,1 +325,1 @@
+-            reopened=paid==1;
++            reopened=paid>=1;
+@@ -296,2 +335,12 @@
+-        mode(Governor.Mode.AUTO);
+-        stage=7;
++        if (PASS==3) {
++            l.getServer().saveEverything(false,true,true);
++            verifyPause(l,1);
++            try { savedLedger=java.nio.file.Files.readAllBytes(ledger(l)); }
++            catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        }
++        mode(Governor.Mode.AUTO);
++        stage=7;
++        if (RUN==6) {
++            stage=12;
++            pausedAt=now;
++        }
+@@ -330,1 +379,18 @@
+-        if (stage>=10) {
++        if (stage==12) {
++            returned(l);
++            terrain(l,1);
++            checkReceipts(l,2);
++            var s=site();
++            require(s.queue().equals(List.of(ORDER)) && Construction.completed(s)==2
++                    && data.depot(s).equals(new Depot(HOME.getX(),190,HOME.getZ(),1,0,0,
++                            Optional.of(worker.getUUID()),false,1,Optional.empty()))
++                    && GovernorCommands.permitted(l,data,s)
++                    && GovernorSurvey.check(l,data,s,founder,null,null,false)==GovernorSurvey.Result.BLOCKED,
++                    "missing paid cell replaced, charged again or ignored");
++            if (now-pausedAt>=Ration.INTERVAL) {
++                LogUtils.getLogger().info("AF_PAYMENT held ticks={} placed=1 receipts=2 remaining=1",now-pausedAt);
++                mode(Governor.Mode.PAUSED);
++                verifyPause(l,2);
++                done=true;
++            }
++        } else if (stage>=10) {
+--- a/src/main/java/dev/afterfall/DeliveryReceipts.java
++++ b/src/main/java/dev/afterfall/DeliveryReceipts.java
+@@ -81,1 +81,2 @@
+-            Files.move(intent,paid,StandardCopyOption.ATOMIC_MOVE);
++            Files.move(intent,paid,StandardCopyOption.ATOMIC_MOVE);
++            GovernorDistanceProof.paymentBoundary(site,paid);

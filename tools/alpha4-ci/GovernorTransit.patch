@@ -1,0 +1,88 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,3 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int PASS=SESSION==22 || SESSION==23?2:SESSION;
++    private static long handoff=-1;
+@@ -33,1 +35,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-transit";
+@@ -100,1 +102,1 @@
+-            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);
+@@ -142,1 +144,1 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==4; }
++    private static boolean distantPass() { return PASS==2 && SESSION!=22 || PASS==4; }
+@@ -260,1 +262,55 @@
+-        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
++        if(SESSION==22 || SESSION==23) {
++            require(!data.disputed(s) && connected.equals(s.owner()) && !officer.equals(builder)
++                    && Math.hypot(s.x()-player.getX(),s.z()-player.getZ())>48
++                    && data.memberHome(builder)==s && data.memberHome(officer)==s && data.memberHome(carrier)==s
++                    && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
++                    && total==3 && s.queue().equals(List.of(NEXT)) && !data.assigned(s) && d.prepared()==0
++                    && d.stone()==0 && d.logs()==8 && d.planks()==8 && reserve==1
++                    && new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip),"succession drift");
++            if(SESSION==22 && handoff<0) {
++                require(o==null,"vacancy bypass");
++                require(l.getEntity(builder) instanceof Villager b && b.isAlive()
++                        && l.getEntity(officer) instanceof Villager a && a.isAlive(),"missing residents");
++                if(now-start<220) return;
++                require(command("auto")==0 && !g.appoint(s,officer,builder,now),"unauthorized appointment");
++                check(l,ORDER,3,0,3);
++                check(l,NEXT,0,3,3);
++                var food=data.ration(builder);
++                require(GovernorCommands.available(l,data,s,builder) && g.appoint(s,connected,builder,now)
++                        && g.office(s).mode()==Governor.Mode.ADVISORY && data.ration(builder).equals(food),"appointment");
++                handoff=now;
++                return;
++            }
++            require(o.citizen().equals(builder) && o.order()==null,"wrong successor");
++            if(SESSION==22 && stage!=8) {
++                require(o.mode()==Governor.Mode.ADVISORY,"inherited Auto");
++                if(now-handoff<240) return;
++                require(command("paused")==1,"founder pause");
++                withdrawView(l);
++                return;
++            }
++            require(o.mode()==(SESSION==23 && handoff>=0?Governor.Mode.AUTO:Governor.Mode.PAUSED),"override drift");
++            if(!absent(l)) {
++                require(SESSION==22 && absentSince<0,"forced return");
++                return;
++            }
++            if(absentSince<0) {
++                if(SESSION==22) require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"residents not unloaded");
++                absentSince=now;
++            }
++            if(now-absentSince<440) return;
++            if(SESSION==23 && handoff<0) {
++                require(!g.setMode(s,officer,Governor.Mode.AUTO) && command("auto")==1
++                        && command("warehouse recall")==0 && absent(l),"remote founder authority");
++                handoff=now;
++                return;
++            }
++            if(SESSION==23 && now-handoff<240) return;
++            checkReceipts(l,ORDER,0,3,3);
++            checkReceipts(l,NEXT,3,0,3);
++            LogUtils.getLogger().info("AF_TRANSIT session={} successor={} reserve=1 paid=3",SESSION,o.mode());
++            save(3);
++            return;
++        }
++        require(!data.disputed(s) && o.citizen().equals(PASS>=3?builder:officer) && connected.equals(s.owner())
+@@ -300,4 +356,10 @@
+-            save(total);
+-            return;
+-        }
+-        require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"loaded identities");
++            if(SESSION==2) {
++                require(!g.dismiss(s,builder) && command("dismiss")==1 && g.office(s)==null
++                        && command("auto")==0 && absent(l) && reserve==1
++                        && new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip),"dismissal");
++                LogUtils.getLogger().info("AF_TRANSIT vacant unloaded reserve=1 paid=3");
++            }
++            save(total);
++            return;
++        }
++        require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"loaded identities");

@@ -1,0 +1,71 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,3 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final boolean STALE=SESSION==44, LIVE=SESSION==45;
++    private static final int PASS=STALE||LIVE?4:SESSION;
+@@ -33,1 +35,1 @@
+-    private static final String WORLD="afterfall-stopclock";
++    private static final String WORLD="afterfall-stalecase";
+@@ -61,1 +63,1 @@
+-        if(PASS!=3 || !done) return;
++        if(!LIVE || !done) return;
+@@ -135,1 +137,1 @@
+-            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);
+@@ -177,1 +179,1 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==4; }
++    private static boolean distantPass() { return PASS==2 || PASS==4 && !LIVE; }
+@@ -199,1 +201,1 @@
+-                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
++                && data.ration(officer).unloaded()!=STALE && data.ration(builder).unloaded()!=STALE;
+@@ -229,1 +231,16 @@
+-        if(PASS!=3) AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++        if(PASS==3) {
++            var server=founder.serverLevel().getServer();
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++            require(!done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                    && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                    && !server.isPublished() && server.isSameThread() && server.getTickCount()<10000
++                    && server.getPlayerList().getPlayer(connected)==founder && root.getFileName().toString().equals(WORLD)
++                    && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                        .resolve("candidate/run/client/saves")),"wrong fixture");
++            require(server.saveEverything(false,true,true),"flush");
++            java.nio.file.Files.writeString(IDS.resolveSibling("clock-proof"),stamp(),java.nio.file.StandardOpenOption.CREATE_NEW);
++            java.nio.file.Files.writeString(IDS.resolveSibling("cut-proof"),"loaded paid=11 stock=9",
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++            Runtime.getRuntime().halt(86);
++        }
++        if(!LIVE) AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
+@@ -303,1 +320,17 @@
+-        if(stage==8 || distantPass()) {
++        if(LIVE) {
++            require(o.mode()==Governor.Mode.PAUSED && total==11 && reserve==0 && d.planks()==9 && d.logs()==0
++                    && d.stone()==0 && d.prepared()==0 && !d.carrying() && w.trip==null && g.managed(s)
++                    && d.worker().orElseThrow().equals(builder),"override drift");
++            require(l.getEntity(builder) instanceof Villager b && b.isAlive()
++                    && l.getEntity(officer) instanceof Villager a && a.isAlive(),"missing survivor");
++            if(clockStart<0) require(!data.ration(builder).unloaded() && !data.ration(officer).unloaded(),"implicit recovery");
++            clocks(now,false);
++            if(now-clockStart<640) return;
++            require(steps[0]>=3 && steps[0]<=4 && steps[1]>=3 && steps[1]<=4,"loaded catch-up burst");
++            check(l,ORDER,3,0,11);
++            check(l,NEXT,8,3,11);
++            LogUtils.getLogger().info("AF_STALE verified live crew steps={}/{} paid=11 stock=9",steps[0],steps[1]);
++            save(11);
++            return;
++        }
++        if(stage==8 || distantPass()) {
+@@ -333,1 +366,10 @@
+-                clocks(now,true);
++                clocks(now,true);
++                if(STALE) {
++                    require(steps[0]==0 && steps[1]==0 && d.prepared()==0,"unproven resident advancement");
++                    if(now-clockStart<640) return;
++                    checkReceipts(l,ORDER,0,3,11);
++                    checkReceipts(l,NEXT,3,8,11);
++                    LogUtils.getLogger().info("AF_STALE frozen elapsed={} loaded=0 paid=11 stock=9",now-clockStart);
++                    save(11);
++                    return;
++                }

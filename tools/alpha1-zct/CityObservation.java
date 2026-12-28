@@ -66,8 +66,9 @@ public final class CityObservation {
             client.stop();
             return;
         }
+        // ZCT replaces the initial title with a graphics chooser. Keep the fixture's own display settings.
         if (!created && client.getOverlay() == null && (screen instanceof TitleScreen
-                || name.equals("net.minecraft.client.gui.screens.AccessibilityOnboardingScreen"))) {
+                || name.equals("com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen"))) {
             created = true;
             require(ModList.get().isLoaded("zct_cities"), "ZCT missing");
             var rules = new GameRules();
@@ -85,8 +86,9 @@ public final class CityObservation {
             }
         }
         if (done && client.level != null) {
-            seenByClient.retainAll(trial);
-            LogUtils.getLogger().info("AF_CITY CLIENT trialTracked={}", seenByClient.size());
+            LogUtils.getLogger().info("AF_CITY CLIENT naturalTracked={} trialTracked={}",
+                    ambient.stream().filter(seenByClient::contains).count(),
+                    trial.stream().filter(seenByClient::contains).count());
             client.level.disconnect();
             client.disconnect(new TitleScreen());
             LogUtils.getLogger().info("AF_CITY DONE");
@@ -133,8 +135,10 @@ public final class CityObservation {
             LogUtils.getLogger().info("AF_CITY LOGIN at={} tick={}", player.blockPosition(), firstTick);
             require(SHOP.closerToCenterThan(player.position(), 24) && level.hasChunkAt(SHOP), "outside Calvale shop");
             var block = level.getBlockEntity(SHOP);
-            require(block instanceof RandomizableContainerBlockEntity box && box.getLootTable() != null
-                    && box.getLootTable().location().toString().equals("zct:tier/common/shop"), "missing ZCT shop table");
+            var table = block instanceof RandomizableContainerBlockEntity box && box.getLootTable() != null
+                    ? box.getLootTable().location().toString() : "-";
+            LogUtils.getLogger().info("AF_CITY LANDMARK block={} table={}", level.getBlockState(SHOP), table);
+            require(table.equals("zct:tier/common/shop"), "missing ZCT shop table");
             LogUtils.getLogger().info("AF_CITY SITE Calvale shop=zct:tier/common/shop daylight=true normal=true");
         }
         require(level.getGameTime() == firstTick + elapsed, "non-contiguous world ticks");

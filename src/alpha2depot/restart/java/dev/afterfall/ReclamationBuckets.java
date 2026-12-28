@@ -138,9 +138,22 @@ final class ReclamationBuckets {
                 h.assertTrue(ItemStack.matches(store.getStackInSlot(slot), bucket(type, slot == 1))
                         && held.isEmpty() && out.isEmpty(), "Staged identity changed " + TYPES[type]);
             } else {
-                LogUtils.getLogger().info("AF_BUCKET drain={} stage={} plain={} mb={} returned={}",
-                        slot, TYPES[type], plain(out), out.getAmount(), held);
-                h.assertTrue(store.getStackInSlot(slot).isEmpty() && plain(out)
+                var ref = fluid(0, 10).getFluidInTank(0);
+                var encoded = out.saveOptional(h.getLevel().registryAccess());
+                LogUtils.getLogger().info("AF_BUCKET drain={} stage={} sameControl={} pure={} value={} returned={}",
+                        slot, TYPES[type], FluidStack.matches(out, ref), FluidStack.matches(out, ShelterInlet.pure(1000)),
+                        encoded, held);
+                var record = h.getLevel().getBlockEntity(at(type, 7));
+                var key = "DrainBeforeReload" + slot;
+                if (!record.getPersistentData().contains(key)) {
+                    h.assertTrue("release".equals(System.getProperty("afterfall.depotBoot")), "Missing reference");
+                    record.getPersistentData().put(key, encoded.copy());
+                    record.setChanged();
+                }
+                h.assertTrue(encoded.equals(record.getPersistentData().get(key)), "Drain state changed");
+                h.assertTrue(store.getStackInSlot(slot).isEmpty() && out.getAmount() == 1000
+                        && out.getFluid() == net.minecraft.world.level.material.Fluids.WATER
+                        && !out.has(DataComponents.CUSTOM_DATA) && FluidStack.matches(out, ref)
                         && ItemStack.matches(held, new ItemStack(Items.BUCKET)), "Review drain identity " + TYPES[type]);
             }
         }

@@ -146,6 +146,7 @@ jobs:
           for phase in $phases; do
             if [[ "${AF_INLET_CLAIM:-}" == true && "$phase" == restore ]]; then
               trace="$RUNNER_TEMP/placement.txt"
+              set -o pipefail
               status=0
               AF_CLAIM_CRASH=pending bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
                 -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase" 2>&1 | tee "$trace" || status=$?

@@ -205,7 +205,7 @@ final class InletClaim {
                     && "github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT")), "Wrong crash scope");
             h.assertTrue(level.getServer().saveEverything(true, true, true), "Cannot flush pending placement");
             // Stop only this disposable GameTest JVM, before any retirement or graceful shutdown.
-            System.err.println("AF_CLAIM_FLUSHED pending 625 125 7375");
+            System.err.println("AF_CLAIM_FLUSHED " + record().getString("State") + " 625 125 " + ledger.remaining(district));
             System.err.flush();
             Runtime.getRuntime().halt(87);
         }

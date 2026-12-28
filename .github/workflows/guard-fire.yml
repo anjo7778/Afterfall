@@ -1,0 +1,34 @@
+name: Guard resupply after partial and empty TaCZ shots
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/firecheck/**'
+      - 'tools/guard-fire-check.init.gradle'
+      - '.github/workflows/guard-fire.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned dependency and count rounds through reload
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          chmod +x gradlew
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          xvfb-run -a ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/guard-trial.init.gradle -I tools/guard-fire-check.init.gradle "-Palpha5Run=y8-$GITHUB_RUN_ID" "-PtaczJar=$jar" runClient > "$RUNNER_TEMP/y8.log" 2>&1 || { grep -E 'error:|symbol:|AF5 rounds|^Caused by:|^> |^FAILURE' "$RUNNER_TEMP/y8.log" | tail -50; exit 1; }
+          grep -E 'AF5 rounds (spent=|supplied=|fired again|opening=)' "$RUNNER_TEMP/y8.log"
+          grep -F 'AF5 rounds PASS fired, supplied twice, fired again, world reopened once' "$RUNNER_TEMP/y8.log"

@@ -29,6 +29,9 @@ jobs:
             echo 'AF_GRID_REPLACE=true' >> "$GITHUB_ENV"
             echo 'AF_GRID_DISCONNECTED=true' >> "$GITHUB_ENV"
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/HydroRestart.java; then
+            echo 'AF_HYDRO_RESTART=true' >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -67,6 +70,11 @@ jobs:
         run: |
           grep -F 'AF_GRID PASS 1 replacement supplied=300 remaining=180' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 replacement supplied=60 remaining=60' build/alpha2-trial/capacity/reopen/logs/latest.log
+      - name: Confirm actual hydro generation and saved meter
+        if: env.AF_HYDRO_RESTART == 'true'
+        run: |
+          grep -F 'AF_GRID PASS 1 hydro generated=649 charged=110 drawn=250 remaining=7461' build/alpha2-trial/capacity/server/logs/latest.log
+          grep -F 'AF_GRID PASS 2 hydro generated=1298 charged=0 drawn=500 remaining=6702' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Inspect persisted batteries before and after withdrawal
-        if: env.AF_GRID_REPLACE != 'true'
+        if: env.AF_GRID_REPLACE != 'true' && env.AF_HYDRO_RESTART != 'true'
         run: python3 -B tools/alpha2/capacity.py build/alpha2-trial/capacity

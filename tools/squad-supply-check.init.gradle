@@ -1,0 +1,31 @@
+// Development only, passed with -I. Runs the supply rounds of SquadSupply as GameTests in a new world under
+// build/alpha5/squad-supply-<ID>, with the same squad sources as the squad trial and without a weapon mod. The ordinary
+// GameTests are left out, because they switch the same settings. Not together with other Alpha 5 scripts.
+rootProject {
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/squadcheck'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/squad'
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/*Trial.java', 'dev/afterfall/TrialMagazine.java',
+                    'dev/afterfall/TrialClient.java', 'dev/afterfall/TransferCommand.java',
+                    'dev/afterfall/TransferWatch.java', 'dev/afterfall/PlayerLedger.java', 'dev/afterfall/PlayerSync.java'
+        }
+        // The tests must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/squad-supply-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            doFirst {
+                if (new File(root, 'world').exists()) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+            }
+        }
+    }
+}

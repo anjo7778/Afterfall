@@ -1,0 +1,28 @@
+name: Squad supply and transfer rollback
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/squadcheck/**'
+      - 'tools/squad-supply-check.init.gradle'
+      - '.github/workflows/squad-supply.yml'
+permissions:
+  contents: read
+jobs:
+  supply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify squad inventory conservation
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon -I tools/squad-supply-check.init.gradle --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=j-$GITHUB_RUN_ID" -Palpha1GameTestCheck runGameTestServer 2>&1 | tee "$RUNNER_TEMP/j.log"
+          grep -F 'All 8 required tests passed' "$RUNNER_TEMP/j.log"

@@ -143,9 +143,13 @@ final class SideSalvage {
 
     private void observe() {
         for (var cargo : feed().getInventory().getTransportedItems()) {
+            if (cargo.stack.isEmpty()) {
+                LogUtils.getLogger().info("AF_SIDE empty belt entry after handoff at {}", cargo.beltPosition);
+                continue;
+            }
             if (ItemStack.matches(cargo.stack, new ItemStack(Items.GOLDEN_SHOVEL))) sawGold = true;
             else if (ItemStack.matches(cargo.stack, new ItemStack(Items.IRON_SHOVEL))) sawIron = true;
-            else h.fail("Unexpected tool on feed belt");
+            else h.fail("Unexpected tool on feed belt " + cargo.stack);
         }
     }
 

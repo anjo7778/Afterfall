@@ -1,0 +1,98 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-roofedit";
++    private static final String WORLD="afterfall-stockpair"+(PASS>=7?"-"+PASS:"");
+@@ -175,1 +175,1 @@
+-    private static boolean moved, resumed;
++    private static boolean delegated;
+@@ -183,1 +183,1 @@
+-            require(i==7?item.is(net.minecraft.world.item.Items.DIAMOND) && item.getCount()==7:item.isEmpty(),"contents");
++            require(i==7?item.is(net.minecraft.world.item.Items.DIAMOND) && item.getCount()==stored():item.isEmpty(),"contents");
+@@ -187,1 +187,29 @@
+-    private static boolean blocked() { return PASS==5 || PASS==6 && !moved; }
++    private static void inventory(int stored,int extra) {
++        var bag=founder.getInventory();
++        for(int i=0;i<bag.getContainerSize();i++) {
++            var stack=bag.getItem(i);
++            int count=i==8?stored:i==9?extra:0;
++            require(count==0?stack.isEmpty():stack.is(net.minecraft.world.item.Items.DIAMOND)
++                    && stack.getCount()==count,"founder inventory drift "+i);
++        }
++        require(founder.containerMenu.getCarried().isEmpty(),"unexpected cursor");
++    }
++    private static void transfer(ServerLevel l,int n,int slot) {
++        var box=goods(l,target());
++        var bag=founder.getInventory();
++        require(bag.getItem(slot).isEmpty(),"occupied destination");
++        bag.setItem(slot,box.removeItem(7,n));
++        bag.setChanged();
++        box.setChanged();
++        require(box.getItem(7).is(net.minecraft.world.item.Items.DIAMOND)
++                && box.getItem(7).getCount()==(PASS==6?2:5),"chest delta");
++        inventory(2,PASS==6?3:0);
++    }
++    private static boolean blocked() { return PASS>=5; }
++    private static int extra() { return PASS==7 || PASS==8?3:0; }
++    private static int stored() { return PASS==5?7:PASS==6 || PASS==8?5:2; }
++    private static void observe(ServerLevel l,String phase) {
++        goods(l,target());
++        inventory(2,extra());
++        LogUtils.getLogger().info("AF_SPLIT pass={} phase={} player={} chest={}",PASS,phase,2+extra(),stored());
++    }
+@@ -236,1 +264,7 @@
+-            AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
++            if(PASS>=6) {
++                require(!original && connected.toString().equals(EXPECT.get(2)),"pre-enable guard");
++                NEXT=new Construction.Order(UUID.fromString(EXPECT.get(6)),Construction.Plan.SHELTER_V1,
++                        Integer.parseInt(EXPECT.get(8))-8,Integer.parseInt(EXPECT.get(5)),Integer.parseInt(EXPECT.get(9)));
++                observe(l,"disabled");
++            }
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
+@@ -284,1 +318,1 @@
+-        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,11,11,20}[PASS],"checkpoint");
++        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,11,11,11,11}[PASS],"checkpoint");
+@@ -330,2 +364,3 @@
+-            goods(l,blocked()?target():parking());
+-            if(PASS<7 || PASS==7 && !resumed) {
++            goods(l,target());
++            inventory(PASS==5?0:2,extra());
++            {
+@@ -334,1 +369,1 @@
+-                        && o.mode()==(PASS==5?Governor.Mode.AUTO:Governor.Mode.PAUSED),"unexpected stock or authority "+o+" "+d);
++                        && o.mode()==(PASS==5 || delegated?Governor.Mode.AUTO:Governor.Mode.PAUSED),"unexpected stock or authority "+o+" "+d);
+@@ -345,20 +380,14 @@
+-                    LogUtils.getLogger().info("AF_ROOF obstructed paid=11 prepared=9 stock=9");
+-                } else if(PASS==6 && !moved) {
+-                    require(l.hasChunkAt(parking()) && l.isEmptyBlock(parking())
+-                            && l.setBlockAndUpdate(parking(),Blocks.CHEST.defaultBlockState()),"fixture destination");
+-                    var box=(net.minecraft.world.level.block.entity.ChestBlockEntity)l.getBlockEntity(parking());
+-                    box.setItem(7,goods(l,target()).removeItemNoUpdate(7));
+-                    box.setChanged();
+-                    require(l.removeBlock(target(),false),"fixture removal");
+-                    moved=true;
+-                    start=now;
+-                    return;
+-                } else if(PASS==6) {
+-                    LogUtils.getLogger().info("AF_ROOF clear paused paid=11 prepared=9 stock=9");
+-                } else {
+-                    require(command("auto")==1,"explicit resume");
+-                    LogUtils.getLogger().info("AF_ROOF resumed paid=11 prepared=9 stock=9");
+-                    resumed=true;
+-                    start=now;
+-                    return;
+-                }
++                    transfer(l,2,8);
++                } else if(PASS==6) {
++                    observe(l,"paused");
++                    transfer(l,3,9);
++                } else if(!delegated) {
++                    observe(l,"paused");
++                    require(command("auto")==1,"founder consent");
++                    start=now;
++                    delegated=true;
++                    return;
++                } else {
++                    observe(l,"blocked");
++                    require(command("paused")==1 && g.office(s).mode()==Governor.Mode.PAUSED,"pause restored");
++                }

@@ -1,0 +1,104 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-notice";
++    private static final String WORLD="afterfall-absent";
+@@ -41,1 +41,4 @@
+-    private static UUID officer,builder;
++    private static UUID officer,builder;
++    private static volatile boolean shrink;
++    private static Villager firstOfficer,firstBuilder;
++    private static boolean observedLoad;
+@@ -100,1 +103,6 @@
+-            connected=mc.player.getUUID();
++            connected=mc.player.getUUID();
++            if(shrink) {
++                mc.options.renderDistance().set(3);
++                mc.options.simulationDistance().set(5);
++                shrink=false;
++            }
+@@ -132,1 +140,26 @@
+-    private static void intact(ServerLevel l) {
++    private static boolean distantPass() { return PASS==2 || PASS==3; }
++
++    private static boolean inArea(int x,int z,int cx,int cz) {
++        return cx>=((x-16)>>4) && cx<=((x+26)>>4) && cz>=((z-16)>>4) && cz<=((z+16)>>4);
++    }
++
++    @SubscribeEvent
++    public static void load(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
++        if(!distantPass() || !(event.getLevel() instanceof ServerLevel level) || level.dimension()!=Level.OVERWORLD) return;
++        var c=event.getChunk().getPos();
++        if(inArea(Integer.parseInt(EXPECT.get(9)),Integer.parseInt(EXPECT.get(10)),c.x,c.z)) observedLoad=true;
++    }
++
++    private static boolean absent(ServerLevel l) {
++        var s=site();
++        for(int x=(s.x()-16)>>4;x<=((s.x()+26)>>4);x++) for(int z=(s.z()-16)>>4;z<=((s.z()+16)>>4);z++) {
++            var c=new ChunkPos(x,z);
++            if(l.getForcedChunks().contains(c.toLong()) || l.areEntitiesLoaded(c.toLong())
++                    || l.hasChunkAt(new BlockPos(x<<4,ORDER.y(),z<<4))
++                    || l.getChunkSource().getChunkNow(x,z)!=null) return false;
++        }
++        return !observedLoad && l.getEntity(officer)==null && l.getEntity(builder)==null
++                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
++    }
++
++    private static void intact(ServerLevel l) {
+@@ -136,2 +169,2 @@
+-                && data.memberHome(officer)==s && data.memberHome(builder)==s && l.getEntity(officer)!=null
+-                && l.getEntity(builder)!=null && !data.disputed(s) && !data.assigned(s)
++                && data.memberHome(officer)==s && data.memberHome(builder)==s
++                && !data.disputed(s) && !data.assigned(s)
+@@ -141,1 +174,6 @@
+-        wall(l,ORDER);
++        if(distantPass() || stage==2) require(absent(l),"loaded during absence");
++        else {
++            require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager
++                    && !data.ration(officer).unloaded() && !data.ration(builder).unloaded(),"missing citizens");
++            wall(l,ORDER);
++        }
+@@ -153,1 +191,10 @@
+-        if(founder==null) {
++        if(founder==null) {
++            if(PASS==1 && !l.isPositionEntityTicking(player.blockPosition().east(172))) {
++                require(player.tickCount<1500,"natural simulation distance");
++                return;
++            }
++            if(PASS==4 && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++                    || l.getEntity(UUID.fromString(EXPECT.get(3)))==null || l.getEntity(UUID.fromString(EXPECT.get(4)))==null)) {
++                require(player.tickCount<1500,"natural return");
++                return;
++            }
+@@ -161,1 +208,1 @@
+-                var h=founder.blockPosition().east(56);
++                var h=founder.blockPosition().east(160);
+@@ -182,1 +229,3 @@
+-        if(stage==1 && !site().queue().isEmpty()) return;
++        if(stage==1 && !site().queue().isEmpty()) return;
++        if(distantPass()) require(absent(l),"unexpected terrain or worker load");
++        if(stage==2 && !absent(l)) return;
+@@ -189,1 +238,10 @@
+-            if(stage==1) { stage=2; start=now; }
++            if(stage==1) {
++                firstOfficer=(Villager)l.getEntity(officer);
++                firstBuilder=(Villager)l.getEntity(builder);
++                stage=2;
++                start=now;
++                shrink=true;
++                return;
++            }
++            require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"not unloaded");
+@@ -195,1 +253,2 @@
+-                    java.util.Base64.getEncoder().encodeToString(receipts[2])));
++                    java.util.Base64.getEncoder().encodeToString(receipts[2]),
++                    Integer.toString(site().x()),Integer.toString(site().z())));
+@@ -211,1 +270,6 @@
+-            require(command("decline shelter")==1 && command("decline shelter")==0,"veto");
++            LogUtils.getLogger().info("AF_NOTICE unloaded delivery");
++            done=true;
++        } else if(PASS==3) {
++            require(!gov.pendingNotice(site()) && offer.orElseThrow()==Construction.Plan.SHELTER_V1,"rejoin replay");
++            if(now-start<440) return;
++            require(command("decline shelter")==1 && command("decline shelter")==0,"veto");

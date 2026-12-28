@@ -13,7 +13,7 @@ permissions:
 jobs:
   hearing:
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,10 +33,16 @@ jobs:
           }
           fetch 5731/744/zombieawareness-neoforge-1.21.0-1.13.2.jar awareness.jar 8152f9fa4c0c3cdb6541ac46d852902617e80ccd121cfa43412c0b56045b40ae
           fetch 7796/187/coroutil-neoforge-1.21.0-1.3.9.jar coroutil.jar 097434e256a428335cc4e9b718ad7bb9c6804c2c775aa3dd7149a6904adca2bc
-      - name: Observe a single hidden disturbance in an unpublished integrated world
+      - name: Separate non-player signals in fresh single-player worlds
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
         run: |
           printf "\napply from: 'tools/alpha1-awareness/client.gradle'\n" >> build.gradle
-          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
+          failed=0
+          for signal in event attached positional; do
+            echo "Checking $signal in a fresh profile"
+            xvfb-run -a bash gradlew runClient "-Psignal=$signal" -Pneo_version=21.1.262 \
+              --no-daemon --no-parallel --max-workers=1 --no-configuration-cache || failed=1
+          done
+          exit "$failed"

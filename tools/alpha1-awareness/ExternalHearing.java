@@ -34,13 +34,16 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.VanillaGameEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** One stationary owner, one synthetic chest closure, no player controls or other hearing adapters. */
+/** One non-player signal per integrated world. Observe the provider without calling into its hearing logic. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ExternalHearing {
+    private static final String MODE = System.getProperty("afterfall.signal", "");
+    private static final Set<Mob> routed = new HashSet<>();
     private static final long START = System.nanoTime();
     private static final List<Mob> group = new ArrayList<>();
     private static final Set<Mob> near = new HashSet<>();
@@ -51,6 +54,9 @@ public final class ExternalHearing {
     private static BlockPos observer;
     private static long setupTick;
     private static int events;
+    private static Mob source;
+    private static int attached;
+    private static int positional;
     private static int markers;
     private static Mob skeleton;
 
@@ -97,9 +103,31 @@ public final class ExternalHearing {
 
     @SubscribeEvent
     public static void noise(VanillaGameEvent event) {
-        if (point != null && event.getLevel() instanceof ServerLevel && event.getCause() instanceof ServerPlayer
-                && event.getVanillaEvent().equals(GameEvent.CONTAINER_CLOSE)
-                && point.equals(BlockPos.containing(event.getEventPosition()))) events++;
+        if (point == null || !(event.getLevel() instanceof ServerLevel)
+                || !event.getVanillaEvent().equals(GameEvent.CONTAINER_CLOSE)) return;
+        require(event.getCause() == source && point.equals(BlockPos.containing(event.getEventPosition())),
+                "foreign container closure");
+        events++;
+    }
+
+    @SubscribeEvent
+    public static void sound(PlayLevelSoundEvent event) {
+        if (point == null || !(event.getLevel() instanceof ServerLevel)
+                || event.getSound() == null || event.getSound().value() != SoundEvents.CHEST_CLOSE) return;
+        require(event.getSource() == SoundSource.BLOCKS, "unexpected sound category");
+        if (event instanceof PlayLevelSoundEvent.AtEntity bound && bound.getEntity() == source) attached++;
+        else if (event instanceof PlayLevelSoundEvent.AtPosition at
+                && point.equals(BlockPos.containing(at.getPosition()))) positional++;
+        else throw new IllegalStateException("AF_EXTERNAL ERROR foreign chest sound");
+    }
+
+    private static void verifySignal() {
+        require(events + attached + positional == 1 && switch (MODE) {
+            case "event" -> events == 1;
+            case "attached" -> attached == 1;
+            case "positional" -> positional == 1;
+            default -> false;
+        }, "missing, duplicate or mixed stimulus");
     }
 
     private static void setup(ServerLevel level, ServerPlayer player) {
@@ -109,20 +137,27 @@ public final class ExternalHearing {
                         Set.of("minecraft:zombie", "minecraft:husk", "minecraft:zombie_villager")), "provider list");
         observer = player.blockPosition();
         var base = observer.offset(-21, -1, -6);
-        // Cover from the public single-noise arena. A second wall isolates the motionless Survival owner.
+        // Separate opaque partitions hide the source and the stationary owner from the listeners.
         for (int x = 0; x <= 22; x++) for (int z = 0; z <= 12; z++) for (int y = 0; y <= 4; y++) {
             var pos = base.offset(x, y, z);
             require(level.hasChunkAt(pos), "arena unloaded");
-            boolean wall = y == 0 || y == 4 || x == 0 || x == 22 || z == 0 || z == 12 || x == 20
+            boolean wall = y == 0 || y == 4 || x == 0 || x == 22 || z == 0 || z == 12 || x == 18 || x == 20
                     || (x == 11 && z >= 3 && z <= 9);
             level.setBlock(pos, (wall ? Blocks.STONE : Blocks.AIR).defaultBlockState(), 2);
         }
         point = base.offset(19, 1, 6);
+        // Use a living non-prey source to avoid vanilla villager targeting, even through walls.
+        source = EntityType.COW.create(level);
+        source.moveTo(point.getX() + 0.5, point.getY(), point.getZ() + 0.5, 0, 0);
+        source.setNoAi(true);
+        source.setSilent(true);
+        source.setPersistenceRequired();
+        require(level.addFreshEntity(source), "source absent");
         for (int z : new int[]{4, 5, 7, 8}) add(level, EntityType.ZOMBIE.create(level), base.offset(3, 1, z));
         skeleton = EntityType.SKELETON.create(level);
         add(level, skeleton, base.offset(3, 1, 6));
         setupTick = level.getGameTime();
-        LogUtils.getLogger().info("AF_EXTERNAL READY integrated=true allowlist=3 zombies=4 skeleton=1");
+        LogUtils.getLogger().info("AF_EXTERNAL READY mode={} integrated=true source=cow allowlist=3 zombies=4 skeleton=1", MODE);
     }
 
     private static void add(ServerLevel level, Mob mob, BlockPos pos) {
@@ -150,34 +185,47 @@ public final class ExternalHearing {
         }
         long tick = level.getGameTime() - setupTick;
         require(observer.equals(player.blockPosition()), "owner moved");
+        require(source.isAlive() && point.equals(source.blockPosition()), "source lost or moved");
         for (var mob : group) {
-            require(mob.isAlive() && mob.getTarget() == null && !mob.hasLineOfSight(player), "combat or sight");
+            require(mob.isAlive() && mob.getTarget() == null && !mob.hasLineOfSight(player)
+                    && !mob.hasLineOfSight(source), "combat or sight");
+            if (!mob.getNavigation().isDone()) routed.add(mob);
             double distance = mob.position().distanceToSqr(point.getCenter());
             if (distance < 144) near.add(mob);
             if (distance < 25) arrived.add(mob);
         }
         if (tick == 100) {
             var area = new AABB(point).inflate(2);
-            require(near.isEmpty() && events == 0 && markers == 0
+            require(near.isEmpty() && routed.isEmpty() && events + attached + positional == 0 && markers == 0
                     && level.getEntitiesOfClass(Entity.class, area, ExternalHearing::marker).isEmpty()
                     && group.stream().allMatch(m -> m.onGround() && !m.isNoAi() && m.getNavigation().isDone()
                             && m.position().distanceToSqr(point.getCenter()) <= 18 * 18), "invalid quiet control");
             LogUtils.getLogger().info("AF_EXTERNAL QUIET ticks=100 markers=0 approaches=0");
-            level.gameEvent(player, GameEvent.CONTAINER_CLOSE, point);
+            switch (MODE) {
+                case "event" -> level.gameEvent(source, GameEvent.CONTAINER_CLOSE, point);
+                case "attached" -> level.playSound(null, source, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 1, 1);
+                case "positional" -> level.playSound(null, source.getX(), source.getY(), source.getZ(),
+                        SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 1, 1);
+                default -> throw new IllegalStateException("AF_EXTERNAL ERROR signal mode");
+            }
             long paths = group.stream().filter(m -> !m.getNavigation().isDone()).count();
-            LogUtils.getLogger().info("AF_EXTERNAL EVENT closures={} immediatePaths={} markers={}", events, paths, markers);
-            require(events == 1 && paths == 0 && markers == 0, "unexpected local response");
-            level.playSound(null, point, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 1, 1);
             int live = level.getEntitiesOfClass(Entity.class, area, ExternalHearing::marker).size();
-            LogUtils.getLogger().info("AF_EXTERNAL SOUND joins={} live={}", markers, live);
-            require(markers == 1 && live == 1, "expected one external sound marker");
+            LogUtils.getLogger().info("AF_EXTERNAL SIGNAL mode={} events={} attached={} positional={} immediatePaths={} joins={} live={}",
+                    MODE, events, attached, positional, paths, markers, live);
+            verifySignal();
+            require(paths == 0 && markers == live && markers <= 1, "unexpected immediate response");
         }
         if (tick == 600) {
-            LogUtils.getLogger().info("AF_EXTERNAL RESULT approaches={} arrivals={} skeleton={} markers={}",
-                    near.size(), arrived.size(), near.contains(skeleton), markers);
-            require(events == 1 && markers == 1 && !near.contains(skeleton) && arrived.size() >= 2,
-                    "duplicate hearing, wrong species or insufficient arrivals");
-            LogUtils.getLogger().info("AF_EXTERNAL PASS arrivals={}/4 skeletonExcluded=true markers=1", arrived.size());
+            LogUtils.getLogger().info("AF_EXTERNAL RESULT mode={} markers={} routed={} approaches={} arrivals={} skeleton={}",
+                    MODE, markers, routed.size(), near.size(), arrived.size(), routed.contains(skeleton) || near.contains(skeleton));
+            verifySignal();
+            require(markers <= 1 && !routed.contains(skeleton) && !near.contains(skeleton),
+                    "duplicate marker or wrong species");
+            require(markers == 1 || (near.isEmpty() && routed.isEmpty()), "movement without provider evidence");
+            require(!MODE.equals("positional") || (markers == 1 && arrived.size() >= 2),
+                    "positional positive control inconclusive");
+            LogUtils.getLogger().info("AF_EXTERNAL PASS mode={} markers={} arrivals={}/4 skeletonExcluded=true",
+                    MODE, markers, arrived.size());
             done = true;
         }
     }

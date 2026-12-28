@@ -6,7 +6,9 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
     throw new GradleException('Only the dedicated hosted client trial is supported')
 }
 def runner = new File(System.getenv('RUNNER_TEMP'))
-def profile = new File(runner, 'hearing-client')
+def signal = providers.gradleProperty('signal').get()
+if (!(signal in ['event', 'attached', 'positional'])) throw new GradleException('Unknown signal')
+def profile = new File(runner, 'hearing-' + signal)
 if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
 def awareness = new File(runner, 'awareness.jar')
 dependencies {
@@ -17,6 +19,7 @@ sourceSets.main.java.srcDir 'tools/alpha1-awareness'
 runs.client.workingDirectory profile
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
+    systemProperty 'afterfall.signal', signal
     timeout = Duration.ofMinutes(10)
     maxHeapSize = '4G'
     doFirst {
@@ -42,7 +45,7 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
-        def proof = ['CREATE', 'READY', 'QUIET', 'EVENT', 'SOUND', 'PASS']
+        def proof = ['CREATE', 'READY', 'QUIET', 'SIGNAL', 'RESULT', 'PASS']
         int last = -1
         for (def key : proof) {
             def marker = "AF_EXTERNAL ${key} "
@@ -50,6 +53,7 @@ autoJump:false
             if (log.count(marker) != 1 || at <= last) throw new GradleException("Missing or repeated ${key}")
             last = at
         }
+        if (!log.contains("AF_EXTERNAL PASS mode=${signal} ")) throw new GradleException('Wrong case')
         if (log.count('All dimensions are saved') != 1 || log.contains('AF_EXTERNAL ERROR') ||
                 log.contains('IntegratedServer for invalid dist')) {
             throw new GradleException('Incomplete hearing trial or shutdown')

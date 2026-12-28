@@ -1,0 +1,83 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -44,1 +44,9 @@
+-    Office office(Settlement site) { return offices.get(site.id()); }
++    Office office(Settlement site) { return offices.get(site.id()); }
++
++    // A dirty flag or an NBT serialization is not evidence of a completed disk write.
++    // Offices are immutable. A new command replaces the instance even for the same mode.
++    private final Map<UUID, Office> restored = new LinkedHashMap<>();
++    String modeEvidence(Settlement site) {
++        return office(site) != null && office(site) == restored.get(site.id())
++                ? "Mode restored from save." : "Mode active. Save unconfirmed. Use Save and Quit before leaving.";
++    }
+@@ -355,1 +363,2 @@
+-            loadNext(site, row);
++            loadNext(site, row);
++            if (office.mode().key.equals(row.getString("Mode"))) restored.put(site.id(), office);
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -108,1 +108,1 @@
+-                + office.mode().key + " • " + detail));
++                + office.mode().key + " • " + detail + " • " + gov.modeEvidence(site)));
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-modeack";
+@@ -142,1 +142,15 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==4; }
++    private static boolean distantPass() { return PASS>=2; }
++    private static final java.util.Queue<String> notices=new java.util.concurrent.ConcurrentLinkedQueue<>();
++    private static int requests;
++    @SubscribeEvent
++    public static void notice(net.neoforged.neoforge.client.event.ClientChatReceivedEvent event) {
++        String line=event.getMessage().getString();
++        if(distantPass() && line.startsWith("Governor ")) notices.add(line);
++    }
++    private static void verify(String mode,boolean restored) {
++        String line=notices.remove();
++        String suffix=restored?"Mode restored from save.":"Mode active. Save unconfirmed. Use Save and Quit before leaving.";
++        require(line.contains(" • "+mode+" • ") && line.endsWith(suffix)
++                && !line.contains(restored?"Save unconfirmed":"Mode restored"),"wrong mode acknowledgement "+line);
++        LogUtils.getLogger().info("AF_ACK session={} mode={} restored={}",PASS,mode,restored);
++    }
+@@ -265,1 +279,1 @@
+-        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,20}[PASS],"checkpoint");
++        if(lastPaid<0) require(total==new int[]{0,0,3,3,3}[PASS],"checkpoint");
+@@ -266,1 +280,34 @@
+-        if(stage==8 || distantPass()) {
++        if(distantPass()) {
++            boolean wasPaused=PASS==3;
++            String initial=wasPaused?"paused":"auto";
++            String next=wasPaused?"auto":"paused";
++            require(absent(l) && o.mode().key.equals(requests<2 || PASS==4?initial:next) && total==3 && left==1
++                    && reserve==1 && d.stone()==0 && d.logs()==8 && d.planks()==8 && !data.assigned(s)
++                    && d.prepared()==0 && new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip),
++                    "unexpected mode or courier change");
++            if(requests==0) {
++                require(command("status")==1,"status");
++                requests++;
++            } else if(requests==1 && !notices.isEmpty()) {
++                verify(initial,true);
++                if(PASS==4) requests=5;
++                else {
++                    require(command(next)==1,"change mode");
++                    requests++;
++                }
++            } else if(requests==2 && !notices.isEmpty()) {
++                verify(next,false);
++                require(command("status")==1,"post command status");
++                requests++;
++            } else if(requests==3 && !notices.isEmpty()) {
++                verify(next,false);
++                requests++;
++            }
++            if(now-start<440 || requests<4) return;
++            require(notices.isEmpty() && absent(l),"extra message or forced load");
++            checkReceipts(l,ORDER,0,3,3);
++            checkReceipts(l,NEXT,3,0,3);
++            save(3);
++            return;
++        }
++        if(stage==8) {

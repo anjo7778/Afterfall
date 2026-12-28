@@ -122,6 +122,9 @@ jobs:
             export AF_WASH_RACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualSplit.java; then
+            phases="block settle release verify"
+            export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true AF_RESIDUAL_SPLIT=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualCut.java; then
             phases="block settle release verify"
             export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true
@@ -216,7 +219,11 @@ jobs:
                   -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$cutlog"; then
                 exit 1
               fi
-              grep -F 'AF_RESIDUAL_CUT source=7972 destination=27 inFlight=1 exit=88' "$cutlog"
+              if [[ "${AF_RESIDUAL_SPLIT:-}" == true ]]; then
+                grep -F 'AF_SPLIT crash debitFirst=1 creditFirst=1 exit=88' "$cutlog"
+              else
+                grep -F 'AF_RESIDUAL_CUT source=7972 destination=27 inFlight=1 exit=88' "$cutlog"
+              fi
               grep -F 'non-zero exit value 88' "$cutlog"
               continue
             fi
@@ -378,6 +385,12 @@ jobs:
           elif [[ "${AF_WASH_CUT:-}" == true ]]; then
             for phase in release verify; do
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_RESIDUAL_SPLIT:-}" == true ]]; then
+            grep -F "AF_SPLIT PASS block pairs=2 each=8000 target=27 replays=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            grep -F "AF_SPLIT restored debit=7972+27 credit=7973+28" "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_SPLIT PASS $phase pairs=2 each=8000 target=28 replays=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
           elif [[ "${AF_RESIDUAL_CUT:-}" == true ]]; then
             grep -F "AF_RESIDUAL_LIMIT PASS block clean=1000 exported=0 reclaimed=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"

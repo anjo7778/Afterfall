@@ -51,6 +51,10 @@ public final class DepotRestartGameTest {
             LaundryCut.run(h, phase);
             return;
         }
+        if ("true".equals(System.getenv("AF_RESIDUAL_SPLIT"))) {
+            ResidualSplit.run(h, phase);
+            return;
+        }
         if ("true".equals(System.getenv("AF_SHARED_RECOVERY"))) {
             new SharedRecovery(h).run(phase);
             return;

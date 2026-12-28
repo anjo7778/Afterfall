@@ -26,7 +26,7 @@ final class ReclamationTanks {
         this.sharedReturn = sharedReturn;
     }
 
-    private static FluidStack marked(Stage stage, int amount) {
+    static FluidStack marked(Stage stage, int amount) {
         var fluid = ShelterInlet.pure(amount);
         var marker = new CompoundTag();
         marker.putString("afterfall_trial_stage", stage.name());

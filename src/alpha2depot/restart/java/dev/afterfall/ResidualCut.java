@@ -45,6 +45,14 @@ final class ResidualCut {
         System.err.println("AF_RESIDUAL_CUT cleared=" + tickets.length + " remaining=0");
     }
 
+    static void stopSplit(GameTestHelper h) {
+        requireDisposableBoot(h);
+        if (!"true".equals(System.getenv("AF_RESIDUAL_SPLIT"))) throw new IllegalStateException("Wrong profile");
+        System.err.println("AF_SPLIT crash debitFirst=1 creditFirst=1 exit=88");
+        System.err.flush();
+        Runtime.getRuntime().halt(88);
+    }
+
     static void interrupt(GameTestHelper h, ReclamationTanks unit, FluidStack moved) {
         requireDisposableBoot(h);
         var level = h.getLevel();

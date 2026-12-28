@@ -8,6 +8,9 @@
 +    private static final String WORLD="afterfall-clockpair"+(SESSION==8?"-old":SESSION==9 || SESSION==5 || SESSION==6?"-new":"");
 +    private static boolean resumed;
 +    private static long savedTick, resumeTick;
+@@ -100,1 +103,1 @@
+-            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);
 @@ -267,1 +270,2 @@
 -            require(o.mode()==Governor.Mode.AUTO && w.count(SupplyWarehouse.Good.LOG)==0
 +            require(o.mode()==(SESSION==9 && !resumed?Governor.Mode.PAUSED:Governor.Mode.AUTO)

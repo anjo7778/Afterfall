@@ -1,0 +1,36 @@
+// GitHub-hosted only, passed with -I. Compares two ways to remember finished handovers while several records are open, in a new
+// world under build/alpha5/guard-marks-<ID>. Uses HandoverMatch and the corrected FrameLog unchanged. Needs no weapon mod. The
+// ordinary GameTests are left out. Not together with other Alpha 5 scripts.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another Alpha 5 build')
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with -Palpha1GameTestCheck')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guard'
+            srcDir 'src/alpha5/orders'
+            srcDir 'src/alpha5/logfix'
+            srcDir 'src/alpha5/guardmatch'
+            srcDir 'src/alpha5/guardmarks'
+            // GuardMatchCheck needs a client and TaCZ.
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/SupplyOrdersTest.java', 'dev/afterfall/GuardMatchCheck.java'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/guard-marks-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            doFirst {
+                if (new File(root, 'world').exists()) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+            }
+        }
+    }
+}

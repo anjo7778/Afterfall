@@ -1,0 +1,31 @@
+name: Guard outstanding handover records
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guardmarks/**'
+      - 'tools/guard-marks-check.init.gradle'
+      - '.github/workflows/guard-marks.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compare independent receipts and high water marks
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew -I tools/guard-marks-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=mr1-$GITHUB_RUN_ID" -Palpha1GameTestCheck runGameTestServer 2>&1 | tee "$RUNNER_TEMP/mr1.log"
+          grep -F 'All 5 required tests passed' "$RUNNER_TEMP/mr1.log"
+          grep -F 'AF5 marks owner HIGHEST: 1=DONE/DONE 2=DONE/DONE clear=[1, 2]' "$RUNNER_TEMP/mr1.log"
+          grep -F 'AF5 marks owner IDENTITY: 1=REFUSED/DONE 2=DONE/DONE clear=[2]' "$RUNNER_TEMP/mr1.log"
+          grep -F 'AF5 marks absent IDENTITY: 1=EXACT/absent 2=DONE/DONE clear=[2]' "$RUNNER_TEMP/mr1.log"

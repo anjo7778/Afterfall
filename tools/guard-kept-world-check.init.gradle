@@ -1,0 +1,72 @@
+// GitHub-hosted only, passed with a second -I after guard-trial.init.gradle. Starts the client next to the real TaCZ JAR in a
+// new folder, with the test adapter KeptReloadWeapon as the only one. GuardKeptWorldCheck creates its own single-player world
+// there. Writes no EULA file, because a single-player world does not ask for one, and opens no port.
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1Profile'].any {
+        providers.gradleProperty(it).isPresent()
+    }) throw new GradleException('Use this script without another check')
+    def jarFile = new File(providers.gradleProperty('taczJar').getOrElse(''))
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    if (jarFile.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' || !jarFile.isFile())
+        throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(jarFile) }
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardtacz'
+            srcDir 'src/alpha5/guardhold'
+            srcDir 'src/alpha5/guardprepared'
+            srcDir 'src/alpha5/keptcheck'
+            srcDir 'src/alpha5/keptworldcheck'
+            // Without TaczGuard, so that the ordinary adapter is not connected. TaczGuardWeapon stays, it reads guns and rounds.
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/PreparedGunsCheck.java', 'dev/afterfall/GuardKeptCheck.java',
+                    'dev/afterfall/TaczGuard.java'
+        }
+        // The test adapter must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/guard-kept-world-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
+                    throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from jarFile; into new File(root, 'mods') }
+                def config = new File(root, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text =
+                        'alpha1Outbreak = true\nemergencyPersonnel = true\nalpha5Logistics = true\n'
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 world unloaded opening=1 gun=2 hand=29 barrel=91 owner=60 total=182 withdrawals=1 initials=1 draws=1 reloads=1 ready=false adapters=1 ',
+                 'AF5 world back opening=1 prepared=false ready=false known=0',
+                 'AF5 world exit opening=1 gun=2 hand=29 barrel=91 owner=60 total=182 withdrawals=1 initials=2 draws=2 reloads=2 ready=false adapters=1 ',
+                 'AF5 world closed opening=1 known=0',
+                 'AF5 world back opening=2 prepared=false ready=false known=0',
+                 'AF5 world exit opening=2 gun=31 hand=0 barrel=91 owner=60 total=182 withdrawals=1 initials=3 draws=3 reloads=3 ready=true adapters=1 corners=4 ',
+                 'AF5 world closed opening=2 known=0',
+                 'AF5 world PASS one adapter, three guard objects drawn and reloaded once each, no shot'].each {
+                    if (!log.contains(it)) throw new GradleException("The client ended without: ${it}")
+                }
+            }
+        }
+    }
+}

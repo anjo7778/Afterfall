@@ -123,6 +123,12 @@ public final class LaundryMining {
                 rig.fill(CONTROL, ShelterInlet.pure(8500));
                 if (!LaundryDry.ENABLED) harvest(h, rig, player, 8500);
             }
+            if (LaundryWrench.ENABLED) {
+                audit(h, rig);
+                LaundryWrench.exercise(h, rig, player, phase);
+                audit(h, rig);
+                return;
+            }
             if (LaundryDry.ENABLED) LaundryDry.exercise(h, rig, player, phase);
             audit(h, rig);
             int wear = player.getMainHandItem().getDamageValue();
@@ -141,7 +147,8 @@ public final class LaundryMining {
                 LogUtils.getLogger().info("AF_DRY PASS {} stored={} remaining={} drops={}",
                         phase, seed ? 8499 : 8500, seed ? 1 : 0, seed ? 0 : 1);
             } else control(h, rig, phase);
-            LogUtils.getLogger().info("AF_MINING PASS {} denied=4 clean=8500 grey=300 held=1", phase);
+            LogUtils.getLogger().info("{} PASS {} denied=4 clean=8500 grey=300 held=1",
+                    LaundryWrench.ENABLED ? "AF_WRENCH" : "AF_MINING", phase);
             DepotRestartGameTest.finish(h, phase);
         });
     }

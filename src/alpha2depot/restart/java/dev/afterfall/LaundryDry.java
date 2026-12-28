@@ -22,18 +22,20 @@ import net.neoforged.neoforge.fluids.FluidStack;
 /** Disposable Survival trial only. Refuse occupied or unreadable Create storage before the break. */
 final class LaundryDry {
     static final boolean ENABLED = "true".equals(System.getenv("AF_DRY_BREAK"));
-    private static final BlockPos MAIN = CONTROL.east(4), REST = CONTROL.east(7);
+    static final BlockPos MAIN = CONTROL.east(4), REST = CONTROL.east(7);
     private static int refusals;
 
     static void guard(BlockEvent.BreakEvent event) {
         if (!event.getState().is(WaterRig.state("create:fluid_tank").getBlock())) return;
-        if (event.getLevel() instanceof ServerLevel level) {
-            var port = level.getCapability(Capabilities.FluidHandler.BLOCK, event.getPos(), Direction.UP);
-            if (port != null && port.getTanks() == 1 && port.getTankCapacity(0) > 0
-                    && port.getFluidInTank(0).isEmpty()) return;
-        }
+        if (event.getLevel() instanceof ServerLevel level && empty(level, event.getPos())) return;
         refusals++;
         event.setCanceled(true);
+    }
+
+    static boolean empty(ServerLevel level, BlockPos pos) {
+        var port = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, Direction.UP);
+        return port != null && port.getTanks() == 1 && port.getTankCapacity(0) > 0
+                && port.getFluidInTank(0).isEmpty();
     }
 
     static void setup(ServerLevel level) {
@@ -51,7 +53,7 @@ final class LaundryDry {
                 "Refusal side effects");
     }
 
-    private static void drain(GameTestHelper h, LaundryCut rig, BlockPos to, int n) {
+    static void drain(GameTestHelper h, LaundryCut rig, BlockPos to, int n) {
         var target = rig.tank(to);
         var source = rig.tank(CONTROL.above());
         var water = ShelterInlet.pure(n);

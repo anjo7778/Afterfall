@@ -1,0 +1,7 @@
+// Used only by tools/alpha3-blood-pack.sh, after -I tools/alpha3-gun.init.gradle and -I tools/alpha3-stack-limit.init.gradle.
+// Adds the opt-in blood pack trial. No other build compiles it.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/bloodpack/java'
+    }
+}

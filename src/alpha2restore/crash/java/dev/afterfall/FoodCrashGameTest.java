@@ -38,6 +38,10 @@ public final class FoodCrashGameTest {
                 && "hosted".equals(System.getenv("AF_CRASH_PROFILE"))
                 && Path.of("").toAbsolutePath().normalize().equals(root), "Requires isolated hosted GameTest JVM");
         String phase = System.getProperty("afterfall.crashBoot");
+        if ("true".equals(System.getenv("AF_INLET_SPLIT"))) {
+            h.runAtTickTime(20, () -> InletSplit.run(h, phase, root));
+            return;
+        }
         if ("true".equals(System.getenv("AF_BOUNDED"))) {
             var trial = new BoundedCustody(h, phase.equals("split"));
             h.runAtTickTime(20, () -> trial.run(phase, root));

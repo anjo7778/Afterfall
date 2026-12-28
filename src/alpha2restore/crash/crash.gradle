@@ -23,6 +23,13 @@ rootProject { p ->
             doFirst {
                 if ((phase == 'split' ? !target.mkdirs() : !metadata.isFile()) || marker.exists())
                     throw new GradleException('Wrong profile or stale marker')
+                if (phase == 'split' && System.getenv('AF_INLET_SPLIT') == 'true') {
+                    def name = 'ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar'
+                    def jar = new File(System.getenv('RUNNER_TEMP'), "providers/${name}")
+                    def mods = new File(target, 'mods')
+                    if (!mods.mkdir()) throw new GradleException('Existing mods')
+                    p.copy { from jar; into mods }
+                }
                 workingDir target
                 systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_crash'
                 systemProperty 'afterfall.crashBoot', phase

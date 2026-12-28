@@ -33,6 +33,9 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash; then
             echo 'CRASH_CHECK=true' >> "$GITHUB_ENV"
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletSplit.java; then
+              echo 'AF_INLET_SPLIT=true' >> "$GITHUB_ENV"
+            fi
           fi
           if git diff --quiet HEAD^ HEAD -- src/alpha2restore/food src/alpha2restore/split src/alpha2restore/crash || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
             echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
@@ -41,6 +44,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Fetch pinned publisher releases for this runner only
+        if: env.WATER_CHECK == 'true' || env.AF_INLET_SPLIT == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir providers
+          cd providers
+          fetch() {
+            curl --fail --silent --show-error --retry 3 --proto '=https' \
+              -A 'Afterfall-alpha2/1.0 (github.com/anjo7778/Afterfall)' \
+              -o "$2" "https://cdn.modrinth.com/data/$1"
+            printf '%s  %s\n' "$3" "$2" | sha512sum --check --strict
+          }
+          fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
+            d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
       - name: Interrupt the disposable GameTest JVM and recover both chunk save orders
         if: env.CRASH_CHECK == 'true'
         env:
@@ -64,6 +81,9 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/crash/crash.gradle -Pneo_version=21.1.262 "-PcrashBoot=$phase"
           done
+          if [[ "${AF_INLET_SPLIT:-}" == true ]]; then
+            grep -F 'AF_CRASH PASS verify inlet water=1500 energy=1500 reserve=14500' "$RUNNER_TEMP/food-crash/logs/latest.log"
+          fi
           if [[ "${AF_BOUNDED:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify bounded generation=2 held=1 source=3 target=9' "$RUNNER_TEMP/food-crash/logs/latest.log"
           fi
@@ -115,20 +135,6 @@ jobs:
           if [[ "${AF_FOOD_SPLIT:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify split=4+3' "$RUNNER_TEMP/food-restart/logs/latest.log"
           fi
-      - name: Fetch pinned publisher releases for this runner only
-        if: env.WATER_CHECK == 'true'
-        working-directory: ${{ runner.temp }}
-        run: |
-          mkdir providers
-          cd providers
-          fetch() {
-            curl --fail --silent --show-error --retry 3 --proto '=https' \
-              -A 'Afterfall-alpha2/1.0 (github.com/anjo7778/Afterfall)' \
-              -o "$2" "https://cdn.modrinth.com/data/$1"
-            printf '%s  %s\n' "$3" "$2" | sha512sum --check --strict
-          }
-          fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
-            d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
       - name: Fill, remove provider, restore and reopen empty
         if: env.WATER_CHECK == 'true'
         run: |

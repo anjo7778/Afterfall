@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 BASE = {
     "zct_cities-0.58.0.jar": "3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245",
@@ -12,14 +12,32 @@ BASE = {
 }
 
 
-def verified_jars(source, download=False, *, simulated=False):
+# CurseForge's own file server. The folder is the file id from the official page, 10564822 and 7963363.
+CURSEFORGE = {
+    "zct_cities-0.58.0.jar": "https://mediafilez.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar",
+    "create-1.21.1-6.0.10.jar": "https://mediafilez.forgecdn.net/files/7963/363/create-1.21.1-6.0.10.jar",
+}
+
+
+def verified_jars(source, download=False, *, simulated=False, zct_only=False):
     """Return the exact profile JARs by name, or fail before anything is written."""
+    if zct_only and simulated:
+        raise ValueError("The ZCT-only baseline has no add-ons")
     jars = {}
     for name, digest in BASE.items():
-        data = (source / name).read_bytes()
+        if zct_only and name != "zct_cities-0.58.0.jar":
+            continue
+        local = source / name
+        if download and not local.exists():
+            with urlopen(Request(CURSEFORGE[name], headers={"User-Agent": "mod-trial-check"}), timeout=60) as response:
+                data = response.read()
+        else:
+            data = local.read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"Unexpected base JAR: {name}")
         jars[name] = data
+    if zct_only:
+        return jars
 
     releases = json.loads(Path(__file__).with_name("vehicle-mods.json").read_text())
     if simulated:
@@ -45,10 +63,10 @@ def verified_jars(source, download=False, *, simulated=False):
     return jars
 
 
-def stage(source, destination, download=False, *, simulated=False):
+def stage(source, destination, download=False, *, simulated=False, zct_only=False):
     if destination.exists():
         raise FileExistsError(f"Choose a new trial directory, refusing {destination}")
-    jars = verified_jars(source, download, simulated=simulated)
+    jars = verified_jars(source, download, simulated=simulated, zct_only=zct_only)
     destination.mkdir()
     mods = destination / "mods"
     mods.mkdir()
@@ -62,7 +80,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Directory with official ZCT, Create and optionally add-on JARs")
     parser.add_argument("destination", type=Path, help="New empty trial root to create (parent must exist)")
-    parser.add_argument("--download", action="store_true", help="Fetch missing add-ons from pinned Modrinth releases")
-    parser.add_argument("--simulated", action="store_true", help="Also stage Create Aeronautics and Sable")
+    parser.add_argument("--download", action="store_true", help="Fetch missing files from pinned CurseForge and Modrinth releases")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--simulated", action="store_true", help="Also stage Create Aeronautics and Sable")
+    profile.add_argument("--zct-only", action="store_true", help="Stage ZCT Cities alone, without Create or vehicles")
     args = parser.parse_args()
-    stage(args.source, args.destination, args.download, simulated=args.simulated)
+    stage(args.source, args.destination, args.download, simulated=args.simulated, zct_only=args.zct_only)

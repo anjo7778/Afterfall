@@ -63,6 +63,34 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 179 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 193 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
+  zct-reopen:
+    needs: alpha3-offline
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify ZCT Cities and reopen a disposable single-player world twice
+        run: |
+          set -euo pipefail
+          python -m pip install nbtlib==2.0.4 numpy==1.26.4
+          mkdir build-inputs
+          jar=build-inputs/zct_cities-0.58.0.jar
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar -o "$jar"
+          echo "3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  $jar" | sha256sum -c -
+          chmod +x gradlew
+          bash tools/alpha3-reopen-check.sh zct build-inputs

@@ -1,0 +1,42 @@
+import java.time.Duration
+
+// One disposable single-player world. -Palpha3ReopenCheck=zct uses ZCT Cities alone, =full all seven verified
+// trial mods. See tools/alpha3-reopen-check.sh.
+def reopenScope = providers.gradleProperty('alpha3ReopenCheck').get()
+if (!(reopenScope in ['zct', 'full'])) throw new GradleException('Use -Palpha3ReopenCheck=zct or =full')
+int reopenMods = reopenScope == 'zct' ? 1 : 7
+if (['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+     'alpha1Profile', 'alpha3Arrival'].any { providers.gradleProperty(it).isPresent() }) {
+    throw new GradleException('Run -Palpha3ReopenCheck without other test profiles.')
+}
+sourceSets.main.java.srcDir 'src/reopen/java'
+def reopenDir = layout.buildDirectory.dir('alpha3ReopenCheck').get().asFile
+runs.client.workingDirectory reopenDir
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(25)
+    systemProperty 'afterfall.reopenScope', reopenScope
+    doFirst {
+        // vehicle_profile.py checks every digest before it creates this folder.
+        def jars = (new File(reopenDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+        if (jars.size() != reopenMods) {
+            throw new GradleException("Expected ${reopenMods} staged mods for ${reopenScope}, found ${jars.size()}")
+        }
+        if (new File(reopenDir, 'saves').exists() || new File(reopenDir, 'copies').exists()) {
+            throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+        }
+        project.copy {
+            from 'tools/alpha3/no-tacz'
+            into new File(reopenDir, 'saves/zct-reopen/datapacks/no-tacz')
+        }
+        new File(reopenDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+    }
+}

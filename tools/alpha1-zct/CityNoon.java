@@ -32,7 +32,7 @@ public final class CityNoon {
     private static ServerPlayer observer;
     private static BlockPos start, proposal, accepted;
     private static long firstTick, firstDay, offeredAt, admittedAt;
-    private static int checks, offers, positions, initializations, otherOpen, covered;
+    private static int checks, offers, positions, initializations, otherOpen, covered, streetY, high;
     private static float rawScore;
     private static boolean eligibleForAdjustment, adjusted;
     private static Zombie positioned, initialized, born;
@@ -48,6 +48,10 @@ public final class CityNoon {
                 if (reason != MobSpawnType.NATURAL || !(access instanceof ServerLevel world)
                         || !observing(world) || !fromChunkSpawner()) return false;
                 checks++;
+                if (CityStreet.ACTIVE && (pos.getY() > streetY || pos.getY() < streetY - 1)) {
+                    if (world.canSeeSky(pos)) high++;
+                    return false;
+                }
                 if (!eligible(world, pos) || !Monster.checkAnyLightMonsterSpawnRules(type, access, reason, pos, random)
                         || !new DaylightAdmission(world, observer.getBoundingBox()).available()) return false;
                 proposal = pos.immutable();
@@ -151,11 +155,12 @@ public final class CityNoon {
         }
         require(mob == positioned && mob.blockPosition().equals(accepted)
                 && offeredAt == world.getGameTime() && eligible(world, accepted), "wrong join");
+        if (CityStreet.ACTIVE && !CityStreet.candidate(world, observer, mob)) return;
         born = mob;
         uuid = mob.getUUID();
         admittedAt = world.getGameTime();
-        LogUtils.getLogger().info("AF_CITY NATURAL chunkSpawner=true fresh=true uuid={} at={} time={} sky=15 adjusted={} checks={} offers={} positions={} finalizations={}",
-                uuid, accepted, world.getDayTime(), adjusted, checks, offers, positions, initializations);
+        LogUtils.getLogger().info("AF_CITY {} chunkSpawner=true fresh=true uuid={} at={} time={} sky=15 adjusted={} checks={} offers={} positions={} finalizations={}",
+                CityStreet.ACTIVE ? "CANDIDATE" : "NATURAL", uuid, accepted, world.getDayTime(), adjusted, checks, offers, positions, initializations);
     }
 
     static boolean observe(MinecraftServer server, BlockPos shop) {
@@ -172,7 +177,9 @@ public final class CityNoon {
             start = player.blockPosition();
             firstTick = world.getGameTime();
             firstDay = world.getDayTime();
-            require(firstDay >= 4200 && firstDay < 4600 && shop.closerToCenterThan(player.position(), 24)
+            streetY = shop.getY();
+            int expected = CityStreet.ACTIVE ? 1700 : 4200;
+            require(firstDay >= expected && firstDay < expected + 400 && shop.closerToCenterThan(player.position(), 24)
                     && world.getBlockEntity(shop) instanceof RandomizableContainerBlockEntity box
                     && box.getLootTable() != null && box.getLootTable().location().toString().equals("zct:tier/common/shop"),
                     "wrong start");
@@ -185,7 +192,18 @@ public final class CityNoon {
             require(born.isAlive() && born.isAddedToLevel() && born.getUUID().equals(uuid)
                     && world.getEntity(uuid) == born && world.getEntity(born.getId()) == born,
                     "unconfirmed daytime spawn");
-            if (world.getGameTime() - admittedAt >= 20) {
+            if (CityStreet.ACTIVE) {
+                int result = CityStreet.observe(world, player, world.getGameTime() - admittedAt);
+                if (result < 0) {
+                    born = null;
+                } else if (result > 0) {
+                    LogUtils.getLogger().info("AF_CITY NATURAL uuid={} chunkSpawner=true fresh=true admitted={} streetY={}",
+                            uuid, admittedAt, streetY);
+                    LogUtils.getLogger().info("AF_CITY CONFIRMED uuid={} age={} otherOpen={} covered={} offControlFire={}",
+                            uuid, born.tickCount, otherOpen, covered, born.isOnFire());
+                    return true;
+                }
+            } else if (world.getGameTime() - admittedAt >= 20) {
                 require(born.tickCount >= 19, "not ticking");
                 LogUtils.getLogger().info("AF_CITY CONFIRMED uuid={} age={} otherOpen={} covered={} onFire={}",
                         uuid, born.tickCount, otherOpen, covered, born.isOnFire());
@@ -193,10 +211,10 @@ public final class CityNoon {
             }
         }
         if (elapsed > 0 && elapsed % 600 == 0) {
-            LogUtils.getLogger().info("AF_CITY WAIT ticks={} checks={} offers={} positions={} finalizations={} otherOpen={} covered={}",
-                    elapsed, checks, offers, positions, initializations, otherOpen, covered);
+            LogUtils.getLogger().info("AF_CITY WAIT ticks={} checks={} offers={} positions={} finalizations={} otherOpen={} covered={} outsideHeight={}",
+                    elapsed, checks, offers, positions, initializations, otherOpen, covered, high);
         }
-        require(elapsed < 5200, "no confirmed automatic daytime birth");
+        require(elapsed < (CityStreet.ACTIVE ? (born == null ? 8100 : 8900) : 5200), "no confirmed automatic daytime birth");
         proposal = accepted = null;
         positioned = initialized = null;
         return false;

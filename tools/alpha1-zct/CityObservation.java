@@ -131,7 +131,7 @@ public final class CityObservation {
                 "missing ZCT police loot");
         LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3 police=present");
         if (PLACEMENT && PlacementCheck.returning()) return;
-        if (NOON) level.setDayTime(4200);
+        if (NOON) level.setDayTime(CityStreet.ACTIVE ? 1700 : 4200);
         else if (DAWN) level.setDayTime(20500);
         else if (!PLACEMENT && !PERSONNEL) SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.

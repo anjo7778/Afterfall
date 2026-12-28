@@ -1,0 +1,72 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-advhold";
+@@ -174,1 +174,2 @@
+-    private static boolean delivered;
++    private static boolean delivered, resumed;
++    private static long workerClock=-1, resumeTick;
+@@ -265,1 +266,1 @@
+-        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,20}[PASS],"checkpoint");
++        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,11,20}[PASS],"checkpoint");
+@@ -267,1 +268,2 @@
+-            require(o.mode()==Governor.Mode.AUTO && w.count(SupplyWarehouse.Good.LOG)==0
++            boolean held=PASS==4 || PASS==5 && !resumed;
++            require(o.mode()==(held?Governor.Mode.ADVISORY:Governor.Mode.AUTO) && w.count(SupplyWarehouse.Good.LOG)==0
+@@ -279,1 +281,3 @@
+-            if(!absent(l)) {
++            if(held) require(d.prepared()==Integer.parseInt(EXPECT.get(10)) && d.prepared()>0 && d.prepared()<9
++                    && NEXT.id().equals(o.order()),"advice advanced or reset prepared roof");
++            if(!absent(l)) {
+@@ -294,1 +298,22 @@
+-            if(now-absentSince<440 || PASS==4 && d.prepared()<9) return;
++            if(held) {
++                if(workerClock<0) workerClock=data.ration(builder).lastTick();
++                if(now-absentSince<640) return;
++                require(data.ration(builder).lastTick()>=workerClock+2*Ration.INTERVAL,"no worker observations");
++                checkReceipts(l,ORDER,0,3,11);
++                checkReceipts(l,NEXT,3,8,11);
++                LogUtils.getLogger().info("AF_ADV absent pass={} prepared={} stock=9 paid=11",PASS,d.prepared());
++                if(PASS==4) {
++                    save(11);
++                    return;
++                }
++                require(command("auto")==1 && g.office(s).mode()==Governor.Mode.AUTO && absent(l)
++                        && data.depot(s).equals(d),"remote Auto changed stock or loaded site");
++                resumed=true;
++                resumeTick=now;
++                return;
++            }
++            if(PASS==5) {
++                require(d.prepared()<=preparedAtUnload+1+(now-resumeTick)/Ration.INTERVAL,"retroactive work");
++                if(d.prepared()<9) return;
++            }
++            if(now-absentSince<440) return;
+@@ -299,1 +324,4 @@
+-            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());
++            if(PASS==3) require(d.prepared()>0 && d.prepared()<9 && command("advisory")==1
++                    && g.office(s).mode()==Governor.Mode.ADVISORY && absent(l)
++                    && data.depot(s).equals(d),"remote advisory");
++            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());
+@@ -304,1 +332,13 @@
+-        if(total!=lastPaid || now%100==0) {
++        if(PASS==5) {
++            require(o.mode()==Governor.Mode.ADVISORY && NEXT.id().equals(o.order()) && g.managed(s)
++                    && d.worker().orElseThrow().equals(builder) && !d.carrying() && d.stone()==0 && d.logs()==0
++                    && d.prepared()==Integer.parseInt(EXPECT.get(10)) && d.planks()==9 && w.empty() && w.trip==null
++                    && total==11,"rejoin resumed without approval");
++            if(now-start<440) return;
++            check(l,ORDER,3,0,11);
++            check(l,NEXT,8,3,11);
++            LogUtils.getLogger().info("AF_ADV returned prepared={} stock=9 paid=11",d.prepared());
++            withdrawView(l);
++            return;
++        }
++        if(total!=lastPaid || now%100==0) {
+@@ -314,1 +354,1 @@
+-                && d.planks()+reserve==9-Math.max(0,roof-8) && d.prepared()==(PASS==5?20-total:0),"double billing");
++                && d.planks()+reserve==9-Math.max(0,roof-8) && d.prepared()==(PASS==6?20-total:0),"double billing");
+@@ -356,1 +396,1 @@
+-                require(PASS>=5,"premature completion");
++                require(PASS>=6,"premature completion");

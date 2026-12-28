@@ -35,6 +35,8 @@ final class QueuedArm {
     QueuedArm(GameTestHelper helper) { h = helper; }
 
     void run(String phase) {
+        boolean window = ArmWindow.ENABLED;
+        if (window) h.assertTrue(ArmDrain.ENABLED, "Requires delayed unlock");
         switch (phase) {
             case "block" -> {
                 install();
@@ -44,7 +46,27 @@ final class QueuedArm {
                     audit(false);
                 });
             }
+            case "settle" -> {
+                h.assertTrue(window, "Unexpected extra boot");
+                h.runAtTickTime(50, () -> audit(false));
+                h.runAtTickTime(160, () -> {
+                    audit(false);
+                    move(TO, STORE);
+                });
+                h.runAtTickTime(780, this::awaitCollection);
+            }
             case "release" -> {
+                if (window) {
+                    awaitCollection();
+                    h.runAtTickTime(50, this::awaitCollection);
+                    h.runAtTickTime(160, () -> {
+                        awaitCollection();
+                        trace("reloaded");
+                        collectFirst();
+                    });
+                    h.runAtTickTime(920, () -> audit(true));
+                    break;
+                }
                 h.runAtTickTime(50, () -> audit(false));
                 h.runAtTickTime(160, () -> {
                     audit(false);
@@ -58,8 +80,20 @@ final class QueuedArm {
             case "verify" -> h.runAtTickTime(60, () -> audit(true));
             default -> throw new IllegalArgumentException(phase);
         }
-        for (int t = 1; t < 940; t++) h.runAtTickTime(t, this::conserve);
+        for (int t = 1; t < 940; t++) h.runAtTickTime(t, () -> {
+            conserve();
+            if (ArmWindow.mustStayLocked(phase, obstructed, collected))
+                checkLock();
+        });
         h.runAtTickTime(940, () -> {
+            if (window) {
+                if (phase.equals("settle")) awaitCollection();
+                else audit(!phase.equals("block"));
+                trace(phase);
+                LogUtils.getLogger().info("AF_WINDOW PASS {} gold=1 iron=1 stone=64 drops=0", phase);
+                DepotRestartGameTest.finish(h, phase);
+                return;
+            }
             boolean done = !phase.equals("block");
             audit(done);
             LogUtils.getLogger().info("AF_QUEUE PASS {} held={} delivered={} gold=1 iron=1 stone=64 drops=0", phase,
@@ -134,6 +168,22 @@ final class QueuedArm {
         LogUtils.getLogger().info("AF_QUEUE {} phase={} locked={} held={} input={} output={} saved={}",
                 event, tag.getString("Phase"), tag.getBoolean("Powered"), held(tag), port(FROM).getStackInSlot(0),
                 port(TO).getStackInSlot(0), port(STORE).getStackInSlot(1));
+    }
+
+    private void checkLock() {
+        h.assertTrue(h.getLevel().getBlockState(LOCK).is(Blocks.REDSTONE_BLOCK)
+                && state().getBoolean("Powered") && ItemStack.matches(port(FROM).getStackInSlot(0), second),
+                "Early unlock or second pickup");
+    }
+
+    private void awaitCollection() {
+        conserve();
+        checkLock();
+        var tag = state();
+        h.assertTrue(ArmDrain.ready(payload, port(TO).getStackInSlot(0), held(tag), tag.getBoolean("Powered"))
+                && ItemStack.matches(port(STORE).getStackInSlot(0), blocker)
+                && port(STORE).getStackInSlot(1).isEmpty() && port(STORE).getStackInSlot(2).isEmpty(),
+                "First delivery not waiting for collection");
     }
 
     private void unlock() {

@@ -1,0 +1,59 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-promote";
++    private static final String WORLD="afterfall-vetotail";
+@@ -45,1 +45,1 @@
+-    private static Construction.Order ORDER,NEXT;
++    private static Construction.Order ORDER,NEXT,VETO;
+@@ -48,1 +48,1 @@
+-    private static int credit=1;
++    private static int credit=0;
+@@ -173,1 +173,1 @@
+-        require(row.getUUID("NextOrder").equals(NEXT.id()),"wrong preparation");
++        require(row.getUUID("NextOrder").equals((PASS==1 || stage==3?VETO:NEXT).id()),"wrong preparation");
+@@ -217,1 +217,2 @@
+-                require(data.enqueue(site(),ORDER) && data.enqueue(site(),NEXT) && data.update(site(),null,
++                VETO=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,h.getX(),h.getY(),h.getZ()-10);
++                require(data.enqueue(site(),ORDER) && data.enqueue(site(),VETO) && data.enqueue(site(),NEXT) && data.update(site(),null,
+@@ -219,1 +220,1 @@
+-                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"two approvals");
++                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"three approvals");
+@@ -229,1 +230,3 @@
+-                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                VETO=new Construction.Order(UUID.fromString(EXPECT.get(8)),Construction.Plan.BARRICADE_V1,
++                        site().x(),ORDER.y(),site().z()-10);
++                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
+@@ -264,1 +267,6 @@
+-                    && gov.appoint(home,connected,builder,now) && data.ration(builder).equals(food),"promote");
++                    && gov.appoint(home,connected,builder,now) && data.ration(builder).equals(food),"promote");
++            require(home.queue().equals(List.of(ORDER,VETO,NEXT)) && ahead()==1
++                    && gov.office(home).mode()==Governor.Mode.PAUSED && command("cancel 2")==1,"founder veto");
++            require(!data.cancel(home,1) && site().queue().equals(List.of(ORDER,NEXT))
++                    && ahead()==0 && data.depot(site()).prepared()==2,"stale snapshot or reused labor");
++            LogUtils.getLogger().info("AF_VETO superseded instruction rejected");
+@@ -274,1 +282,1 @@
+-                    && ORDER.id().equals(office.order()) && office.mode()==Governor.Mode.PAUSED && ahead()==1,"lost hold");
++                    && ORDER.id().equals(office.order()) && office.mode()==Governor.Mode.PAUSED && ahead()==0,"lost hold");
+@@ -288,1 +296,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=1 paid=1 stock=5",PASS);
++            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=0 paid=1 stock=5",PASS);
+@@ -325,2 +333,2 @@
+-        if(stage<=3) {
+-            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++        if(stage<=3) {
++            require(home.queue().equals(List.of(ORDER,VETO,NEXT)) && Construction.completed(home)==1
+@@ -339,1 +347,1 @@
+-                        java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),"two",
++                        java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),VETO.id().toString(),
+@@ -348,1 +356,5 @@
+-            wall(l,NEXT);
++            wall(l,NEXT);
++            for(var cell:VETO.plan().cells) {
++                var pos=ConstructionCommands.position(VETO,cell);
++                require(l.hasChunkAt(pos) && l.getBlockState(pos).isAir(),"built canceled project");
++            }
+@@ -351,1 +363,2 @@
+-                    .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(NEXT.id().toString());
++                    .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(NEXT.id().toString());
++            require(java.nio.file.Files.notExists(path.resolveSibling(VETO.id().toString())),"canceled project charged");

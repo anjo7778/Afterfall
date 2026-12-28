@@ -1,0 +1,67 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-courierhold";
+@@ -41,1 +41,4 @@
+-    private static UUID officer,builder,carrier;
++    private static UUID officer,builder,carrier;
++    private static UUID leader() { return officer.compareTo(builder)>0?officer:builder; }
++    private static long changedAt=-1;
++    private static int hold;
+@@ -229,1 +232,1 @@
+-                        && data.governors.appoint(site(),connected,officer,now) && command("paused")==1
++                        && data.governors.appoint(site(),connected,leader(),now) && command("paused")==1
+@@ -260,1 +263,1 @@
+-        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
++        require(!data.disputed(s) && o.citizen().equals(leader()) && connected.equals(s.owner())
+@@ -266,1 +269,31 @@
+-        if(stage==8 || distantPass()) {
++        if(PASS==3 && hold<3) {
++            var worker=(Villager)l.getEntity(carrier);
++            require(worker!=null && worker.isAlive() && !carrier.equals(leader())
++                    && GovernorCommands.available(l,data,s,leader()) && data.memberHome(carrier)==s
++                    && data.canWorkAway(leader()) && o.order()==null && !data.assigned(s)
++                    && o.mode()==(hold==1?Governor.Mode.AUTO:Governor.Mode.PAUSED)
++                    && reserve==1 && total==3 && d.stone()==0 && d.logs()==8 && d.planks()==8 && d.prepared()==0
++                    && !d.carrying() && new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip),
++                    "reservation, authority or courier changed");
++            require(worker.isNoAi()==(hold!=2) && GovernorCommands.available(l,data,s,carrier)==(hold==2),
++                    "availability mismatch");
++            if(changedAt<0) changedAt=now;
++            if(now-changedAt<(hold==1?440:220)) return;
++            check(l,ORDER,3,0,3);
++            check(l,NEXT,0,3,3);
++            if(hold==0) {
++                require(!g.setMode(s,carrier,Governor.Mode.AUTO) && command("auto")==1,"authority");
++                LogUtils.getLogger().info("AF_COURIER paused after restart carrying=1 paid=3");
++            } else if(hold==1) {
++                require(command("warehouse recall")==0 && command("paused")==1,"pause after outage");
++                worker.setNoAi(false);
++                LogUtils.getLogger().info("AF_COURIER unavailable under Auto ticks=440 reserve=1 paid=3");
++            } else {
++                require(command("auto")==1,"resume courier");
++                LogUtils.getLogger().info("AF_COURIER restored while paused reserve=1 paid=3");
++            }
++            changedAt=now;
++            hold++;
++            return;
++        }
++        if(stage==8 || distantPass()) {
+@@ -300,4 +333,6 @@
+-            save(total);
+-            return;
+-        }
+-        require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"loaded identities");
++            if(PASS==2) require(command("paused")==1 && absent(l)
++                    && g.office(s).mode()==Governor.Mode.PAUSED,"remote stop");
++            save(total);
++            return;
++        }
++        require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"loaded identities");
+@@ -335,1 +370,4 @@
+-                        carrier=trip.carrier();
++                        carrier=trip.carrier();
++                        require(!carrier.equals(leader()) && GovernorCommands.available(l,data,s,carrier)
++                                && GovernorCommands.available(l,data,s,leader()),"need separate active governor");
++                        ((Villager)l.getEntity(carrier)).setNoAi(true);

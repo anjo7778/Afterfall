@@ -1,0 +1,37 @@
+name: Immersive Vehicles fuel and cargo across two world reopens
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/vehiclereopencheck/**'
+      - 'tools/vehicle-reopen-check.init.gradle'
+      - '.github/workflows/vehicle-reopen.yml'
+permissions:
+  contents: read
+jobs:
+  supply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned vehicle dependencies and check cargo across saves
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          mkdir "$RUNNER_TEMP/vehicles"
+          iv="$RUNNER_TEMP/vehicles/Immersive-Vehicles-1.21.1-25.0.0.jar"
+          pack="$RUNNER_TEMP/vehicles/MTS Official Pack-1.21.1-V30.jar"
+          curl -fsS --proto '=https' --max-time 180 'https://cdn.modrinth.com/data/BCzBuhJ5/versions/pape86EI/Immersive-Vehicles-1.21.1-25.0.0.jar' -o "$iv"
+          echo "c9ca52a73b954a59343f7f56e906beeb7c71dbb81b09599a7fefa039baffc2c52a917ff609157aaa22b0f6773f1ee5916c7c9e70dc1e301f1fb38e650ee52fd5  $iv" | sha512sum -c -
+          curl -fsS --proto '=https' --max-time 180 'https://cdn.modrinth.com/data/C7TiPPJz/versions/oICV4F34/MTS%20Official%20Pack-1.21.1-V30.jar' -o "$pack"
+          echo "476434f4426bbac0fc5213fc5be9d556e4d27063e48997ad7914ea83cecc7d01a02c12ec056e10ad3eced0de6aeeaa80ee5d6ee7df709ac97801e05e565987be  $pack" | sha512sum -c -
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          xvfb-run -a ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/vehicle-reopen-check.init.gradle "-Palpha5Run=x1-$GITHUB_RUN_ID" "-PvehicleDir=$RUNNER_TEMP/vehicles" runClient > "$RUNNER_TEMP/x1.log" 2>&1 || { grep -E 'error:|symbol:|AF5 vehicle|^Caused by:|^> |^FAILURE|OutOfMemoryError' "$RUNNER_TEMP/x1.log" | tail -50; exit 1; }
+          grep -F 'AF5 vehicle opening=' "$RUNNER_TEMP/x1.log"
+          grep -F 'AF5 vehicle PASS world saved and reopened twice' "$RUNNER_TEMP/x1.log"

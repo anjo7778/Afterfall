@@ -1,0 +1,59 @@
+// GitHub-hosted only, passed with -I. Starts the client next to Immersive Vehicles and its official pack in a new folder.
+// VehicleReopenCheck creates its own single-player world there, leaves it and opens it again twice. Writes no EULA file,
+// because a single-player world does not ask for one, and opens no port. No weapon mod and no other Alpha 5 code.
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1Profile',
+         'alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'taczJar'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def folder = new File(providers.gradleProperty('vehicleDir').getOrElse(''))
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    def jars = ['Immersive-Vehicles-1.21.1-25.0.0.jar', 'MTS Official Pack-1.21.1-V30.jar'].collect { new File(folder, it) }
+    if (!jars.every { it.isFile() })
+        throw new GradleException('Set -PvehicleDir to the folder made by fetch_vehicles.py')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(jars) }
+        sourceSets.main.java.srcDir 'src/alpha5/vehiclereopencheck'
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/vehicle-reopen-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
+                    throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from jars; into new File(root, 'mods') }
+                def config = new File(root, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text = 'alpha1Outbreak = true\nalpha5Logistics = true\n'
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 vehicle opening=1 scout=2500/7 ft17=250/5 fuel=2750 cargo=12',
+                 'AF5 vehicle opening=2 scout=2000/4 ft17=750/8 fuel=2750 cargo=12',
+                 'AF5 vehicle opening=3 scout=2000/4 ft17=750/8 fuel=2750 cargo=12',
+                 'AF5 vehicle PASS world saved and reopened twice'].each {
+                    if (!log.contains(it)) throw new GradleException("The client ended without: ${it}")
+                }
+            }
+        }
+    }
+}

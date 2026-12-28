@@ -1,0 +1,53 @@
+import java.nio.file.Files
+import java.time.Duration
+
+// Used only by tools/alpha3-chute-pack.sh. An ordinary build never sees this file, so its JAR has no guard.
+// -PchuteGuard=on adds the reviewed prototype guard to the JAR, -PchuteGuard=off is the explicit opt-out.
+// -PchuteCheck=on also compiles the check and runs the test JAR. It is never set for the build of a JAR.
+rootProject { project ->
+    project.afterEvaluate {
+        def profiles = project.gradle.startParameter.projectProperties.keySet().findAll { it.startsWith('alpha') }
+        if (profiles) throw new GradleException("Build the packaged guard without ${profiles}")
+        def mode = project.providers.gradleProperty('chuteGuard').getOrElse('')
+        if (!(mode in ['on', 'off'])) throw new GradleException('Use -PchuteGuard=on or -PchuteGuard=off')
+        if (mode == 'on') project.sourceSets.main.java.srcDir 'src/chuteguard/java'
+        def check = project.providers.gradleProperty('chuteCheck').getOrElse('') == 'on'
+        project.tasks.named('jar') { archiveClassifier = check ? 'chute-check-unused' : 'chute-guard-' + mode }
+        if (!check) return
+
+        if (mode != 'on') throw new GradleException('The check needs -PchuteGuard=on')
+        project.sourceSets.main.java.srcDir 'src/chutepack/java'
+        def root = project.layout.buildDirectory.dir('alpha3ChutePack').get().asFile
+        project.runs.client.workingDirectory root
+        project.tasks.withType(JavaExec).configureEach { run ->
+            if (run.name != 'runClient') return
+            run.timeout = Duration.ofMinutes(15)
+            run.doFirst {
+                def mods = new File(root, 'mods')
+                def found = (mods.listFiles() ?: []).collect { it.name }
+                if (found != ['create-1.21.1-6.0.10.jar']) throw new GradleException("Expected Create alone, found ${found}")
+                if (new File(root, 'saves').exists()) throw new GradleException('Refusing to reuse a world')
+                def trial = project.file('build/alpha3-chute-pack/afterfall-chute-pack-trial.jar')
+                if (!trial.isFile()) throw new GradleException('The test JAR is missing')
+                Files.copy(trial.toPath(), new File(mods, trial.name).toPath())
+
+                // As in alpha3-candidate-trial.init.gradle: Afterfall comes from the JAR, never from loose classes.
+                def loose = project.sourceSets.main.output
+                run.classpath = run.classpath.minus(loose)
+                if (run.classpath.files.any { it in loose.files }) {
+                    throw new GradleException('Loose Afterfall classes are still on the classpath')
+                }
+                run.environment 'MOD_CLASSES', ''
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:8
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

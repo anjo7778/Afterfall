@@ -156,6 +156,10 @@ public final class GridReopen {
     public static void nearCapacity(GameTestHelper h) {
         var level = h.getLevel();
         check(PASS == 1 || PASS == 2, "missing pass");
+        if ("true".equals(System.getenv("AF_CHARGED"))) {
+            ChargedSections.run(h, PASS);
+            return;
+        }
         if ("true".equals(System.getenv("AF_SECTIONS"))) {
             BankSections.run(h, PASS);
             return;

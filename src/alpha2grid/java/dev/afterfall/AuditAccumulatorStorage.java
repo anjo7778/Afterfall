@@ -9,9 +9,38 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
     private ModularAccumulatorBlockEntity owner;
     private ModularAccumulatorBlockEntity member;
 
+    private ModularAccumulatorBlockEntity pending;
+    private int reserved;
+
+    boolean prepareSplit(ModularAccumulatorBlockEntity survivor) {
+        if (!"true".equals(System.getenv("AF_CHARGED")) || pending != null || !attached()
+                || member == null || member.isRemoved() || member.getEnergy() != this
+                || (survivor != owner && survivor != member) || getMaxEnergyStored() != 4_000_000
+                || getEnergyStored() <= 0 || getEnergyStored() > 2_000_000) return false;
+        pending = survivor;
+        reserved = getEnergyStored();
+        return true;
+    }
+
+    boolean finishSplit(ModularAccumulatorBlockEntity survivor) {
+        if (pending != survivor || survivor.isRemoved() || !survivor.isController()
+                || !(survivor.getLevel() instanceof ServerLevel level) || survivor.getEnergy() != this
+                || getMaxEnergyStored() != 2_000_000 || getEnergyStored() != reserved) return false;
+        var removed = survivor == owner ? member : owner;
+        if (!removed.isRemoved() || !level.hasChunkAt(removed.getBlockPos())
+                || !level.isEmptyBlock(removed.getBlockPos()) || !level.hasChunkAt(survivor.getBlockPos())
+                || level.getBlockEntity(survivor.getBlockPos()) != survivor) return false;
+        owner = survivor;
+        member = null;
+        pending = null;
+        reserved = 0;
+        owner.setChanged();
+        return true;
+    }
+
     // Only a previously observed member of the emptied vertical pair may inherit the store.
     void observe(ModularAccumulatorBlockEntity section) {
-        if (section == owner || !(owner.getLevel() instanceof ServerLevel level)
+        if (pending != null || section == owner || !(owner.getLevel() instanceof ServerLevel level)
                 || section.getLevel() != level || section.getEnergy() != this
                 || !section.getBlockPos().equals(owner.getBlockPos().above())) return;
         if (attached() && !section.isController() && getMaxEnergyStored() == 4_000_000) {
@@ -35,7 +64,7 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
         return chunk != null && chunk.getBlockEntity(pos) == owner;
     }
     private boolean locked() {
-        return "true".equals(System.getenv("AF_BANK_CRASH")) && owner.getPersistentData().contains("Locked");
+        return pending != null || "true".equals(System.getenv("AF_BANK_CRASH")) && owner.getPersistentData().contains("Locked");
     }
 
     boolean recover(java.util.UUID token, int amount) {

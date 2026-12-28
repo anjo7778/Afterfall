@@ -1,0 +1,52 @@
+name: Alpha 1 hydration and infection
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-water.yml
+      - tools/alpha1-water/**
+      - src/main/java/dev/afterfall/SurvivalNeeds.java
+      - src/main/java/dev/afterfall/Fatigue.java
+      - src/main/java/dev/afterfall/Hydration.java
+      - src/main/java/dev/afterfall/ThirstWasTaken2.java
+      - src/main/java/dev/afterfall/Infection.java
+      - src/main/java/dev/afterfall/SuppressantItem.java
+      - src/main/java/dev/afterfall/Wounds.java
+      - src/main/java/dev/afterfall/BandageItem.java
+
+permissions:
+  contents: read
+
+jobs:
+  water:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the trial provider from Modrinth
+        working-directory: ${{ runner.temp }}
+        run: |
+          version='1.13.0+1.21.1-neoforge'
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            "https://api.modrinth.com/maven/maven/modrinth/thirst-was-taken-2/$version/thirst-was-taken-2-$version.jar" \
+            -o water.jar
+          echo 'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75  water.jar' | sha256sum -c -
+      - name: Compare activity drain and save the treated survivor
+        run: |
+          printf "\napply from: 'tools/alpha1-water/trial.gradle'\n" >> build.gradle
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -PwaterPass=save runGameTestServer
+          cd "$RUNNER_TEMP"
+          test -s survivor.nbt
+          sha256sum survivor.nbt water.jar > water.sha256
+      - name: Restore only the verified player data in a second process
+        run: |
+          (cd "$RUNNER_TEMP" && sha256sum -c water.sha256)
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -PwaterPass=restore runGameTestServer
+          (cd "$RUNNER_TEMP" && sha256sum -c water.sha256)

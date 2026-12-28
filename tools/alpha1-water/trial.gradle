@@ -1,0 +1,42 @@
+import java.nio.file.Files
+import java.time.Duration
+
+def phase = providers.gradleProperty('waterPass').get()
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' ||
+        System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks' ||
+        !(phase in ['save', 'restore']) || neo_version != '21.1.262' ||
+        gradle.startParameter.taskNames != ['runGameTestServer']) {
+    throw new GradleException('Only the hosted hydration trial is supported')
+}
+def temp = new File(System.getenv('RUNNER_TEMP'))
+def water = new File(temp, 'water.jar')
+dependencies {
+    compileOnly files(water)
+    localRuntime files(water)
+}
+sourceSets.main.java {
+    srcDir 'tools/alpha1-water'
+    srcDir 'src/gametest/java'
+    exclude '**/*GameTest.java', '**/guard/*Test.java'
+}
+tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    timeout = Duration.ofMinutes(4)
+    systemProperty 'afterfall.waterFile', new File(temp, 'survivor.nbt').absolutePath
+    systemProperty 'afterfall.waterPass', phase
+    doFirst {
+        workingDir Files.createTempDirectory(temp.toPath(), 'water-' + phase).toFile()
+    }
+    doLast {
+        def log = new File(workingDir, 'logs/latest.log').getText('UTF-8')
+        if (log.count('AF_TEST_CHUNKS centerCount=') != 1 ||
+                log.count('AF_WATER_PAIR ') != (phase == 'save' ? 4 : 0) ||
+                log.count('AF_WATER_SAVE PASS') != (phase == 'save' ? 1 : 0) ||
+                log.count('AF_WATER_RESTORE PASS') != (phase == 'restore' ? 1 : 0) ||
+                !log.contains('All 1 required tests passed') || !log.contains('All dimensions are saved') ||
+                !log.contains('Game test server shutting down')) {
+            throw new GradleException("Incomplete hydration trial evidence for ${phase}")
+        }
+    }
+}

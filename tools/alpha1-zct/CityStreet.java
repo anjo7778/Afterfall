@@ -43,6 +43,8 @@ public final class CityStreet {
             LogUtils.getLogger().info("AF_CITY EXCLUDED unsuitable adult control at={}", mob.blockPosition());
             return false;
         }
+        if (CityPursuit.ACTIVE) LogUtils.getLogger().info("AF_CITY PRECAP uuid={} nearby={} open={}",
+                mob.getUUID(), before, openBefore);
         site = mob.blockPosition().immutable();
         subject = mob;
         bright = protectedCalls = exposedCalls = 0;
@@ -88,6 +90,11 @@ public final class CityStreet {
 
     // A negative result releases an inaccessible candidate without deleting it or changing its AI.
     static int observe(ServerLevel world, ServerPlayer observer, long age) {
+        if (CityPursuit.ACTIVE) {
+            int result = CityPursuit.observe(world, observer, subject, site, age, protectedCalls);
+            if (result < 0) subject = null;
+            return result;
+        }
         require(subject.blockPosition().equals(site) && !subject.isNoAi() && !subject.isPassenger()
                 && subject.getItemBySlot(EquipmentSlot.HEAD).isEmpty() && !subject.fireImmune()
                 && !subject.isInvulnerable() && !subject.isInWaterRainOrBubble() && !subject.isInLava()

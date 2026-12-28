@@ -46,7 +46,9 @@ jobs:
         run: |
           printf "\napply from: 'tools/alpha1-zct/city.gradle'\n" >> build.gradle
           args=()
-          if ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/CityStreet.java tools/alpha1-zct/StreetSunMixin.java; then
+          if ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/CityPursuit.java; then
+            args=(-PcityPursuit)
+          elif ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/CityStreet.java tools/alpha1-zct/StreetSunMixin.java; then
             args=(-PcityStreet)
           elif ! git diff --quiet HEAD^ HEAD -- tools/alpha1-zct/CityNoon.java; then
             args=(-PcityNoon)

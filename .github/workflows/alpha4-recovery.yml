@@ -32,6 +32,7 @@ jobs:
       session: ${{ steps.diff.outputs.session }}
       split: ${{ steps.diff.outputs.split }}
       hold: ${{ steps.diff.outputs.hold }}
+      release: ${{ steps.diff.outputs.release }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,6 +75,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorSession.patch' \
               ':(exclude)tools/alpha4-ci/GovernorSplit.patch' \
               ':(exclude)tools/alpha4-ci/GovernorHold.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorRelease.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -86,7 +88,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -200,6 +202,18 @@ jobs:
               echo "deferred=true" >> "$GITHUB_OUTPUT"
               echo "session=true" >> "$GITHUB_OUTPUT"
               echo "hold=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorRelease.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "warehouse=true" >> "$GITHUB_OUTPUT"
+              echo "barrel=true" >> "$GITHUB_OUTPUT"
+              echo "intake_cost=true" >> "$GITHUB_OUTPUT"
+              echo "scale=true" >> "$GITHUB_OUTPUT"
+              echo "deferred=true" >> "$GITHUB_OUTPUT"
+              echo "session=true" >> "$GITHUB_OUTPUT"
+              echo "hold=true" >> "$GITHUB_OUTPUT"
+              echo "release=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -356,6 +370,12 @@ jobs:
                     git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java --include=src/main/java/dev/afterfall/SupplyWarehouse.java tools/alpha4-ci/GovernorHold.patch
                     passes="4 11 12 13 14 15"
                     cuts=""
+                    if [ "${{ needs.scope.outputs.release }}" = true ]; then
+                      test "$(git hash-object tools/alpha4-ci/GovernorHold.patch)" = 52d3fbcdb727d60ae71ff60aef53d7bdb304c2f4
+                      git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorRelease.patch
+                      passes="4 16 17 18 19"
+                      cuts=" 16 "
+                    fi
                   fi
                   if [ "${{ needs.scope.outputs.split }}" = true ]; then
                     test "$(git hash-object tools/alpha4-ci/GovernorSession.patch)" = e63b12e08eac3c65aa54cd505e8d1e1658bd14c5
@@ -378,6 +398,14 @@ jobs:
                     grep -F 'AF_HAUL closed pass=1' "$log"
                   fi
                 done
+                if [ "${{ needs.scope.outputs.release }}" = true ]; then
+                  grep -F 'AF_RELEASE replaySafe=true original=untouched credited=0' "$RUNNER_TEMP/defer-17.log"
+                  for i in 18 19; do
+                    grep -F "AF_RELEASE paidHeld=true pass=$i residents=24" "$RUNNER_TEMP/defer-$i.log"
+                  done
+                  echo "Pre-debit release recovered after interruption. Charged holds retained." >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
                 if [ "${{ needs.scope.outputs.hold }}" = true ]; then
                   grep -F 'AF_HOLD delivery=1 pausedTicks=200 recredited=0' "$RUNNER_TEMP/defer-13.log"
                   for i in 14 15; do

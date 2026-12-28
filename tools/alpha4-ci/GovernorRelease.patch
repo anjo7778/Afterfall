@@ -1,0 +1,179 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -281,2 +281,7 @@
+-        action(l,1);
+-        done=true;
++        action(l,1);
++        var link=w.get(site()).barrel;
++        require(!link.observe(l,founder,data,site()),"early proof");
++        move(l,DOCK,PARK);
++        link.inspectLink(l,data,site(),w.get(site()));
++        require(link.held && !link.observe(l,founder,data,site()),"late readback accepted");
++        done=true;
+@@ -347,2 +352,5 @@
+-        items(l,window==5);
+-        if(window==4) {
++        if(window!=16) items(l,window==5);
++        if(window==16) {
++            var w=data.warehouse.get(site());
++            require(w.barrel==null && w.empty() && l.isEmptyBlock(DOCK),"release not applied");
++        } else if(window==4) {
+@@ -491,1 +499,60 @@
+-    private static void reconcile(ServerLevel l) {
++    private static void releaseRun(ServerLevel l) {
++        residents(l);
++        terrain(l,0);
++        checkReceipts(l,0);
++        var w=data.warehouse.get(site());
++        var link=w.barrel;
++        var request=link.save().getUUID("AfterfallApproval");
++        require(w.pending() && w.empty() && w.trip==null && link.serial==0 && site().queue().equals(List.of(ORDER))
++                && data.depot(site()).stone()==2 && data.depot(site()).prepared()==0 && data.camps.bread(site())==0
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"founder stock drift");
++        var original=box(l,PARK);
++        require(original.getItem(0).is(net.minecraft.world.item.Items.BREAD)
++                && original.getItem(2).is(net.minecraft.world.item.Items.COBBLESTONE)
++                && original.getItem(4).getCount()==3,"unspent items changed");
++        if(RUN<=17) {
++            require(link.held && l.isEmptyBlock(DOCK) && link.id.toString().equals(EXPECT.get(5)),"lost hold");
++            mode(Governor.Mode.AUTO);
++            require(!link.releaseLost(l,founder,data,site(),request),"Auto canceled");
++            mode(Governor.Mode.PAUSED);
++            require(!link.releaseLost(l,founder,data,site(),UUID.randomUUID()),"stale request");
++            if(RUN==16) {
++                var path=link.ticket(l);
++                var backup=path.resolveSibling("saved-ticket");
++                try {
++                    java.nio.file.Files.move(path,backup);
++                    require(!link.releaseLost(l,founder,data,site(),request),"missing proof");
++                    java.nio.file.Files.writeString(path,"invalid",java.nio.file.StandardOpenOption.CREATE_NEW);
++                    require(!link.releaseLost(l,founder,data,site(),request),"bad proof");
++                    java.nio.file.Files.move(path,path.resolveSibling("bad-ticket"));
++                    java.nio.file.Files.move(backup,path);
++                } catch(java.io.IOException ex) {throw new IllegalStateException(ex);}
++            }
++            require(link.releaseLost(l,founder,data,site(),request) && w.barrel==null && w.empty()
++                    && w.reserved(ROCK)==0 && w.reserved(FOOD)==0
++                    && !link.releaseLost(l,founder,data,site(),request),"release or replay");
++            if(RUN==16) interrupt(l,16);
++            require(l.setBlockAndUpdate(DOCK,Blocks.BARREL.defaultBlockState())
++                    && WarehouseBarrel.bind(l,founder,data,site(),DOCK) && !w.barrel.id.equals(link.id),"rebind");
++            barrel(l).setItem(6,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG));
++            barrel(l).setChanged();
++            require(w.barrel.intake(l,founder,data,site()) && !link.intake(l,founder,data,site())
++                    && !link.releaseLost(l,founder,data,site(),request) && w.pending() && w.empty(),"old authorization");
++            LogUtils.getLogger().info("AF_RELEASE replaySafe=true original=untouched credited=0");
++        } else {
++            require(!link.id.toString().equals(EXPECT.get(5)),"old link resurrected");
++            if(RUN==18) {
++                untouched(l);
++                require(link.intake(l,founder,data,site()) && barrel(l).isEmpty(),"new debit");
++                move(l,DOCK,SPARE);
++                link.inspectLink(l,data,site(),w);
++            }
++            require(link.held && l.isEmptyBlock(DOCK) && box(l,SPARE).isEmpty()
++                    && !link.releaseLost(l,founder,data,site(),request) && w.pending()
++                    && w.reserved(SupplyWarehouse.Good.LOG)==1 && w.empty(),"debit hold bypass");
++            LogUtils.getLogger().info("AF_RELEASE paidHeld=true pass={} residents=24",RUN);
++        }
++        done=true;
++    }
++
++    private static void reconcile(ServerLevel l) {
+@@ -808,1 +875,2 @@
+-            if(RUN>=11) heldRun(l,now);
++            if(RUN>=16) releaseRun(l);
++            else if(RUN>=11) heldRun(l,now);
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -80,2 +80,9 @@
+-        held=false;
+-        credit(w,d);
++        try(var file=java.nio.channels.FileChannel.open(ticket(l),java.nio.file.StandardOpenOption.READ,
++                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
++            byte[] expected=state(s,"DEBITING");
++            var actual=java.nio.ByteBuffer.allocate(expected.length);
++            if(file.size()!=expected.length || file.read(actual)!=expected.length
++                    || !Arrays.equals(expected,actual.array())) return;
++        } catch(java.io.IOException | SecurityException ex) { return; }
++        held=false;
++        credit(w,d);
+@@ -186,1 +193,64 @@
+-    boolean intake(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s) {
++    // Single writer. Only an intact approval may transition to either terminal state.
++    // Never infer an unspent reservation from an absent barrel or missing file.
++    java.nio.file.Path ticket(ServerLevel l) {
++        return l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_intake").resolve(approval+".ticket");
++    }
++
++    private byte[] state(Settlement s,String phase) {
++        String row=phase+"|v1|"+s.id()+"|"+s.owner()+"|"+id+"|"+pos.asLong()+"|"+serial+"|"+approval
++                +"|"+Arrays.toString(pending)+"|"+Arrays.toString(slots);
++        return row.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
++    }
++
++    private boolean decide(ServerLevel l,Settlement s,String phase) {
++        if(approval==null || pending==null || slots==null || slots.length!=27 || !l.getServer().isSameThread()) return false;
++        var path=ticket(l);
++        var next=state(s,phase);
++        try {
++            boolean create="APPROVED".equals(phase);
++            if(create) java.nio.file.Files.createDirectories(path.getParent());
++            try(var file=java.nio.channels.FileChannel.open(path,java.nio.file.StandardOpenOption.READ,
++                    java.nio.file.StandardOpenOption.WRITE,java.nio.file.LinkOption.NOFOLLOW_LINKS,
++                    create?java.nio.file.StandardOpenOption.CREATE_NEW:java.nio.file.StandardOpenOption.DSYNC)) {
++                if(!create) {
++                    if(file.size()!=next.length) return false;
++                    var old=java.nio.ByteBuffer.allocate(next.length);
++                    if(file.read(old)!=next.length) return false;
++                    if("CANCELED".equals(phase) && Arrays.equals(old.array(),next)) {
++                        file.force(true);
++                        return true;
++                    }
++                    if(!Arrays.equals(old.array(),state(s,"APPROVED"))) return false;
++                    file.position(0);
++                }
++                var bytes=java.nio.ByteBuffer.wrap(next);
++                while(bytes.hasRemaining()) if(file.write(bytes)<=0) return false;
++                file.force(true);
++                return true;
++            }
++        } catch(java.io.IOException | SecurityException ex) { return false; }
++    }
++
++    boolean releaseLost(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s,UUID expected) {
++        if(!held || !allowed(l,p,d,s) || d.warehouse.get(s).barrel!=this || approval==null
++                || !approval.equals(expected) || !l.hasChunkAt(pos) || !l.isPositionEntityTicking(pos)
++                || !l.getWorldBorder().isWithinBounds(pos) || !l.mayInteract(p,pos)) return false;
++        if(!l.isEmptyBlock(pos)) {
++            var current=source(l,p,pos);
++            if(current==null) return false;
++            var tag=current.getPersistentData().getCompound(KEY);
++            if(tag.hasUUID("Id") && id.equals(tag.getUUID("Id"))) return false;
++        }
++        if(!decide(l,s,"CANCELED")) return false;
++        evidence=null;
++        check=null;
++        d.warehouse.get(s).barrel=null;
++        String key=PROOF+id;
++        if(p.getPersistentData().hasUUID(key) && approval.equals(p.getPersistentData().getUUID(key)))
++            p.getPersistentData().remove(key);
++        d.setDirty();
++        return true;
++    }
++
++    boolean intake(ServerLevel l,ServerPlayer p,SettlementData d,Settlement s) {
+@@ -200,1 +270,7 @@
+-            approval=UUID.randomUUID();
++            approval=UUID.randomUUID();
++            if(!decide(l,s,"APPROVED")) {
++                pending=null;
++                slots=null;
++                approval=null;
++                return false;
++            }
+@@ -209,1 +285,2 @@
+-            select(b,w,true);
++            if(!decide(l,s,"DEBITING")) return false;
++            select(b,w,true);

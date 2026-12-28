@@ -22,7 +22,7 @@ import net.minecraft.world.level.entity.EntityTypeTest;
 
 final class FieldTerminal extends Item {
     static final int CAPACITY = 24;
-    static final String[] MODES = {"PULSE", "MARKER", "SQUAD", "RADIO"};
+    static final String[] MODES = {"PULSE", "MARKER", "SQUAD", "RADIO", "WATCH", "LIGHT", "NV", "RECON", "DRONE", "SHARE"};
 
     FieldTerminal() { super(new Properties().stacksTo(1)); }
 
@@ -51,6 +51,13 @@ final class FieldTerminal extends Item {
         return InteractionResult.sidedSuccess(player.level().isClientSide);
     }
 
+    @Override public InteractionResult useOn(net.minecraft.world.item.context.UseOnContext ctx) { return FieldOps.bind(ctx); }
+
+    @Override public void inventoryTick(ItemStack stack, Level level, net.minecraft.world.entity.Entity entity, int slot, boolean selected) {
+        if (level instanceof ServerLevel server && entity instanceof Player p && (selected || p.getOffhandItem()==stack)
+                && AfterfallConfig.ALPHA1_OUTBREAK.get()) FieldOps.tick(stack,server,p);
+    }
+
     @Override public InteractionResultHolder<ItemStack> use(Level world, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!AfterfallConfig.ALPHA1_OUTBREAK.get() || player.isSpectator()) return InteractionResultHolder.pass(stack);
@@ -64,6 +71,7 @@ final class FieldTerminal extends Item {
                     tag.putInt("AFPower", Math.min(CAPACITY, charge + 8));
                     message(player, "Recharged");
                 } else {
+                    tag.remove("AFView");
                     tag.putInt("AFMode", (mode(tag)+1) % MODES.length);
                     message(player, MODES[mode(tag)]);
                 }
@@ -71,6 +79,7 @@ final class FieldTerminal extends Item {
                 message(player, "Empty • crouch-use with redstone in opposite hand");
                 return InteractionResultHolder.fail(stack);
             } else {
+                boolean spend=true;
                 switch (mode(tag)) {
                     case 0 -> pulse(level, player, tag);
                     case 1 -> {
@@ -87,9 +96,9 @@ final class FieldTerminal extends Item {
                             player.sendSystemMessage(SurvivalNeeds.report(user));
                         if (Infection.enabled()) player.sendSystemMessage(Infection.report(player));
                     }
-                    default -> throw new IllegalStateException();
+                    default -> spend=FieldOps.use(level,player,tag);
                 }
-                if (!player.isCreative()) tag.putInt("AFPower", charge - 1);
+                if (spend && !player.isCreative()) tag.putInt("AFPower", charge - 1);
             }
             stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
             player.getCooldowns().addCooldown(this, player.isShiftKeyDown() ? 5 : 20);
@@ -122,7 +131,7 @@ final class FieldTerminal extends Item {
         for (var npc : team) {
             var status = Infection.offDuty(npc) ? "OFF DUTY" : npc.hiding ? "SHELTER" : npc.squad.order().name();
             player.sendSystemMessage(npc.getDisplayName().copy().append(" / " + status + " / "
-                    + Math.round(npc.getHealth()) + " HP / " + Math.round(npc.distanceTo(player)) + " m / "
+                    + Math.round(npc.getHealth()) + " HP / " + npc.tactics.stock() + " stock / " + Math.round(npc.distanceTo(player)) + " m / "
                     + npc.getBlockX() + ", " + npc.getBlockZ()));
         }
     }

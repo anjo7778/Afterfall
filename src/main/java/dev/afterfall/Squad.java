@@ -27,6 +27,12 @@ final class Squad extends Goal {
 
     boolean assigned() { return leader != null && AfterfallConfig.ALPHA1_OUTBREAK.get(); }
     boolean belongs(Player player) { return player.getUUID().equals(leader); }
+    boolean same(Squad other) { return leader!=null && leader.equals(other.leader); }
+    boolean route(BlockPos mark) {
+        if (order!=Order.HOLD || post==null || !post.closerThan(mark,48) || post.closerThan(mark,3) || Infection.offDuty(member)) return false;
+        order=Order.PATROL; end=mark; returning=false; nextMove=0;
+        return true;
+    }
     Order order() { return order; }
 
     String command(Player player, boolean dismiss, BlockPos waypoint) {

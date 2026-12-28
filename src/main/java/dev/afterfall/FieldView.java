@@ -88,6 +88,9 @@ public final class FieldView {
             case 2 -> "Use for roster";
             default -> "Use for report";
         };
+        if (mode>=FieldOps.WATCH) footer = FieldOps.active(tag,player.level()) ? "LIVE / use exit" : FieldOps.LABELS[mode];
+        if (mode==FieldOps.RECON) footer="Archive "+Integer.bitCount(tag.getInt("AFResearch"))+"/16";
+        if (tag.getInt("AFLamp")!=0) g.drawString(client.font,tag.getInt("AFLamp")==FieldOps.LIGHT?"L":"V",x+7,y+73,AMBER,false);
         long age = player.level().getGameTime()-tag.getLong("AFTime");
         if (mode == 0 && age >= 0 && age < 80 &&
                 player.level().dimension().location().toString().equals(tag.getString("AFScanDim"))) {

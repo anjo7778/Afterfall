@@ -19,6 +19,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 public final class Afterfall {
     public static final String MOD_ID = "afterfall";
 
+    private static final DeferredRegister<net.minecraft.world.level.block.Block> LIGHTS = DeferredRegister.create(Registries.BLOCK, MOD_ID);
+    static final Supplier<Beam> BEAM = LIGHTS.register("beam", Beam::new);
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
     private static final DeferredRegister<RecipeSerializer<?>> RECIPES =
             DeferredRegister.create(Registries.RECIPE_SERIALIZER, MOD_ID);
@@ -37,6 +39,7 @@ public final class Afterfall {
         Population.register(bus);
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
+        LIGHTS.register(bus);
         ITEMS.register(bus);
         RECIPES.register(bus);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);

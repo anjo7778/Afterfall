@@ -29,12 +29,14 @@ final class ZombieHearing {
                 || ModList.get().isLoaded("zombieawareness")) return;
         var sound = event.getVanillaEvent();
         if (sound.equals(GameEvent.EXPLODE)) {
-            investigate(level, event.getEventPosition(), 24);
+            investigate(level, event.getEventPosition(), 36);
             return;
         }
         if (!(event.getCause() instanceof Player player) || player.isSpectator() || player.isCreative()) return;
         if (sound.equals(GameEvent.PROJECTILE_SHOOT) || sound.equals(GameEvent.BLOCK_DESTROY) || sound.equals(GameEvent.CONTAINER_CLOSE)) {
-            investigate(level, event.getEventPosition(), 18);
+            investigate(level, event.getEventPosition(), sound.equals(GameEvent.PROJECTILE_SHOOT) ? 24 : 18);
+        } else if (sound.equals(GameEvent.HIT_GROUND) && player.fallDistance > 1.5F) {
+            investigate(level,event.getEventPosition(),14);
         } else if (sound.equals(GameEvent.STEP) && !player.isShiftKeyDown()) {
             investigate(level, event.getEventPosition(), player.isSprinting() ? 10 : 0);
         }
@@ -62,6 +64,9 @@ final class ZombieHearing {
                 || now < nextRoute.getOrDefault(mob, 0L)) return false;
         double distance = mob.position().distanceToSqr(point);
         if (mob instanceof Infected infected && infected.strain() == Strain.LISTENER) range = Math.max(26, range);
-        return distance > 4 && distance <= range * range;
+        if (distance<=4 || distance>range*range) return false;
+        if (mob.level().isThundering()) range = range * 3 / 4;
+        if (!FieldOps.clear(mob.level(),mob.getEyePosition(),point,mob)) range = range * 2 / 3;
+        return distance <= range * range;
     }
 }

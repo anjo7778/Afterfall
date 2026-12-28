@@ -59,6 +59,8 @@ public final class ClientSurvivalCheck {
         if (client.getOverlay() != null) return;
         if (stage == Stage.PLAYING && !profileStarted) {
             ModelCheck.run(client);
+            require(ModList.get().isLoaded("parcool") && ModList.get().isLoaded("sound_physics_remastered"), "movement and audio providers");
+            LogUtils.getLogger().info("AF_OPS PASS ParCool and Sound Physics Remastered loaded");
             require(FieldView.roll(1, 1, 1, 10, true, 0) == 0 && FieldView.roll(1, 1, -1, 10, true, 2) == 2.5F, "camera limits");
             require(ClientSceneProfile.begin(8), "begin frame sample");
             profileStarted = true;

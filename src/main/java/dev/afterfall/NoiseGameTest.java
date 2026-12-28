@@ -73,7 +73,18 @@ public final class NoiseGameTest {
             flag.set(true);
             level.gameEvent(player, GameEvent.STEP, point);
             helper.assertTrue(group.stream().allMatch(z -> z.getNavigation().isDone()), "walking alerted zombies");
-            level.gameEvent(player, GameEvent.CONTAINER_CLOSE, point);
+            helper.assertTrue(ZombieHearing.investigate(level, point.getCenter(), 18)==0, "wall failed to muffle sound");
+            helper.runAfterDelay(6, () -> loud(helper, player, point, group));
+        } finally { flag.set(old); }
+    }
+
+    private static void loud(GameTestHelper helper, Player player, BlockPos point, ArrayList<Zombie> group) {
+        var level=helper.getLevel();
+        var flag=AfterfallConfig.ALPHA1_OUTBREAK;
+        boolean old=flag.get();
+        try {
+            flag.set(true);
+            level.gameEvent(player, GameEvent.EXPLODE, point);
             LogUtils.getLogger().info("AF_HEARING source={} first={} path={} active={}", point,
                     group.getFirst().position(), group.getFirst().getNavigation().getPath(), flag.get());
             long routes = group.stream().filter(z -> !z.getNavigation().isDone()).count();

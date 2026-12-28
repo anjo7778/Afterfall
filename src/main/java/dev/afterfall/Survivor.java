@@ -24,11 +24,19 @@ final class Survivor extends PathfinderMob {
             SynchedEntityData.defineId(Survivor.class, EntityDataSerializers.INT);
 
     final Squad squad;
+    final Tactics tactics;
+
+    @Override protected net.minecraft.world.InteractionResult mobInteract(Player player, net.minecraft.world.InteractionHand hand) {
+        var result=tactics.supply(player,hand);
+        return result.consumesAction()?result:super.mobInteract(player,hand);
+    }
 
     Survivor(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         setPersistenceRequired();
         squad = new Squad(this);
+        tactics = new Tactics(this);
+        if (!level.isClientSide) goalSelector.addGoal(2,tactics);
         if (!level.isClientSide) goalSelector.addGoal(4, squad);
     }
 
@@ -55,6 +63,7 @@ final class Survivor extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         tag.putInt("Role", role());
         squad.save(tag);
+        tactics.save(tag);
     }
 
     @Override
@@ -62,6 +71,7 @@ final class Survivor extends PathfinderMob {
         super.readAdditionalSaveData(tag);
         setRole(tag.getInt("Role"));
         squad.load(tag);
+        tactics.load(tag);
     }
 
     @Override

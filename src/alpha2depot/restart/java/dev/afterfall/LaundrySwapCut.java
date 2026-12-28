@@ -33,6 +33,13 @@ final class LaundrySwapCut {
         h.assertTrue("github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
                 && "true".equals(System.getenv("GITHUB_ACTIONS")), "Hosted only");
         gap(h, rig);
+        // halt skips ServerStoppingEvent. Do not seed the next batch with old fixture tickets.
+        var level = h.getLevel();
+        for (long ticket : level.getForcedChunks().toLongArray()) {
+            var pos = new net.minecraft.world.level.ChunkPos(ticket);
+            level.setChunkForced(pos.x, pos.z, false);
+        }
+        h.assertTrue(level.getForcedChunks().isEmpty(), "Temporary fixture tickets");
         LaundryCut.flush(h);
     }
 

@@ -64,12 +64,12 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 265 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 270 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
     needs: alpha3-offline
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:

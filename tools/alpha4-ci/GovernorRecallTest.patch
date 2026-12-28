@@ -1,0 +1,60 @@
+--- a/src/test/java/dev/afterfall/GovernorTest.java
++++ b/src/test/java/dev/afterfall/GovernorTest.java
+@@ -67,0 +68,57 @@
++    private void reserveStone() {
++        add(7, Plan.BARRICADE_V1);
++        supply(Material.COBBLESTONE, 3);
++        automatic();
++        assertTrue(gov.setMode(site, id(2), Mode.PAUSED));
++        assertTrue(data.warehouse.mark(site, id(2), new net.minecraft.core.BlockPos(0, 64, 8)));
++        assertTrue(data.warehouse.reserve(site, id(2), SupplyWarehouse.Good.STONE));
++        assertEquals(2, data.depot(site).stone());
++    }
++
++    @Test
++    void recallVacancySeparatesTripCancellationFromCredit(@TempDir Path dir) throws IOException {
++        reserveStone();
++        var trip = new SupplyWarehouse.Trip(id(4), SupplyWarehouse.Good.STONE, id(7), true);
++        data.warehouse.get(site).trip = trip;
++        assertTrue(gov.setMode(site, id(2), Mode.AUTO));
++        assertFalse(data.warehouse.recall(site, id(2), 1));
++        assertTrue(gov.dismiss(site, id(2)));
++        reload(dir.resolve("vacant.dat"));
++        assertNull(gov.office(site));
++        assertFalse(data.warehouse.recall(site, id(8), 2));
++        assertEquals(trip, data.warehouse.get(site).trip);
++        assertTrue(data.warehouse.recall(site, id(2), 3));
++        reload(dir.resolve("canceled.dat"));
++        assertNull(data.warehouse.get(site).trip);
++        assertEquals(1, data.warehouse.get(site).count(SupplyWarehouse.Good.STONE));
++        assertEquals(2, data.depot(site).stone());
++        assertFalse(data.warehouse.reserve(site, id(2), SupplyWarehouse.Good.STONE));
++        assertTrue(data.warehouse.recall(site, id(2), 4));
++        reload(dir.resolve("returned.dat"));
++        assertFalse(data.warehouse.recall(site, id(2), 5));
++        assertFalse(data.warehouse.mark(site, id(2), new net.minecraft.core.BlockPos(0, 64, 12)));
++        assertTrue(data.warehouse.get(site).empty());
++        assertEquals(3, data.depot(site).stone());
++        assertTrue(gov.appoint(site, id(2), id(4), 6));
++        assertEquals(Mode.ADVISORY, gov.office(site).mode());
++    }
++
++    @Test
++    void recallVacancyRespectsManualAssignment(@TempDir Path dir) throws IOException {
++        reserveStone();
++        var depot = data.depot(site);
++        assertTrue(data.update(site, depot, depot.assign(Optional.of(id(4)))));
++        assertTrue(gov.dismiss(site, id(2)));
++        reload(dir.resolve("manual.dat"));
++        assertNull(gov.office(site));
++        assertFalse(data.warehouse.recall(site, id(2), 1));
++        var assigned = data.depot(site);
++        assertEquals(Optional.of(id(4)), assigned.worker());
++        assertEquals(2, assigned.stone());
++        assertEquals(1, data.warehouse.get(site).count(SupplyWarehouse.Good.STONE));
++        assertTrue(data.update(site, assigned, assigned.assign(Optional.empty())));
++        assertTrue(data.warehouse.recall(site, id(2), 2));
++        assertEquals(3, data.depot(site).stone());
++        assertTrue(data.warehouse.get(site).empty());
++    }
++

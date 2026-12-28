@@ -4,6 +4,7 @@ import java.security.MessageDigest
 // Selected only by the two isolated water checks. No provider on the application classpath.
 def phase = providers.gradleProperty('alpha2WaterCheck').get()
 def phases = ['fill', 'absent', 'restore', 'empty']
+if (System.getenv('AF_INLET_CLAIM') == 'true') phases.add('retired')
 def depot = phase == 'depot'
 if ((!depot && !phases.contains(phase)) || neo_version != '21.1.262' ||
         gradle.startParameter.taskNames != ['runGameTestServer'] ||

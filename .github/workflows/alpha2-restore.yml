@@ -138,11 +138,20 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java/dev/afterfall/InletRemoval.java; then
             export AF_INLET_REMOVAL=true
           fi
-          for phase in fill absent restore empty; do
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java/dev/afterfall/InletClaim.java; then
+            export AF_INLET_REMOVAL=true AF_INLET_CLAIM=true
+          fi
+          phases="fill absent restore empty"
+          if [[ "${AF_INLET_CLAIM:-}" == true ]]; then phases="$phases retired"; fi
+          for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase"
           done
-          if [[ "${AF_INLET_REMOVAL:-}" == true ]]; then
+          if [[ "${AF_INLET_CLAIM:-}" == true ]]; then
+            grep -F 'AF_RESTORE PASS retired claim=spent reserve=7250' build/alpha2-water-check/water-check/retired/logs/latest.log
+            grep -F 'AF_RESTORE PASS empty claim=spent reserve=7250' build/alpha2-water-check/water-check/empty/logs/latest.log
+            echo "::warning::Raw packed inlet copies can replay. Claim guard remains experimental."
+          elif [[ "${AF_INLET_REMOVAL:-}" == true ]]; then
             grep -F 'AF_RESTORE PASS empty removal reserve=6750' build/alpha2-water-check/water-check/empty/logs/latest.log
             echo "::warning::Ordinary inlet destruction loses stock. Only the isolated drop handler preserves it."
           fi

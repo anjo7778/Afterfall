@@ -60,7 +60,8 @@ public final class InletRestorationGameTest {
             flag.set(false);
             level.getChunkAt(POS);
             if ("true".equals(System.getenv("AF_INLET_REMOVAL"))) {
-                new InletRemoval(h).run(phase);
+                if ("true".equals(System.getenv("AF_INLET_CLAIM"))) new InletClaim(h).run(phase);
+                else new InletRemoval(h).run(phase);
             } else {
             if ("fill".equals(phase)) {
                 h.assertTrue(level.isEmptyBlock(POS), "Reused fixture");

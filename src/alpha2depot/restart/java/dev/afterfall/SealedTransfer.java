@@ -29,7 +29,7 @@ import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
 /** One reusable item per lane. Private tanks have no external fluid handler. */
-@EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class SealedTransfer {
     private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("afterfall", "trial_sealed_carrier");
     private static final String[] STAGES = {"GREY", "RECLAIMED", "RESIDUAL", "FINAL"};
@@ -60,6 +60,18 @@ public final class SealedTransfer {
     }
 
     private FluidStack expected(int lane) { return sample(lane, 3 - lane); }
+
+    private CompoundTag data(BlockPos p) {
+        return h.getLevel().getBlockEntity(p).getPersistentData();
+    }
+
+    private boolean validPair(BlockPos dest) {
+        var origin = data(dest.above(3));
+        var recipient = data(dest);
+        return origin.hasUUID("TrialPair") && recipient.hasUUID("TrialPair")
+                && origin.getUUID("TrialPair").equals(recipient.getUUID("TrialPair"))
+                && recipient.contains("TrialTank", 10) && recipient.getCompound("TrialTank").isEmpty();
+    }
 
     private FluidTank tank(BlockPos p) {
         var level = h.getLevel();
@@ -100,6 +112,9 @@ public final class SealedTransfer {
         level.setBlockAndUpdate(source, Blocks.BARREL.defaultBlockState());
         var origin = new FluidTank(1000);
         h.assertTrue(origin.fill(expected(lane), FluidAction.EXECUTE) == MB[lane], "Seed");
+        var pair = java.util.UUID.randomUUID();
+        data(source).putUUID("TrialPair", pair);
+        data(dest).putUUID("TrialPair", pair);
         persist(source, origin);
         persist(dest, new FluidTank(1000));
         inventory(source).setItem(0, shell());
@@ -123,7 +138,7 @@ public final class SealedTransfer {
 
     private boolean unpack(int lane, BlockPos target, FluidStack request) {
         var dest = base(lane);
-        if (!target.equals(dest)) return false;
+        if (!target.equals(dest) || !validPair(dest)) return false;
         var store = inventory(dest);
         var item = store.getItem(0);
         var water = decode(item);
@@ -136,6 +151,39 @@ public final class SealedTransfer {
         store.setItem(0, shell());
         store.setChanged();
         return true;
+    }
+
+    private void replaceEmptyReceiver(int lane) {
+        var dest = base(lane);
+        var level = h.getLevel();
+        h.assertTrue(validPair(dest) && inventory(dest).isEmpty(), "Replace only an empty receiver");
+        level.removeBlock(dest, false);
+        level.setBlockAndUpdate(dest, Blocks.BARREL.defaultBlockState());
+        var replacement = data(dest);
+        h.assertTrue(!replacement.hasUUID("TrialPair") && !replacement.contains("TrialTank"), "Stale binding");
+        replacement.putUUID("TrialPair", java.util.UUID.randomUUID());
+        persist(dest, new FluidTank(1000));
+    }
+
+    private void authorizeReplacement(int lane) {
+        var dest = base(lane);
+        var replacement = data(dest);
+        h.assertTrue(!unpack(lane, dest, expected(lane)), "Default acceptance by replacement");
+        audit(lane, 0, false);
+        // Explicit test operator authorization only for this freshly installed empty receiver.
+        h.assertTrue(replacement.contains("TrialTank", 10) && replacement.getCompound("TrialTank").isEmpty(),
+                "Replacement not known empty");
+        replacement.putUUID("TrialPair", data(dest.above(3)).getUUID("TrialPair"));
+        replacement.remove("TrialTank");
+        h.assertTrue(!unpack(lane, dest, expected(lane)), "Missing tank interpreted as empty");
+        var malformed = new CompoundTag();
+        malformed.putString("Fluid", "invalid");
+        replacement.put("TrialTank", malformed);
+        h.assertTrue(!unpack(lane, dest, expected(lane)) && replacement.getCompound("TrialTank").equals(malformed)
+                && ItemStack.matches(inventory(dest).getItem(0), sealed(expected(lane))), "Corrupt tank mutated");
+        // Restore only the known test fixture state after injecting the two faults.
+        persist(dest, new FluidTank(1000));
+        LogUtils.getLogger().info("AF_SEALED rejected replacement, missing and malformed tank lane={}", lane);
     }
 
     private void audit(int lane, int height, boolean opened) {
@@ -172,10 +220,12 @@ public final class SealedTransfer {
             if (phase.equals("release")) {
                 h.runAtTickTime(60, () -> {
                     audit(lane, 1, false);
+                    if (lane == 0) replaceEmptyReceiver(lane);
                     h.getLevel().setBlockAndUpdate(dest.above().east(), Blocks.AIR.defaultBlockState());
                 });
                 h.runAtTickTime(180, () -> {
                     audit(lane, 0, false);
+                    if (lane == 0) authorizeReplacement(lane);
                     h.assertTrue(!unpack(lane, base((lane + 1) % 4), expected(lane))
                             && !unpack(lane, dest, sample(lane, lane))
                             && !unpack(lane, dest, sample((lane + 1) % 4, 3 - lane).copyWithAmount(MB[lane]))

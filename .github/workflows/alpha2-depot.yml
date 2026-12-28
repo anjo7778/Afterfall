@@ -122,6 +122,9 @@ jobs:
             export AF_WASH_RACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SharedRecovery.java; then
+            phases="block settle release verify"
+            export AF_SHARED_RECOVERY=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SharedOutlet.java; then
             phases="block settle release verify"
             export AF_OUTLET_SHARED=true
@@ -357,6 +360,12 @@ jobs:
           elif [[ "${AF_WASH_CUT:-}" == true ]]; then
             for phase in release verify; do
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_SHARED_RECOVERY:-}" == true ]]; then
+            grep -F "AF_SHARED_RECOVERY PASS block clean=1000 exported=0 residual=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            grep -F "AF_SHARED_RECOVERY PASS settle clean=650 exported=252 residual=28" "$RUNNER_TEMP/depot-restart/settle/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_SHARED_RECOVERY PASS $phase clean=300 exported=504 residual=56" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
           elif [[ "${AF_OUTLET_SHARED:-}" == true ]]; then
             grep -F "AF_OUTLET_SHARED PASS block clean=900 grey=7801 collected=50" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"

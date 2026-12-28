@@ -16,10 +16,15 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 /** Closed synthetic tanks only. Deliberately retain a pure grade to challenge exact-component checks. */
 final class ReclamationTanks {
-    private enum Stage { GREY, RECLAIMED, RESIDUAL, FINAL, CONTROL }
+    enum Stage { GREY, RECLAIMED, RESIDUAL, FINAL, CONTROL }
     private static final BlockPos INLET = new BlockPos(264, 72, 13);
     private final GameTestHelper h;
-    ReclamationTanks(GameTestHelper helper) { h = helper; }
+    private final BlockPos sharedReturn;
+    ReclamationTanks(GameTestHelper helper) { this(helper, null); }
+    ReclamationTanks(GameTestHelper helper, BlockPos sharedReturn) {
+        h = helper;
+        this.sharedReturn = sharedReturn;
+    }
 
     private static FluidStack marked(Stage stage, int amount) {
         var fluid = ShelterInlet.pure(amount);
@@ -35,10 +40,13 @@ final class ReclamationTanks {
         return p;
     }
 
-    private BlockPos pos(int row, int i) { return new BlockPos(258 + 3 * i, 72, 3 + 5 * row); }
+    BlockPos pos(int row, int i) {
+        if (sharedReturn != null && row == 0 && i == 0) return sharedReturn;
+        return new BlockPos(258 + 3 * i, 72, 3 + 5 * row);
+    }
     private IFluidHandler tank(int row, int i) { return port(pos(row, i)); }
 
-    private void fill(int row, int i, Stage stage, int n) {
+    void fill(int row, int i, Stage stage, int n) {
         h.assertTrue(tank(row, i).fill(marked(stage, n), EXECUTE) == n, "Unexpected refusal " + i);
     }
 
@@ -48,7 +56,7 @@ final class ReclamationTanks {
         h.assertTrue(actual.getAmount() == n && FluidStack.isSameFluidSameComponents(actual, requested), "Drain mismatch");
     }
 
-    private boolean process(int row, int source, int n) {
+    boolean process(int row, int source, int n) {
         if (n <= 0 || n > 1000 || (source != 0 && source != 2)) return false;
         var input = source == 0 ? Stage.GREY : Stage.RESIDUAL;
         var reject = source == 0 ? Stage.RESIDUAL : Stage.FINAL;
@@ -63,7 +71,7 @@ final class ReclamationTanks {
         return true;
     }
 
-    private void stock(int row, int i, Stage stage, int amount) {
+    void stock(int row, int i, Stage stage, int amount) {
         var p = tank(row, i);
         var actual = p.getFluidInTank(0);
         if (amount == 0) {

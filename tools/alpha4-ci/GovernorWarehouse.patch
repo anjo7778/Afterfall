@@ -1,0 +1,155 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -44,1 +44,6 @@
+-    private static UUID officer,builder;
++    private static UUID officer,builder,carrier;
++    private static final BlockPos STORE=HOME.east(24);
++    private static final SupplyWarehouse.Good FOOD=SupplyWarehouse.Good.BREAD;
++    private static final SupplyWarehouse.Good ROCK=SupplyWarehouse.Good.STONE;
++    private static int routeTicks;
++    private static boolean gotBread,gotStone;
+@@ -160,4 +165,13 @@
+-        mode(Governor.Mode.AUTO);
+-    }
+-
+-    private static void identity() {
++        mode(Governor.Mode.PAUSED);
++        var owner=founder.getUUID();
++        var w=data.warehouse;
++        require(data.deposit(site(),owner,l.getGameTime()) && w.mark(site(),owner,STORE)
++                && !w.reserve(site(),UUID.randomUUID(),ROCK)
++                && w.reserve(site(),owner,FOOD) && !w.reserve(site(),owner,FOOD)
++                && w.reserve(site(),owner,ROCK) && !w.reserve(site(),owner,SupplyWarehouse.Good.LOG)
++                && !w.mark(site(),owner,HOME.east(10)),"reserve");
++        mode(Governor.Mode.AUTO);
++        require(!w.recall(site(),owner,l.getGameTime()) && !w.reserve(site(),owner,ROCK),"override");
++    }
++
++    private static void identity() {
+@@ -171,9 +185,73 @@
+-    private static void cargo(ServerLevel l) {
+-        identity();
+-        var s=site();
+-        require(data.governors.office(s).mode()==Governor.Mode.PAUSED && data.governors.managed(s)
+-                && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==0
+-                && data.depot(s).equals(new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.of(builder),
+-                        true,0,Optional.empty())),"lost trip or pause");
+-        checkReceipts(l,0);
+-    }
++    private static void balance(int bread,int rock) {
++        identity();
++        var w=data.warehouse.get(site());
++        require(w.pickup.equals(STORE) && w.drop.equals(HOME) && w.count(FOOD)==bread && w.count(ROCK)==rock
++                && data.camps.bread(site())==1-bread && w.count(SupplyWarehouse.Good.LOG)==0
++                && w.count(SupplyWarehouse.Good.PLANK)==0,"warehouse or pantry drift");
++        require(site().queue().equals(List.of(ORDER)) && Construction.completed(site())==0
++                && data.depot(site()).stone()==3-rock && data.depot(site()).prepared()==0,"supply drift");
++    }
++
++    private static void cargo(ServerLevel l) {
++        balance(1,1);
++        require(data.governors.office(site()).mode()==Governor.Mode.PAUSED
++                && !data.assigned(site()) && new SupplyWarehouse.Trip(carrier,FOOD,null,true)
++                .equals(data.warehouse.get(site()).trip),"lost carrier or pause");
++        checkReceipts(l,0);
++    }
++
++    private static void replenish(ServerLevel l,long now) {
++        var v=residents(l);
++        terrain(l,0);
++        checkReceipts(l,0);
++        var w=data.warehouse.get(site());
++        var t=w.trip;
++        if (t==null) {
++            if (carrier==null) {
++                balance(gotBread?0:1,1);
++                return;
++            }
++            var pos=l.getEntity(carrier).position();
++            require(HOME.closerToCenterThan(pos,2.2) && routeTicks>=4,"no delivery movement");
++            if (!gotBread) {
++                balance(0,1);
++                LogUtils.getLogger().info("AF_STORE pantry=1 depot=2 travel={}",routeTicks);
++                gotBread=true;
++                carrier=null;
++                routeTicks=0;
++            } else {
++                balance(0,0);
++                require(gotStone && w.empty(),"stone missing");
++                LogUtils.getLogger().info("AF_STORE pantry=1 depot=3 travel={}",routeTicks);
++                last=v.position();
++                stage=2;
++            }
++            return;
++        }
++        balance(gotBread?0:1,1);
++        require(!data.assigned(site()) && t.good()==(gotBread?ROCK:FOOD)
++                && java.util.Objects.equals(t.order(),gotBread?ORDER.id():null),"duplicate or stale request");
++        var npc=(Villager)l.getEntity(t.carrier());
++        if (carrier==null) {
++            carrier=t.carrier();
++            last=npc.position();
++        }
++        var here=npc.position();
++        require(carrier.equals(t.carrier()) && !npc.isNoAi() && last.distanceTo(here)<1.5,"carrier continuity");
++        if (t.carrying()) {
++            if (gotBread && !gotStone) {
++                require(STORE.closerToCenterThan(here,2.2),"stone pickup");
++                gotStone=true;
++            }
++            if (PASS==1 && routeTicks==0) require(STORE.closerToCenterThan(here,2.5),"bread pickup");
++            if (!npc.getNavigation().isDone() && last.distanceTo(here)>0.02
++                    && here.distanceTo(HOME.getCenter())<last.distanceTo(HOME.getCenter())) routeTicks++;
++            if (PASS==1 && routeTicks>=4 && here.distanceTo(STORE.getCenter())>=4) {
++                mode(Governor.Mode.PAUSED);
++                cargo(l);
++                force(l,false);
++                stage=3;
++            }
++        }
++        last=here;
++    }
+@@ -222,1 +300,1 @@
+-                require(distance<2.1 && (PASS==1)==(paid==0),"duplicate or distant pickup");
++                require(distance<2.1 && PASS==2,"duplicate or distant pickup");
+@@ -237,1 +315,1 @@
+-        } else require(PASS==1 && picks==0,"dropped assignment");
++        } else require(PASS==2 && picks==0,"dropped assignment");
+@@ -267,1 +345,2 @@
+-                picks=1;
++                carrier=UUID.fromString(EXPECT.get(5));
++                picks=0;
+@@ -270,1 +349,1 @@
+-                    for (int i=0;i<3;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(5+i));
++                    for (int i=0;i<3;i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(6+i));
+@@ -281,1 +360,1 @@
+-        require(now-start<2200,"timeout at "+now+" stock "+(site()==null?"none":data.depot(site())));
++        require(now-start<3600,"timeout at "+now+" stock "+(site()==null?"none":data.depot(site())));
+@@ -287,2 +366,4 @@
+-            setup(l);
+-            stage=2;
++            setup(l);
++            stage=10;
++        } else if (stage==10) {
++            replenish(l,now);
+@@ -298,1 +379,1 @@
+-                        officer.toString(),builder.toString()),java.nio.file.StandardOpenOption.CREATE_NEW);
++                        officer.toString(),builder.toString(),carrier.toString()),java.nio.file.StandardOpenOption.CREATE_NEW);
+@@ -300,1 +381,1 @@
+-            LogUtils.getLogger().info("AF_HAUL unloaded carrying=1 stock=3 paid=0");
++            LogUtils.getLogger().info("AF_STORE unloaded bread=1 stone=1 pantry=0 depot=2");
+@@ -324,1 +405,1 @@
+-            LogUtils.getLogger().info("AF_HAUL restored carrying=1 stock=3 pausedTicks={}",now-pausedAt);
++            LogUtils.getLogger().info("AF_STORE restored carrier=1 pausedTicks={}",now-pausedAt);
+@@ -325,3 +406,3 @@
+-            last=v.position();
+-            mode(Governor.Mode.AUTO);
+-            stage=2;
++            last=l.getEntity(carrier).position();
++            mode(Governor.Mode.AUTO);
++            stage=10;
+@@ -332,1 +413,3 @@
+-            require(picks==3 && paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");
++            require(data.warehouse.get(site()).empty() && !data.warehouse.busy(site())
++                    && data.camps.bread(site())==1,"replayed warehouse");
++            require(picks==3 && paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");

@@ -128,12 +128,12 @@ final class CivilianDelivery {
         }
     }
 
-    private static boolean visible(ServerLevel level, Villager worker, BlockPos pos) {
+    static boolean visible(ServerLevel level, Villager worker, BlockPos pos) {
         return level.clip(new ClipContext(worker.getEyePosition(), Vec3.atCenterOf(pos), ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, worker)).getType() == HitResult.Type.MISS;
     }
 
-    private static void walk(Villager worker, BlockPos pos) {
+    static void walk(Villager worker, BlockPos pos) {
         // Vanilla rewrites WALK_TARGET every tick while seeking a prospective workstation.
         // Yield only that reservation during active delivery. Leave established jobs and homes intact.
         var brain = worker.getBrain();

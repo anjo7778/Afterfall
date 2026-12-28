@@ -93,6 +93,7 @@ final class SettlementData extends SavedData {
     private final Map<UUID, Ration> rations = new LinkedHashMap<>();
 
     final Governor governors = new Governor(this);
+    final SupplyWarehouse warehouse = new SupplyWarehouse(this);
     final GovernorLots lots = new GovernorLots(this);
     final GovernorReports reports = new GovernorReports(this);
     final CampMarket camps = new CampMarket();
@@ -642,6 +643,7 @@ final class SettlementData extends SavedData {
         salvage.save(tag);
         origins.save(tag);
         governors.save(tag);
+        warehouse.save(tag);
         lots.save(tag);
         reports.save(tag);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
@@ -688,6 +690,7 @@ final class SettlementData extends SavedData {
             }
             data.origins.load(tag, data);
             data.governors.load(tag);
+            data.warehouse.load(tag);
             data.lots.load(tag);
             data.reports.load(tag);
             data.salvage.load(tag,data);

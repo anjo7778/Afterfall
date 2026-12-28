@@ -29,6 +29,11 @@ final class GovernorCommands {
         for (String action : new String[]{"appoint", "dismiss", "auto", "advisory", "paused", "status"}) {
             root.then(Commands.literal(action).executes(c -> run(c.getSource().getPlayerOrException(), action)));
         }
+        var warehouse=Commands.literal("warehouse").executes(c->run(c.getSource().getPlayerOrException(),"warehouse status"));
+        for (String option:new String[]{"mark","bread","stone","log","plank","recall"}) {
+            warehouse.then(Commands.literal(option).executes(c->run(c.getSource().getPlayerOrException(),"warehouse "+option)));
+        }
+        root.then(warehouse);
         PaidCellResolution.register(root);
         return root;
     }
@@ -52,6 +57,7 @@ final class GovernorCommands {
                 && s.owner().equals(owner)).limit(2).toList();
         if (sites.size() != 1) return fail(player, "You need one settlement of your own.");
         var site = sites.getFirst();
+        if (action.startsWith("warehouse ")) return data.warehouse.command(player,site,action.substring(10));
         var gov = data.governors;
         if (action.equals("appoint")) {
             var eye = player.getEyePosition();
@@ -100,7 +106,7 @@ final class GovernorCommands {
         return 0;
     }
 
-    private static boolean available(ServerLevel level, SettlementData data, Settlement site, UUID id) {
+    static boolean available(ServerLevel level, SettlementData data, Settlement site, UUID id) {
         var entity = level.getEntity(id);
         if (entity == null) {
             var food = data.ration(id);
@@ -115,7 +121,7 @@ final class GovernorCommands {
 
     static void dispatch(ServerLevel level, SettlementData data, Settlement site) {
         var office = data.governors.office(site);
-        if (office != null && office.mode()==Governor.Mode.AUTO && !data.assigned(site) && !site.queue().isEmpty()
+        if (office != null && office.mode()==Governor.Mode.AUTO && !data.assigned(site) && !data.warehouse.busy(site) && !site.queue().isEmpty()
                 && data.depot(site)!=null && CampExpansion.enabled(level) && founder(level, site.owner())
                 && level.getPlayerByUUID(site.owner()) instanceof ServerPlayer player
                 && clear(level,data,site,player,false)) {

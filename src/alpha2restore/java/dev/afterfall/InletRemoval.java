@@ -32,6 +32,9 @@ public final class InletRemoval {
 
     @SubscribeEvent
     public static void preserve(net.neoforged.neoforge.event.level.BlockDropsEvent event) {
+        if ("true".equals(System.getenv("AF_INLET_REMOVAL")) && event.getPos().distSqr(TEST) < 50)
+            LogUtils.getLogger().info("AF_REMOVAL event pos={} inlet={} drops={}", event.getPos(),
+                    event.getBlockEntity() instanceof ShelterInlet, event.getDrops().size());
         if (!"true".equals(System.getenv("AF_INLET_REMOVAL"))
                 || !(event.getLevel().getServer() instanceof GameTestServer) || !TEST.equals(event.getPos())
                 || !(event.getBlockEntity() instanceof ShelterInlet inlet)) return;
@@ -87,6 +90,12 @@ public final class InletRemoval {
                 }
             }
             case "absent" -> {
+                var control = TEST.south(3);
+                level.setBlockAndUpdate(control, Blocks.DIRT.defaultBlockState());
+                h.assertTrue(level.destroyBlock(control, true) && drops().size() == 1
+                        && drops().get(0).getItem().is(Blocks.DIRT.asItem()), "Vanilla drop control failed");
+                drops().get(0).discard();
+                h.assertTrue(drops().isEmpty(), "Control item persisted");
                 remove(RAW, ledger, district);
                 h.assertTrue(drops().isEmpty(), "Review baseline drop");
                 LogUtils.getLogger().warn("AF_REMOVAL unguarded lost=625mB charge=125 drops=0");

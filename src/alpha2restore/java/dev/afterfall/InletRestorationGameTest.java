@@ -45,6 +45,15 @@ public final class InletRestorationGameTest {
         boolean absent = "absent".equals(phase);
         h.assertTrue(level.getServer() instanceof GameTestServer && !ModList.get().isLoaded("create")
                 && ModList.get().isLoaded("thirstwastaken2") != absent, "Wrong profile");
+        if ("true".equals(System.getenv("AF_INLET_REMOVAL"))) {
+            level.setChunkForced(POS.getX() >> 4, POS.getZ() >> 4, true);
+            level.getChunkAt(POS);
+            h.runAtTickTime(40, () -> check(h, phase, absent));
+        } else check(h, phase, absent);
+    }
+
+    private static void check(GameTestHelper h, String phase, boolean absent) {
+        var level = h.getLevel();
         var flag = AfterfallConfig.ALPHA2_UTILITIES;
         boolean previous = flag.get();
         try {

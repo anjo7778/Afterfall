@@ -1,0 +1,52 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-state-check.sh, as ./gradlew -I tools/alpha3-state.init.gradle runClient.
+// build.gradle and the submitted ZCT checks stay unchanged.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the state check without -P${it}")
+            }
+        }
+        project.sourceSets.main.java.srcDir 'src/citystate/java'
+        def stateDir = project.layout.buildDirectory.dir('alpha3StateCheck').get().asFile
+        def fixture = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/CityStateCheck.class').get().asFile
+        project.runs.client.workingDirectory stateDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(25)
+            maxHeapSize = '4G' // As in the full reopen check.
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!fixture.isFile()) throw new GradleException('CityStateCheck was not compiled')
+                def jars = (new File(stateDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+                if (jars.size() != 7) throw new GradleException("Expected the seven trial mods, found ${jars.size()}")
+                if (['saves', 'copies', 'live', 'state'].any { new File(stateDir, it).exists() }) {
+                    throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                }
+                project.copy {
+                    from 'tools/alpha3/no-tacz'
+                    into new File(stateDir, 'saves/zct-state/datapacks/no-tacz')
+                }
+                // Responders at village bells are covered by the Alpha 1 checks and stay off.
+                def config = new File(stateDir, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text = '''alpha1Outbreak = true
+infection = true
+emergencyPersonnel = false
+'''
+                new File(stateDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

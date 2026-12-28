@@ -1,0 +1,50 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,2 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final boolean CUT="8".equals(System.getenv("A4_PASS"));
++    private static final int PASS=CUT?4:Integer.parseInt(System.getenv("A4_PASS"));
+@@ -33,1 +34,1 @@
+-    private static final String WORLD="afterfall-advhold";
++    private static final String WORLD="afterfall-advcut";
+@@ -174,1 +175,18 @@
+-    private static boolean delivered, resumed;
++    private static boolean delivered, resumed;
++    private static void interruptAuto(ServerLevel l,int prepared) throws java.io.IOException {
++        var server=l.getServer();
++        var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++        require(CUT && resumed && !done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                && !server.isPublished() && server.isSameThread() && server.getTickCount()<2100
++                && server.getPlayerList().getPlayer(connected)==founder && root.getFileName().toString().equals(WORLD)
++                && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                    .resolve("candidate/run/client/saves")),"wrong fixture");
++        require(absent(l) && prepared==preparedAtUnload+1 && preparedAtUnload==Integer.parseInt(EXPECT.get(10))
++                && NEXT.id().equals(data.governors.office(site()).order()),"wrong interruption");
++        checkReceipts(l,ORDER,0,3,11);
++        checkReceipts(l,NEXT,3,8,11);
++        java.nio.file.Files.writeString(IDS.resolveSibling("adv-cut"),"Auto paid=11 stock=9 before="+preparedAtUnload
++                +" unsaved="+prepared,java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
+@@ -268,1 +286,1 @@
+-            boolean held=PASS==4 || PASS==5 && !resumed;
++            boolean held=(PASS==4 || PASS==5) && !resumed;
+@@ -305,1 +323,5 @@
+-                if(PASS==4) {
++                if(PASS==4 && !CUT) {
++                    String proof=java.nio.file.Files.readString(IDS.resolveSibling("adv-cut"));
++                    require(proof.equals("Auto paid=11 stock=9 before="+d.prepared()+" unsaved="+(d.prepared()+1)),
++                            "wrong recovered checkpoint");
++                    LogUtils.getLogger().info("AF_RECOVER Advisory prepared={} paid=11 stock=9",d.prepared());
+@@ -315,2 +337,8 @@
+-            if(PASS==5) {
+-                require(d.prepared()<=preparedAtUnload+1+(now-resumeTick)/Ration.INTERVAL,"retroactive work");
++            if(CUT) {
++                require(resumed && now-resumeTick<600 && d.prepared()>=preparedAtUnload,"no resumed work");
++                if(d.prepared()==preparedAtUnload) return;
++                interruptAuto(l,d.prepared());
++                throw new IllegalStateException("cut failed");
++            }
++            if(PASS==5) {
++                require(d.prepared()<=preparedAtUnload+1+(now-resumeTick)/Ration.INTERVAL,"retroactive work");

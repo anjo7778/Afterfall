@@ -3,6 +3,7 @@ package dev.afterfall;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -61,6 +62,12 @@ public final class ReopenCheck {
     private static final boolean ZCT_ONLY = SCOPE.equals("zct");
     /** The full profile adds one visit that ends with explicit normal saves. The first three stay as they were. */
     private static final int VISITS = ZCT_ONLY ? PASSES : PASSES + 1;
+    /**
+     * 0 for all visits in one game process. In the restart check, process 1 makes the first visit and quits, then
+     * process 2 opens the same world from disk for the second visit.
+     */
+    private static final int PART = Integer.getInteger("afterfall.restartPart", 0);
+    private static final int LAST = PART == 0 ? VISITS : PART;
     private static final String ENGINE = "simulated:portable_engine";
     private static final long SEED = ZCT_ONLY ? 3770L : 7211L;
     private static final ChunkPos CENTER = ZCT_ONLY ? new ChunkPos(201, -122) : new ChunkPos(114, 432);
@@ -70,7 +77,7 @@ public final class ReopenCheck {
 
     private enum Stage { TITLE, JOINING, GENERATING, HOLDING, LEAVE, LEAVING, REOPEN, DONE }
     private static volatile Stage stage = Stage.TITLE;
-    private static volatile int pass = 1;
+    private static volatile int pass = Math.max(1, PART);
     private static long began;
     private static int heldFrom;
 
@@ -88,6 +95,16 @@ public final class ReopenCheck {
             require(ModList.get().isLoaded("zct_cities"), "ZCT Cities is not loaded");
             require(ModList.get().isLoaded("create") != ZCT_ONLY, "installed mods do not match scope " + SCOPE);
             LogUtils.getLogger().info("AF_ZCT_SAVE start scope={} screen={}", SCOPE, screenName(client));
+            if (PART > 0) {
+                LogUtils.getLogger().info("AF_ZCT_SAVE process part={} pid={} started={}", PART,
+                        ProcessHandle.current().pid(), ManagementFactory.getRuntimeMXBean().getStartTime());
+            }
+            if (PART == 2) {
+                require(Files.exists(save(client).resolve("level.dat")), "no world from the first process");
+                began = System.nanoTime();
+                stage = Stage.REOPEN;
+                return;
+            }
             require(!Files.exists(save(client).resolve("level.dat")), "world already exists");
             began = System.nanoTime();
             stage = Stage.JOINING;
@@ -106,7 +123,8 @@ public final class ReopenCheck {
             copy(save(client), client.gameDirectory.toPath().resolve("copies").resolve(Integer.toString(pass)));
             LogUtils.getLogger().info("AF_ZCT_SAVE copied pass={}", pass);
             if (pass == PASSES) LogUtils.getLogger().info("AF_ZCT_SAVE DONE passes={}", PASSES);
-            if (pass == VISITS) {
+            if (pass == LAST) {
+                if (PART > 0) LogUtils.getLogger().info("AF_ZCT_SAVE DONE part={}", PART);
                 stage = Stage.DONE;
                 client.stop();
             } else {

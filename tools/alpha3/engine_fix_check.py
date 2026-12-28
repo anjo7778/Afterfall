@@ -14,10 +14,10 @@ MARKED = re.compile(r"AF_ENGINE_SAVE marked dimension=(\S+) chunk=(-?\d+),(-?\d+
 COPIED = re.compile(r"AF_ZCT_SAVE copied pass=(\d+)")
 
 
-def check(log):
+def check(log, visits=VISITS):
     failures, review = [], []
     lines = iter(log.splitlines())
-    for number in range(1, VISITS + 1):
+    for number in range(1, visits + 1):
         active, marks, waiting, holds_engine = 0, [], set(), set()
         for line in lines:
             active += ACTIVE in line

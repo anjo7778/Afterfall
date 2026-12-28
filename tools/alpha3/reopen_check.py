@@ -41,8 +41,8 @@ ENGINE = "simulated:portable_engine"
 FUEL = re.compile(r"AF_ZCT_SAVE fuel pass=(\d+) when=(\w+) time=(\d+) pos=(-?\d+),(-?\d+),(-?\d+) burn=(\S+)")
 
 
-def check_log(log, code, scope="full"):
-    """Return the failures and the lines that need review."""
+def check_log(log, code, scope="full", passes=range(1, PASSES + 1), done=f"DONE passes={PASSES}"):
+    """Return the failures and the lines that need review. The restart check has one pass in each log."""
     failures, review = [], []
     lines = [line.strip() for line in log.splitlines()]
     if any(f"AF_ZCT_SAVE start scope={scope} screen={PROFILE_SCREEN}" in line for line in lines):
@@ -64,11 +64,11 @@ def check_log(log, code, scope="full"):
         lost = [line for line in lost if line not in absent]
     if lost:
         failures.append(f"{len(lost)} lines report lost content, first: {lost[0][:300]}")
-    for number in range(1, PASSES + 1):
+    for number in passes:
         for marker in (f"AF_ZCT_SAVE ready pass={number} chunks={CHUNKS}", f"AF_ZCT_SAVE copied pass={number}"):
             if log.count(marker) != 1:
                 failures.append(f"Expected once in the log: {marker}")
-    if log.count(f"AF_ZCT_SAVE DONE passes={PASSES}") != 1:
+    if log.count(f"AF_ZCT_SAVE {done}") != 1:
         failures.append("The visits did not finish")
     other = [line for line in errors if not any(marker in line for marker in (*HARMLESS, *LOST, *REGISTRATION))]
     if other:

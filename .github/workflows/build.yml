@@ -64,14 +64,14 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 210 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 216 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify ZCT Cities with Create vehicles and reopen a disposable single-player world twice
+      - name: Verify ZCT Cities with Create vehicles in a disposable world across separate client processes
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
@@ -97,4 +97,4 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://edge.forgecdn.net/files/7963/363/create-1.21.1-6.0.10.jar -o "$jar"
           echo "ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a  $jar" | sha256sum -c -
           chmod +x gradlew
-          bash tools/alpha3-reopen-check.sh full-fix build-inputs
+          bash tools/alpha3-restart-check.sh build-inputs

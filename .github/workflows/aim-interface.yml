@@ -1,0 +1,29 @@
+name: Inspect pinned TaCZ aiming interface
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - '.github/workflows/aim-interface.yml'
+permissions:
+  contents: read
+jobs:
+  interface-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned dependency and inspect public aiming methods
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          jar tf "$jar" | grep -E '^com/tacz/guns/.*\.class$' | grep -Ei 'aim|sprint|recoil|camera|shooter/|client/gameplay/|mixin' | sort
+          javap -public -classpath "$jar" com.tacz.guns.api.entity.IGunOperator com.tacz.guns.api.item.IGun | grep -Ei 'aim|sprint|recoil|speed|attach|spread|shoot|reload'

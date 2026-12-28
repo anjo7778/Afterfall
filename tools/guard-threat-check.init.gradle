@@ -1,0 +1,17 @@
+// Development only, passed with another -I after guard-trial and guard-tacz. Lets a threat interrupt a guard's errand with a
+// real TaCZ gun, on the way to the barrel and during the reload. All other GameTests are left out, because this one leaves
+// the settings on. Not together with guard-reload-check.init.gradle or tacz-pace-check.init.gradle.
+rootProject {
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardthreat'
+            // Only GuardReloadPace, which holds the server to 20 ticks a second.
+            srcDir 'src/alpha5/guardreload'
+            exclude 'dev/afterfall/*GameTest.java', 'dev/afterfall/GuardReloadCheck.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

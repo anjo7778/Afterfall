@@ -14,9 +14,9 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 /** One controlled swap. The separate standby and evacuated stocks are never used to settle the order. */
 final class LaundrySwap {
     static final boolean ENABLED = "true".equals(System.getenv("AF_WASH_SWAP"));
-    private static final String ID = "TrialLaundryTank";
-    private static final BlockPos STANDBY = LaundryPort.FEED.north(4);
-    private static final BlockPos EVACUATED = LaundryPort.FEED.south(4);
+    static final String ID = "TrialLaundryTank";
+    static final BlockPos STANDBY = LaundryPort.FEED.north(4);
+    static final BlockPos EVACUATED = LaundryPort.FEED.south(4);
 
     private static void bind(LaundryPort port) {
         var id = UUID.randomUUID();
@@ -49,7 +49,7 @@ final class LaundrySwap {
         h.assertTrue(count == 7, "Missing cached side");
     }
 
-    private static void audit(GameTestHelper h, LaundryCut rig, boolean swapped) {
+    static void audit(GameTestHelper h, LaundryCut rig, boolean swapped) {
         var feed = (LaundryPort) rig.tank(rig.feed);
         var outlet = (LaundryPort) rig.tank(rig.outlet);
         h.assertTrue(bound(feed) == !swapped && bound(outlet), "Identity mismatch");
@@ -62,6 +62,17 @@ final class LaundrySwap {
         rig.audit(0, false);
         h.assertTrue(rig.stock(swapped ? EVACUATED : STANDBY, ShelterInlet.pure(500))
                 && rig.tank(swapped ? STANDBY : EVACUATED).getFluidInTank(0).isEmpty(), "Reserve mismatch");
+    }
+
+    static void install(GameTestHelper h, LaundryCut rig, LaundryPort old) {
+        var level = h.getLevel();
+        level.setBlockAndUpdate(rig.feed, WaterRig.state("create:fluid_tank"));
+        var fresh = (LaundryPort) rig.tank(rig.feed);
+        h.assertTrue((old == null || fresh.entity != old.entity) && !bound(fresh) && !LaundryPort.owner(rig), "Unknown feed");
+        fresh.entity.getPersistentData().putUUID(ID, UUID.randomUUID());
+        fresh.entity.setChanged();
+        var supply = rig.tank(STANDBY).drain(ShelterInlet.pure(500), FluidAction.EXECUTE);
+        h.assertTrue(fresh.original.fill(supply, FluidAction.EXECUTE) == 500, "Replacement fill");
     }
 
     static void run(GameTestHelper h, String phase) {
@@ -85,23 +96,23 @@ final class LaundrySwap {
                 rig.fill(STANDBY, ShelterInlet.pure(500));
                 for (var p : new BlockPos[]{rig.feed, rig.outlet}) LaundryPort.mark(level, p, rig.order(false));
             }
+            if (LaundrySwapCut.ENABLED && phase.equals("release")) {
+                LaundrySwapCut.restore(h, rig);
+                return;
+            }
             audit(h, rig, phase.equals("verify"));
-            if (!phase.equals("release")) return;
+            if (!(LaundrySwapCut.ENABLED ? seed : phase.equals("release"))) return;
             var cached = LaundryPort.ports(h);
             var old = (LaundryPort) rig.tank(rig.feed);
             var saved = old.original.drain(ShelterInlet.pure(500), FluidAction.EXECUTE);
             h.assertTrue(saved.getAmount() == 500 && old.original.getFluidInTank(0).isEmpty(), "Short evacuation");
             rig.fill(EVACUATED, saved);
             level.setBlockAndUpdate(rig.feed, Blocks.AIR.defaultBlockState());
-            level.setBlockAndUpdate(rig.feed, WaterRig.state("create:fluid_tank"));
-            var fresh = (LaundryPort) rig.tank(rig.feed);
-            h.assertTrue(fresh.entity != old.entity && !bound(fresh) && !LaundryPort.owner(rig), "Unknown feed");
-            fresh.entity.getPersistentData().putUUID(ID, UUID.randomUUID());
-            fresh.entity.setChanged();
-            var supply = rig.tank(STANDBY).drain(ShelterInlet.pure(500), FluidAction.EXECUTE);
-            h.assertTrue(fresh.original.fill(supply, FluidAction.EXECUTE) == 500, "Replacement fill");
+            if (LaundrySwapCut.ENABLED) LaundrySwapCut.checkpoint(h, rig);
+            install(h, rig, old);
             stale(h, cached);
             audit(h, rig, true);
+            if (LaundrySwapCut.ENABLED) LaundrySwapCut.halt(h, rig);
         });
         h.runAtTickTime(940, () -> {
             audit(h, rig, !seed);

@@ -1,0 +1,256 @@
+--- /dev/null
++++ b/src/main/java/dev/afterfall/GovernorLiveProof.java
+@@ -0,0 +1,253 @@
++package dev.afterfall;
++
++import com.mojang.logging.LogUtils;
++import java.util.List;
++import java.util.Optional;
++import java.util.UUID;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.gui.screens.TitleScreen;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.registries.Registries;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.world.Difficulty;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.ai.attributes.Attributes;
++import net.minecraft.world.entity.npc.Villager;
++import net.minecraft.world.level.*;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.levelgen.WorldOptions;
++import net.minecraft.world.level.levelgen.presets.WorldPresets;
++import net.minecraft.world.phys.AABB;
++import net.neoforged.api.distmarker.Dist;
++import net.neoforged.bus.api.SubscribeEvent;
++import net.neoforged.fml.common.EventBusSubscriber;
++import net.neoforged.neoforge.client.event.ClientTickEvent;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++
++/** Hosted-only. Controlled stationary residents and one relocation between ticking chunks. */
++@EventBusSubscriber(modid=Afterfall.MOD_ID,value=Dist.CLIENT)
++public final class GovernorLiveProof {
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final String WORLD="afterfall-liveproof";
++    private static final java.nio.file.Path IDS=java.nio.file.Path.of(System.getenv("RUNNER_TEMP")).resolve("haul.ids");
++    private static List<String> expected() {
++        if (PASS==1) return List.of();
++        try { return java.nio.file.Files.readAllLines(IDS); }
++        catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++    private static final List<String> EXPECT=expected();
++    private static UUID officer,builder,carrier;
++    private static final UUID SITE=PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
++    private static volatile UUID connected;
++    private static volatile boolean started,done;
++    private static ServerPlayer founder;
++    private static SettlementData data;
++    private static void require(boolean ok,String message) {
++        if (!ok) throw new IllegalStateException("AF_LIVE "+message);
++    }
++
++    @SubscribeEvent
++    public static void client(ClientTickEvent.Post event) {
++        var mc=Minecraft.getInstance();
++        if (mc.getOverlay()!=null) return;
++        if (!started && mc.screen instanceof TitleScreen title) {
++            require("true".equals(System.getenv("GITHUB_ACTIONS")) && "github-hosted".equals(System.getenv("A4_RUNNER")),
++                    "hosted client only");
++            started=true;
++            if (PASS>1) {
++                try { inspect(); } catch(java.io.IOException e) { throw new IllegalStateException(e); }
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++                return;
++            }
++            var rules=new GameRules();
++            rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false,null);
++            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.PEACEFUL,false,
++                    rules,WorldDataConfiguration.DEFAULT);
++            mc.createWorldOpenFlows().createFreshLevel(WORLD,settings,new WorldOptions(7211L,false,false),
++                    r->r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(),title);
++        } else if (done) {
++            mc.level.disconnect();
++            mc.disconnect(new TitleScreen());
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            mc.stop();
++        } else if (started && mc.player!=null && mc.getSingleplayerServer()!=null && mc.getConnection()!=null
++                && mc.getConnection().getConnection().isConnected()) {
++            connected=mc.player.getUUID();
++
++        } else connected=null;
++    }
++    private static Villager citizen(ServerLevel l,BlockPos pos,int skill) {
++        var v=EntityType.VILLAGER.create(l);
++        v.setPersistenceRequired();
++        v.setInvulnerable(true);
++        require(!v.isNoAi() && v.getAttributeValue(Attributes.MOVEMENT_SPEED)>0,"natural movement");
++        v.setPos(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5);
++        v.getPersistentData().putInt("AwayRole",skill);
++        require(l.addFreshEntity(v) && data.register(v.getUUID(),SettlementRoster.Role.CIVILIAN,
++                new SettlementRoster.Skills(skill,1,1),new SettlementRoster.Needs(0,0,0),
++                SettlementRoster.Personality.BOLD) && data.recruit(v.getUUID(),SITE)
++                && data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"recruit");
++        for (int i=1;i<14;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
++        v.setNoAi(true);
++        return v;
++    }
++
++    private static SettlementRoster.Settlement site() { return data.settlement(SITE); }
++
++    private static BlockPos home, destination;
++    private static String expectedBalance;
++    private static long start=-1;
++    private static volatile boolean observed;
++    private static final java.nio.file.Path PROOF=IDS.resolveSibling("live-cut");
++
++    // Only read the two known fixture chunks before opening the level. Never scan a user's world.
++    private static java.util.Set<UUID> records(java.nio.file.Path root,BlockPos pos) throws java.io.IOException {
++        int x=pos.getX()>>4,z=pos.getZ()>>4;
++        var file=root.resolve("entities/r."+(x>>5)+"."+(z>>5)+".mca");
++        var ids=new java.util.HashSet<UUID>();
++        try(var r=new java.io.RandomAccessFile(file.toFile(),"r")) {
++            r.seek(4L*((x&31)+32*(z&31)));
++            int slot=r.readInt();
++            require((slot>>>8)>=2,"missing entity sector");
++            r.seek(4096L*(slot>>>8));
++            int n=r.readInt();
++            require(n>=2 && n<=4096*(slot&255)-4 && r.readUnsignedByte()==2,"entity encoding");
++            byte[] bytes=new byte[n-1];
++            r.readFully(bytes);
++            try(var input=new java.io.DataInputStream(new java.util.zip.InflaterInputStream(
++                    new java.io.ByteArrayInputStream(bytes)))) {
++                var tag=net.minecraft.nbt.NbtIo.read(input,net.minecraft.nbt.NbtAccounter.create(8L*1024*1024));
++                require(input.read()==-1 && java.util.Arrays.equals(tag.getIntArray("Position"),new int[]{x,z}),"entity address");
++                for(var item:tag.getList("Entities",10)) {
++                    var row=(net.minecraft.nbt.CompoundTag)item;
++                    if(!"minecraft:villager".equals(row.getString("id"))) continue;
++                    var p=row.getList("Pos",6);
++                    require(p.size()==3 && ((int)Math.floor(p.getDouble(0))>>4)==x
++                            && ((int)Math.floor(p.getDouble(2))>>4)==z && row.getFloat("Health")>0
++                            && row.getShort("DeathTime")==0 && ids.add(row.getUUID("UUID")),"invalid villager row");
++                }
++            }
++        }
++        return ids;
++    }
++    private static void inspect() throws java.io.IOException {
++        var saves=java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath().resolve("candidate/run/client/saves");
++        var root=saves.resolve(WORLD).toRealPath();
++        require(root.getParent().equals(saves),"unexpected fixture path");
++        officer=UUID.fromString(EXPECT.get(1));
++        builder=UUID.fromString(EXPECT.get(2));
++        carrier=UUID.fromString(EXPECT.get(3));
++        home=new BlockPos(Integer.parseInt(EXPECT.get(4)),Integer.parseInt(EXPECT.get(5)),Integer.parseInt(EXPECT.get(6)));
++        destination=home.south(64);
++        if(PASS==2) {
++            require(records(root,home).equals(java.util.Set.of(officer,builder,carrier)),"initial live records");
++            LogUtils.getLogger().info("AF_LIVE old snapshot has three live citizens");
++        } else {
++            require(records(root,home).equals(java.util.Set.of(carrier))
++                    && records(root,destination).equals(java.util.Set.of(builder)),"death or move persisted incorrectly");
++            LogUtils.getLogger().info("AF_LIVE pass={} disk original=1 moved=1 deceased=0",PASS);
++        }
++    }
++    @SubscribeEvent
++    public static void load(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
++        if(PASS!=3 || !(event.getLevel() instanceof ServerLevel level) || level.dimension()!=Level.OVERWORLD) return;
++        var c=event.getChunk().getPos();
++        if(c.equals(new ChunkPos(home)) || c.equals(new ChunkPos(destination))) observed=true;
++    }
++    private static String balance() {
++        return data.ration(builder)+" "+data.ration(carrier)+" "+data.survivors().stream()
++                .filter(p->p.id().equals(builder)||p.id().equals(carrier)).map(p->p.id()+" "+p.needs()).sorted().toList();
++    }
++    private static void cut(ServerLevel l) throws java.io.IOException {
++        var server=l.getServer();
++        var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++        require(PASS==2 && !done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                && !server.isPublished() && server.isSameThread() && server.getTickCount()<3000
++                && server.getPlayerList().getPlayer(connected)==founder && root.getFileName().toString().equals(WORLD)
++                && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                    .resolve("candidate/run/client/saves")),"wrong fixture");
++        require(server.saveEverything(false,true,true),"flush");
++        java.nio.file.Files.writeString(PROOF,balance(),java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
++    @SubscribeEvent
++    public static void tick(ServerTickEvent.Post event) throws java.io.IOException {
++        var server=event.getServer();
++        if(done || !started || server.isDedicatedServer() || connected==null) return;
++        var l=server.overworld();
++        var player=server.getPlayerList().getPlayer(connected);
++        if(player==null || player.tickCount<100 || !player.onGround()) return;
++        long now=l.getGameTime();
++        require(player.tickCount<2000,"timeout");
++        if(founder==null) {
++            if(PASS==1) {
++                var chunk=new ChunkPos(player.blockPosition().east(160));
++                home=new BlockPos(chunk.getMinBlockX()+7,player.getBlockY(),chunk.getMinBlockZ()+7);
++                destination=home.south(64);
++            }
++            if(PASS!=3 && (!l.isPositionEntityTicking(home) || !l.isPositionEntityTicking(destination)
++                    || PASS>1 && (l.getEntity(builder)==null || l.getEntity(carrier)==null
++                    || PASS==2 && l.getEntity(officer)==null))) return;
++            founder=player;
++            start=now;
++            require(GovernorCommands.founder(l,connected),"private survival");
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
++            data=SettlementData.get(server).orElseThrow();
++            if(PASS==1) {
++                require(data.found(SITE,SettlementRoster.Owner.PLAYER,connected,home.getX(),home.getZ(),Optional.empty()),"home");
++                officer=citizen(l,home,2).getUUID();
++                builder=citizen(l,home.east(3),4).getUUID();
++                carrier=citizen(l,home.west(3),1).getUUID();
++                require(data.governors.appoint(site(),connected,officer,now),"appointment");
++                java.nio.file.Files.write(IDS,List.of(SITE.toString(),officer.toString(),builder.toString(),carrier.toString(),
++                        ""+home.getX(),""+home.getY(),""+home.getZ()));
++            }
++            if(PASS==3) expectedBalance=java.nio.file.Files.readString(PROOF);
++            if(PASS==2) {
++                require(data.governors.office(site()).citizen().equals(officer),"lost governor");
++                var v=(Villager)l.getEntity(officer);
++                v.setInvulnerable(false);
++                require(v.hurt(l.damageSources().genericKill(),Float.MAX_VALUE) && v.isDeadOrDying(),"death");
++                l.getEntity(builder).teleportTo(destination.getX()+0.5,destination.getY(),destination.getZ()+0.5);
++            }
++        }
++        require(site().owner().equals(connected) && site().queue().isEmpty() && !data.disputed(site())
++                && data.memberHome(builder)==site() && data.memberHome(carrier)==site(),"membership");
++        if(PASS==1) {
++            if(now-start<100) return;
++            done=true;
++            return;
++        }
++        if(PASS==2 && now-start<300) return;
++        require(data.governors.office(site())==null && data.ration(officer)==null && data.memberHome(officer)==null
++                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
++                && l.getEntity(officer)==null,"dead governor regained authority");
++        if(PASS==3) {
++            for(var pos:List.of(home,destination)) {
++                var c=new ChunkPos(pos);
++                require(!observed && !l.getForcedChunks().contains(c.toLong()) && !l.areEntitiesLoaded(c.toLong())
++                        && !l.hasChunkAt(pos) && l.getChunkSource().getChunkNow(c.x,c.z)==null,"forced load");
++            }
++            require(l.getEntity(builder)==null && l.getEntity(carrier)==null
++                    && !data.ration(builder).unloaded() && !data.ration(carrier).unloaded()
++                    && expectedBalance.equals(balance()),"inferred activity");
++            if(now-start<440) return;
++            LogUtils.getLogger().info("AF_LIVE absent 440 ticks unchanged vacancy frozen=2");
++        } else {
++            require(l.getEntity(builder) instanceof Villager b && b.isAlive() && b.chunkPosition().equals(new ChunkPos(destination))
++                    && l.getEntity(carrier) instanceof Villager v && v.isAlive() && v.chunkPosition().equals(new ChunkPos(home)),
++                    "location or identity");
++            if(PASS==2) {
++                require(!data.ration(builder).unloaded() && !data.ration(carrier).unloaded(),"handoff already done");
++                cut(l);
++            }
++            if(now-start<240) return;
++            require(data.ration(builder).lastTick()>start && data.ration(carrier).lastTick()>start,"live clocks");
++            LogUtils.getLogger().info("AF_LIVE verified natural return home=1 moved=1 deceased=0 office=vacant");
++        }
++        done=true;
++    }
++}

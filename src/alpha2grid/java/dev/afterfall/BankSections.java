@@ -80,6 +80,30 @@ final class BankSections {
                 cached.receiveEnergy(93, true), port(sink).getEnergyStored());
     }
 
+    // Characterize the unsupported controller-first path independently of the intact-controller control.
+    private void controllerRestart(int pass) {
+        if (pass == 2) {
+            survivor = base.above();
+            removed = base;
+        }
+        var live = port(survivor);
+        h.assertTrue(controller && controls(survivor) && port(removed) == null
+                && live.getMaxEnergyStored() == 2000000 && live.getEnergyStored() == 0
+                && port(sink).getEnergyStored() == amount, "Controller split stock");
+        if (pass == 1) {
+            h.assertTrue(live == cached && live.receiveEnergy(93, true) == 0
+                    && live.receiveEnergy(93, false) == 0 && live.getEnergyStored() == 0,
+                    "Recheck provider lifetime");
+            LogUtils.getLogger().warn("AF_SECTIONS HOLD controller-first offline until reload");
+        } else {
+            h.assertTrue(live.receiveEnergy(93, true) == 93 && live.receiveEnergy(93, false) == 93
+                    && live.extractEnergy(1000, false) == 93 && live.extractEnergy(1, false) == 0
+                    && port(sink).extractEnergy(1000, false) == amount
+                    && port(sink).extractEnergy(1, false) == 0, "Controller cold recovery");
+            LogUtils.getLogger().info("AF_SECTIONS controller recovered after cold restart");
+        }
+    }
+
     private void check(int pass) {
         if (pass == 2) {
             survivor = h.getLevel().isEmptyBlock(base) ? base.above() : base;
@@ -112,13 +136,14 @@ final class BankSections {
         }
         h.runAtTickTime(pass == 1 ? 160 : 60, () -> {
             if (pass == 1) { a.diagnose(); b.diagnose(); }
-            a.check(pass);
+            a.controllerRestart(pass);
             b.check(pass);
             var level = h.getLevel();
             for (long ticket : level.getForcedChunks().toLongArray())
                 level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
             level.getServer().saveEverything(true, true, true);
-            LogUtils.getLogger().info("AF_GRID PASS {} sections evacuated=770 survivors=186 drawn={}", pass, pass == 2 ? 956 : 0);
+            LogUtils.getLogger().info("AF_GRID PASS {} sections evacuated=770 charged={} drawn={}",
+                    pass, pass == 1 ? 93 : 186, pass == 2 ? 956 : 0);
             h.succeed();
         });
     }

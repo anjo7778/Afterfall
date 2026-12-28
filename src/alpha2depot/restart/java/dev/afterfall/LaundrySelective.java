@@ -26,7 +26,8 @@ public final class LaundrySelective {
     static final boolean ENABLED = "true".equals(System.getenv("AF_DRILL_SELECT"));
     private static final BlockPos WET = LaundryPort.FEED.north(5);
     private static final BlockPos HELD = WET.east(16), UNKNOWN = WET.east(32);
-    private static final BlockPos FREE = HELD.south(10), STONE = WET.south(10);
+    // Keep the expected salvage outside the reserved inventory's five-block no-drop zone.
+    private static final BlockPos FREE = HELD.south(10).above(12), STONE = WET.south(10);
     private static final Set<BlockPos> denied = new HashSet<>();
     private static int admitted;
 

@@ -1,0 +1,56 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -313,1 +313,3 @@
+-            action(l,2);
++            action(l,2);
++            require(now-start<11000,"missed first autosave interval");
++            interrupt(l,4);
+@@ -346,6 +348,5 @@
+-        items(l,window==5);
+-        if(window==4) {
+-            balance(1,1);
+-            require(!data.warehouse.get(site()).pending() && data.warehouse.get(site()).barrel.serial==1,"missing credit");
+-        } else require(data.warehouse.get(site()).pending() && data.warehouse.get(site()).empty()
+-                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"early credit");
++        if(window==4) items(l,false);
++        else require(window==7 && absent(l),"unloaded trial only");
++        var w=data.warehouse.get(site());
++        require(w.pending() && w.empty() && w.barrel.serial==0
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"early credit");
+@@ -400,1 +401,6 @@
+-            if(RUN==5 || RUN==7) interrupt(l,RUN);
++            if(RUN==7) {
++                force(l,false);
++                stage=23;
++                return;
++            }
++            if(RUN==5) interrupt(l,RUN);
+@@ -404,1 +410,6 @@
+-        barrel(l).setItem(6,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG));
++        var prior=founder.getPersistentData().getUUID("AfterfallApproval"+w.barrel.id);
++        require(prior.equals(w.barrel.save().getUUID("AfterfallApproval"))
++                && !barrel(l).getPersistentData().contains("AfterfallApproval")
++                && !w.barrel.intake(l,founder,data,site()) && w.pending() && w.empty(),"mixed save replay");
++        LogUtils.getLogger().info("AF_SPLIT oldPlayer=true paidBarrel=true staleRetry=false");
++        barrel(l).setItem(6,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG));
+@@ -655,1 +666,19 @@
+-        if(stage==21 || stage==22) {
++        if(stage==23 || stage==24) {
++            var w=data.warehouse.get(site());
++            identity();
++            require(w.pending() && w.empty() && w.barrel.serial==0 && !data.warehouse.busy(site())
++                    && data.governors.office(site()).mode()==Governor.Mode.PAUSED
++                    && site().queue().equals(List.of(ORDER)) && Construction.completed(site())==0
++                    && data.depot(site()).stone()==2 && data.depot(site()).prepared()==0
++                    && data.camps.bread(site())==0,"override or charge while distant");
++            if(stage==23) {
++                if(!absent(l)) return;
++                absentAt=now;
++                stage=24;
++            }
++            require(absent(l) && (now!=absentAt || !w.barrel.intake(l,founder,data,site())) && absent(l),"forced load");
++            if(now-absentAt>=240) {
++                LogUtils.getLogger().info("AF_SPLIT absent=81 ticks=240 pause=true charge=0");
++                interrupt(l,7);
++            }
++        } else if(stage==21 || stage==22) {

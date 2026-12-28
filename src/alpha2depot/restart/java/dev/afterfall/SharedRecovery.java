@@ -62,7 +62,10 @@ final class SharedRecovery {
         var to = laundry.tank(unit.pos(0, 3));
         var sample = from.drain(amount, SIMULATE);
         h.assertTrue(sample.getAmount() == amount && to.fill(sample, SIMULATE) == amount, "Export blocked");
+        boolean cut = ResidualCut.ENABLED && amount == 1 && "settle".equals(System.getProperty("afterfall.depotBoot"));
+        if (cut) LaundryCut.flush(h);
         var moved = from.drain(sample, EXECUTE);
+        if (cut) ResidualCut.interrupt(h, unit, moved);
         h.assertTrue(moved.getAmount() == amount && to.fill(moved, EXECUTE) == amount, "Export mismatch");
     }
 
@@ -79,6 +82,10 @@ final class SharedRecovery {
             unit.stock(0, 3, RECLAIMED, 252 * batches + 251);
         }
         shared.audit(1000 - 350 * batches, 8000, false);
+        complete(washFirst, batches);
+    }
+
+    private void complete(boolean washFirst, int batches) {
         export(1);
         h.assertTrue(unit.process(0, 0, 280), "Recovery refused exact capacity");
         shared.audit(1000 - 350 * batches, 7720, false);
@@ -115,6 +122,12 @@ final class SharedRecovery {
                     release(false, 0);
                 }
                 case "release" -> {
+                    if (ResidualCut.ENABLED) {
+                        ResidualCut.partial(h, unit, shared);
+                        h.assertTrue(!laundry.wash(FEED) && !shower.interval(FEED), "Charge after interrupted export");
+                        complete(false, 0);
+                        break;
+                    }
                     audit(1, true);
                     var finished = laundry.barrel().removeItemNoUpdate(0);
                     laundry.barrel().setItem(0, spare().removeItemNoUpdate(0));
@@ -123,12 +136,12 @@ final class SharedRecovery {
                     laundry.barrel().setChanged();
                     release(true, 1);
                 }
-                case "verify" -> audit(2, true);
+                case "verify" -> audit(ResidualCut.ENABLED ? 1 : 2, true);
                 default -> throw new IllegalArgumentException(phase);
             }
         });
         h.runAtTickTime(940, () -> {
-            int n = phase.equals("block") ? 0 : phase.equals("settle") ? 1 : 2;
+            int n = phase.equals("block") ? 0 : (ResidualCut.ENABLED || phase.equals("settle")) ? 1 : 2;
             h.assertTrue(!shower.interval(FEED) && !laundry.wash(FEED), "Extra draw");
             audit(n, n > 0);
             if (ResidualLimit.ENABLED) {

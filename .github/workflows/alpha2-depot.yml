@@ -122,6 +122,9 @@ jobs:
             export AF_WASH_RACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualCut.java; then
+            phases="block settle release verify"
+            export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualLimit.java; then
             phases="block settle release verify"
             export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true
@@ -205,6 +208,18 @@ jobs:
             export AF_PRESS_RESTART=true
           fi
           for phase in $phases; do
+            if [[ "${AF_RESIDUAL_CUT:-}" == true && "$phase" == settle ]]; then
+              set -o pipefail
+              cutlog="$RUNNER_TEMP/residual-cut.txt"
+              if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  --init-script src/alpha2depot/restart/depot.gradle \
+                  -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$cutlog"; then
+                exit 1
+              fi
+              grep -F 'AF_RESIDUAL_CUT source=7972 destination=27 inFlight=1 exit=88' "$cutlog"
+              grep -F 'non-zero exit value 88' "$cutlog"
+              continue
+            fi
             if [[ "${AF_WASH_ACK:-}" == true && "$phase" == settle ]]; then
               set -o pipefail
               acklog="$RUNNER_TEMP/laundry-ack.txt"
@@ -363,6 +378,12 @@ jobs:
           elif [[ "${AF_WASH_CUT:-}" == true ]]; then
             for phase in release verify; do
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_RESIDUAL_CUT:-}" == true ]]; then
+            grep -F "AF_RESIDUAL_LIMIT PASS block clean=1000 exported=0 reclaimed=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            grep -F "AF_RESIDUAL_CUT restored source=7973 destination=27 clean=1000" "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_RESIDUAL_LIMIT PASS $phase clean=650 exported=28 reclaimed=252" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
           elif [[ "${AF_RESIDUAL_LIMIT:-}" == true ]]; then
             grep -F "AF_RESIDUAL_LIMIT PASS block clean=1000 exported=0 reclaimed=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"

@@ -79,7 +79,9 @@ final class PlayerCheck {
                 && !NpcShot.isGunner(player) && GunConfig.ENABLE_GUN_SOUND_ANGER.get(),
                 "fixture excluded by native player rules");
         var pos = h.absolutePos(new BlockPos(17, 1, 6));
-        player.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        // Initialize the entity bounds directly. ServerPlayer.moveTo synchronizes a connected client.
+        player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        player.setOnGround(true);
         free = new Witness(h, 5);
         busy = new Witness(h, 7);
         busy.setTarget(medic);
@@ -101,6 +103,9 @@ final class PlayerCheck {
     void fire() {
         AfterfallConfig.ALPHA1_OUTBREAK.set(true);
         AfterfallConfig.PERSONNEL.set(true);
+        LogUtils.getLogger().info("AF_PLAYER ready rounds={} free={} busy={} eligible={}/{} cache={} loggedIn={}",
+                rounds(), free.changes, busy.changes, free.canAttack(player), busy.canAttack(player),
+                operator.getCacheProperty() != null, h.getLevel().players().size());
         check(0);
         h.assertTrue(free.canAttack(player) && busy.canAttack(player) && free.onGround() && busy.onGround()
                 && !free.hasLineOfSight(player) && !busy.hasLineOfSight(player)
@@ -126,7 +131,7 @@ final class PlayerCheck {
 
     private void check(int n) {
         int targets = n == 0 ? 0 : 1;
-        h.assertTrue(h.getLevel().players().isEmpty(), "unexpected player login");
+        h.assertTrue(h.getLevel().players().isEmpty() && player.connection == null, "unexpected player login");
         h.assertTrue(n <= 3 && pulls == targets && cycles == n && posts.size() == n && bullets.size() == n
                 && rounds() == 8 - n && player.isAlive() && player.getMainHandItem() == issued
                 && !NpcShot.isGunner(player), "player round accounting or equipment mismatch");

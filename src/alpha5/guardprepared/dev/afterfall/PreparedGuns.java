@@ -86,7 +86,12 @@ final class PreparedGuns {
         known.clear();
     }
 
-    /** Whether this very stack was prepared in the main hand of this very guard and has been there since. Changes nothing. */
+    /**
+     * Whether this very stack was prepared in the main hand of this very guard and has been there since. Changes nothing.
+     *
+     * <p>One gap: Minecraft reports nothing if the gun is exchanged for an equal copy and returned within one tick, so the
+     * answer stays yes. Only the owner may use TaCZ's operator of a guard, also during such an exchange.
+     */
     boolean preparedFor(Responder guard, ItemStack issued) {
         var found = known.get(guard);
         return found != null && found.data != null && found.gun == issued && valid(found);
@@ -98,13 +103,18 @@ final class PreparedGuns {
         var old = known.get(guard);
         // Called again from inside TaCZ's own calls. The outer call decides.
         if (old != null && old.data == null) return false;
-        known.remove(guard);
         if (!(guard.level() instanceof ServerLevel level)) return false;
         var next = new Preparation(guard, issued, level, access.operator(guard));
-        if (!valid(next)) return false;
+        if (!valid(next)) {
+            // A late request for another gun says nothing about the one in the hand. Only a preparation that is over goes.
+            check(guard);
+            return false;
+        }
         known.put(guard, next);
         try {
             access.initialData(guard);
+            // Something may have changed the gun in between. Then another gun must not be drawn.
+            if (known.get(guard) != next || !valid(next)) return false;
             access.draw(guard);
             // An event may have removed it in between, even if everything looks the same again.
             if (known.get(guard) == next && valid(next)) next.data = access.data(guard);

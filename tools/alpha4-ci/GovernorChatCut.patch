@@ -1,0 +1,53 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-absent";
++    private static final String WORLD="afterfall-chatcut";
+@@ -172,1 +172,1 @@
+-                && data.depot(s).logs()==8 && data.depot(s).planks()==(PASS==1 || stage==3 && PASS==2?8:9)
++                && data.depot(s).logs()==8 && data.depot(s).planks()==(PASS==1?8:9)
+@@ -259,20 +259,24 @@
+-            LogUtils.getLogger().info("AF_NOTICE shortage saved");
+-            done=true;
+-        } else if(PASS==2) {
+-            if(stage==3) {
+-                require(gov.pendingNotice(site()) && offer.isEmpty(),"lost pending notice");
+-                var depot=data.depot(site());
+-                // One synthetic replenishment. No approval, new order or payment.
+-                require(data.update(site(),depot,new Depot(depot.x(),depot.y(),depot.z(),0,8,9,
+-                        Optional.empty(),false)),"last plank");
+-                stage=4;
+-                start=now;
+-                return;
+-            }
+-            if(now-start<500) return;
+-            require(!gov.pendingNotice(site()) && offer.orElseThrow()==Construction.Plan.SHELTER_V1,"deliver once");
+-            LogUtils.getLogger().info("AF_NOTICE unloaded delivery");
+-            done=true;
+-        } else if(PASS==3) {
+-            require(!gov.pendingNotice(site()) && offer.orElseThrow()==Construction.Plan.SHELTER_V1,"rejoin replay");
+-            if(now-start<440) return;
++            // Commit the synthetic final plank with the normal close, before the next governor review.
++            var depot=data.depot(site());
++            require(data.update(site(),depot,new Depot(depot.x(),depot.y(),depot.z(),0,8,9,
++                    Optional.empty(),false)) && gov.pendingNotice(site()),"funded checkpoint");
++            LogUtils.getLogger().info("AF_NOTICE funded pending");
++            done=true;
++        } else if(PASS==2 || PASS==3) {
++            require(offer.orElseThrow()==Construction.Plan.SHELTER_V1,"funded on rejoin");
++            if(stage==3) {
++                LogUtils.getLogger().info("AF_NOTICE pass={} initial pending={}",PASS,gov.pendingNotice(site()));
++                stage=4;
++            }
++            if(now-start<360) return;
++            require(!gov.pendingNotice(site()),"pending after review");
++            if(PASS==2) {
++                var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++                require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
++                        && root.getFileName().toString().equals(WORLD) && server.isSingleplayer() && !server.isPublished()
++                        && server.getTickCount()<1200 && absent(l),"hosted disposable interruption only");
++                java.nio.file.Files.writeString(IDS.resolveSibling("notice-cut"),"absent receipts=3 logs=8 planks=9",
++                        java.nio.file.StandardOpenOption.CREATE_NEW);
++                Runtime.getRuntime().halt(86);
++            }
++            LogUtils.getLogger().info("AF_NOTICE recovered receipts=3 logs=8 planks=9");

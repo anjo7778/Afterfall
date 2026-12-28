@@ -66,11 +66,15 @@ final class CityPursuit {
 
     static int observe(ServerLevel world, ServerPlayer observer, Zombie mob, BlockPos site, long age, int calls) {
         var at = mob.blockPosition();
-        require(!mob.isNoAi() && !mob.isPassenger() && !mob.isInvulnerable() && !mob.fireImmune()
-                && !mob.isOnFire() && mob.getRemainingFireTicks() <= 0 && mob.getHealth() == mob.getMaxHealth()
-                && mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty() && !mob.isInWaterRainOrBubble() && !mob.isInLava()
-                && at.getY() == site.getY() && world.canSeeSky(at) && world.getMaxLocalRawBrightness(at) == 15,
-                "health, height or sunlight");
+        require(!mob.isNoAi() && !mob.isPassenger() && !mob.isInvulnerable() && !mob.fireImmune(),
+                "AI or vulnerability changed");
+        require(!mob.isOnFire() && mob.getRemainingFireTicks() <= 0 && mob.getHealth() == mob.getMaxHealth(),
+                "health=" + mob.getHealth() + " fire=" + mob.getRemainingFireTicks() + " at=" + at);
+        require(mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty() && !mob.isInWaterRainOrBubble() && !mob.isInLava(),
+                "equipment or fluid at=" + at);
+        require(at.getY() == site.getY(), "height at=" + at + " floor=" + world.getBlockState(at.below()));
+        require(world.canSeeSky(at) && world.getMaxLocalRawBrightness(at) == 15,
+                "sun at=" + at + " sky=" + world.canSeeSky(at) + " light=" + world.getMaxLocalRawBrightness(at));
         long now = world.getGameTime();
         if (civilian == null) {
             if (age < 2 || (!mob.onGround() && age < 5)) return 0;

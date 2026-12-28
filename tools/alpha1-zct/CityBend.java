@@ -41,13 +41,28 @@ final class CityBend {
         return true;
     }
 
+    // A single sunny line via a corner does not guarantee that independent navigation will follow it.
+    // Exclude shaded walking space around the direct approach before introducing a villager.
+    private static boolean uncovered(ServerLevel world, Vec3 target) {
+        for (double distance = 0; distance <= origin.distanceTo(target) - 2; distance += 0.4) {
+            var center = origin.add(axis.scale(distance));
+            for (int k = -3; k <= 3; ++k) {
+                var at = BlockPos.containing(center.add(side.scale(k * 0.4)));
+                if (world.canSeeSky(at) && world.getMaxLocalRawBrightness(at) == 15) continue;
+                if (world.getBlockState(at).getCollisionShape(world, at).isEmpty()
+                        && world.getBlockState(at.above()).getCollisionShape(world, at.above()).isEmpty()) return false;
+            }
+        }
+        return true;
+    }
+
     // The NPC must be visible, but an actual collision shape must intersect the direct body sweep.
     private static Barrier barrier(ServerLevel world, Zombie mob, Vec3 end, double offset) {
         var lift = side.scale(offset).add(0, 0.8, 0);
         var hit = world.clip(new ClipContext(origin.add(lift), end.add(lift), ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, mob));
         if (hit.getType() != HitResult.Type.BLOCK) return null;
-        var at = hit.getBlockPos();
+        var at = hit.getBlockPos().immutable();
         var state = world.getBlockState(at);
         var upper = world.getBlockState(at.above()).getCollisionShape(world, at.above());
         for (var local : state.getCollisionShape(world, at).toAabbs()) {
@@ -65,11 +80,11 @@ final class CityBend {
     static BlockPos endpoint(ServerLevel world, Zombie mob, BlockPos site, ServerPlayer viewer) {
         origin = mob.position();
         if (!open(world, mob, origin)) return null;
-        int visible = 0, blocked = 0;
+        int visible = 0, blocked = 0, shaded = 0;
         for (double offset : new double[]{0, 0.16, -0.16}) {
-            for (int dx = -18; dx <= 18; dx++) for (int dz = -18; dz <= 18; dz++) {
+            for (int dx = -20; dx <= 20; dx++) for (int dz = -20; dz <= 20; dz++) {
                 int d2 = dx * dx + dz * dz;
-                if (d2 < 144 || d2 > 324) continue;
+                if (d2 < 100 || d2 > 400) continue;
                 var point = site.offset(dx, 0, dz);
                 var target = Vec3.atBottomCenterOf(point);
                 if (!point.closerToCenterThan(viewer.position(), 61) || !open(world, mob, target)) continue;
@@ -81,6 +96,10 @@ final class CityBend {
                 if (world.clip(new ClipContext(mob.getEyePosition(), target.add(0, 1.62, 0), ClipContext.Block.COLLIDER,
                         ClipContext.Fluid.NONE, mob)).getType() != HitResult.Type.MISS) continue;
                 visible++;
+                if (!uncovered(world, target)) {
+                    shaded++;
+                    continue;
+                }
                 var mid = origin.add(axis.scale(wall.along()));
                 for (double delta : new double[]{1.6, -1.6, 2.8, -2.8, 4.0, -4.0, 5.5, -5.5}) {
                     var corner = mid.add(side.scale(delta));
@@ -92,7 +111,7 @@ final class CityBend {
                 }
             }
         }
-        LogUtils.getLogger().info("AF_CITY TERRAIN at={} blockedRays={} visibleRays={}", site, blocked, visible);
+        LogUtils.getLogger().info("AF_CITY TERRAIN at={} blockedRays={} visibleRays={} shaded={}", site, blocked, visible, shaded);
         return null;
     }
 

@@ -11,6 +11,7 @@ import net.neoforged.neoforge.energy.IEnergyStorage;
 
 /** Resolve a shared store once. Isolate member removal from controller removal. */
 final class BankSections {
+    private static final boolean BOUND = "true".equals(System.getenv("AF_BOUND_SECTIONS"));
     private final GameTestHelper h;
     private final BlockPos base;
     private final BlockPos sink;
@@ -55,6 +56,8 @@ final class BankSections {
         removed = controls(base) == controller ? base : base.above();
         survivor = removed.equals(base) ? base.above() : base;
         cached = port(removed);
+        if (BOUND) h.assertTrue(lower instanceof SectionPort && upper instanceof SectionPort
+                && cached instanceof SectionPort, "Provider precedence " + lower.getClass() + "/" + upper.getClass());
         h.assertTrue(cached.receiveEnergy(amount, false) == amount && lower.getEnergyStored() == amount
                 && upper.getEnergyStored() == amount, "No shared balance");
     }
@@ -118,7 +121,15 @@ final class BankSections {
             int preview = cached.extractEnergy(93, true);
             LogUtils.getLogger().info("AF_SECTIONS removedController={} cachedPreview={} sameAfter={}",
                     controller, preview, cached == live);
-            // Never execute a detached request. A former member may have returned the surviving controller.
+            if (BOUND) {
+                h.assertTrue(live instanceof SectionPort && preview == 0 && !cached.canExtract() && !cached.canReceive()
+                        && cached.getEnergyStored() == 0 && cached.getMaxEnergyStored() == 0
+                        && cached.extractEnergy(93, false) == 0 && cached.receiveEnergy(93, true) == 0
+                        && cached.receiveEnergy(93, false) == 0 && live.getEnergyStored() == 93
+                        && port(survivor).extractEnergy(93, true) == 93, "Stale section");
+                LogUtils.getLogger().info("AF_BOUND removedController={} stale=0 fresh=93", controller);
+            }
+            // In the raw profile only observe a preview. The old member may share the live controller.
             h.assertTrue(port(removed) != cached && live.getEnergyStored() == 93, "Detached access");
         } else {
             h.assertTrue(live.getEnergyStored() == 93 && live.extractEnergy(1000, false) == 93
@@ -136,14 +147,15 @@ final class BankSections {
         }
         h.runAtTickTime(pass == 1 ? 160 : 60, () -> {
             if (pass == 1) { a.diagnose(); b.diagnose(); }
-            a.controllerRestart(pass);
+            if (BOUND) a.check(pass);
+            else a.controllerRestart(pass);
             b.check(pass);
             var level = h.getLevel();
             for (long ticket : level.getForcedChunks().toLongArray())
                 level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
             level.getServer().saveEverything(true, true, true);
             LogUtils.getLogger().info("AF_GRID PASS {} sections evacuated=770 charged={} drawn={}",
-                    pass, pass == 1 ? 93 : 186, pass == 2 ? 956 : 0);
+                    pass, pass == 1 && !BOUND ? 93 : 186, pass == 2 ? 956 : 0);
             h.succeed();
         });
     }

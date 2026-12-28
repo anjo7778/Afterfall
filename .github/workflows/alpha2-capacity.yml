@@ -22,7 +22,11 @@ jobs:
           fetch-depth: 2
       - name: Select replacement route when changed
         run: |
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankSections.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/SectionPort.java; then
+            echo 'AF_BOUND_SECTIONS=true' >> "$GITHUB_ENV"
+            echo 'AF_SECTIONS=true' >> "$GITHUB_ENV"
+            echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankSections.java; then
             echo 'AF_SECTIONS=true' >> "$GITHUB_ENV"
             echo 'AF_BANK_FENCE=true' >> "$GITHUB_ENV"
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/BankCrash.java; then
@@ -138,8 +142,16 @@ jobs:
         run: |
           grep -F 'AF_GRID PASS 1 custody supplied=769 held=257 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 custody supplied=769 held=0 drawn=769' build/alpha2-trial/capacity/reopen/logs/latest.log
+      - name: Require detached connections to fail and both survivors to charge before restart
+        if: env.AF_BOUND_SECTIONS == 'true'
+        run: |
+          for kind in true false; do
+            grep -F "AF_BOUND removedController=$kind stale=0 fresh=93" build/alpha2-trial/capacity/server/logs/latest.log
+          done
+          grep -F 'AF_GRID PASS 1 sections evacuated=770 charged=186 drawn=0' build/alpha2-trial/capacity/server/logs/latest.log
+          grep -F 'AF_GRID PASS 2 sections evacuated=770 charged=186 drawn=956' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Check controller and member evacuation
-        if: env.AF_SECTIONS == 'true'
+        if: env.AF_SECTIONS == 'true' && env.AF_BOUND_SECTIONS != 'true'
         run: |
           grep -F 'AF_SECTIONS HOLD controller-first offline until reload' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_SECTIONS controller recovered after cold restart' build/alpha2-trial/capacity/reopen/logs/latest.log

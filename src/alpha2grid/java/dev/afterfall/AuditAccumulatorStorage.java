@@ -6,7 +6,24 @@ import net.minecraft.server.level.ServerLevel;
 
 /** Disposable grid audit only. Keep the provider's storage format and transfer limits. */
 public final class AuditAccumulatorStorage extends InternalEnergyStorage {
-    private final ModularAccumulatorBlockEntity owner;
+    private ModularAccumulatorBlockEntity owner;
+    private ModularAccumulatorBlockEntity member;
+
+    // Only a previously observed member of the emptied vertical pair may inherit the store.
+    void observe(ModularAccumulatorBlockEntity section) {
+        if (section == owner || !(owner.getLevel() instanceof ServerLevel level)
+                || section.getLevel() != level || section.getEnergy() != this
+                || !section.getBlockPos().equals(owner.getBlockPos().above())) return;
+        if (attached() && !section.isController() && getMaxEnergyStored() == 4_000_000) {
+            member = section;
+            return;
+        }
+        if (section != member || !owner.isRemoved() || !section.isController()
+                || getEnergyStored() != 0 || getMaxEnergyStored() != 2_000_000
+                || !level.hasChunkAt(owner.getBlockPos()) || !level.isEmptyBlock(owner.getBlockPos())) return;
+        owner = section;
+        member = null;
+    }
     private static final boolean FENCE = "true".equals(System.getenv("AF_BANK_FENCE"));
 
     // Trial only. Cached references can survive destruction, detachment and reuse of the position.

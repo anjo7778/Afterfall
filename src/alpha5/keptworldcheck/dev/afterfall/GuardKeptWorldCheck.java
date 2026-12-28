@@ -11,6 +11,7 @@ import com.tacz.guns.api.item.builder.GunItemBuilder;
 import com.tacz.guns.api.item.gun.AbstractGunItem;
 import dev.afterfall.GuardDuty.Saved;
 import dev.afterfall.GuardDuty.Step;
+import java.lang.reflect.Modifier;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -48,13 +49,17 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.Event;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.LogicalSide;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
@@ -132,9 +137,96 @@ public final class GuardKeptWorldCheck {
 
         @Override public void draw(Responder guard) {
             draws++;
-            PreparedGuns.TACZ.draw(guard);
+            own = true;
+            try {
+                PreparedGuns.TACZ.draw(guard);
+            } finally {
+                own = false;
+            }
+            drawnAt = operator(guard) instanceof IGunOperator gun ? gun.getDataHolder().drawTimestamp : 0;
+            wall = System.currentTimeMillis();
+            nano = System.nanoTime();
+            free = counting = false;
         }
     }
+
+    // Who else draws? In run 52348379443 TaCZ was drawing at the last exit, although this adapter had not drawn again.
+
+    /** TaCZ's time of the last draw, as this adapter's own draw left it, and both clocks at that moment. Server thread only. */
+    private static long drawnAt, wall, nano;
+    /** Inside this adapter's draw. */
+    private static volatile boolean own;
+    /** Since the last draw the draw time was seen running, and then over. Before that, TaCZ's synced 0 can be an old value. */
+    private static boolean counting, free;
+    /** Draws by somebody else, draw times that came back without a draw, and server ticks after the last checked one. */
+    private static int foreign, jumps, closing;
+    private static String lastPlace = "nowhere";
+
+    /** Compares TaCZ's clock with the last own draw. Only reads and logs. The result is required at the last exit. */
+    private static void trace(String place) {
+        if (guard == null || draws == oldDraws) return;
+        long at = operator().getDataHolder().drawTimestamp, left = operator().getSynDrawCoolDown();
+        if (at != drawnAt) {
+            foreign++;
+            LogUtils.getLogger().warn("AF5 world foreign draw {} between '{}' and '{}', {} to {}, {}", foreign, lastPlace, place, drawnAt, at, tacz());
+            drawnAt = at;
+            free = counting = false;
+        } else if (left > 0 && free) {
+            jumps++;
+            LogUtils.getLogger().warn("AF5 world draw time came back {} without a draw between '{}' and '{}', {}", jumps, lastPlace, place, tacz());
+            free = false;
+        }
+        if (left > 0) counting = true;
+        else if (counting) free = true;
+        lastPlace = place;
+    }
+
+    /** Everything that could move the draw time: TaCZ's record of this guard, both clocks, the gun's data and the server. */
+    private static String tacz() {
+        long now = System.currentTimeMillis();
+        var data = operator().getDataHolder();
+        var text = new StringBuilder(state()).append(", stage ").append(stage).append(", ticks since the last check ").append(closing)
+                .append(", now ").append(now).append(", clocks apart ").append(now - wall - (System.nanoTime() - nano) / 1_000_000)
+                .append(" ms, same stack ").append(guard.getMainHandItem() == held).append(", prepared ").append(guns.preparedFor(guard, held))
+                .append(", players ").append(running.getPlayerList().getPlayerCount()).append(", paused ").append(running.isPaused())
+                .append(", gun data ").append(TimelessAPI.getCommonGunIndex(GUN).map(System::identityHashCode).orElse(0))
+                .append(", holder ").append(System.identityHashCode(data));
+        // The supplier of the gun shows by its class who has drawn last.
+        for (var field : data.getClass().getFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            try {
+                var value = field.get(data);
+                text.append(' ').append(field.getName()).append('=').append(value == null || value instanceof Number
+                        || value instanceof Boolean || value instanceof Enum<?> ? value : value.getClass().getName());
+            } catch (IllegalAccessException failure) {
+                text.append(' ').append(field.getName()).append("=unreadable");
+            }
+        }
+        return text.toString();
+    }
+
+    /** From memory and not in this project's evidence, so it may be missing. Only logs. Its stack trace names whoever draws. */
+    @SuppressWarnings("unchecked")
+    private static void listenForDraws() {
+        try {
+            var type = (Class<Event>) Class.forName("com.tacz.guns.api.event.common.GunDrawEvent").asSubclass(Event.class);
+            NeoForge.EVENT_BUS.addListener(type, event -> {
+                if (!own) LogUtils.getLogger().info("AF5 world draw event at {}, not by this adapter, {}", stage, event, new Throwable("who draws"));
+            });
+            LogUtils.getLogger().info("AF5 world draw event found");
+        } catch (ReflectiveOperationException | RuntimeException missing) {
+            LogUtils.getLogger().info("AF5 world draw event missing, {}", missing.toString());
+        }
+    }
+
+    @SubscribeEvent
+    public static void beforeServer(ServerTickEvent.Pre event) { trace("before a server tick"); }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void beforeGuard(EntityTickEvent.Pre event) { if (guard != null && event.getEntity() == guard) trace("before the guard's tick"); }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void afterGuard(EntityTickEvent.Post event) { if (guard != null && event.getEntity() == guard) trace("after the guard's tick"); }
 
     /** Once for the whole game, like TaczGuard, which this build leaves out. */
     @SubscribeEvent
@@ -146,6 +238,7 @@ public final class GuardKeptWorldCheck {
         // Also for its PreparedGuns.
         adapter.listen();
         GuardWeapon.KNOWN.add(adapter);
+        listenForDraws();
     }
 
     @SubscribeEvent
@@ -224,6 +317,8 @@ public final class GuardKeptWorldCheck {
     public static void server(ServerTickEvent.Post event) {
         var server = event.getServer();
         var now = stage;
+        trace("after a server tick");
+        if (now == Stage.QUIT || now == Stage.CLOSING) closing++;
         if (server.isDedicatedServer() || now.compareTo(Stage.GENERATING) < 0 || now.compareTo(Stage.THIRD) > 0
                 || server.getPlayerList().getPlayers().isEmpty()) return;
         var player = server.getPlayerList().getPlayers().getFirst();
@@ -410,6 +505,9 @@ public final class GuardKeptWorldCheck {
         if (corners.size() < 4 || ready == 0) return;
         require(rounds(held) == needed + 2 && draws == oldDraws + 1 && reloads == oldReloads + 1
                 && guard.onDuty() && goal().duty().step() == Step.PATROL, "not one complete reload and a patrol, " + state());
+        // The result of the errand, before anything of the exit can touch it.
+        before = snapshot();
+        log("loaded");
         leave();
     }
 
@@ -481,6 +579,9 @@ public final class GuardKeptWorldCheck {
 
     /** Waits for the client to leave. Otherwise the guard would go on, and a slow runner could miss the moment. */
     private static void leave() {
+        closing = 0;
+        trace("the last check");
+        LogUtils.getLogger().info("AF5 world leaving, {}", tacz());
         next(Stage.QUIT);
         long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         while (!leaving) {
@@ -493,12 +594,16 @@ public final class GuardKeptWorldCheck {
     @SubscribeEvent
     public static void stopping(ServerStoppingEvent event) {
         if (stage != Stage.CLOSING) return;
+        trace("the server stops");
+        LogUtils.getLogger().info("AF5 world stopping opening={} unchecked={} foreign={} jumps={}, {}", opening, closing, foreign, jumps, tacz());
         require(guard.isAlive() && !guard.isRemoved() && guard.getMainHandItem() == held, "the guard or its gun is gone, " + state());
         once();
         before = snapshot();
         require(before.hand().getCount() == (opening == 1 ? needed : 0) && rounds(before.gun()) == (opening == 1 ? 2 : needed + 2),
                 "saved too late, " + state());
         require(adapter.ready(guard) == (opening == OPENINGS), "wrong answer at the exit, " + state());
+        // Only at the last exit, so that a finding in the first one does not hide the rest of the run.
+        require(opening < OPENINGS || foreign == 0 && jumps == 0, foreign + " foreign draws, " + jumps + " jumps, " + state());
         log("exit");
         saved = opening;
     }

@@ -1,0 +1,85 @@
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -325,1 +325,2 @@
+-            boolean delegated = governors.removeOfficeOf(site, id);
++            boolean delegated = governors.removeOfficeOf(site, id);
++            if(delegated) GovernorDistanceProof.cutAfterVacancy(this,id);
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-awayloss";
++    private static final String WORLD="afterfall-losscommit";
+@@ -151,1 +151,25 @@
+-    private static boolean distantPass() { return PASS==2; }
++    private static boolean distantPass() { return PASS==4; }
++    private static boolean armed;
++
++    static void cutAfterVacancy(SettlementData ledger,UUID lost) {
++        if(PASS!=2) return;
++        require(armed && !done && ledger==data && lost.equals(officer) && founder!=null,"unexpected loss");
++        var l=founder.serverLevel();
++        var server=l.getServer();
++        var s=site();
++        require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
++                && server.isSingleplayer() && !server.isPublished() && server.isSameThread()
++                && server.getTickCount()<2100 && server.getPlayerList().getPlayer(connected)==founder,"runner guard");
++        require(data.governors.office(s)==null && data.memberHome(lost)==null && data.ration(lost)==null
++                && data.memberHome(builder)==s && data.memberHome(successor)==s && data.depot(s).carrying()
++                && data.depot(s).worker().orElseThrow().equals(builder) && data.depot(s).stone()==5
++                && Construction.completed(s)==1 && s.queue().equals(List.of(ORDER)),"wrong cut boundary");
++        checkReceipts(l,1);
++        try {
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++            require(root.getFileName().toString().equals(WORLD),"wrong world");
++            java.nio.file.Files.writeString(IDS.resolveSibling("loss-cut"),"removed office carrying=1 paid=1 stock=5",
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++            Runtime.getRuntime().halt(86);
++        } catch(java.io.IOException error) { throw new IllegalStateException(error); }
++    }
+@@ -217,1 +241,2 @@
+-                    || PASS>1 && (l.getEntity(UUID.fromString(EXPECT.get(4)))==null
++                    || (PASS==2 || PASS==3) && l.getEntity(UUID.fromString(EXPECT.get(3)))==null
++                    || PASS>1 && (l.getEntity(UUID.fromString(EXPECT.get(4)))==null
+@@ -248,1 +273,1 @@
+-                for(int i=0;i<(PASS==5?3:1);i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(7+i));
++                for(int i=0;i<(PASS==7?3:1);i++) receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(7+i));
+@@ -249,1 +274,3 @@
+-                stage=PASS==5?5:2;
++                stage=PASS==7?5:PASS<=3?1:2;
++                if(PASS<=3) require(data.depot(site()).carrying() && Construction.completed(site())==1,
++                        "partial delivery checkpoint lost");
+@@ -270,1 +297,18 @@
+-            var v=(Villager)l.getEntity(officer);
++            var v=(Villager)l.getEntity(officer);
++            require(v.isAlive() && data.memberHome(officer)==s && data.ration(officer)!=null
++                    && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==3
++                    && ORDER.id().equals(gov.office(s).order()) && s.queue().equals(List.of(ORDER))
++                    && !data.disputed(s),"living checkpoint");
++            int n=0;
++            for(var cell:ORDER.plan().cells) {
++                var state=l.getBlockState(ConstructionCommands.position(ORDER,cell));
++                require(n++==0?state.is(ConstructionCommands.block(cell)):state.isAir(),"checkpoint terrain");
++            }
++            LogUtils.getLogger().info("AF_DEATH checkpoint pass={} alive=3 auto=true paid=1 carrying=1 stock=5",PASS);
++            if(PASS==1) {
++                checkpoint(1);
++                AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++                done=true;
++                return;
++            }
++            armed=true;
+@@ -308,1 +352,1 @@
+-            if(PASS==1) checkpoint(1);
++            if(PASS==3) checkpoint(1);
+@@ -312,1 +356,1 @@
+-            boolean vacant=PASS==3 && stage==2;
++            boolean vacant=PASS==5 && stage==2;
+@@ -316,1 +360,1 @@
+-            if(PASS==3 && vacant) {
++            if(PASS==5 && vacant) {
+@@ -323,1 +367,1 @@
+-            } else if(PASS==3) {
++            } else if(PASS==5) {
+@@ -343,1 +387,1 @@
+-            if(PASS==4) checkpoint(3);
++            if(PASS==6) checkpoint(3);

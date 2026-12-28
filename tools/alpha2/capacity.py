@@ -43,12 +43,17 @@ def block(x,y,z):
 import re
 if not __debug__:raise RuntimeError('assertions required')
 root=pathlib.Path(sys.argv[1])
-if sys.argv[2:]==['--vault-cut']:
- p=root/'server/world/data/unused'
- for x,y,z in [(312,73,8),(344,72,8),(312,72,40),(312,73,40),(344,72,40)]:
+if sys.argv[2:] in (['--vault-cut'],['--vault-final']):
+ final=sys.argv[2]=='--vault-final'
+ p=root/('reopen' if final else 'server')/'world/data/unused'
+ rows=[(312,73,8,0),(344,72,8,4093 if final else 0),(312,73,40,0 if final else 'member'),(344,72,40,4095)]
+ if not final:rows.append((312,72,40,4095))
+ for x,y,z,expected in rows:
   entry=block(x,y,z)
   assert entry['id']=='createaddition:modular_accumulator'
-  print('AF_VAULT disk',x,y,z,'FE',entry.get('EnergyContent',{}).get('energy','member'))
+  actual=entry.get('EnergyContent',{}).get('energy','member')
+  print('AF_VAULT disk',x,y,z,'FE',actual)
+  assert actual==expected,(x,y,z,actual,expected)
  sys.exit(0)
 one,two=[(root/k/'logs/latest.log').read_text(errors='replace') for k in ('server','reopen')]
 def banks(folder,i):

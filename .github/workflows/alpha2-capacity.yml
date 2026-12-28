@@ -112,6 +112,9 @@ jobs:
                 grep -F "AF_GRID PASS 2 vault $phase held=8188 drawn=0" "$trace"
                 grep -F 'AF_VAULT disk missing=4093 stale=4095' "$RUNNER_TEMP/bank-repair.txt"
                 grep -F 'AF_VAULT disk repaired=4093 stale=4095' "$RUNNER_TEMP/bank-resume.txt"
+                grep -F 'AF_VAULT guarded repair ticks=339' "$RUNNER_TEMP/bank-repair.txt"
+                grep -F "AF_VAULT guarded $phase ticks=339" "$trace"
+                python3 -B tools/alpha2/capacity.py "$root" --vault-final
               else
                 grep -F "AF_GRID PASS 2 crash $phase supplied=769 spent=769 remaining=0" "$trace"
               fi

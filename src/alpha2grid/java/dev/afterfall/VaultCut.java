@@ -140,6 +140,20 @@ public final class VaultCut {
         return true;
     }
 
+    private void startup() {
+        // Treat absent ports as unavailable. Probe every exposed face even before the pair converges.
+        for (var pos : new BlockPos[]{source, source.above(), vault}) {
+            if (!level.hasChunkAt(pos) || level.isEmptyBlock(pos)) continue;
+            for (int i = 0; i < 7; i++) {
+                var handle = port(pos, i == 6 ? null : Direction.values()[i]);
+                if (handle == null) continue;
+                require(handle instanceof SectionPort && handle.extractEnergy(1, true) == 0
+                        && handle.extractEnergy(1, false) == 0 && handle.receiveEnergy(1, false) == 0,
+                        "startup access " + pos);
+            }
+        }
+    }
+
     private void blocked(BlockPos p) {
         for (int i = 0; i < 7; i++) {
             var handle = port(p, i == 6 ? null : Direction.values()[i]);
@@ -205,7 +219,21 @@ public final class VaultCut {
         boolean seed = phase.equals("split");
         a.open(seed);
         b.open(seed);
+        int[] probes = {0};
+        if (!seed) {
+            for (int tick = 1; tick < 340; tick++) {
+                h.runAtTickTime(tick, () -> {
+                    a.startup();
+                    b.startup();
+                    probes[0]++;
+                });
+            }
+        }
         h.runAtTickTime(340, () -> {
+            if (!seed) {
+                require(probes[0] == 339, "missing startup probes");
+                LogUtils.getLogger().info("AF_VAULT guarded {} ticks={}", phase, probes[0]);
+            }
             switch (phase) {
                 case "split" -> {
                     a.prepare();

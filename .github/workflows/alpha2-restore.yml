@@ -44,10 +44,18 @@ jobs:
           AF_CRASH_PROFILE: hosted
         run: |
           test "${{ runner.environment }}" = github-hosted
-          for phase in split repair resume verify; do
+          phases="split repair resume verify"
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/ChangedDestination.java; then
+            export AF_CHANGED_TARGET=true
+            phases="split resume verify"
+          fi
+          for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/crash/crash.gradle -Pneo_version=21.1.262 "-PcrashBoot=$phase"
           done
+          if [[ "${AF_CHANGED_TARGET:-}" == true ]]; then
+            grep -F 'AF_CRASH PASS verify changed acknowledged=2 held=4' "$RUNNER_TEMP/food-crash/logs/latest.log"
+          fi
       - name: Replay split chunk saves and interrupted recovery
         if: env.SPLIT_CHECK == 'true'
         run: |

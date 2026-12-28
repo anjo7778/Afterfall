@@ -38,6 +38,10 @@ public final class FoodCrashGameTest {
                 && "hosted".equals(System.getenv("AF_CRASH_PROFILE"))
                 && Path.of("").toAbsolutePath().normalize().equals(root), "Requires isolated hosted GameTest JVM");
         String phase = System.getProperty("afterfall.crashBoot");
+        if ("true".equals(System.getenv("AF_CHANGED_TARGET"))) {
+            ChangedDestination.run(h, phase, root);
+            return;
+        }
         var first = new Lane(h, FIRST);
         var second = new Lane(h, SECOND);
         first.open(phase.equals("split"));
@@ -98,14 +102,14 @@ public final class FoodCrashGameTest {
         h.succeed();
     }
 
-    private static void flush(GameTestHelper h) {
+    static void flush(GameTestHelper h) {
         var level = h.getLevel();
         for (long ticket : level.getForcedChunks().toLongArray())
             level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
         level.getServer().saveEverything(true, true, true);
     }
 
-    private static void cut(Path root, String phase, int code) {
+    static void cut(Path root, String phase, int code) {
         try {
             Files.writeString(root.resolve("cut-" + phase), phase, StandardOpenOption.CREATE_NEW);
         } catch (IOException ex) {

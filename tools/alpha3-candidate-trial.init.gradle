@@ -1,0 +1,33 @@
+import java.nio.file.Files
+
+// Used only by tools/alpha3-candidate-trial.sh, always BEFORE -I tools/alpha3-state.init.gradle. Gradle runs the
+// doFirst block that was added first as the last one, so this acts after the state check has staged the run folder.
+// Runs the unchanged city state visits with Afterfall as a JAR in the mods folder, without its loose classes.
+rootProject { project ->
+    project.afterEvaluate {
+        project.tasks.withType(JavaExec).configureEach { run ->
+            if (run.name != 'runClient') return
+            run.doFirst {
+                def root = project.file('build/alpha3StateCheck')
+                def mods = new File(root, 'mods')
+                def trial = project.file('build/alpha3-candidate/afterfall-candidate-trial.jar')
+                if (!new File(root, 'saves/zct-state/datapacks/no-tacz/pack.mcmeta').isFile()) {
+                    throw new GradleException('The state check has not staged its folder. Pass this init script first.')
+                }
+                if (mods.listFiles().any { it.name.toLowerCase().contains('afterfall') }) {
+                    throw new GradleException('Another Afterfall JAR is already in the mods folder')
+                }
+                if (!trial.isFile()) throw new GradleException('The trial JAR is missing')
+                Files.copy(trial.toPath(), new File(mods, trial.name).toPath())
+
+                def loose = project.sourceSets.main.output
+                run.classpath = run.classpath.minus(loose)
+                if (run.classpath.files.any { it in loose.files }) {
+                    throw new GradleException('Loose Afterfall classes are still on the classpath')
+                }
+                run.environment 'MOD_CLASSES', ''
+                println "AF_CANDIDATE running ${trial.name} from ${mods}"
+            }
+        }
+    }
+}

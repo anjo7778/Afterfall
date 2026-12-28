@@ -1,0 +1,11 @@
+// Used only by tools/alpha3-candidate-jar.sh, as ./gradlew -I tools/alpha3-candidate.init.gradle jar.
+// The ordinary Afterfall JAR plus the opt-in engine fuel fix, as one mod. candidate_jar.py judges what is inside.
+// build.gradle and all accepted sources stay unchanged.
+rootProject { project ->
+    project.afterEvaluate {
+        def profiles = project.gradle.startParameter.projectProperties.keySet().findAll { it.startsWith('alpha') }
+        if (profiles) throw new GradleException("Build the candidate without ${profiles}")
+        project.sourceSets.main.java.srcDir 'src/enginefuel/java'
+        project.tasks.named('jar') { archiveClassifier = 'zct-candidate' }
+    }
+}

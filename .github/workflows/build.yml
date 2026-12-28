@@ -64,14 +64,14 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 338 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 349 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -85,22 +85,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify long travel with chute guard, strict inventory and engine fuel
+      - name: Verify ZCT growth across fresh processes
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           mkdir build-inputs
-          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o build-inputs/tacz.jar
-          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar -o build-inputs/lrtactical.jar
+          jar=build-inputs/zct_cities-0.58.0.jar
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar -o "$jar"
+          echo "3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  $jar" | sha256sum -c -
           chmod +x gradlew
-          timeout 15m bash tools/alpha3-candidate-jar.sh
-          code=0
-          timeout 50m bash tools/alpha3-fuel-accounting.sh tools/alpha3-zct-chute-guard.sh || code=$?
-          for report in build/alpha3GunCheck/crash-reports/crash-*.txt; do
-            if [ -f "$report" ]; then
-              grep -E '^(Description:|Caused by:|[a-zA-Z.]+(Exception|Error):|[[:space:]]+Memory:)|OutOfMemoryError|GunCityCheck.java|StackLimitWatch.java' "$report" | cut -c1-200 | head -30 || true
-            fi
-          done
-          python3 -B tools/alpha3/gun_change_report.py build/alpha3GunCheck
-          python3 -B tools/alpha3/profile_check.py build/alpha3GunCheck --own afterfall-candidate-trial.jar --extra tacz.jar=b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1 --extra lrtactical.jar=f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a
-          exit "$code"
+          bash tools/alpha3-growth-check.sh build-inputs

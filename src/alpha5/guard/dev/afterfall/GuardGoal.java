@@ -27,7 +27,8 @@ import net.minecraft.world.phys.Vec3;
  * stock. Uses no transfer log, whose recovery is still unverified.
  */
 final class GuardGoal extends Goal implements GuardDuty.Body {
-    private static final String GUARD = "AfterfallGuardV1", LEDGER = "AfterfallGuardLedgerV1";
+    static final String GUARD = "AfterfallGuardV1";
+    private static final String LEDGER = "AfterfallGuardLedgerV1";
     private static final int COVER_RANGE = 6, SEARCH = 40, ROUTES = 4;
     /** Test hook after every single write of a collection. */
     static Runnable afterWrite = () -> {};
@@ -320,7 +321,7 @@ final class GuardGoal extends Goal implements GuardDuty.Body {
         return new GuardDepot(barrel.getBlockPos().toShortString(), entries);
     }
 
-    private static void write(BarrelBlockEntity barrel, GuardDepot ledger) {
+    static void write(BarrelBlockEntity barrel, GuardDepot ledger) {
         var list = new ListTag();
         for (var entry : ledger.save()) {
             var tag = new CompoundTag();

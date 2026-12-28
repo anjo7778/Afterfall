@@ -1,0 +1,17 @@
+// Development only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. Adds GuardHold, which blocks a
+// depot that does not know a receipt of one of its guards, and its two GameTests with real TaCZ guns. No other script
+// compiles GuardHold. -Palpha5NoDepotHold leaves it out, and both tests must then fail. All other GameTests are left out,
+// because these leave the settings on.
+rootProject {
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            if (!providers.gradleProperty('alpha5NoDepotHold').isPresent()) srcDir 'src/alpha5/guardhold'
+            srcDir 'src/alpha5/guardholdcheck'
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

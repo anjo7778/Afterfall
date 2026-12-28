@@ -48,7 +48,10 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner; then
             echo 'AF_OWNER=true' >> "$GITHUB_ENV"
-            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InletFence.java src/alpha2restore/owner/owner.gradle; then
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InterruptedOwner.java; then
+              echo 'AF_INTERRUPTED=true' >> "$GITHUB_ENV"
+              echo 'AF_FENCE=true' >> "$GITHUB_ENV"
+            elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InletFence.java src/alpha2restore/owner/owner.gradle; then
               echo 'AF_FENCE=true' >> "$GITHUB_ENV"
             fi
             if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/PendingBottle.java; then
@@ -100,7 +103,12 @@ jobs:
             grep -E 'AF_OWNER (verified|opening|PASS|failed)|: error:|^  symbol:|^> |^Caused by:|^Exception in thread|^FAILURE:|^Execution failed|[Ee]xception:|^BUILD ' "$trace" | tail -30 || true
             test "$result" -eq 0
           done
-          if [[ "${AF_FENCE:-}" == true ]]; then
+          if [[ "${AF_INTERRUPTED:-}" == true ]]; then
+            for row in 'debit 7125' 'credit 6700' 'resume 6575' 'verify 6450'; do
+              read -r boot balance <<< "$row"
+              grep -F "AF_OWNER interrupted $boot receipt=missing held=750 fe=125 healthy=125 reserve=$balance" "$RUNNER_TEMP/owner-$boot.txt"
+            done
+          elif [[ "${AF_FENCE:-}" == true ]]; then
             for row in 'debit false 7125' 'credit true 7000' 'resume true 6875' 'verify true 6750'; do
               read -r boot receipt balance <<< "$row"
               grep -F "AF_OWNER fence $boot held=750 fe=125 receipt=$receipt healthy=125 reserve=$balance" "$RUNNER_TEMP/owner-$boot.txt"

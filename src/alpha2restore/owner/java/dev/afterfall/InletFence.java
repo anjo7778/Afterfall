@@ -21,7 +21,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 /** One reserved claim and one independent tap. Consumption is evidence, never an unlock. */
 final class InletFence {
     private final OwnerDelivery.Trial t;
-    private final BlockPos other;
+    final BlockPos other;
 
     InletFence(OwnerDelivery.Trial trial) {
         t = trial;
@@ -33,7 +33,7 @@ final class InletFence {
         if (!ok) throw new IllegalStateException("AF_OWNER failed fence " + why);
     }
 
-    private CompoundTag key() {
+    CompoundTag key() {
         var key = new CompoundTag();
         key.putUUID("Meter", t.id());
         key.putUUID("Owner", t.player.getUUID());
@@ -49,7 +49,9 @@ final class InletFence {
         return item;
     }
 
-    private boolean consume(UUID token) {
+    boolean consume(UUID token) { return consume(token, () -> {}); }
+
+    boolean consume(UUID token, Runnable beforeReceipt) {
         var inv = t.player.getInventory();
         if (!t.id().equals(token) || t.receipt.contains("Consumed") || !key().equals(t.data().get("TrialHold"))
                 || !ItemStack.matches(marked(), inv.getItem(1))) return false;
@@ -59,6 +61,7 @@ final class InletFence {
         inv.setItem(1, result);
         inv.selected = 0;
         inv.setChanged();
+        beforeReceipt.run();
         t.receipt.put("Consumed", key());
         return true;
     }
@@ -71,6 +74,10 @@ final class InletFence {
                 && (consumed ? key().equals(t.receipt.get("Consumed")) : !t.receipt.contains("Consumed")), "binding");
         require(t.inlet.getEnergyStored() == 125 && t.ledger.remaining(t.district) == reserve
                 && t.inlet.saveWithFullMetadata(t.player.registryAccess()).getInt("PureMb") == 750, "balance");
+        inventory(consumed);
+    }
+
+    void inventory(boolean consumed) {
         var inv = t.player.getInventory();
         require(inv.selected == 0 && ItemStack.matches(inv.getItem(0), new ItemStack(Items.GLASS_BOTTLE, 2))
                 && ItemStack.matches(inv.getItem(1), consumed ? new ItemStack(Items.GLASS_BOTTLE) : marked())
@@ -81,7 +88,7 @@ final class InletFence {
         require(t.player.serverLevel().getEntitiesOfClass(ItemEntity.class, new AABB(t.pos).inflate(6)).isEmpty(), "drops");
     }
 
-    private void blocked(IEnergyStorage fe, IFluidHandler input, IFluidHandler output) {
+    void blocked(IEnergyStorage fe, IFluidHandler input, IFluidHandler output) {
         require(fe != null && !fe.canReceive() && fe.receiveEnergy(50, true) == 0 && fe.receiveEnergy(50, false) == 0
                 && input.fill(ShelterInlet.pure(50), SIMULATE) == 0 && input.fill(ShelterInlet.pure(50), EXECUTE) == 0
                 && output.drain(250, SIMULATE).isEmpty() && output.drain(250, EXECUTE).isEmpty()
@@ -120,6 +127,10 @@ final class InletFence {
             t.inlet.loadWithComponents(before, t.player.registryAccess());
             t.data().put("TrialHold", key());
             t.inlet.setChanged();
+        }
+        if ("true".equals(System.getenv("AF_INTERRUPTED"))) {
+            new InterruptedOwner(t, this).run(boot, phase);
+            return;
         }
         verify(boot >= 2, remaining);
         blocked(fe, input, output);

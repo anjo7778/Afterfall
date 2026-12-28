@@ -95,8 +95,30 @@ final class PendingBottle {
         return true;
     }
 
+    private void consume() {
+        var inv = t.player.getInventory();
+        inv.selected = 4;
+        var glass = t.player.getMainHandItem().finishUsingItem(t.player.serverLevel(), t.player);
+        require(glass.is(Items.GLASS_BOTTLE) && glass.getCount() == 1, "consumption");
+        inv.setItem(4, glass);
+        inv.selected = 0;
+        inv.setChanged();
+    }
+
     void run(String phase) {
         var inv = t.player.getInventory();
+        String first = System.getenv("AF_OBSERVATION");
+        if (first != null && !phase.equals("debit")) {
+            boolean held = t.data().getBoolean("Held");
+            require(held == phase.equals("verify"), "unexpected prior decision");
+            System.out.println("AF_OWNER first " + first + " held=" + held);
+            replay(first);
+            t.flush();
+            if (phase.equals("credit")) t.finish(87);
+            System.out.println("AF_OWNER PASS verify " + first + " persisted");
+            t.finish(0);
+            return;
+        }
         if (!phase.equals("debit")) {
             require(t.data().getBoolean("Held"), "lost hold");
             AfterfallConfig.ALPHA2_UTILITIES.set(false);
@@ -118,7 +140,13 @@ final class PendingBottle {
                 t.inlet.setChanged();
                 require(observation().equals("original"), "initial identity");
                 swap(1, 4);
-                replay("moved");
+                if (first == null) replay("moved");
+                else {
+                    swap(1, 5);
+                    if (first.equals("missing")) consume();
+                    check(first);
+                    require(!t.data().contains("Held"), "premature decision");
+                }
                 t.flush();
                 t.finish(86);
             }
@@ -131,12 +159,7 @@ final class PendingBottle {
             }
             case "resume" -> {
                 replay("replacement");
-                inv.selected = 4;
-                var glass = t.player.getMainHandItem().finishUsingItem(t.player.serverLevel(), t.player);
-                require(glass.is(Items.GLASS_BOTTLE) && glass.getCount() == 1, "consumption");
-                inv.setItem(4, glass);
-                inv.selected = 0;
-                inv.setChanged();
+                consume();
             }
             case "verify" -> { }
             default -> throw new IllegalArgumentException(phase);

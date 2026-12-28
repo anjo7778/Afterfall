@@ -49,6 +49,7 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner; then
             echo 'AF_OWNER=true' >> "$GITHUB_ENV"
             if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/PendingBottle.java; then
+              echo 'AF_FIRST=true' >> "$GITHUB_ENV"
               echo 'AF_PENDING=true' >> "$GITHUB_ENV"
             fi
           fi
@@ -80,7 +81,15 @@ jobs:
           ALSOFT_DRIVERS: 'null'
         run: |
           test "${{ runner.environment }}" = github-hosted
-          for phase in debit credit resume verify; do
+          profiles=standard
+          phases="debit credit resume verify"
+          if [[ "${AF_FIRST:-}" == true ]]; then
+            profiles="replacement missing"
+            phases="debit credit verify"
+          fi
+          for profile in $profiles; do
+          if [[ "$profile" != standard ]]; then export AF_OBSERVATION="$profile"; fi
+          for phase in $phases; do
             trace="$RUNNER_TEMP/owner-$phase.txt"
             result=0
             timeout 9m xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache \
@@ -88,7 +97,11 @@ jobs:
             grep -E 'AF_OWNER (verified|opening|PASS|failed)|: error:|^  symbol:|^> |^Caused by:|^Exception in thread|^FAILURE:|^Execution failed|[Ee]xception:|^BUILD ' "$trace" | tail -30 || true
             test "$result" -eq 0
           done
-          if [[ "${AF_PENDING:-}" == true ]]; then
+          if [[ "${AF_FIRST:-}" == true ]]; then
+            grep -F "AF_OWNER first $profile held=false" "$RUNNER_TEMP/owner-credit.txt"
+            grep -F "AF_OWNER held $profile reserved=250 stock=750 fe=125" "$trace"
+            grep -F "AF_OWNER PASS verify $profile persisted" "$trace"
+          elif [[ "${AF_PENDING:-}" == true ]]; then
             grep -F 'AF_OWNER held moved' "$RUNNER_TEMP/owner-credit.txt"
             grep -F 'AF_OWNER held replacement' "$RUNNER_TEMP/owner-resume.txt"
             grep -F 'AF_OWNER held missing' "$trace"
@@ -96,6 +109,7 @@ jobs:
           else
             grep -F 'AF_OWNER PASS verify bottles=2 glass=1 water=250 fe=125 reserve=7250' "$trace"
           fi
+          done
       - name: Interrupt the disposable GameTest JVM and recover both chunk save orders
         if: env.CRASH_CHECK == 'true'
         env:

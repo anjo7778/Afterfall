@@ -60,7 +60,8 @@ public final class OwnerDelivery {
             return;
         }
         if (opened || mc.getOverlay() != null || !(mc.screen instanceof TitleScreen title)) return;
-        var dir = Path.of(System.getenv("RUNNER_TEMP"), "inlet-owner");
+        String observation = System.getenv("AF_OBSERVATION");
+        var dir = Path.of(System.getenv("RUNNER_TEMP"), "inlet-owner" + (observation == null ? "" : "-" + observation));
         require("github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
                 && "true".equals(System.getenv("AF_OWNER"))
                 && mc.gameDirectory.toPath().toAbsolutePath().normalize().equals(dir)

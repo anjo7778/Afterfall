@@ -1,0 +1,107 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -59,1 +59,3 @@
+-        offices.put(site.id(), new Office(citizen, Mode.ADVISORY, old == null ? null : old.order()));
++        // A replacement must not clear an explicit stop or inherit autonomous authority.
++        var mode = old != null && old.mode() == Mode.PAUSED ? Mode.PAUSED : Mode.ADVISORY;
++        offices.put(site.id(), new Office(citizen, mode, old == null ? null : old.order()));
+--- a/src/test/java/dev/afterfall/GovernorTest.java
++++ b/src/test/java/dev/afterfall/GovernorTest.java
+@@ -68,2 +68,95 @@
+-    @Test
+-    void optInFounderAndReplacement(@TempDir Path dir) throws IOException {
++    private void prepareSuccession() {
++        add(7, Plan.BARRICADE_V1);
++        add(14, Plan.BARRICADE_V1);
++        supply(Material.COBBLESTONE, 6);
++        assertTrue(data.register(id(6),Role.CIVILIAN,new Skills(1,1,1),new Needs(0,0,0),Personality.BOLD));
++        assertTrue(data.recruit(id(6),site.id()));
++        automatic();
++        assertTrue(gov.preference(site,id(2),Plan.SHELTER_V1,true));
++        assertTrue(gov.dispatch(site,HERE));
++        for(int i:new int[]{3,4,6}) {
++            data.enroll(id(i),0);
++            assertTrue(data.supply(id(2),id(i),0));
++            data.presence(id(i),true);
++        }
++        for(int step=1;step<=3;step++) assertTrue(data.simulate(id(4),step*Ration.INTERVAL,false,false,true));
++        assertEquals(3,data.depot(site).prepared());
++        assertTrue(data.deliver(site,data.depot(site),()->true));
++        site=data.settlement(id(1));
++        assertEquals(1,Construction.completed(site));
++        assertEquals(5,data.depot(site).stone());
++    }
++
++    @Test
++    void successionKeepsPauseAndPaidWork(@TempDir Path dir) throws IOException {
++        prepareSuccession();
++        assertTrue(gov.setMode(site,id(2),Mode.PAUSED));
++        reload(dir.resolve("before.dat"));
++        assertFalse(gov.appoint(site,id(8),id(6),610));
++        assertEquals(id(3),gov.office(site).citizen());
++        assertTrue(gov.appoint(site,id(2),id(6),620));
++        reload(dir.resolve("after.dat"));
++        assertEquals(Mode.PAUSED,gov.office(site).mode());
++        assertEquals(id(6),gov.office(site).citizen());
++        assertEquals(id(7),gov.office(site).order());
++        assertEquals(id(4),data.depot(site).worker().orElseThrow());
++        assertEquals(4,data.survivors().size());
++        for(int i:new int[]{3,4,5,6}) assertSame(site,data.memberHome(id(i)));
++        assertFalse(gov.preference(site,id(2),Plan.SHELTER_V1,true));
++        var trip=data.depot(site);
++        assertEquals(2,trip.prepared());
++        assertTrue(data.simulate(id(4),800,false,false,true));
++        assertEquals(trip,data.depot(site));
++        assertFalse(gov.dispatch(site,HERE));
++        assertFalse(data.deliver(site,trip,()->fail("paused delivery")));
++        assertFalse(gov.setMode(site,id(8),Mode.AUTO));
++        assertTrue(gov.setMode(site,id(2),Mode.AUTO));
++        for(int i=0;i<2;i++) {
++            var current=data.depot(site);
++            assertTrue(data.deliver(site,current,()->true));
++            site=data.settlement(id(1));
++            assertFalse(data.deliver(site,current,()->fail("stale trip")));
++            reload(dir.resolve("paid"+i+".dat"));
++            assertEquals(4-i,data.depot(site).stone());
++        }
++        assertEquals(1,site.queue().size());
++        assertEquals(id(14),site.queue().getFirst().id());
++        assertEquals(0,Construction.completed(site));
++        assertTrue(gov.dispatch(site,HERE));
++        assertFalse(gov.dispatch(site,HERE));
++        assertEquals(3,data.depot(site).stone());
++    }
++
++    @Test
++    void successionDoesNotInheritAuto(@TempDir Path dir) throws IOException {
++        prepareSuccession();
++        assertTrue(gov.appoint(site,id(2),id(6),620));
++        reload(dir.resolve("advisory.dat"));
++        assertEquals(Mode.ADVISORY,gov.office(site).mode());
++        assertFalse(data.deliver(site,data.depot(site),()->fail("no founder approval")));
++        assertEquals(5,data.depot(site).stone());
++        assertEquals(1,Construction.completed(site));
++        assertEquals(id(7),gov.office(site).order());
++    }
++
++    @Test
++    void successionKeepsCancellation(@TempDir Path dir) throws IOException {
++        add(7,Plan.BARRICADE_V1);
++        add(14,Plan.BARRICADE_V1);
++        supply(Material.COBBLESTONE,6);
++        automatic();
++        assertTrue(gov.dispatch(site,HERE));
++        assertTrue(data.cancel(site,0));
++        site=data.settlement(id(1));
++        assertTrue(gov.appoint(site,id(2),id(4),1));
++        reload(dir.resolve("cancel.dat"));
++        assertEquals(Mode.PAUSED,gov.office(site).mode());
++        assertNull(gov.office(site).order());
++        assertFalse(gov.dispatch(site,HERE));
++        assertEquals(id(14),site.queue().getFirst().id());
++        assertEquals(1,site.queue().size());
++        assertEquals(6,data.depot(site).stone());
++    }
++
++    @Test
++    void optInFounderAndReplacement(@TempDir Path dir) throws IOException {

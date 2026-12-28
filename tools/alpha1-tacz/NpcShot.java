@@ -104,7 +104,8 @@ public final class NpcShot {
     }
 
     public static void capture(GunFirePostEvent post, int distance, boolean quiet) {
-        if (isGunner(post.getShooter()) && post.getLogicalSide() == LogicalSide.SERVER) {
+        if (post.getLogicalSide() == LogicalSide.SERVER
+                && (isGunner(post.getShooter()) || GuardRoute.paid(post))) {
             ShotListener.capture(post, distance, quiet);
         }
     }

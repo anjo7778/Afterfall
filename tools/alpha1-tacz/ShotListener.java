@@ -30,7 +30,10 @@ public final class ShotListener {
 
     @SubscribeEvent
     public static void hear(GunFirePostEvent post) {
-        if (post.getLogicalSide() != LogicalSide.SERVER || !NpcShot.isGunner(post.getShooter())) return;
+        if (post.getLogicalSide() != LogicalSide.SERVER) return;
+        // A real guard must have a matched debit and an unconsumed sound from the original post.
+        if (!NpcShot.isGunner(post.getShooter()) && (!pending.containsKey(post)
+                || !GuardRoute.eligible(post.getShooter(), post.getGunItemStack()))) return;
         audit.enter(post, NpcShot.requests, staffRequests);
         var sound = pending.remove(post);
         audit.consume(post, sound != null);
@@ -55,7 +58,7 @@ public final class ShotListener {
         staffSearches++;
         var staff = new ArrayList<Responder>();
         level.getEntities(EntityTypeTest.forClass(Responder.class), new AABB(pos, pos).inflate(radius),
-                r -> r.onDuty() && r.distanceToSqr(pos) <= radius * radius, staff, CivilianAlerts.MAX_LISTENERS);
+                r -> r != shooter && r.onDuty() && r.distanceToSqr(pos) <= radius * radius, staff, CivilianAlerts.MAX_LISTENERS);
         for (var listener : staff) listener.alert(now + CivilianAlerts.SHELTER_TICKS);
         alerted += staff.size();
     }

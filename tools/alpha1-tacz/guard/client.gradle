@@ -1,0 +1,53 @@
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the dedicated hosted client trial is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def profile = new File(runner, 'guard-client')
+if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
+def providerJar = new File(runner, 'tacz.jar')
+dependencies {
+    compileOnly files(providerJar)
+    localRuntime files(providerJar)
+}
+sourceSets.main.java.srcDir 'tools/alpha1-tacz'
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    systemProperty 'afterfall.guardHearing', 'true'
+    timeout = Duration.ofMinutes(10)
+    maxHeapSize = '4G'
+    doFirst {
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def proof = ['CREATE', 'READY', 'CANCEL', 'PAID', 'REPLAY', 'PASS']
+        int last = -1
+        for (def key : proof) {
+            def marker = "AF_GUARD ${key} "
+            int at = log.indexOf(marker)
+            if (log.count(marker) != 1 || at <= last) throw new GradleException("Missing or repeated ${key}")
+            last = at
+        }
+        if (log.count('All dimensions are saved') != 1 || log.contains('AF_GUARD ERROR') ||
+                log.contains('IntegratedServer for invalid dist')) {
+            throw new GradleException('Incomplete guard trial or shutdown')
+        }
+    }
+}

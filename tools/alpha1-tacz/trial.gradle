@@ -2,6 +2,10 @@ import java.nio.file.Files
 import java.time.Duration
 
 def shot = providers.gradleProperty('shot').get()
+if (shot == 'guard') {
+    apply from: 'tools/alpha1-tacz/guard/client.gradle'
+    return
+}
 if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || !(shot in ['player', 'burst', 'glock_17', 'aa12', 'apart', 'near', 'empty', 'deny_trigger', 'deny_cycle'])
         || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
     throw new GradleException('Only the dedicated hosted shot trial is supported')
@@ -14,7 +18,7 @@ dependencies {
 sourceSets.main.java {
     srcDir 'tools/alpha1-tacz'
     srcDir 'src/gametest/java'
-    exclude '**/*GameTest.java', '**/guard/*Test.java'
+    exclude '**/*GameTest.java', '**/guard/*Test.java', 'guard/GuardCheck.java'
 }
 // The headless server has no asset index argument. Avoid downloading client media.
 tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }

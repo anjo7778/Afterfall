@@ -15,18 +15,23 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Scope isolated fixture changes when the hearing bridge is unchanged
+      - name: Scope isolated guard, player and burst fixture changes
         id: cases
         env:
           BEFORE: ${{ github.event.before }}
         run: |
           if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-tacz/guard tools/alpha1-tacz/GuardRoute.java &&
+             git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-ci tools/alpha1-tacz/Shot*Mixin.java \
+               tools/alpha1-tacz/PlayerCheck.java tools/alpha1-tacz/BurstCheck.java tools/alpha1-tacz/prepare.py; then
+            echo 'guard=true' >> "$GITHUB_OUTPUT"
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
              git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-ci tools/alpha1-tacz/Shot*.java tools/alpha1-tacz/prepare.py; then
             if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-tacz/PlayerCheck.java; then
               echo 'player=true' >> "$GITHUB_OUTPUT"
@@ -47,11 +52,17 @@ jobs:
             https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar \
             -o tacz.jar
           echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum -c -
-      - name: Prepare disposable GameTest sources
+      - name: Prepare disposable trial sources
         run: python3 tools/alpha1-tacz/prepare.py
+      - name: On-duty soldier, cancelled cycle and one paid main-hand shot
+        if: steps.cases.outputs.burst != 'true' && steps.cases.outputs.player != 'true'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=guard runClient
       - name: Glock 17 single projectile
         id: single
-        if: steps.cases.outputs.burst != 'true' && steps.cases.outputs.player != 'true'
+        if: steps.cases.outputs.guard != 'true' && steps.cases.outputs.burst != 'true' && steps.cases.outputs.player != 'true'
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=glock_17 runGameTestServer
       - name: AA-12 pellet group in a fresh world
         if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
@@ -72,8 +83,8 @@ jobs:
         if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=deny_cycle runGameTestServer
       - name: Two NPC M16A4 bursts with a late listener
-        if: steps.cases.outputs.player != 'true' || steps.cases.outputs.burst == 'true'
+        if: steps.cases.outputs.guard != 'true' && (steps.cases.outputs.player != 'true' || steps.cases.outputs.burst == 'true')
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=burst runGameTestServer
       - name: TaCZ native server player targeting with the NPC bridge present
-        if: steps.cases.outputs.burst != 'true' || steps.cases.outputs.player == 'true'
+        if: steps.cases.outputs.guard != 'true' && (steps.cases.outputs.burst != 'true' || steps.cases.outputs.player == 'true')
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=player runGameTestServer

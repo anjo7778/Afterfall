@@ -114,7 +114,11 @@ public final class CityObservation {
             var key = ResourceLocation.fromNamespaceAndPath("zct", "mods/zct_lights/" + tier);
             require(tables.contains(key), "missing loot table " + key);
         }
-        LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3");
+        require(ModList.get().isLoaded("lrtactical") && BuiltInRegistries.ITEM.containsKey(
+                ResourceLocation.fromNamespaceAndPath("lrtactical", "flash_shield")), "missing flash shield");
+        require(tables.contains(ResourceLocation.fromNamespaceAndPath("zct", "mods/tacz/epic_police")),
+                "missing ZCT police loot");
+        LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3 police=present");
         // Choose the initial world spawn before first login, never teleport an entity.
         level.setDefaultSpawnPos(SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());

@@ -22,7 +22,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Fetch and verify ZCT Cities 0.58.0 and TaCZ 1.2.0-hotfix2 on the runner
+      - name: Fetch and verify ZCT Cities 0.58.0, TaCZ 1.2.0-hotfix2 and LesRaisins 0.4.4 on the runner
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
@@ -33,6 +33,10 @@ jobs:
             --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
             https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o tacz.jar
           echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum --check
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar -o lrtactical.jar
+          echo 'f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a  lrtactical.jar' | sha512sum --check
       - name: Observe one fresh integrated world on a virtual display
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'

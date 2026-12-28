@@ -51,6 +51,7 @@ jobs:
             "-PsprintJar=$jars/sprint.jar" "-PsprintSha512=$(hash "$jars/sprint.jar")" \
             "-PparcoolJar=$jars/parcool.jar" "-PparcoolSha512=$(hash "$jars/parcool.jar")" \
             "-PlibraryJars=$jars/curios.jar,$jars/geckolib.jar" "-PlibrarySha512=$(hash "$jars/curios.jar"),$(hash "$jars/geckolib.jar")" runClient > "$RUNNER_TEMP/mb.log" 2>&1 || status=$?
+          grep -A12 '^FAILURE' "$RUNNER_TEMP/mb.log" || true
           grep -E 'error:|symbol:|location:|AF5 mobility|^Caused by:|^> |^FAILURE|Exception in thread|failure message|Exception caught' "$RUNNER_TEMP/mb.log" | tail -70 || true
           test "$status" = 0
           grep -F 'AF5 mobility PASS ' "$RUNNER_TEMP/mb.log"

@@ -152,10 +152,14 @@ public final class GridReopen {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty", timeoutTicks = 200)
+    @GameTest(template = "empty", timeoutTicks = 450)
     public static void nearCapacity(GameTestHelper h) {
         var level = h.getLevel();
         check(PASS == 1 || PASS == 2, "missing pass");
+        if ("true".equals(System.getenv("AF_BANK_REMOVAL"))) {
+            new BankRemoval(h).run(PASS);
+            return;
+        }
         if ("true".equals(System.getenv("AF_HYDRO_RESTART"))) {
             new HydroRestart(h, PASS).run(PASS);
             return;

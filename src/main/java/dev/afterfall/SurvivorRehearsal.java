@@ -40,6 +40,8 @@ public final class SurvivorRehearsal {
     public void step(ServerLevel level,List<Villager> cast,int frame){
         if(!Boolean.getBoolean("afterfall.life"))return;
         if(frame==84){
+            // Shade the subject so sunlight cannot damage worn garments.
+            level.setBlockAndUpdate(new BlockPos(7,-54,-7),Blocks.STONE.defaultBlockState());
             iris=EntityType.VILLAGER.create(level);
             iris.setCustomName(Component.literal("Iris"));
             face(iris);
@@ -69,12 +71,18 @@ public final class SurvivorRehearsal {
             check(retained(infected) && data(infected).contains("pack"),"turn and equipment");
         }else if(frame==184){
             if(infected!=null){
+                // Compare against the state at cure time. Garments and weapons
+                // are live item stacks and can change while the actor is infected.
+                coat=COAT.get(infected).copy();
+                gun=infected.getOffhandItem().copy();
                 var human=infected.convertTo(EntityType.VILLAGER,true);
                 if(human!=null){
                     NeoForge.EVENT_BUS.post(new LivingConversionEvent.Post(infected,human));
                     iris=human;face(iris);
                 }
             }
+            System.out.println("[life] restored appearance="+retained(iris)+" torches="+iris.getInventory().countItem(Items.TORCH)
+                    +" packed="+data(iris).contains("pack")+" sick="+data(iris).contains("infection"));
             check(iris.isAlive() && retained(iris) && iris.getInventory().countItem(Items.TORCH)==3
                     && !data(iris).contains("pack") && !data(iris).contains("infection"),"cure and single inventory");
         }else if(frame==203){
@@ -86,6 +94,7 @@ public final class SurvivorRehearsal {
             if(draft!=null && iris.isAlive())housekeeping(level,draft);
             runs.bases.remove(BASE);
             iris.discard();
+            level.setBlockAndUpdate(new BlockPos(7,-54,-7),Blocks.AIR.defaultBlockState());
             if(infected!=null && infected.isAlive())infected.discard();
             for(int i=0;i<cast.size();i++){
                 var v=cast.get(i);
@@ -161,10 +170,11 @@ public final class SurvivorRehearsal {
         if(started && trip.review(level))for(var v:crew)trip.rescue(level,v,BASE);
         check(patient.isPassenger(),"rescue pickup");
         if(patient.getVehicle() instanceof Villager helper)
-            helper.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.22);
+            helper.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.36);
     }
     private void endDrill(List<Villager> crew){
         var patient=crew.getFirst();
+        System.out.println("[life] home="+crew.get(2).blockPosition().toShortString()+" mounted="+patient.isPassenger());
         check(!patient.isPassenger() && data(patient).getString("memory").startsWith("Helped by "),"rescue delivery");
         patient.stopRiding();patient.setHealth(20);data(patient).remove("down");
         for(int i=0;i<crew.size();i++){

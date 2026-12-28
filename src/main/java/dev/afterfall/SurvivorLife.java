@@ -224,7 +224,13 @@ public final class SurvivorLife {
         }
         if(v.isPassenger() && v.getVehicle() instanceof Villager carrier
                 && (!BuildingSweep.busy(v) || !BuildingSweep.busy(carrier)))v.stopRiding();
-        if(down(v)){v.getNavigation().stop();v.setSpeed(0);}
+        if(down(v)){
+            if(v.getVehicle() instanceof Villager carrier){
+                v.setYRot(carrier.getYRot());
+                v.setYBodyRot(carrier.yBodyRot);
+                v.setYHeadRot(carrier.getYRot());
+            }else{v.getNavigation().stop();v.setSpeed(0);}
+        }
         if(v.tickCount%5!=1 && left!=3600 && left!=1200)return;
         long now=level.getGameTime();
         if(v.tickCount%20==1 && !v.isNoAi()){

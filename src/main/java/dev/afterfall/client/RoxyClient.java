@@ -205,7 +205,7 @@ public final class RoxyClient {
 
         @Override protected void scale(Mob entity,PoseStack stack,float partial){
             if(entity.getVehicle() instanceof net.minecraft.world.entity.npc.Villager)
-                stack.translate(0,1.22f,.38f);
+                stack.translate(0,1.58f,.33f);
             float scale=RoxyModel.SCALE;
             float size=RoxyWardrobe.matches(entity)?1:dev.afterfall.LifeRules.height(dev.afterfall.SurvivorLife.seed(entity));
             stack.translate(0,1.501f*(1-size),0);

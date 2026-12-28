@@ -778,6 +778,19 @@ public final class BuildingSweep {
         }
         if(BuildingRoute.narrow(level,waypoint) || !engaged || Math.abs(step.y)>.32 || (choke && Math.abs(step.x)+Math.abs(step.z)>.6)){
             double pace=m.pace(level,v,step,choke);
+            if(v.getFirstPassenger() instanceof Villager && g.home){
+                // A mounted mob can take over its vehicle's move controller.
+                // Follow the same validated waypoints using collision-resolved
+                // ground steps. Leave gravity and vertical collisions intact.
+                var horizontal=new Vec3(step.x,0,step.z);
+                double distance=horizontal.length();
+                double speed=Math.min(.13,v.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)*pace*.76);
+                v.setXxa(0);v.setZza(0);
+                v.setDeltaMovement(0,v.getDeltaMovement().y,0);
+                if(distance>.001 && (v.onGround() || Math.abs(step.y)<.03))
+                    v.move(net.minecraft.world.entity.MoverType.SELF,horizontal.scale(Math.min(speed,distance)/distance));
+                return true;
+            }
             if(v.isVehicle())pace*=.76;
             if(SurvivorLife.has(v,SurvivorLife.TIRED|SurvivorLife.SICK))pace*=.87;
             v.getMoveControl().setWantedPosition(at.x,v.getY(),at.z,pace);

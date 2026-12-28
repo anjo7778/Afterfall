@@ -363,7 +363,7 @@ final class Showcase {
         }
         if(t==203){
             focus=new net.minecraft.world.phys.Vec3(-1.1,-58.83,-6.55);
-            send("tp @s -5.05 -60.48 -8.35 0 5");
+            send("tp @s -4.93 -60.18 -7.18 0 5");
         }
         if(t==260){
             focus=new net.minecraft.world.phys.Vec3(.5,-59,-5.5);

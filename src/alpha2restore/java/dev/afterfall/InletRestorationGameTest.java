@@ -23,14 +23,14 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class InletRestorationGameTest {
     private static final BlockPos POS = new BlockPos(264, 72, 8);
 
-    private static void pure(GameTestHelper h, FluidStack stack, int amount) {
+    static void pure(GameTestHelper h, FluidStack stack, int amount) {
         var grade = BuiltInRegistries.DATA_COMPONENT_TYPE.get(ResourceLocation.parse("thirstwastaken2:water_purity"));
         h.assertTrue(grade != null && stack.getFluid() == Fluids.WATER && stack.getAmount() == amount
                 && Integer.valueOf(3).equals(stack.get(grade)) && FluidStack.matches(stack, ShelterInlet.pure(amount)),
                 "Expected grade 3 freshwater, mB=" + amount);
     }
 
-    private static void stock(GameTestHelper h, ShelterInlet inlet, int charge, int water) {
+    static void stock(GameTestHelper h, ShelterInlet inlet, int charge, int water) {
         var tag = inlet.saveWithFullMetadata(h.getLevel().registryAccess());
         h.assertTrue(tag.contains("Charge", 3) && tag.contains("PureMb", 3)
                 && tag.getInt("Charge") == charge && inlet.getEnergyStored() == charge && tag.getInt("PureMb") == water,
@@ -62,46 +62,50 @@ public final class InletRestorationGameTest {
             h.assertTrue(fe == inlet && in != null && out != null && fe.receiveEnergy(1, false) == 0
                     && out.drain(1, EXECUTE).isEmpty(), "Disabled ports");
             flag.set(true);
-            switch (phase) {
-                case "fill" -> {
-                    stock(h, inlet, 0, 0);
-                    h.assertTrue(fe.receiveEnergy(875, false) == 875, "Initial charge");
-                    var water = ShelterInlet.pure(375);
-                    pure(h, water, 375);
-                    h.assertTrue(in.fill(water, SIMULATE) == 375, "Preview");
-                    stock(h, inlet, 875, 0);
-                    h.assertTrue(in.fill(water, EXECUTE) == 375, "Deposit");
-                    pure(h, out.getFluidInTank(0), 375);
+            if ("true".equals(System.getenv("AF_INLET_BROWNOUT"))) {
+                InletBrownout.run(h, phase, inlet, fe, in, out);
+            } else {
+                switch (phase) {
+                    case "fill" -> {
+                        stock(h, inlet, 0, 0);
+                        h.assertTrue(fe.receiveEnergy(875, false) == 875, "Initial charge");
+                        var water = ShelterInlet.pure(375);
+                        pure(h, water, 375);
+                        h.assertTrue(in.fill(water, SIMULATE) == 375, "Preview");
+                        stock(h, inlet, 875, 0);
+                        h.assertTrue(in.fill(water, EXECUTE) == 375, "Deposit");
+                        pure(h, out.getFluidInTank(0), 375);
+                    }
+                    case "absent" -> {
+                        stock(h, inlet, 500, 375);
+                        h.assertTrue(ShelterInlet.pure(1).isEmpty() && fe.receiveEnergy(1, true) == 1
+                                && in.fill(new FluidStack(Fluids.WATER, 125), EXECUTE) == 0 && inlet.importPure(125) == 0
+                                && out.getFluidInTank(0).isEmpty() && out.drain(250, SIMULATE).isEmpty()
+                                && out.drain(250, EXECUTE).isEmpty(), "Unavailable grade exposed or accepted");
+                        // Dirty the actual inlet to force a new save while the component is unavailable.
+                        h.assertTrue(fe.receiveEnergy(37, false) == 37, "Missing-provider charge");
+                    }
+                    case "restore" -> {
+                        stock(h, inlet, 537, 375);
+                        pure(h, out.getFluidInTank(0), 375);
+                        pure(h, out.drain(250, SIMULATE), 250);
+                        stock(h, inlet, 537, 375);
+                        pure(h, out.drain(250, EXECUTE), 250);
+                        stock(h, inlet, 537, 125);
+                        pure(h, out.drain(250, EXECUTE), 125);
+                        h.assertTrue(out.drain(1, EXECUTE).isEmpty(), "Repeated withdrawal");
+                    }
+                    case "empty" -> {
+                        pure(h, ShelterInlet.pure(1), 1);
+                        h.assertTrue(out.getFluidInTank(0).isEmpty() && out.drain(1, EXECUTE).isEmpty(), "Reserve replay");
+                    }
+                    default -> throw new IllegalStateException("Unknown phase");
                 }
-                case "absent" -> {
-                    stock(h, inlet, 500, 375);
-                    h.assertTrue(ShelterInlet.pure(1).isEmpty() && fe.receiveEnergy(1, true) == 1
-                            && in.fill(new FluidStack(Fluids.WATER, 125), EXECUTE) == 0 && inlet.importPure(125) == 0
-                            && out.getFluidInTank(0).isEmpty() && out.drain(250, SIMULATE).isEmpty()
-                            && out.drain(250, EXECUTE).isEmpty(), "Unavailable grade exposed or accepted");
-                    // Dirty the actual inlet to force a new save while the component is unavailable.
-                    h.assertTrue(fe.receiveEnergy(37, false) == 37, "Missing-provider charge");
-                }
-                case "restore" -> {
-                    stock(h, inlet, 537, 375);
-                    pure(h, out.getFluidInTank(0), 375);
-                    pure(h, out.drain(250, SIMULATE), 250);
-                    stock(h, inlet, 537, 375);
-                    pure(h, out.drain(250, EXECUTE), 250);
-                    stock(h, inlet, 537, 125);
-                    pure(h, out.drain(250, EXECUTE), 125);
-                    h.assertTrue(out.drain(1, EXECUTE).isEmpty(), "Repeated withdrawal");
-                }
-                case "empty" -> {
-                    pure(h, ShelterInlet.pure(1), 1);
-                    h.assertTrue(out.getFluidInTank(0).isEmpty() && out.drain(1, EXECUTE).isEmpty(), "Reserve replay");
-                }
-                default -> throw new IllegalStateException("Unknown phase");
+                int charge = "fill".equals(phase) ? 500 : 537;
+                int water = "fill".equals(phase) || absent ? 375 : 0;
+                stock(h, inlet, charge, water);
+                LogUtils.getLogger().info("AF_RESTORE PASS {} charge={} pureMb={}", phase, charge, water);
             }
-            int charge = "fill".equals(phase) ? 500 : 537;
-            int water = "fill".equals(phase) || absent ? 375 : 0;
-            stock(h, inlet, charge, water);
-            LogUtils.getLogger().info("AF_RESTORE PASS {} charge={} pureMb={}", phase, charge, water);
         } finally {
             flag.set(previous);
         }

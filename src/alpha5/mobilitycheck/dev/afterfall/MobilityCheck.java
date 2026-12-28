@@ -299,8 +299,8 @@ public final class MobilityCheck {
                 // The mod's own packet, which its key is said to send as well. The server decides.
                 case TACTICAL -> PacketDistributor.sendToServer(new SprintPacket(true));
                 case NO_TACTICAL -> PacketDistributor.sendToServer(new SprintPacket(false));
-                case AIM -> operator.aim(true);
-                case UNAIM -> operator.aim(false);
+                case AIM -> { mc.options.keyUse.setDown(true); operator.aim(true); }
+                case UNAIM -> { mc.options.keyUse.setDown(false); operator.aim(false); }
                 case RELOAD -> operator.reload();
                 case USE -> {
                     // Without a screen Minecraft would let go at once, because no button is held.
@@ -443,9 +443,9 @@ public final class MobilityCheck {
         bow();
         quiver();
         hunger();
+        crawl();
         guns();
         parcool();
-        crawl();
     }
 
     /** Everything the player carried has to come back, then sprint, hunger and aiming have to work again. */
@@ -507,7 +507,7 @@ public final class MobilityCheck {
         // The bow may hand back an arrow when it is put away. The quiver starts to count only after that.
         add("put bow away", player -> {
             select(player, EMPTY);
-            if (!covered.contains("bow draw")) gap("bow-draw", "the attack mapping does not shoot the bow, see the lines bow pull");
+            if (!covered.containsAll(java.util.Set.of("bow draw loose", "bow draw quiver"))) gap("bow-draw", "the attack mapping does not shoot the bow, see the lines bow pull");
         }, player -> waited >= 20 && agreed(player));
     }
 
@@ -538,7 +538,8 @@ public final class MobilityCheck {
             for (var stack : inventory(player)) if (stack.is(arrow)) left += stack.getCount();
             if (fromQuiver) left += inside(quiver(player)).getOrDefault(arrow, 0);
             log("bow pull {} projectiles={} speed={} arrows left={} of 4", name, loosed.size(), round(looseSpeed), left);
-            if (!loosed.isEmpty() && left < 4) covered.add("bow draw");
+            if (loosed.isEmpty() || left >= 4) gap("bow-draw", "unverified shot from " + name);
+            if (!loosed.isEmpty() && left < 4) covered.add("bow draw " + name);
             else if (!loosed.isEmpty()) findings.add("the bow shoots without using an arrow, " + name);
             loosed.clear();
             return true;

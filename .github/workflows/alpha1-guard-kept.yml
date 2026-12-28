@@ -1,0 +1,72 @@
+name: Alpha 1 authorized guard shots with one kept reload adapter
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-guard-kept.yml
+      - tools/alpha1-guard-kept/**
+
+permissions:
+  contents: read
+
+jobs:
+  kept:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin only the RK1 adapter, registry, reader and preparation table
+        uses: actions/checkout@v4
+        with:
+          ref: 172fcfd6c3d2a2df161258fc0600f2f0b77b5509
+          path: phase5-pin
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            src/alpha5/guardprepared/dev/afterfall/PreparedGuns.java
+            src/alpha5/guard/dev/afterfall/GuardWeapon.java
+            src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java
+            src/alpha5/keptcheck/dev/afterfall/KeptReloadWeapon.java
+          persist-credentials: false
+      - name: Verify Git blobs and isolate just these five sources without the other registrar
+        run: |
+          mkdir "$RUNNER_TEMP/kept-source"
+          take() {
+            test "$(git hash-object --no-filters "$1")" = "$2"
+            cp "$1" "$RUNNER_TEMP/kept-source/"
+          }
+          take tools/alpha1-guard-api/SoldierFire.java b11914a06e62ddcc986e3b71b5cd51701e0c2e60
+          take phase5-pin/src/alpha5/guardprepared/dev/afterfall/PreparedGuns.java e24b27336f6a877dffa013d1b16d1815ad451958
+          take phase5-pin/src/alpha5/guard/dev/afterfall/GuardWeapon.java 0b1d39da01d66d27c953179c1f15d432d8df63f1
+          take phase5-pin/src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java 7e6026325001f8f85cf0a538f294e793ec97e083
+          take phase5-pin/src/alpha5/keptcheck/dev/afterfall/KeptReloadWeapon.java b68a67206a5f9572f530a44cb356550eb2cb957a
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify TaCZ 1.2.0-hotfix2 in the disposable runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar \
+            -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum -c -
+      - name: Use the existing paid-post probe with the isolated pair
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import runpy
+          build = Path("build.gradle")
+          original = build.read_text()
+          runpy.run_path("tools/alpha1-tacz/prepare.py")
+          if build.read_text() != original + "\napply from: 'tools/alpha1-tacz/trial.gradle'\n":
+              raise SystemExit("Review native trial setup")
+          build.write_text(original + "\napply from: 'tools/alpha1-guard-kept/client.gradle'\n")
+          PY
+      - name: Check a registered reload, exact gun swaps and two authorized single shots
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runClient

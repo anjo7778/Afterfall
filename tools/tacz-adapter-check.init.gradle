@@ -1,0 +1,11 @@
+// Development only, passed with a third -I after alpha5-armory-check.init.gradle and tacz-ammo-check.init.gradle. Adds the
+// TaCZ adapter and its GameTests. The second script checks the JAR, copies it into the new run folder and keeps the JAR
+// task off.
+rootProject {
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(providers.gradleProperty('taczJar').get()) }
+        sourceSets.main.java.srcDir 'src/alpha5/tacz'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

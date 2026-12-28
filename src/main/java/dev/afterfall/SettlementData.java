@@ -531,8 +531,9 @@ final class SettlementData extends SavedData {
         if (!readable || placing || (site.kind() == Owner.FACTION && assigned(site))
                 || !roster.replace(site, Construction.cancel(site, index))) return false;
         lots.cancel(site.id(),site.queue().get(index).id());
-        governors.release(site, true);
-        if (assigned(site)) store(site.id(), depot(site).assign(Optional.empty()));
+        governors.cancel(site, index);
+        if (assigned(site) && !governors.managed(site))
+            store(site.id(), depot(site).assign(Optional.empty()));
         return changed(true);
     }
 

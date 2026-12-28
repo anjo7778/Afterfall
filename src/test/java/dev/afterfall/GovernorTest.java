@@ -294,6 +294,60 @@ class GovernorTest {
         }
     }
 
+    private void cancelLaterOrder(int index, Path dir) throws IOException {
+        add(7, Plan.BARRICADE_V1);
+        add(14, Plan.BARRICADE_V1);
+        add(21, Plan.BARRICADE_V1);
+        supply(Material.COBBLESTONE, 9);
+        automatic();
+        assertTrue(gov.dispatch(site, HERE));
+        for (int i = 3; i <= 4; i++) {
+            assertTrue(data.supply(id(2), id(i), 0));
+            data.presence(id(i), true);
+        }
+        for (int t = 1; t <= 5; t++) {
+            for (int i = 3; i <= 4; i++) assertTrue(data.simulate(id(i), t * 200L, false, false, true));
+        }
+        reload(dir.resolve("prepared.dat"));
+        assertEquals(2, data.save(new CompoundTag(), null).getList("Governors", Tag.TAG_COMPOUND)
+                .getCompound(0).getInt("NextCells"));
+        var active = data.depot(site);
+        var stale = site;
+        assertTrue(data.cancel(site, index));
+        assertFalse(data.cancel(stale, index));
+        reload(dir.resolve("edited.dat"));
+        assertEquals(Mode.PAUSED, gov.office(site).mode());
+        assertEquals(id(7), gov.office(site).order());
+        assertEquals(active, data.depot(site));
+        assertEquals(3, active.prepared());
+        assertEquals(9, active.stone());
+        assertFalse(data.deliver(site, data.depot(site), () -> fail("paused")));
+        assertTrue(gov.setMode(site, id(2), Mode.AUTO));
+        for (int i = 1; i <= 3; i++) {
+            var trip = data.depot(site);
+            assertTrue(data.deliver(site, trip, () -> true));
+            site = data.settlement(id(1));
+            assertFalse(data.deliver(site, trip, () -> fail("duplicate")));
+            assertEquals(9 - i, data.depot(site).stone());
+        }
+        reload(dir.resolve("advanced.dat"));
+        assertEquals(1, site.queue().size());
+        assertEquals(id(index == 1 ? 21 : 14), site.queue().getFirst().id());
+        assertEquals(index == 1 ? 0 : 2, data.depot(site).prepared());
+        assertEquals(index == 2, gov.managed(site));
+        assertEquals(6, data.depot(site).stone());
+    }
+
+    @Test
+    void cancelLaterOrderDoesNotTransferCreditToPromotedThird(@TempDir Path dir) throws IOException {
+        cancelLaterOrder(1, dir);
+    }
+
+    @Test
+    void cancelLaterOrderPreservesUnchangedSecond(@TempDir Path dir) throws IOException {
+        cancelLaterOrder(2, dir);
+    }
+
     @Test
     void unknownModeFailsClosedAndCancelStopsNextOrder() {
         add(7, Plan.BARRICADE_V1);

@@ -100,7 +100,19 @@ final class Governor {
         return current.order() != null;
     }
 
-    // Called in the same mutation as cancellation, direct worker changes or completion.
+    // Later cancellations pause the active crew without discarding work on unaffected orders.
+    void cancel(Settlement site, int index) {
+        if (index == 0 || !managed(site)) {
+            release(site, true);
+            return;
+        }
+        var active = office(site);
+        forgetNotice(site);
+        if (index == 1) ahead.remove(site.id());
+        offices.put(site.id(), new Office(active.citizen(), Mode.PAUSED, active.order()));
+    }
+
+    // Release the current job on head cancellation, direct worker changes or completion.
     void release(Settlement site, boolean override) {
         forgetNotice(site);
         ahead.remove(site.id());

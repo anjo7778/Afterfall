@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryDrill.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundrySelective.java src/alpha2depot/restart/java/dev/afterfall/drillmixin/StationaryDrillMixin.java; then
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_DRILL_SELECT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryDrill.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true AF_DRY_BREAK=true AF_WASH_WRENCH=true AF_WASH_DRILL=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryWrench.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_WASH_MINING=true AF_DRY_BREAK=true AF_WASH_WRENCH=true
@@ -208,7 +210,11 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_WASH_DRILL:-}" == true ]]; then
+          if [[ "${AF_DRILL_SELECT:-}" == true ]]; then
+            for phase in block release verify; do
+              grep -F "AF_SELECT PASS $phase wet=8500 reserved=empty unknown=held disputed=held salvage=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_WASH_DRILL:-}" == true ]]; then
             grep -F 'AF_DRILL PASS block tag=false control=broken other=8500 held=1' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
             for phase in release verify; do
               grep -F "AF_DRILL PASS $phase tag=true control=broken other=8500 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"

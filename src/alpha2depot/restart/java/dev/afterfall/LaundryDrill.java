@@ -33,7 +33,7 @@ public final class LaundryDrill {
         if (ENABLED && event.getPos().equals(NATIVE)) playerEvents++;
     }
 
-    private static void drill(GameTestHelper h, BlockPos target) {
+    static void drill(GameTestHelper h, BlockPos target) {
         var level = h.getLevel();
         level.setBlockAndUpdate(target.east(), WaterRig.state("create:mechanical_drill")
                 .setValue(BlockStateProperties.FACING, Direction.WEST));
@@ -41,7 +41,7 @@ public final class LaundryDrill {
                 .setValue(BlockStateProperties.FACING, Direction.WEST));
     }
 
-    private static void spinning(GameTestHelper h, BlockPos target) {
+    static void spinning(GameTestHelper h, BlockPos target) {
         h.assertTrue(h.getLevel().getBlockEntity(target.east()) instanceof KineticBlockEntity drill
                 && Math.abs(drill.getSpeed()) > 0, "Drill stopped " + target);
     }

@@ -32,6 +32,17 @@ rootProject { p ->
             p.sourceSets.main.java.srcDir("src/${dir}/java")
         }
         p.tasks.named('processResources').configure {
+            if (System.getenv('AF_DRILL_SELECT') == 'true') {
+                inputs.property('selectiveTrial', true)
+                doLast {
+                    def meta = new File(destinationDir, 'META-INF/neoforge.mods.toml')
+                    if (!meta.isFile() || meta.text.contains('afterfall.drill.json'))
+                        throw new GradleException('Missing or reused trial metadata')
+                    meta.append('\n[[mixins]]\nconfig="afterfall.drill.json"\n', 'UTF-8')
+                    new File(destinationDir, 'afterfall.drill.json').setText(
+                        '{"required":true,"package":"dev.afterfall.drillmixin","compatibilityLevel":"JAVA_21","mixins":["StationaryDrillMixin"]}', 'UTF-8')
+                }
+            }
             if (System.getenv('AF_WASH_DRILL') == 'true' && phase != 'block') {
                 def trial = new File(target.parentFile, 'drill-tag')
                 def tag = new File(trial, 'data/create/tags/block/non_breakable.json')

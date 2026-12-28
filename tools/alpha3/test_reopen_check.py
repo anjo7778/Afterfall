@@ -78,6 +78,7 @@ class LogTests(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf8")
         for text in ('"AF_ZCT_SAVE ready pass={} chunks={}"', '"AF_ZCT_SAVE copied pass={}"',
                      '"AF_ZCT_SAVE DONE passes={}"', f"PASSES = {reopen_check.PASSES};", "RADIUS = 4;",
+                     "else recordDataPacks(server);", "data.setDataConfiguration(", '"file/no-tacz"',
                      '"AF_ZCT_SAVE start scope={} screen={}"', f'"{reopen_check.PROFILE_SCREEN}"',
                      "SEED = ZCT_ONLY ? {}L : {}L;".format(*(compare.SITES[reopen_check.SCOPES[scope]["site"]][0]
                                                             for scope in ("zct", "full")))):
@@ -175,6 +176,20 @@ class SaveTests(unittest.TestCase):
         code, out = self.judge()
         self.assertEqual(0, code, out)
         self.assertIn("Glue entities 1 to 1", out)
+
+    def test_fresh_save_without_data_packs_fails(self):
+        """Hosted run 52201283278: only a reopened world listed its packs. The judge must keep refusing that."""
+        import nbtlib
+
+        world = self.copy(1)
+        self.repeat(1, 2, 3)
+        level = nbtlib.load(world / "level.dat")
+        del level["Data"]["DataPacks"]
+        level.save(world / "level.dat", gzipped=True)
+        code, out = self.judge()
+        self.assertEqual(1, code)
+        self.assertIn("Missing enabled data pack list", out)
+        self.assertIn("level.dat.Data.DataPacks: absent", out)
 
     def test_damage_on_the_second_reopen_fails(self):
         self.copy(1)

@@ -130,6 +130,32 @@ class SaveCheckTest(unittest.TestCase):
         self.assert_problem("data packs", a, self.world("packs", packs=("vanilla",)))
         self.assert_problem("['create']", a, self.world("mods", mods=("zct_cities", "create")))
 
+    def test_missing_metadata_is_refused(self):
+        """Minecraft omits DataPacks while a world still has the default configuration. That is never a pass."""
+        import nbtlib
+
+        good = self.world("good")
+        for name, gone, text in (("packs", ["DataPacks"], "Missing enabled data pack list in"),
+                                 ("mods", ["fml"], "Missing mod list in"),
+                                 ("both", ["DataPacks", "fml"], "Missing mod list and enabled data pack list in")):
+            world = self.world(name)
+            level = nbtlib.load(world / "level.dat")
+            for key in gone:
+                del (level if key == "fml" else level["Data"])[key]
+            level.save(world / "level.dat", gzipped=True)
+            for pair in ((world, good), (good, world)):
+                with self.subTest(name), self.assertRaises(ValueError) as caught:
+                    self.run_check(*pair)
+                message = str(caught.exception)
+                self.assertIn(text, message)
+                self.assertIn("level.dat.Data.DataPacks: " + ("absent" if "DataPacks" in gone else "Enabled[2]"), message)
+                self.assertIn("level.dat.fml: " + ("absent" if "fml" in gone else "LoadingModList[1]"), message)
+                for value in ("7211", "no-tacz", "zct_cities", "minecraft:bread"):
+                    self.assertNotIn(value, message.split("level.dat", 1)[1])  # Skip the random folder name.
+        for name, options in (("no_packs", {"packs": ()}), ("no_mods", {"mods": ()})):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "Missing"):
+                self.run_check(good, self.world(name, **options))
+
     def test_overlay_with_gun_mod_fails(self):
         mods = ("zct_cities", "tacz")
         self.assert_problem("overlay", self.world("a", mods=mods), self.world("b", mods=mods))

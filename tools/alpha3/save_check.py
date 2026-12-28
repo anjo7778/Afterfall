@@ -113,6 +113,21 @@ def check_packs(before, after, old_packs, new_packs):
     return problems
 
 
+def schema(root):
+    """Describe level.dat by key names and entry counts only. Values are never shown."""
+    parts = []
+    for path in ((), ("Data",), ("Data", "DataPacks"), ("fml",)):
+        tag = root
+        for key in path:
+            tag = tag.get(key) if isinstance(tag, dict) else None
+        keys = "absent"
+        if isinstance(tag, dict):
+            keys = " ".join(f"{key}[{len(value)}]" if isinstance(value, (dict, list)) else str(key)
+                            for key, value in sorted(tag.items())) or "empty"
+        parts.append(f"{'.'.join(('level.dat', *path))}: {keys}")
+    return "; ".join(parts)
+
+
 def check_level(before, after, server_saves=False):
     import nbtlib
 
@@ -122,8 +137,9 @@ def check_level(before, after, server_saves=False):
         data = root["Data"]
         mods = {str(m["ModId"]): str(m["ModVersion"]) for m in root.get("fml", {}).get("LoadingModList", [])}
         packs = [str(p) for p in data.get("DataPacks", {}).get("Enabled", [])]
-        if not mods or not packs:
-            raise ValueError(f"Missing mod or data pack list in {world}")
+        missing = [name for name, found in (("mod list", mods), ("enabled data pack list", packs)) if not found]
+        if missing:
+            raise ValueError(f"Missing {' and '.join(missing)} in {world}. {schema(root)}")
         sides.append((data, mods, packs))
     (old, old_mods, old_packs), (new, new_mods, new_packs) = sides
     if old["WorldGenSettings"] != new["WorldGenSettings"]:

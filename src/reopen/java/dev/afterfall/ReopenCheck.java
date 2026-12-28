@@ -6,13 +6,16 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.DataPackConfig;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -30,7 +33,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * Compiled only with -Palpha3ReopenCheck. Creates one single-player ZCT world, visits a known site,
- * Calvale with ZCT alone or the vehicle base with the full profile, then saves and reopens it twice. Each stopped save is copied for reopen_check.py, which judges the result.
+ * Calvale with ZCT alone or the vehicle base with the full profile, then saves and reopens it twice.
+ * Each stopped save is copied for reopen_check.py, which judges the result.
  * The player is a spectator and nothing is built, opened or changed.
  */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
@@ -114,6 +118,7 @@ public final class ReopenCheck {
         if (stage == Stage.JOINING) {
             require(server.overworld().getSeed() == SEED && player.isSpectator(), "unexpected world or game mode");
             if (pass > 1) requireAtSite(player);
+            else recordDataPacks(server);
             // Same as accepting the experimental settings screen once, which would block the reopen.
             if (server.getWorldData() instanceof PrimaryLevelData data) data.withConfirmedWarning(true);
             chunks.addRegionTicket(TICKET, CENTER, RADIUS, CENTER); // Never request terrain synchronously.
@@ -136,6 +141,21 @@ public final class ReopenCheck {
             chunks.removeRegionTicket(TICKET, CENTER, RADIUS, CENTER);
             stage = Stage.LEAVE;
         }
+    }
+
+    /**
+     * createFreshLevel loads the packs but leaves the default configuration in the world data, and a default is
+     * not written to level.dat. Record the loaded packs once, as the Create World screen and a dedicated server do.
+     * The reopened worlds then save whatever Minecraft itself reads and keeps.
+     */
+    private static void recordDataPacks(MinecraftServer server) {
+        var packs = server.getPackRepository();
+        var enabled = List.copyOf(packs.getSelectedIds());
+        require(enabled.contains("file/no-tacz"), "the no-tacz overlay is not enabled");
+        var disabled = packs.getAvailableIds().stream().filter(id -> !enabled.contains(id)).toList();
+        var data = server.getWorldData();
+        data.setDataConfiguration(new WorldDataConfiguration(new DataPackConfig(enabled, disabled), data.enabledFeatures()));
+        LogUtils.getLogger().info("AF_ZCT_SAVE recorded packs={}", enabled.size());
     }
 
     /** World calls replace the current menu, so neither screen needs a click. Any other screen times out by name. */

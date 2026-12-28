@@ -1,0 +1,109 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-promote";
++    private static final String WORLD="afterfall-sharedstone";
+@@ -48,1 +48,4 @@
+-    private static int credit=1;
++    private static int credit=0, previous=1;
++    private static UUID courier;
++    private static boolean collected,delivered;
++    private static final SupplyWarehouse.Good STONE=SupplyWarehouse.Good.STONE;
+@@ -219,1 +222,3 @@
+-                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"two approvals");
++                        && data.governors.appoint(site(),connected,officer,now) && command("paused")==1
++                        && data.warehouse.mark(site(),connected,h.north(12)) && data.warehouse.reserve(site(),connected,STONE)
++                        && data.depot(site()).stone()==5 && command("auto")==1,"two approvals");
+@@ -246,1 +251,5 @@
+-        if(stage==1) {
++        var store=data.warehouse.get(home);
++        int reserve=store==null?0:store.count(STONE);
++        if(PASS<=3) require(reserve==1 && store.trip==null && ahead()==0
++                && depot.stone()+reserve+Construction.completed(home)==6,"double reservation");
++        if(stage==1) {
+@@ -260,1 +269,1 @@
+-            require(office.mode()==Governor.Mode.PAUSED && ahead()==1 && depot.prepared()==2,"pre-appointment");
++            require(office.mode()==Governor.Mode.PAUSED && ahead()==0 && depot.prepared()==2,"pre-appointment");
+@@ -273,2 +282,2 @@
+-                    && depot.worker().orElseThrow().equals(builder) && depot.prepared()==2 && depot.stone()==5
+-                    && ORDER.id().equals(office.order()) && office.mode()==Governor.Mode.PAUSED && ahead()==1,"lost hold");
++                    && depot.worker().orElseThrow().equals(builder) && depot.prepared()==2 && depot.stone()==4
++                    && ORDER.id().equals(office.order()) && office.mode()==Governor.Mode.PAUSED && ahead()==0,"lost hold");
+@@ -288,1 +297,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=1 paid=1 stock=5",PASS);
++            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=0 paid=1 depot=4 reserve=1",PASS);
+@@ -302,1 +311,1 @@
+-            require(office.mode()==Governor.Mode.AUTO && depot.prepared()==2 && depot.stone()==5
++            require(office.mode()==Governor.Mode.AUTO && depot.prepared()==2 && depot.stone()==4
+@@ -304,3 +313,3 @@
+-                    && next==credit+(tick>observed?1:0),"work must follow one personal clock");
+-            observed=tick;
+-            credit=next;
++                    && next==0 && absent(l),"premature second project");
++            if(tick>observed) credit++;
++            observed=tick;
+@@ -309,1 +318,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE prepared=2 next=3 paid=1 stock=5");
++            LogUtils.getLogger().info("AF_SHARED short after three distant intervals depot=4 reserve=1 paid=1");
+@@ -314,8 +323,38 @@
+-        if(stage==5 && !home.queue().isEmpty()) {
+-            int left=home.queue().size();
+-            int remaining=left*3-Construction.completed(home);
+-            require(home.queue().equals(List.of(ORDER,NEXT).subList(2-left,2)) && depot.stone()==remaining
+-                    && depot.worker().orElseThrow().equals(builder) && home.queue().getFirst().id().equals(office.order())
+-                    && depot.prepared()==3-Construction.completed(home),"bad handoff");
+-            return;
+-        }
++        if(stage==5) {
++            int left=home.queue().size();
++            int paid=6-left*3+(left==0?0:Construction.completed(home));
++            require(paid>=previous && paid<=previous+1 && (depot==null?0:depot.stone())+reserve+paid==6
++                    && home.queue().equals(List.of(ORDER,NEXT).subList(2-left,2)) && ahead()==0
++                    && office.mode()==Governor.Mode.AUTO,"payment or queue drift");
++            previous=paid;
++            if(left==2) {
++                require(reserve==1 && store.trip==null && depot.worker().orElseThrow().equals(builder)
++                        && depot.prepared()==3-Construction.completed(home),"first claim");
++                return;
++            }
++            if(!delivered && reserve==1) {
++                require(left==1 && paid==3 && depot.stone()==2 && depot.prepared()==0 && !data.assigned(home)
++                        && gov.review(home,id->true).reason().startsWith("supply 1 "),"shortage");
++                for(var cell:NEXT.plan().cells) require(l.getBlockState(ConstructionCommands.position(NEXT,cell)).isAir(),
++                        "free placement");
++                if(store.trip!=null) {
++                    var trip=store.trip;
++                    if(courier==null) courier=trip.carrier();
++                    require(trip.carrier().equals(courier) && data.memberHome(courier)==home && trip.good()==STONE
++                            && NEXT.id().equals(trip.order()) && (!collected || trip.carrying()),"duplicate trip");
++                    if(!collected && trip.carrying()) {
++                        require(store.pickup.closerToCenterThan(l.getEntity(courier).position(),2.5),"pickup");
++                        collected=true;
++                    }
++                }
++                return;
++            }
++            require(reserve==0 && (store==null || store.trip==null),"duplicate reserve");
++            if(!delivered) {
++                require(collected && paid==3 && depot.stone()==3
++                        && store.drop.closerToCenterThan(l.getEntity(courier).position(),2.5),"no courier delivery");
++                delivered=true;
++                LogUtils.getLogger().info("AF_SHARED courier delivered once depot=3 reserve=0 paid=3");
++            }
++            if(left>0) return;
++        }
+@@ -327,1 +366,1 @@
+-                    && depot.stone()==5 && depot.worker().orElseThrow().equals(builder),"unpaid preparation");
++                    && depot.stone()==4 && depot.worker().orElseThrow().equals(builder),"unpaid preparation");
+@@ -335,2 +374,2 @@
+-                if(ahead()<1) return;
+-                require(depot.prepared()==2 && ahead()==1 && command("paused")==1 && absent(l),"remote hold");
++                if(depot.prepared()<2) return;
++                require(depot.prepared()==2 && ahead()==0 && command("paused")==1 && absent(l),"remote hold");
+@@ -341,1 +380,1 @@
+-                LogUtils.getLogger().info("AF_CANCEL prepared both stock=5 paid=1");
++                LogUtils.getLogger().info("AF_SHARED prepared first depot=4 reserve=1 paid=1");
+@@ -345,1 +384,2 @@
+-            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !data.assigned(home)
++            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !data.assigned(home)
++                    && reserve==0 && (store==null || store.empty())

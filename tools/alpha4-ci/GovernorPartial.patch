@@ -1,0 +1,151 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -142,1 +142,1 @@
+-        for (int i=1;i<5;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
++        for (int i=1;i<12;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
+@@ -287,1 +287,9 @@
+-            outbound=0;
++            outbound=0;
++            if(paid==1) {
++                directive("paused");
++                governor=(Villager)l.getEntity(officer);
++                worker=v;
++                force(l,false);
++                stage=21;
++                return;
++            }
+@@ -319,1 +327,110 @@
+-    private static void terrain(ServerLevel l,int paid) {
++    private static void directive(String action) {
++        try {
++            require(founder.serverLevel().getServer().getCommands().getDispatcher().execute(
++                    "afterfall governor "+action,founder.createCommandSourceStack())==1,"rejected "+action);
++        } catch(com.mojang.brigadier.exceptions.CommandSyntaxException e) { throw new IllegalStateException(e); }
++    }
++
++    private static void partial(ServerLevel l,int prepared,Governor.Mode mode) {
++        identity();
++        var s=site();
++        var d=data.depot(s);
++        require(s.queue().equals(List.of(ORDER)) && Construction.completed(s)==1
++                && data.governors.managed(s) && data.governors.office(s).mode()==mode
++                && d.worker().orElseThrow().equals(builder) && d.stone()==2 && d.logs()==0 && d.planks()==0
++                && d.prepared()==prepared && !d.carrying() && data.warehouse.get(s).empty()
++                && !data.warehouse.busy(s) && data.camps.bread(s)==1,"partial ledger "+d);
++        checkReceipts(l,1);
++    }
++
++    private static void appendReceipt(int i) {
++        try {java.nio.file.Files.write(IDS,List.of(java.util.Base64.getEncoder().encodeToString(receipts[i])),
++                java.nio.file.StandardOpenOption.APPEND);}
++        catch(java.io.IOException e) {throw new IllegalStateException(e);}
++    }
++
++    private static void away(ServerLevel l,long now) {
++        if(stage==21) {
++            partial(l,0,Governor.Mode.PAUSED);
++            if(!absent(l)) return;
++            for(var v:List.of(governor,worker)) require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && data.ration(v.getUUID()).unloaded(),"false absence");
++            directive("auto");
++            stage=22;
++        }
++        if(stage==22 || stage==24) {
++            require(absent(l) && data.ration(officer).unloaded() && data.ration(builder).unloaded(),"forced load");
++            int count=data.depot(site()).prepared();
++            int wanted=stage==22?1:2;
++            partial(l,count,Governor.Mode.AUTO);
++            require(count==wanted-1 || count==wanted,"extra or lost work");
++            if(count<wanted) return;
++            directive("paused");
++            partial(l,wanted,Governor.Mode.PAUSED);
++            require(absent(l),"pause loaded terrain");
++            if(stage==22) {
++                appendReceipt(0);
++                LogUtils.getLogger().info("AF_PARTIAL paid=1 prepared=1 stock=2 before restart");
++                done=true;
++                return;
++            }
++            LogUtils.getLogger().info("AF_PARTIAL paid=1 prepared=2 stock=2 after restart");
++            force(l,true);
++            stage=25;
++            return;
++        }
++        if(stage==23) {
++            require(absent(l) && data.ration(officer).unloaded() && data.ration(builder).unloaded(),"unexpected reload");
++            partial(l,1,Governor.Mode.PAUSED);
++            if(now-pausedAt<2*Ration.INTERVAL) return;
++            LogUtils.getLogger().info("AF_PARTIAL pausedUnloadedTicks={}",now-pausedAt);
++            directive("auto");
++            stage=24;
++            return;
++        }
++        if(stage==25) {
++            partial(l,2,Governor.Mode.PAUSED);
++            if(!ready(l) || l.getEntity(officer)==null || l.getEntity(builder)==null
++                    || data.ration(builder).unloaded() || data.ration(officer).unloaded()) return;
++            residents(l);
++            terrain(l,1);
++            pausedAt=now;
++            stage=26;
++        }
++        if(stage==26) {
++            residents(l);
++            terrain(l,1);
++            partial(l,2,Governor.Mode.PAUSED);
++            if(now-pausedAt<Ration.INTERVAL) return;
++            directive("auto");
++            stage=27;
++            return;
++        }
++        var v=residents(l);
++        int progress=site().queue().isEmpty()?3:Construction.completed(site());
++        terrain(l,progress);
++        require(data.governors.office(site()).mode()==Governor.Mode.AUTO,"resume mode");
++        if(progress!=paid) {
++            require(progress==paid+1 && ConstructionCommands.position(ORDER,ORDER.plan().cells.get(paid))
++                    .closerToCenterThan(v.position(),4),"skipped or distant placement");
++            picks=paid=progress;
++            appendAfterCheck(l);
++        }
++        if(paid<3) {
++            var d=data.depot(site());
++            require(d.worker().orElseThrow().equals(builder) && d.stone()==3-paid && d.prepared()==3-paid
++                    && site().queue().equals(List.of(ORDER)),"double spend");
++        } else {
++            require(data.depot(site())==null && site().project().isEmpty(),"lost completion");
++            stage=8;
++            pausedAt=now;
++        }
++    }
++
++    private static void appendAfterCheck(ServerLevel l) {
++        checkReceipts(l,paid);
++        appendReceipt(paid-1);
++        LogUtils.getLogger().info("AF_PARTIAL placed={} remaining={}",paid,3-paid);
++    }
++
++    private static void terrain(ServerLevel l,int paid) {
+@@ -347,2 +464,6 @@
+-                if (PASS==3) {
+-                    paid=picks=3;
++                if (PASS==3) {
++                    paid=picks=1;
++                    receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                }
++                if (PASS==4) {
++                    paid=picks=3;
+@@ -352,4 +473,4 @@
+-                stage=4;
+-            }
+-        }
+-        require(founder.getUUID().equals(connected) && server.isSingleplayerOwner(founder.getGameProfile())
++                stage=PASS==3?23:4;
++            }
++        }
++        require(founder.getUUID().equals(connected) && server.isSingleplayerOwner(founder.getGameProfile())
+@@ -361,1 +482,3 @@
+-        if (stage==0) {
++        if(stage>=21) {
++            away(l,now);
++        } else if (stage==0) {

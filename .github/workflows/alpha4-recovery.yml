@@ -35,6 +35,7 @@ jobs:
       release: ${{ steps.diff.outputs.release }}
       retry: ${{ steps.diff.outputs.retry }}
       control: ${{ steps.diff.outputs.control }}
+      partial: ${{ steps.diff.outputs.partial }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +81,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorRelease.patch' \
               ':(exclude)tools/alpha4-ci/GovernorRetry.patch' \
               ':(exclude)tools/alpha4-ci/GovernorControl.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorPartial.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -92,7 +94,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -246,6 +248,10 @@ jobs:
               echo "retry=true" >> "$GITHUB_OUTPUT"
               echo "control=true" >> "$GITHUB_OUTPUT"
             fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorPartial.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/SettlementUnloadProof.java' \
@@ -345,7 +351,50 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/checkout@v4
+        if: needs.scope.outputs.partial == 'true'
+        with:
+          persist-credentials: false
+          ref: 1a350f2c71a8278e8d2d5780ba16cd202b84e61c
+          path: candidate
+      - name: Verify interrupted partial progress on the pre-intake source
+        if: needs.scope.outputs.partial == 'true'
+        working-directory: candidate
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
+          test "$(git rev-parse HEAD:src/main)" = ca31586340a174d0b5d67d4854a3ea0ca24b514a
+          test ! -e src/main/java/dev/afterfall/WarehouseBarrel.java
+          dir="$GITHUB_WORKSPACE/tools/alpha4-ci"
+          test "$(git hash-object "$dir/GovernorDistanceProof.java")" = 30710b9df8ced0e2b9ecc1c39353e5cba5dcf734
+          test "$(git hash-object "$dir/GovernorMobile.patch")" = 6cb24700164a08adf85e0a45a8b31cf0a7669b12
+          test "$(git hash-object "$dir/GovernorHaul.patch")" = 6ec56ea01852137659686ba47fb2790aaa57b580
+          test "$(git hash-object "$dir/GovernorWarehouse.patch")" = a71d80636e2a64bcaf7b703f880dbd8c2c894e56
+          source=src/main/java/dev/afterfall/GovernorDistanceProof.java
+          cp "$dir/GovernorDistanceProof.java" "$source"
+          for variant in Mobile Haul Warehouse Partial; do
+            git apply --unidiff-zero --include="$source" "$dir/Governor$variant.patch"
+          done
+          mkdir -p run/client
+          printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:3' 'simulationDistance:5' 'enableVsync:false' 'maxFps:30' > run/client/options.txt
+          test ! -e run/client/saves/afterfall-haul
+          for pass in 1 2 3 4; do
+            export A4_PASS="$pass"
+            xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 | tee "$RUNNER_TEMP/partial-$pass.log"
+            grep -F "AF_HAUL closed pass=$pass" "$RUNNER_TEMP/partial-$pass.log"
+          done
+          grep -F 'AF_PARTIAL paid=1 prepared=1 stock=2 before restart' "$RUNNER_TEMP/partial-2.log"
+          grep -F 'AF_PARTIAL pausedUnloadedTicks=400' "$RUNNER_TEMP/partial-3.log"
+          grep -F 'AF_PARTIAL paid=1 prepared=2 stock=2 after restart' "$RUNNER_TEMP/partial-3.log"
+          grep -F 'AF_PARTIAL placed=3 remaining=0' "$RUNNER_TEMP/partial-3.log"
+          grep -F 'AF_HAUL finished pass=4 receipts=3 remaining=0 residents=2' "$RUNNER_TEMP/partial-4.log"
+          echo "Paused partway through an unloaded order. Resumed after restart with three receipts." >> "$GITHUB_STEP_SUMMARY"
       - name: Integrated Survival owner with an unloaded governor and builder
+        if: needs.scope.outputs.partial != 'true'
         env:
           A4_RUNNER: ${{ runner.environment }}
           LIBGL_ALWAYS_SOFTWARE: 'true'

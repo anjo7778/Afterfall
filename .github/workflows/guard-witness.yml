@@ -1,0 +1,28 @@
+name: Guard depot mixed-save regression WD1 known failure
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/witnesscheck/**'
+      - 'tools/guard-witness-check.init.gradle'
+      - '.github/workflows/guard-witness.yml'
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check all four cases and retain the failure status for any duplicated ammunition
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain -I tools/guard-trial.init.gradle -I tools/guard-witness-check.init.gradle -Palpha1GameTestCheck "-Palpha5Run=wd1-$GITHUB_RUN_ID" runGameTestServer 2>&1 | tee "$RUNNER_TEMP/wd1.log"
+          grep -F 'All 4 required tests passed' "$RUNNER_TEMP/wd1.log"

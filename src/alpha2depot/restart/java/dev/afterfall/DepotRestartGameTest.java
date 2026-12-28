@@ -39,6 +39,10 @@ public final class DepotRestartGameTest {
                 "Requires isolated metered check");
         level.setChunkForced(DEPOT.getX() >> 4, DEPOT.getZ() >> 4, true);
         level.getChunkAt(DEPOT);
+        if ("true".equals(System.getenv("AF_SEALED_TRANSFER"))) {
+            new SealedTransfer(h).run(phase);
+            return;
+        }
         if ("true".equals(System.getenv("AF_RECLAIM_BUCKETS"))) {
             new ReclamationBuckets(h).run(phase);
             return;

@@ -1,0 +1,42 @@
+name: Alpha 1 single-player external hearing
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-awareness.yml
+      - tools/alpha1-awareness/**
+      - src/main/java/dev/afterfall/ZombieHearing.java
+
+permissions:
+  contents: read
+
+jobs:
+  hearing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the original NeoForge 1.21.1 provider and library
+        working-directory: ${{ runner.temp }}
+        run: |
+          fetch() {
+            curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+              --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+              "https://edge.forgecdn.net/files/$1" -o "$2"
+            echo "$3  $2" | sha256sum --check
+          }
+          fetch 5731/744/zombieawareness-neoforge-1.21.0-1.13.2.jar awareness.jar 8152f9fa4c0c3cdb6541ac46d852902617e80ccd121cfa43412c0b56045b40ae
+          fetch 7796/187/coroutil-neoforge-1.21.0-1.3.9.jar coroutil.jar 097434e256a428335cc4e9b718ad7bb9c6804c2c775aa3dd7149a6904adca2bc
+      - name: Observe a single hidden disturbance in an unpublished integrated world
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          printf "\napply from: 'tools/alpha1-awareness/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

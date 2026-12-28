@@ -51,6 +51,7 @@ jobs:
           }
           grep -E '^\[showcase\]|^\[roster\]|^\[life\]' "$RUNNER_TEMP/client.txt" | tail -25 || true
       - name: Encode footage and select stills
+        id: footage
         run: |
           mkdir -p preview
           d=run/client/showcase/sweep_district
@@ -75,5 +76,5 @@ jobs:
         run: |
           test "$(grep -c '^[^[]*\[life\] PASS ' "$RUNNER_TEMP/client.txt")" -eq 12
       - name: Unit tests
-        if: always()
+        if: always() && steps.footage.outcome == 'success'
         run: bash ./gradlew test --no-daemon --no-configuration-cache --max-workers=3 -Dorg.gradle.jvmargs=-Xmx3g -PjellyDir="$RUNNER_TEMP/mods" --console plain

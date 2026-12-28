@@ -134,7 +134,9 @@ public final class SurvivorRehearsal {
         level.setBlockAndUpdate(spot,Blocks.BARREL.defaultBlockState());
         var locker=SquadLogistics.storage(level,spot);
         if(locker!=null){
-            locker.setCustomName(Component.literal("Iris"));
+            var tag=locker.saveWithoutMetadata(level.registryAccess());
+            tag.putString("CustomName","{\"text\":\"Iris\"}");
+            locker.loadWithComponents(tag,level.registryAccess());
             locker.setItem(0,new ItemStack(Afterfall.BANDAGE.get(),2));
         }
         check(locker!=null && Settlement.locker(level,BASE,iris)==locker

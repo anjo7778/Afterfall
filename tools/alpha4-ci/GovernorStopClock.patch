@@ -1,0 +1,132 @@
+--- a/src/main/java/dev/afterfall/Afterfall.java
++++ b/src/main/java/dev/afterfall/Afterfall.java
+@@ -53,1 +53,2 @@
+-        NeoForge.EVENT_BUS.addListener(CampLife::leave);
++        NeoForge.EVENT_BUS.addListener(CampLife::leave);
++        NeoForge.EVENT_BUS.addListener(CampLife::stopping);
+--- a/src/main/java/dev/afterfall/CampLife.java
++++ b/src/main/java/dev/afterfall/CampLife.java
+@@ -136,1 +136,20 @@
+-    static void leave(EntityLeaveLevelEvent event) {
++    // Final world save can precede the normal entity leave events. Only hand off known live residents.
++    static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
++        var server = event.getServer();
++        if (!server.isSameThread() || !server.isSingleplayer() || server.isPublished()
++                || !AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return;
++        var level = server.overworld();
++        var data = SettlementData.fromStorage(level.getDataStorage()).orElse(null);
++        if (data == null) return;
++        for (var person : data.survivors()) {
++            var id = person.id();
++            var food = data.ration(id);
++            if (food == null || food.unloaded() || data.memberHome(id) == null) continue;
++            var entity = level.getEntity(id);
++            if (!(entity instanceof AbstractVillager v) || !v.isAlive() || v.isRemoved() || v.level() != level) continue;
++            if (v instanceof Villager && person.role() == SettlementRoster.Role.CIVILIAN
++                    || v instanceof Responder guard && person.role() == CampGuard.role(guard)) data.presence(id, true);
++        }
++    }
++
++    static void leave(EntityLeaveLevelEvent event) {
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-stopclock";
+@@ -48,1 +48,36 @@
+-    private static long start;
++    private static long start;
++    private static long clockStart=-1, resumeAt=-1;
++    private static final long[] last={-1,-1};
++    private static final int[] energy=new int[2], steps=new int[2];
++    private static int fuel(UUID id) {
++        var person=data.survivors().stream().filter(p->p.id().equals(id)).findFirst().orElseThrow();
++        return data.ration(id).bread()*20-person.needs().hunger();
++    }
++    private static String stamp() {
++        return data.ration(officer).lastTick()+" "+fuel(officer)+" "+data.ration(builder).lastTick()+" "+fuel(builder);
++    }
++    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
++    public static void closing(net.neoforged.neoforge.event.server.ServerStoppingEvent event) throws java.io.IOException {
++        if(PASS!=3 || !done) return;
++        require(AfterfallConfig.ALPHA4_SETTLEMENTS.get() && data.ration(officer).unloaded()
++                && data.ration(builder).unloaded(),"shutdown handoff missing");
++        java.nio.file.Files.writeString(IDS.resolveSibling("clock-proof"),stamp());
++        LogUtils.getLogger().info("AF_STOP witnessed two handoffs");
++    }
++    private static void clocks(long now,boolean away) {
++        if(clockStart<0) clockStart=now;
++        for(int i=0;i<2;i++) {
++            var id=i==0?officer:builder;
++            var food=data.ration(id);
++            int balance=fuel(id);
++            if(last[i]>=0) {
++                if(food.lastTick()!=last[i]) {
++                    require(food.lastTick()<=now && food.lastTick()-last[i]>=Ration.INTERVAL
++                            && food.unloaded()==away && balance==energy[i]-4,"double advance or meal");
++                    steps[i]++;
++                } else require(balance==energy[i],"unclocked food");
++            }
++            last[i]=food.lastTick();
++            energy[i]=balance;
++        }
++    }
+@@ -194,1 +229,1 @@
+-        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++        if(PASS!=3) AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
+@@ -245,1 +280,3 @@
+-                delivered=PASS>=4;
++                if(PASS==4) require(java.nio.file.Files.readString(IDS.resolveSibling("clock-proof")).equals(stamp()),
++                        "offline change to needs or clock");
++                delivered=PASS>=4;
+@@ -267,1 +304,2 @@
+-            require(o.mode()==Governor.Mode.AUTO && w.count(SupplyWarehouse.Good.LOG)==0
++            require(o.mode()==(PASS==4 && resumeAt<0?Governor.Mode.PAUSED:Governor.Mode.AUTO)
++                    && w.count(SupplyWarehouse.Good.LOG)==0
+@@ -294,1 +332,17 @@
+-            if(now-absentSince<440 || PASS==4 && d.prepared()<9) return;
++            if(PASS==4) {
++                clocks(now,true);
++                if(resumeAt<0) {
++                    require(d.prepared()==0,"pause bypass");
++                    if(now-clockStart<640) return;
++                    require(steps[0]>=3 && steps[1]>=3 && command("auto")==1 && absent(l),"frozen or loaded");
++                    LogUtils.getLogger().info("AF_STOP paused steps={}/{} prepared=0 stock=9 paid=11",steps[0],steps[1]);
++                    resumeAt=now;
++                    preparedAtUnload=steps[1];
++                    return;
++                }
++                require(d.prepared()==Math.min(9,steps[1]-preparedAtUnload),"preparation did not match builder clock");
++                if(d.prepared()<9) return;
++                LogUtils.getLogger().info("AF_STOP distant steps={}/{} prepared=9 stock=9 paid=11",steps[0],steps[1]);
++                preparedAtUnload=0;
++            }
++            if(now-absentSince<440) return;
+@@ -304,1 +358,15 @@
+-        if(total!=lastPaid || now%100==0) {
++        if(PASS==3 && stage==9) {
++            clocks(now,false);
++            require(total==11 && o.mode()==Governor.Mode.PAUSED && d.prepared()==0 && d.planks()==9
++                    && !d.carrying() && d.worker().orElseThrow().equals(builder) && reserve==0,"loaded pause");
++            if(now-clockStart<640) return;
++            require(steps[0]>=3 && steps[1]>=3 && !data.ration(officer).unloaded() && !data.ration(builder).unloaded(),
++                    "stopped with absent crew");
++            check(l,ORDER,3,0,11);
++            check(l,NEXT,8,3,11);
++            LogUtils.getLogger().info("AF_STOP loaded steps={}/{} prepared=0 stock=9 paid=11",steps[0],steps[1]);
++            save(11);
++            return;
++        }
++        if(PASS==5) clocks(now,false);
++        if(total!=lastPaid || now%100==0) {
+@@ -352,2 +420,3 @@
+-            withdrawView(l);
+-        } else if(left==0) {
++            require(command("paused")==1,"founder hold");
++            stage=9;
++        } else if(left==0) {
+@@ -356,1 +425,3 @@
+-                require(PASS>=5,"premature completion");
++                require(PASS>=5,"premature completion");
++                if(PASS==5) require(steps[0]>=2 && steps[1]>=2 && !data.ration(builder).unloaded()
++                        && !data.ration(officer).unloaded(),"no loaded recovery");

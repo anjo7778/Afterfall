@@ -64,14 +64,14 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 255 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 257 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:
@@ -98,4 +98,4 @@ jobs:
           echo "ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a  $jar" | sha256sum -c -
           chmod +x gradlew
           timeout 15m bash tools/alpha3-candidate-jar.sh
-          timeout 40m bash tools/alpha3-candidate-trial.sh build-inputs
+          timeout 50m bash tools/alpha3-candidate-262.sh build-inputs

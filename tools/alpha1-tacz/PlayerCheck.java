@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.entity.ShootResult;
@@ -14,9 +15,11 @@ import com.tacz.guns.util.DefaultGunAttachments;
 import com.tacz.guns.util.time.GunTime;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
@@ -63,13 +66,16 @@ final class PlayerCheck {
         }
     }
 
-    @SuppressWarnings("removal")
     PlayerCheck(GameTestHelper h, Responder medic) {
         this.h = h;
         this.medic = medic;
-        player = h.makeMockServerPlayerInLevel();
-        player.setGameMode(GameType.SURVIVAL);
-        h.assertTrue(!(player instanceof FakePlayer) && !player.isCreative() && !player.isSpectator()
+        // Mock login requests a TaCZ pack sync with no receiving client. This source only
+        // supplies the server-side shooter and is never connected or added to the level.
+        var level = h.getLevel();
+        player = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "TrialSource"),
+                ClientInformation.createDefault());
+        h.assertTrue(level.players().isEmpty() && player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+                && !(player instanceof FakePlayer) && !player.isCreative() && !player.isSpectator()
                 && !NpcShot.isGunner(player) && GunConfig.ENABLE_GUN_SOUND_ANGER.get(),
                 "fixture excluded by native player rules");
         var pos = h.absolutePos(new BlockPos(17, 1, 6));
@@ -120,6 +126,7 @@ final class PlayerCheck {
 
     private void check(int n) {
         int targets = n == 0 ? 0 : 1;
+        h.assertTrue(h.getLevel().players().isEmpty(), "unexpected player login");
         h.assertTrue(n <= 3 && pulls == targets && cycles == n && posts.size() == n && bullets.size() == n
                 && rounds() == 8 - n && player.isAlive() && player.getMainHandItem() == issued
                 && !NpcShot.isGunner(player), "player round accounting or equipment mismatch");

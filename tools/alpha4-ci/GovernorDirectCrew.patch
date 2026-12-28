@@ -8,14 +8,15 @@
 +    private static int stage;
 +    private static final byte[][] other=new byte[3][];
 +    private static BlockPos marker() { return ConstructionCommands.position(ORDER,ORDER.plan().cells.get(1)); }
+@@ -55,1 +57,1 @@
+-                require(orders.count()==(stage>=6?2:1),"unexpected payment folder");
++                require(orders.count()==(stage==6?2:1),"unexpected payment folder");
 @@ -122,1 +124,1 @@
 -        for (int i=1;i<5;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
 +        for (int i=1;i<12;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
-@@ -215,2 +217,2 @@
--                        new Depot(h.getX(),h.getY(),h.getZ(),6,0,0,Optional.empty(),false))
--                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"two approvals");
-+                        new Depot(h.getX(),h.getY(),h.getZ(),6,0,0,Optional.of(builder),false))
-+                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"manual job");
+@@ -131,1 +133,1 @@
+-                    (action.startsWith("cancel")?"afterfall build ":"afterfall governor ")+action,founder.createCommandSourceStack());
++                    (action.equals("pause")?"afterfall build ":"afterfall governor ")+action,founder.createCommandSourceStack());
 @@ -227,1 +229,5 @@
 -                stage=PASS==2?3:PASS==5?6:4;
 +                if(PASS==5) {
@@ -23,7 +24,7 @@
 +                    for(int i=0;i<3;i++) other[i]=java.util.Base64.getDecoder().decode(EXPECT.get(13+i));
 +                }
 +                stage=PASS==2?3:PASS==5?6:4;
-@@ -235,75 +241,93 @@
+@@ -235,75 +241,112 @@
 -        require(data.memberHome(officer)==home && data.memberHome(builder)==home && office.citizen().equals(officer)
 -                && !data.disputed(home) && home.owner().equals(connected),"ownership");
 -        if(stage==1) {
@@ -101,19 +102,24 @@
 -        }
 +        require(data.memberHome(officer)==home && data.memberHome(builder)==home && !officer.equals(builder)
 +                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
-+                && !data.disputed(home) && home.owner().equals(connected) && !gov.managed(home),"ownership");
-+        if(stage<=3) require(office!=null && office.citizen().equals(officer)
++                && !data.disputed(home) && home.owner().equals(connected),"ownership");
++        if(stage==2 || stage==3) require(office!=null && office.citizen().equals(officer)
 +                && office.mode()==Governor.Mode.AUTO && office.order()==null,"governor took manual job");
-+        else require(office==null,"unexpected governor");
++        else if(stage==4 || stage==8) require(office==null,"unexpected governor");
++        else require(office!=null && office.citizen().equals(officer) && office.mode()==Governor.Mode.AUTO,"delegation");
 +        if(!home.queue().isEmpty()) {
 +            int left=home.queue().size();
 +            require(home.queue().equals(List.of(ORDER,NEXT).subList(2-left,2))
-+                    && depot.worker().orElseThrow().equals(builder)
++                    && (stage==1 || stage==5 || depot.worker().orElseThrow().equals(builder))
 +                    && depot.stone()==3*left-Construction.completed(home),"worker or stock drift");
 +        }
 +        if(stage==1) {
 +            if(Construction.completed(home)==0) return;
 +            require(Construction.completed(home)==1,"first paid block");
++            require(gov.managed(home) && depot.worker().orElseThrow().equals(builder) && command("pause")==1,"paid takeover");
++            var idle=data.depot(home);
++            require(!data.assigned(home) && data.update(home,idle,idle.assign(Optional.of(builder)))
++                    && command("auto")==1 && !gov.managed(home),"direct assignment");
 +            original(l);
 +            checkReceipts(l,1);
 +            require(l.isEmptyBlock(marker()) && l.setBlockAndUpdate(marker(),Blocks.COPPER_BLOCK.defaultBlockState()),"marker");
@@ -126,6 +132,20 @@
 +        }
 +        if(stage==2 && !absent(l)) return;
 +        if(distantPass() || stage==2) require(absent(l),"unexpected load");
++        if(stage==8) {
++            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++                    && depot.prepared()==2 && depot.stone()==5 && !gov.managed(home),"manual work advanced outside range");
++            original(l);
++            if(now-start<440) return;
++            checkReceipts(l,1);
++            require(command("pause")==1 && !data.assigned(home)
++                    && GovernorCommands.available(l,data,home,officer) && gov.appoint(home,connected,officer,now)
++                    && gov.office(home).mode()==Governor.Mode.ADVISORY && command("auto")==1,"explicit handback");
++            LogUtils.getLogger().info("AF_DIRECT founder handed back paid=1 stock=5");
++            stage=5;
++            start=now;
++            return;
++        }
 +        if(stage<=4) {
 +            require(home.queue().size()==2 && Construction.completed(home)==1 && depot.stone()==5,"early bill");
 +            if(now%20!=0) return;
@@ -160,7 +180,7 @@
 +                if(PASS==4) {
 +                    require(l.removeBlock(marker(),false),"clear synthetic obstruction");
 +                    original(l);
-+                    stage=5;
++                    stage=8;
 +                    start=now;
 +                    return;
 +                }

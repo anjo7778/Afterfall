@@ -19,7 +19,8 @@ CREATE = "create-1.21.1-6.0.10.jar"
 LATER = 20  # Client ticks between the lines "first" and "later".
 PLACED = re.compile(r"AF_CHUTE_JUMP placed pos=(\S+)")
 FIRST = re.compile(r"AF_CHUTE_JUMP first attempt=(\d+) reach=(\w+) chute=(\w+)")
-AFTER = re.compile(r"AF_CHUTE_JUMP later attempt=(\d+) reach=(\w+) chute=(\w+) table_ticks=(-?\d+)")
+RECORD = re.compile(r"AF_CHUTE_JUMP (first|later) attempt=(\d+) reach=(\w+) chute=(\w+)(?: table_ticks=(-?\d+))?")
+ATTEMPTS = 10  # Outbound trips of ChuteJumpCheck. The return after the last one still carries its number.
 DROPPED = re.compile(r"AF_CHUTE_GUARD dropped pos=(\S+)")
 RETURNED = "AF_CHUTE_JUMP returned reach=true block=create:smart_chute chute=create:smart_chute table=true"
 
@@ -38,6 +39,19 @@ def stage(root):
 def fresh_out_of_reach(log):
     """Attempts in which the new chute's first tick came when its chunk could no longer be found."""
     return [attempt for attempt, reach, chute in FIRST.findall(log) if (reach, chute) == ("false", "true")]
+
+
+def trips(log):
+    """Pair each "first" record with the "later" one that follows it, in log order. Also count "later" records without a pair."""
+    found, stray = [], 0
+    for kind, attempt, reach, chute, ticks in RECORD.findall(log):
+        if kind == "first":
+            found.append([int(attempt), (reach, chute), None])
+        elif found and found[-1][0] == int(attempt) and found[-1][2] is None:
+            found[-1][2] = reach, chute, ticks
+        else:
+            stray += 1
+    return found, stray
 
 
 def judge_off(log, code):
@@ -60,21 +74,33 @@ def judge_off(log, code):
 
 def judge_on(log, code):
     failures, review = [], []
-    away, place = fresh_out_of_reach(log), PLACED.search(log)
-    dropped = DROPPED.findall(log)
-    later = {row[0]: row[1:] for row in AFTER.findall(log)}
+    place, dropped = PLACED.search(log), DROPPED.findall(log)
+    found, stray = trips(log)
+    # The first trip of each number is outbound. Exactly one more, at the very end, is the return.
+    outbound = [trip for i, trip in enumerate(found) if trip[0] not in [other[0] for other in found[:i]]]
+    away = [trip for trip in outbound if trip[1] == ("false", "true")]
     print(f"With the guard: {len(away)} attempts out of reach, {len(dropped)} client chutes dropped")
+    if stray or [trip[0] for trip in found] != [*range(1, ATTEMPTS + 1), ATTEMPTS]:
+        review.append(f"expected {ATTEMPTS} outbound trips and one return, found {[trip[0] for trip in found]}, "
+                      f"{stray} records without a pair")
+    else:
+        _, start, end = found[-1]
+        print(f"Return: first {start}, later {end}")
+        if end is None:
+            review.append("the return has no later record")
+        elif start != ("true", "true") or end != ("true", "true", str(LATER)):
+            failures.append(f"the return did not bring back a ticking chunk with its chute: first {start}, later {end}")
     if code or chute_fault_report.FAULT.search(log):
         failures.append(f"the client failed with the guard, exit {code}")
     if place and set(dropped) - {place[1]}:
         failures.append("the guard dropped something other than the placed chute")
     if not away:
         review.append("no new chute was out of reach with the guard, so it was not tried")
-    for attempt in away:
-        if attempt not in later:
+    for attempt, _, end in away:
+        if end is None:
             review.append(f"attempt {attempt} has no later record")
             continue
-        reach, chute, ticks = later[attempt]
+        reach, chute, ticks = end
         if (reach, chute) != ("false", "false"):
             failures.append(f"attempt {attempt}: the chute was not dropped, or its chunk came back")
         if int(ticks) != LATER:
@@ -82,7 +108,7 @@ def judge_on(log, code):
     if not code:
         for text, problem in ((RETURNED, "chunk, chute or table not complete after the return"),
                               ("AF_CHUTE_JUMP server same=true", "the server's chute changed or was not compared"),
-                              ("AF_CHUTE_JUMP DONE", "the run did not finish")):
+                              (f"AF_CHUTE_JUMP DONE attempts={ATTEMPTS}", "the run did not finish")):
             if text not in log:
                 failures.append(problem)
     return failures, review

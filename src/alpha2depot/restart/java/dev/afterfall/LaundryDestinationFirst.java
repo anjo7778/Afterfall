@@ -11,8 +11,8 @@ import net.neoforged.neoforge.fluids.FluidStack;
 /** Reverse split for one exclusive refill. Never infer custody from equal tank balances. */
 final class LaundryDestinationFirst {
     static final boolean ENABLED = "true".equals(System.getenv("AF_DEST_FIRST"));
-    private static final String PLAN = "TrialStandbyReservation";
-    private static final String CREDIT = "TrialReplacementCredit";
+    static final String PLAN = "TrialStandbyReservation";
+    static final String CREDIT = "TrialReplacementCredit";
 
     static void reserve(GameTestHelper h, LaundryCut rig) {
         var source = h.getLevel().getBlockEntity(LaundrySwap.STANDBY);

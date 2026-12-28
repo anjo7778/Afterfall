@@ -72,7 +72,10 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryDestinationFirst.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryAck.java; then
+            phases="block settle release verify"
+            export AF_WASH_PORT=true AF_WASH_SWAP=true AF_SWAP_CUT=true AF_SWAP_CROSS=true AF_DEST_FIRST=true AF_WASH_ACK=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryDestinationFirst.java; then
             export AF_WASH_PORT=true AF_WASH_SWAP=true AF_SWAP_CUT=true AF_SWAP_CROSS=true AF_DEST_FIRST=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCross.java; then
             export AF_WASH_PORT=true AF_WASH_SWAP=true AF_SWAP_CUT=true AF_SWAP_CROSS=true
@@ -154,6 +157,18 @@ jobs:
             export AF_PRESS_RESTART=true
           fi
           for phase in $phases; do
+            if [[ "${AF_WASH_ACK:-}" == true && "$phase" == settle ]]; then
+              set -o pipefail
+              acklog="$RUNNER_TEMP/laundry-ack.txt"
+              if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  --init-script src/alpha2depot/restart/depot.gradle \
+                  -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$acklog"; then
+                exit 1
+              fi
+              grep -F 'AF_WASH_ACK debit=500 persisted ack=volatile exit=87' "$acklog"
+              grep -F 'non-zero exit value 87' "$acklog"
+              continue
+            fi
             if [[ ( "${AF_WASH_CUT:-}" == true || "${AF_SWAP_CUT:-}" == true ) && "$phase" == block ]]; then
               set -o pipefail
               cutlog="$RUNNER_TEMP/laundry-cut.txt"
@@ -174,7 +189,13 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_DEST_FIRST:-}" == true ]]; then
+          if [[ "${AF_WASH_ACK:-}" == true ]]; then
+            grep -F 'AF_DEST_FIRST destination saved source omitted exit=86' "$cutlog"
+            for phase in release verify; do
+              grep -F "AF_WASH_ACK PASS $phase extraDebit=0 extraCredit=0 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+              grep -F "AF_WASH_SWAP PASS $phase clean=1000 grey=300 washes=0 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_DEST_FIRST:-}" == true ]]; then
             grep -F 'AF_DEST_FIRST destination saved source omitted exit=86' "$cutlog"
             grep -F 'AF_DEST_FIRST stale=500 retired=500 credit=0 mismatch=denied' "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
             for phase in release verify; do

@@ -98,7 +98,8 @@ final class LaundrySwap {
                 for (var p : new BlockPos[]{rig.feed, rig.outlet}) LaundryPort.mark(level, p, rig.order(false));
             }
             if (LaundryCross.ENABLED && !seed) {
-                LaundryCross.check(h, rig, phase.equals("release"));
+                if (LaundryAck.ENABLED) LaundryAck.run(h, rig, phase);
+                else LaundryCross.check(h, rig, phase.equals("release"));
                 return;
             }
             if (LaundrySwapCut.ENABLED && phase.equals("release")) {

@@ -32,13 +32,14 @@ public final class LaundryPort implements IFluidHandler {
     final ServerLevel world;
     final BlockEntity entity;
     final IFluidHandler original;
-    private final BlockEntity upperAtLookup;
+    private final BlockEntity upperAtLookup, lowerAtLookup;
 
     private LaundryPort(ServerLevel world, BlockEntity entity, IFluidHandler original) {
         this.world = world;
         this.entity = entity;
         this.original = original;
         upperAtLookup = LaundryReform.upper(this);
+        lowerAtLookup = LaundryController.lower(this);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -47,7 +48,7 @@ public final class LaundryPort implements IFluidHandler {
         event.registerBlock(Capabilities.FluidHandler.BLOCK, (level, pos, state, be, side) -> {
             if (LOOKUP.get() != null || !(level instanceof ServerLevel server)
                     || (!FEED.equals(pos) && !RETURN.equals(pos) && !LaundryCross.protectedTank(pos)
-                    && !LaundryTower.upper(pos))) return null;
+                    && !LaundryTower.upper(pos) && !LaundryController.reserve(pos))) return null;
             LOOKUP.set(true);
             try {
                 var port = server.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
@@ -62,7 +63,8 @@ public final class LaundryPort implements IFluidHandler {
         if (entity == null || entity.isRemoved() || entity.getLevel() != world) return false;
         var pos = entity.getBlockPos();
         var chunk = world.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-        return chunk != null && chunk.getBlockEntity(pos) == entity && upperAtLookup == LaundryReform.upper(this);
+        return chunk != null && chunk.getBlockEntity(pos) == entity && upperAtLookup == LaundryReform.upper(this)
+                && lowerAtLookup == LaundryController.lower(this);
     }
 
     boolean token(ItemStack expected) {
@@ -71,7 +73,7 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     private boolean open() {
-        if (entity == null || LaundryCross.protectedTank(entity.getBlockPos())) return false;
+        if (entity == null || LaundryCross.protectedTank(entity.getBlockPos()) || LaundryController.reserve(entity.getBlockPos())) return false;
         return (!LaundrySwap.ENABLED || LaundrySwap.bound(this)) && token(new ItemStack(Items.LIME_DYE));
     }
 
@@ -130,6 +132,7 @@ public final class LaundryPort implements IFluidHandler {
     static boolean owner(LaundryCut rig) {
         var source = (LaundryPort) rig.tank(FEED);
         var dest = (LaundryPort) rig.tank(RETURN);
+        if (LaundryController.ENABLED && !LaundryController.matches(source)) return false;
         if (LaundryReform.ENABLED && !LaundryReform.matches(source)) return false;
         if (LaundrySwap.ENABLED && (!LaundrySwap.bound(source) || !LaundrySwap.bound(dest))) return false;
         if (!source.token(rig.order(false)) || !dest.token(rig.order(false))
@@ -147,6 +150,10 @@ public final class LaundryPort implements IFluidHandler {
     }
 
     static void run(GameTestHelper h, String phase) {
+        if (LaundryController.ENABLED) {
+            LaundryController.run(h, phase);
+            return;
+        }
         if (LaundryReform.ENABLED) {
             LaundryReform.run(h, phase);
             return;

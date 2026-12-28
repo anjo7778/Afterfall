@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReform.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryController.java; then
+            export AF_WASH_PORT=true AF_WASH_TOWER=true AF_CONTROLLER=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReform.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true AF_REFORM=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryTower.java; then
             export AF_WASH_PORT=true AF_WASH_TOWER=true
@@ -193,7 +195,12 @@ jobs:
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_REFORM:-}" == true ]]; then
+          if [[ "${AF_CONTROLLER:-}" == true ]]; then
+            grep -F 'AF_CONTROLLER PASS block shared=8000 overflow=500 grey=300 held=1 washes=0' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_CONTROLLER PASS $phase shared=8500 overflow=0 grey=300 held=1 washes=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_REFORM:-}" == true ]]; then
             grep -F 'AF_REFORM PASS block capacity=8000 clean=500 grey=300 held=1 washes=0' "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
             for phase in release verify; do
               grep -F "AF_REFORM PASS $phase capacity=16000 clean=500 grey=300 held=1 washes=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"

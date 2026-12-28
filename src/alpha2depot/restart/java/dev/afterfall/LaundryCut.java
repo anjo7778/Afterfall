@@ -127,6 +127,10 @@ final class LaundryCut {
         h.assertTrue(stock(feed, ShelterInlet.pure((mask & 1) == 0 ? 500 : 250)), "Feed " + lane);
         h.assertTrue(stock(outlet, marked(lane == 8 ? "MEDICAL" : "GREY", (mask & 2) == 0 ? 300 : 500)),
                 "Return " + lane);
+        inventory(mask, done);
+    }
+
+    void inventory(int mask, boolean done) {
         var b = barrel();
         for (int i = 0; i < b.getContainerSize(); i++) {
             var expected = switch (i) {

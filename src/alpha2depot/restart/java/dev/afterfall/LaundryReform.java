@@ -37,7 +37,7 @@ final class LaundryReform {
                 && record.getPersistentData().getUUID(MEMBER).equals(member.getPersistentData().getUUID(MEMBER));
     }
 
-    private static void stale(GameTestHelper h, List<LaundryPort> cached, int expected) {
+    static void stale(GameTestHelper h, List<LaundryPort> cached, int expected) {
         int count = 0;
         for (var p : cached) {
             if (!LaundryTower.base(p.entity.getBlockPos()).equals(LaundryPort.FEED)) continue;

@@ -1,0 +1,73 @@
+// Development only, passed with a single -I. Fires real TaCZ guns and checks how Afterfall's zombies react, in a new folder with
+// the TaCZ JAR as its only external mod. All other GameTests are left out, because this one counts every noise in the level.
+//
+// Phase 5 does not own the bridge from TaCZ's shots to the zombies. The build stops unless Phase 1's TaczHearing is there:
+//  -PhearingBridge=<folder>   its source folder inside this checkout, not needed if the ordinary sources already contain it
+//  -PnoHearingBridge          control run without any bridge, in which both tests have to fail
+rootProject {
+    def jarFile = new File(providers.gradleProperty('taczJar').getOrElse(''))
+    def id = providers.gradleProperty('alpha5Run').getOrElse('')
+    def bridge = providers.gradleProperty('hearingBridge').getOrNull()
+    def control = providers.gradleProperty('noHearingBridge').isPresent()
+    def sha512 = 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40'
+    if (jarFile.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' || !jarFile.isFile())
+        throw new GradleException('Set -PtaczJar to the TaCZ 1.2.0 hotfix2 JAR')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with -Palpha1GameTestCheck')
+    if (control && bridge != null) throw new GradleException('Use either -PhearingBridge or -PnoHearingBridge')
+
+    plugins.withId('java-library') {
+        if (bridge != null) {
+            def folder = project.file(bridge).canonicalFile.toPath()
+            if (!folder.toFile().isDirectory() || !folder.startsWith(project.projectDir.canonicalFile.toPath().resolve('src')))
+                throw new GradleException('-PhearingBridge has to be a source folder below src in this checkout')
+            sourceSets.main.java.srcDir bridge
+        }
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(jarFile) }
+        // Not named java, which would hide the package java.security below.
+        def sources = sourceSets.main.java
+        sources.srcDir 'src/alpha5/shothearing'
+        sources.srcDir 'src/alpha5/taczpace'
+        sources.exclude 'dev/afterfall/*GameTest.java'
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+
+        def check = tasks.register('checkHearingBridge') {
+            doLast {
+                def digest = java.security.MessageDigest.getInstance('SHA-512')
+                jarFile.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+                if (digest.digest().encodeHex().toString() != sha512) throw new GradleException('This is not the pinned TaCZ JAR')
+
+                def files = sources.files.findAll { it.name.endsWith('.java') && it.name != 'ShotHearingCheck.java' }
+                def bridges = files.findAll { it.name == 'TaczHearing.java' }
+                def users = files.findAll {
+                    it.getText('UTF-8') =~ /com\.tacz\.guns\.api\.event\.common\.(GunShootEvent|GunFireEvent|GunFirePostEvent|\*)/
+                }
+                if (files.any { it.getText('UTF-8') =~ /com\.vicmatskiv\.pointblank\./ })
+                    throw new GradleException('Point Blank is a separate fallback and does not belong in this check')
+                def draft = project.file('src/alpha5/tacz').toPath()
+                if (bridges.any { it.toPath().startsWith(draft) })
+                    throw new GradleException('This is the unregistered Phase 5 draft of TaczHearing, not the Phase 1 bridge')
+                if (control) {
+                    if (bridges || users) throw new GradleException("The control needs sources without a bridge: ${(bridges + users).unique()}")
+                } else if (bridges.size() != 1 || users != bridges) {
+                    throw new GradleException("Needs exactly one listener for TaCZ's shots, Phase 1's TaczHearing. Found: ${(bridges + users).unique()}")
+                }
+                logger.lifecycle("AF5 hearing bridge: ${control ? 'none, control run' : project.relativePath(bridges.first())}")
+            }
+        }
+        tasks.named('compileJava') { dependsOn check }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/shot-hearing-${id}").get().asFile
+        def mods = new File(root, 'mods')
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            doFirst {
+                if (mods.exists()) throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from jarFile; into mods }
+            }
+        }
+    }
+}

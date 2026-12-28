@@ -40,8 +40,8 @@ final class RecyclingLine {
                 level.setBlockAndUpdate(END, shaft);
                 BeltConnectorItem.createBelts(level, DRIVE, END);
                 PressRestart.wheels(h, DRIVE);
-                level.setBlockAndUpdate(DRIVE.south(), shaft);
-                h.runAtTickTime(60, this::install);
+                h.runAtTickTime(80, () -> level.setBlockAndUpdate(DRIVE.south(), shaft));
+                h.runAtTickTime(140, this::install);
                 h.runAtTickTime(880, () -> audit(false));
             }
             case "release" -> {
@@ -74,6 +74,12 @@ final class RecyclingLine {
 
     private void locate() {
         var dir = belt().getMovementFacing();
+        for (int z = 0; z < 5; z++) {
+            var pos = DRIVE.south(z);
+            var be = h.getLevel().getBlockEntity(pos);
+            if (be instanceof com.simibubi.create.content.kinetics.base.KineticBlockEntity node)
+                LogUtils.getLogger().info("AF_RECYCLE drive={} rpm={} state={}", z, node.getSpeed(), node.getBlockState());
+        }
         h.assertTrue(belt().getSpeed() != 0 && dir.getAxis() == Direction.Axis.X, "Belt drive unavailable");
         var first = dir == Direction.EAST ? DRIVE : END;
         output = first.relative(dir).above();

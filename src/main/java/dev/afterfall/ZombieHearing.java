@@ -33,22 +33,23 @@ final class ZombieHearing {
             return;
         }
         if (!(event.getCause() instanceof Player player) || player.isSpectator() || player.isCreative()) return;
-        if (sound.equals(GameEvent.BLOCK_DESTROY) || sound.equals(GameEvent.CONTAINER_CLOSE)) {
+        if (sound.equals(GameEvent.PROJECTILE_SHOOT) || sound.equals(GameEvent.BLOCK_DESTROY) || sound.equals(GameEvent.CONTAINER_CLOSE)) {
             investigate(level, event.getEventPosition(), 18);
-        } else if (sound.equals(GameEvent.STEP) && player.isSprinting() && !player.isShiftKeyDown()) {
-            investigate(level, event.getEventPosition(), 10);
+        } else if (sound.equals(GameEvent.STEP) && !player.isShiftKeyDown()) {
+            investigate(level, event.getEventPosition(), player.isSprinting() ? 10 : 0);
         }
     }
 
     static int investigate(ServerLevel level, Vec3 point, int range) {
         long now = level.getGameTime();
         if (now < nextNoise.getOrDefault(level, 0L)) return 0;
-        nextNoise.put(level, now + 5);
+        if (range > 0) nextNoise.put(level, now + 5);
         var group = new ArrayList<Zombie>(GROUP_LIMIT);
-        level.getEntities(EntityTypeTest.forClass(Zombie.class), new AABB(point, point).inflate(range),
+        level.getEntities(EntityTypeTest.forClass(Zombie.class), new AABB(point, point).inflate(Math.max(26, range)),
                 mob -> eligible(mob, point, range, now), group, GROUP_LIMIT);
         int started = 0;
         for (Zombie mob : group) {
+            if (mob instanceof Infected infected && infected.strain() == Strain.LISTENER) infected.hear();
             nextRoute.put(mob, now + 60);
             if (mob.getNavigation().moveTo(point.x, point.y, point.z, 1.0)) started++;
         }
@@ -56,11 +57,11 @@ final class ZombieHearing {
     }
 
     private static boolean eligible(Zombie mob, Vec3 point, int range, long now) {
-        if (mob.getType() != EntityType.ZOMBIE && mob.getType() != EntityType.HUSK
-                && mob.getType() != EntityType.ZOMBIE_VILLAGER) return false;
+        if (mob.getType() != Population.ZOMBIE.get()) return false;
         if (!mob.isAlive() || !mob.onGround() || mob.isNoAi() || mob.isPassenger() || mob.getTarget() != null
                 || now < nextRoute.getOrDefault(mob, 0L)) return false;
         double distance = mob.position().distanceToSqr(point);
+        if (mob instanceof Infected infected && infected.strain() == Strain.LISTENER) range = Math.max(26, range);
         return distance > 4 && distance <= range * range;
     }
 }

@@ -4,26 +4,34 @@ Afterfall is a Minecraft zombie-apocalypse survival project. **Current developme
 
 The intended delivery is a curated modpack plus a custom Afterfall integration mod. Reuse compatible existing mods where practical; do not assume DeceasedCraft 1.20.1 mods can run on 1.21.1.
 
+## Outbreak population
+
+**Use a fresh world or a backup copy.** Enabling alpha1Outbreak filters every dimension, including mobs loaded from disk. Existing animals, pets, bosses and other mobs can disappear permanently on save. Turning the option off does not restore them. Keep this profile separate from ordinary worlds.
+
+Only Afterfall infected and human survivors appear as mobs. Players, armor stands, dropped items and vehicles that are not mobs remain available. Infected use the zombie model and hunt survivors and players. Villages keep their buildings. Their resident spawns become relief workers or medics, and iron golem spawns become guards. NPCs use human skins and have no villager trades. Patrol, treatment, alarms, shelter and infection use these NPCs.
+
+See [Infected and armor](docs/INFECTED.md) for the roster and progression.
+
 ## Try the Alpha 1 preview
 
 1. Run `.\gradlew runClient` on Windows once, close the game, then set `alpha1Outbreak = true` in `run/client/config/afterfall-common.toml`. Restart the client. On a dedicated server, use its config folder and restart the server.
 2. Start a fresh Overworld for Day 1. Read the daily bulletin or type `/afterfall status` at any time to check the local district.
-3. When injured, empty both hands, crouch and right-click an adult cleric villager. A successful visit restores up to two hearts. Normal right-click trading is unchanged. Clerics draw from a shared, limited district supply. They pause care when alerted or in danger.
-4. A direct zombie hit dealing at least one heart of damage can start a bleeding wound. Check `/afterfall status` for the remaining time. A cleric can stop the bleeding even at full health.
+3. When injured, empty both hands, crouch and right-click a medic. A successful visit restores up to two hearts. Medics draw from a shared, limited district supply. They pause care when alerted or in danger.
+4. A direct zombie hit dealing at least one heart of damage can start a bleeding wound. Check `/afterfall status` for the remaining time. A medic can stop the bleeding even at full health.
 5. Find field bandages in village house, abandoned mineshaft and shipwreck supply chests. You can also combine one wool carpet of any color and shears in the crafting grid. Hold Use for two seconds to stop bleeding and restore up to one heart. A successful bandage has a five-second cooldown.
-6. Listen for local distress calls. An injured villager can warn you and nearby villagers of a zombie attack. First aid resumes once the cleric feels safe, provided the district still has supplies.
+6. Listen for local distress calls. An injured survivor can warn you and nearby survivors of a zombie attack. First aid resumes once the medic feels safe, provided the district still has supplies.
 7. Use `/afterfall status` in any dimension to check food, fatigue and active bleeding. Only the Overworld has district reception. By default you get tired after 20 minutes of vanilla time since rest. After 40 minutes, sprinting costs extra food. Sleep to recover. Set `fatigueMinutes` to change the time per stage, or 0 to disable fatigue. The value is measured in game ticks at 20 TPS.
 8. Water appears only if the server already has compatible, enabled hydration data for your player. The base preview does not install a thirst mod.
 
 ### Noise and pursuit
 
-In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closing a container or breaking a block can draw them from 18 blocks. Explosions reach 24. A group investigates the last sound position. Vanilla vision and combat take over when it finds a target. Walking lets you move quietly. The listener skips Creative, Spectator and profiles with Zombie Awareness.
+In the Overworld, sprinting attracts nearby idle zombies within 10 blocks. Closing a container or breaking a block can draw them from 18 blocks. Explosions reach 24. A group investigates the last sound position. Vanilla vision and combat take over when it finds a target. Listeners can hear walking up to 26 blocks away. Crouch to avoid footstep noise. The listener skips Creative, Spectator and profiles with Zombie Awareness.
 
 ### Infection preview
 
 Enable both `alpha1Outbreak` and `infection` in the common config. Leave Contagion out of this profile. A grab slows you briefly. Break away or knock the zombie back to avoid a follow-up bite in the next three seconds. Bleeding while making a close melee kill also risks exposure. Inspect your condition with `/afterfall status`.
 
-Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a villager. Crouch and interact with paper to examine a villager for free. An infected villager steps away from clinic and supply duties until suppressed. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated villager turns. These times are provisional. Wound care is still needed separately.
+Combine one paper, one charcoal and one sugar in the crafting grid for a field suppressant. Use it on yourself or crouch and use it on a survivor. Crouch and interact with paper to examine a survivor for free. An infected survivor steps away from clinic and supply duties until suppressed. A dose pauses the one-hour clock for 30 minutes of loaded play. Healthy or already suppressed patients keep the dose. Renew after expiry. At the deadline the player takes recurring critical damage and an untreated survivor turns. These times are provisional. Wound care is still needed separately.
 
 ### Request district support
 
@@ -31,15 +39,15 @@ In Survival or Adventure, point at an Overworld bell within four blocks and run 
 
 | Request | What happens | Calls available before any use, open / strained / isolated |
 | --- | --- | --- |
-| `/afterfall request police` | An idle village iron golem targets a visible zombie. Player-built golems keep their own orders. | 2 / 1 / 0 |
-| `/afterfall request hospital` | A free adult cleric issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
-| `/afterfall request military` | An available adult villager other than a cleric issues one cooked beef ration. | 2 / 2 / 1 |
+| `/afterfall request police` | An idle guard targets a visible infected. | 2 / 1 / 0 |
+| `/afterfall request hospital` | A free adult medic issues a field bandage. This reserve is separate from direct treatment. | 2 / 1 / 0 |
+| `/afterfall request military` | An available relief worker issues one cooked beef ration. | 2 / 2 / 1 |
 
-With infection enabled, use `/afterfall request suppressant` at the same bell to request a dose from a cleric. This spends one hospital call from the bandage reserve.
+With infection enabled, use `/afterfall request suppressant` at the same bell to request a dose from a medic. This spends one hospital call from the bandage reserve.
 
 A blue option has a responder available now. A gray option can still show supply remaining while its responder is unavailable. The server checks again when you click. Opening the menu never directs a patrol.
 
-Responders must be within 16 blocks of the bell. Sleeping, trading or frightened villagers cannot help. A visible active zombie within eight blocks can interrupt direct aid and deliveries even before the next AI update. At eight nearby zombies the desk suspends service regardless of cover. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells and vanilla responders stand in for dedicated facilities and staff during this preview.
+Responders must be within 16 blocks of the bell. Frightened survivors cannot help. A visible active zombie within eight blocks can interrupt direct aid and deliveries even before the next AI update. At eight nearby zombies the desk suspends service regardless of cover. Each call uses one unit from the bell's district only on success. Earlier calls count against later limits. Every service closes when the district goes offline. Bells serve as dispatch points.
 
 Existing worlds use their current day and vanilla rest statistics. Service closures survive time rewinds. Use a test world. Dedicated facilities and staff are still pending. See [the test plan](docs/TESTING.md) for repeatable checks.
 

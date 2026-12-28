@@ -3,11 +3,8 @@ package dev.afterfall;
 import java.util.ArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.IronGolem;
+
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -18,7 +15,7 @@ final class LocalResponders {
     private static final int THREATS = 8;
     private static final int DANGER_RANGE = 8;
 
-    record Patrol(IronGolem guard, Zombie target) {
+    record Patrol(Survivor guard, Zombie target) {
         boolean intercept() {
             guard.setTarget(target);
             return guard.getTarget() == target;
@@ -27,14 +24,14 @@ final class LocalResponders {
 
     private LocalResponders() {}
 
-    static boolean available(Villager person) {
-        return person.isAlive() && !person.isBaby() && !person.isSleeping() && !person.isTrading()
+    static boolean available(Survivor person) {
+        return person.role() != Survivor.GUARD && person.isAlive() && !person.isBaby() && !person.isSleeping()
                 && !CivilianAlerts.inDanger(person) && !Infection.offDuty(person);
     }
 
-    // A new threat can be present before the next vanilla brain sensor update.
-    // Only run on interaction, never on every villager tick.
-    static boolean safe(ServerLevel level, Villager person) {
+    // A new threat can be present before the next AI update.
+    // Only run on interaction, never on every survivor tick.
+    static boolean safe(ServerLevel level, Survivor person) {
         if (!available(person)) return false;
         var nearby = new ArrayList<Zombie>(THREATS);
         level.getEntities(EntityTypeTest.forClass(Zombie.class), person.getBoundingBox().inflate(DANGER_RANGE),
@@ -47,14 +44,14 @@ final class LocalResponders {
         return nearby.size() < THREATS;
     }
 
-    static Villager staff(ServerLevel level, BlockPos bell, boolean medical) {
+    static Survivor staff(ServerLevel level, BlockPos bell, boolean medical) {
         var center = Vec3.atCenterOf(bell);
-        var candidates = new ArrayList<Villager>(CANDIDATES);
-        level.getEntities(EntityType.VILLAGER, new AABB(bell).inflate(16),
+        var candidates = new ArrayList<Survivor>(CANDIDATES);
+        level.getEntities(Population.HUMAN.get(), new AABB(bell).inflate(16),
                 person -> person.distanceToSqr(center) <= 256 && available(person)
-                        && (person.getVillagerData().getProfession() == VillagerProfession.CLERIC) == medical,
+                        && (person.role() == Survivor.MEDIC) == medical,
                 candidates, CANDIDATES);
-        for (Villager person : candidates) {
+        for (Survivor person : candidates) {
             if (safe(level, person)) return person;
         }
         return null;
@@ -63,18 +60,17 @@ final class LocalResponders {
     static Patrol patrol(ServerLevel level, BlockPos bell) {
         var area = new AABB(bell).inflate(16);
         var center = Vec3.atCenterOf(bell);
-        var guards = new ArrayList<IronGolem>(CANDIDATES);
-        level.getEntities(EntityType.IRON_GOLEM, area, guard -> guard.isAlive() && !guard.isNoAi()
-                && !guard.isPlayerCreated() && guard.getTarget() == null && guard.distanceToSqr(center) <= 256,
+        var guards = new ArrayList<Survivor>(CANDIDATES);
+        level.getEntities(Population.HUMAN.get(), area, guard -> guard.isAlive() && !guard.isNoAi()
+                && guard.role() == Survivor.GUARD && guard.getTarget() == null && guard.distanceToSqr(center) <= 256,
                 guards, CANDIDATES);
         if (guards.isEmpty()) return null;
         var infected = new ArrayList<Zombie>(THREATS);
         level.getEntities(EntityTypeTest.forClass(Zombie.class), area,
                 mob -> mob.isAlive() && mob.distanceToSqr(center) <= 256
-                        && (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.HUSK
-                        || mob.getType() == EntityType.DROWNED || mob.getType() == EntityType.ZOMBIE_VILLAGER),
+                        && mob.getType() == Population.ZOMBIE.get(),
                 infected, THREATS);
-        for (IronGolem guard : guards) {
+        for (Survivor guard : guards) {
             Zombie nearest = null;
             double best = 256;
             for (Zombie mob : infected) {

@@ -5,14 +5,10 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
@@ -27,23 +23,23 @@ final class CivilianAlerts {
     private CivilianAlerts() {}
 
     static void onDamage(LivingDamageEvent.Post event) {
-        if (!(event.getEntity() instanceof Villager victim) || event.getNewDamage() <= 0
+        if (!(event.getEntity() instanceof Survivor victim) || event.getNewDamage() <= 0
                 || !(event.getSource().getDirectEntity() instanceof Zombie)
                 || !(victim.level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         warn(level, victim);
     }
 
-    static void warn(ServerLevel level, Villager victim) {
+    static void warn(ServerLevel level, Survivor victim) {
         long now = level.getGameTime();
         if (!victim.isAlive() || victim.isSilent() || !ready(victim, now)) return;
 
-        var neighbors = new ArrayList<Villager>(MAX_LISTENERS);
-        level.getEntities(EntityType.VILLAGER, victim.getBoundingBox().inflate(RANGE),
+        var neighbors = new ArrayList<Survivor>(MAX_LISTENERS);
+        level.getEntities(Population.HUMAN.get(), victim.getBoundingBox().inflate(RANGE),
                 other -> other != victim && other.isAlive() && other.distanceToSqr(victim) <= RANGE * RANGE
-                        && !other.isTrading() && !inDanger(other), neighbors, MAX_LISTENERS);
-        for (Villager neighbor : neighbors) {
-            // Use vanilla shelter selection. Never assign a route or override an active panic.
+                        && !inDanger(other), neighbors, MAX_LISTENERS);
+        for (Survivor neighbor : neighbors) {
+            // The survivor's shelter goal chooses a nearby bed.
             neighbor.getBrain().setMemoryWithExpiry(MemoryModuleType.HEARD_BELL_TIME, now, SHELTER_TICKS);
         }
         for (Player player : level.players()) {
@@ -61,18 +57,14 @@ final class CivilianAlerts {
         return true;
     }
 
-    static boolean inDanger(Villager villager) {
+    static boolean inDanger(Survivor villager) {
         var brain = villager.getBrain();
-        return brain.isActive(Activity.PANIC) || brain.isActive(Activity.HIDE)
-                || brain.isActive(Activity.PRE_RAID) || brain.isActive(Activity.RAID)
-                || brain.hasMemoryValue(MemoryModuleType.HEARD_BELL_TIME)
-                || brain.hasMemoryValue(MemoryModuleType.NEAREST_HOSTILE)
-                || brain.hasMemoryValue(MemoryModuleType.HURT_BY_ENTITY);
+        return villager.hiding || brain.hasMemoryValue(MemoryModuleType.HEARD_BELL_TIME);
     }
 
-    private static Component warning(Villager victim) {
+    private static Component warning(Survivor victim) {
         String key = victim.isBaby() ? "child"
-                : victim.getVillagerData().getProfession() == VillagerProfession.CLERIC ? "cleric" : "adult";
+                : victim.role() == Survivor.MEDIC ? "cleric" : "adult";
         return Component.translatable("message.afterfall.warning." + key, victim.getDisplayName());
     }
 }

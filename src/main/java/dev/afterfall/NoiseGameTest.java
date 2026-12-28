@@ -6,7 +6,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
@@ -49,7 +48,7 @@ public final class NoiseGameTest {
         player.moveTo(point.getX() + 0.5, point.getY(), point.getZ() + 0.5);
         var group = new ArrayList<Zombie>();
         for (int z : new int[] {4, 6, 8}) {
-            var zombie = helper.spawn(EntityType.ZOMBIE, 3, 1, z);
+            var zombie = helper.spawn(Population.ZOMBIE.get(), 3, 1, z);
             zombie.goalSelector.removeAllGoals(goal -> goal instanceof RandomStrollGoal);
             zombie.setPersistenceRequired();
             helper.assertTrue(!zombie.hasLineOfSight(player), "open sight before sound");

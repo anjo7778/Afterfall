@@ -6,9 +6,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -111,11 +109,11 @@ public final class DispatchGameTest {
         var data = new RegionalOutbreak();
         var bell = helper.absolutePos(new BlockPos(0, 1, 0));
         var district = District.at(bell.getX(), bell.getZ());
-        var staff = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+        var staff = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
         try {
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, HOSPITAL).equals("no_cleric"),
                     "untrained provider");
-            staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
+            staff.setRole(Survivor.MEDIC);
             staff.getBrain().setMemory(MemoryModuleType.HEARD_BELL_TIME, level.getGameTime());
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, HOSPITAL).equals("no_cleric"),
                     "alerted provider");
@@ -127,7 +125,7 @@ public final class DispatchGameTest {
             inventory.clearContent();
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, HOSPITAL).equals("hospital")
                     && inventory.countItem(Afterfall.BANDAGE.get()) == 1, "missing bandage");
-            var relief = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            var relief = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
             try {
                 helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, MILITARY).equals("military")
                         && inventory.countItem(Items.COOKED_BEEF) == 1, "missing ration");
@@ -150,16 +148,16 @@ public final class DispatchGameTest {
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var data = new RegionalOutbreak();
         var bell = helper.absolutePos(new BlockPos(4, 1, 4));
-        var guard = helper.spawn(EntityType.IRON_GOLEM, 2, 1, 4);
-        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 6, 1, 4);
+        var guard = helper.spawn(Population.HUMAN.get(), 2, 1, 4);
+        var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 6, 1, 4);
         try {
             helper.assertTrue(!guard.isNoAi(), "guard AI disabled");
             helper.assertTrue(guard.canAttack(zombie), "guard would refuse this target");
             helper.assertTrue(guard.hasLineOfSight(zombie), "fixture obstructs sight");
-            guard.setPlayerCreated(true);
+            guard.setRole(Survivor.RELIEF);
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, POLICE).equals("no_patrol")
-                    && guard.getTarget() == null && !data.isDirty(), "commandeered player golem");
-            guard.setPlayerCreated(false);
+                    && guard.getTarget() == null && !data.isDirty(), "commandeered relief worker");
+            guard.setRole(Survivor.GUARD);
             helper.assertTrue(EmergencyDispatch.unavailable(level, bell, POLICE) == null
                     && guard.getTarget() == null && !data.isDirty(), "looking at menu dispatched patrol");
             helper.assertTrue(EmergencyDispatch.request(player, level, bell, data, POLICE).equals("police")

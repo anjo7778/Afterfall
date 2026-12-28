@@ -2,16 +2,13 @@ package dev.afterfall;
 
 import java.util.Map;
 import java.util.WeakHashMap;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
@@ -37,7 +34,7 @@ final class Infection {
                 && !ModList.get().isLoaded("contagion");
     }
 
-    static boolean offDuty(Villager villager) {
+    static boolean offDuty(Survivor villager) {
         return enabled() && remaining(villager) > 0 && reserve(villager) <= 0;
     }
 
@@ -65,7 +62,7 @@ final class Infection {
 
     static void onDamage(LivingDamageEvent.Post event) {
         var victim = event.getEntity();
-        if (!(victim instanceof Player || victim instanceof Villager)
+        if (!(victim instanceof Player || victim instanceof Survivor)
                 || !(victim.level() instanceof ServerLevel level) || event.getNewDamage() <= 0
                 || !(event.getSource().getDirectEntity() instanceof Zombie attacker)
                 || !eligible(victim) || !enabled()) return;
@@ -148,7 +145,7 @@ final class Infection {
     }
 
     static void tickVillager(EntityTickEvent.Post event) {
-        if (event.getEntity() instanceof Villager villager && villager.tickCount % 20 == 0
+        if (event.getEntity() instanceof Survivor villager && villager.tickCount % 20 == 0
                 && villager.level() instanceof ServerLevel && enabled()) second(villager);
     }
 
@@ -171,26 +168,19 @@ final class Infection {
             }
             return;
         }
-        if (patient instanceof Villager villager) {
+        if (patient instanceof Survivor villager) {
             turn(villager);
         } else if (patient instanceof Player player) {
             player.hurt(player.damageSources().magic(), player.getMaxHealth() + player.getAbsorptionAmount());
         }
     }
 
-    private static void turn(Villager villager) {
+    private static void turn(Survivor villager) {
         if (!(villager.level() instanceof ServerLevel level)) return;
-        var profession = villager.getVillagerData();
-        var trades = villager.getOffers().copy();
-        var gossip = villager.getGossips().store(NbtOps.INSTANCE);
-        int experience = villager.getVillagerXp();
         var district = District.at(villager.getBlockX(), villager.getBlockZ());
-        var turned = villager.convertTo(EntityType.ZOMBIE_VILLAGER, true);
+        var turned = villager.convertTo(Population.ZOMBIE.get(), true);
         if (turned == null) return;
-        turned.setVillagerData(profession);
-        turned.setTradeOffers(trades);
-        turned.setGossips(gossip);
-        turned.setVillagerXp(experience);
+        turned.configure(Strain.FRESH);
         if (level.dimension() == Level.OVERWORLD) RegionalOutbreak.get(level).recordLoss(district);
     }
 }

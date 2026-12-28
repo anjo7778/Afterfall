@@ -1,0 +1,123 @@
+package dev.afterfall;
+
+import java.util.ArrayDeque;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.function.Supplier;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.level.biome.MobSpawnSettings;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+final class Population {
+    private static final DeferredRegister<EntityType<?>> TYPES =
+            DeferredRegister.create(Registries.ENTITY_TYPE, Afterfall.MOD_ID);
+    static final Supplier<EntityType<Infected>> ZOMBIE = TYPES.register("zombie", () ->
+            EntityType.Builder.of(Infected::new, MobCategory.MONSTER).sized(0.6F, 1.95F)
+                    .clientTrackingRange(8).build("afterfall:zombie"));
+    static final Supplier<EntityType<Survivor>> HUMAN = TYPES.register("survivor", () ->
+            EntityType.Builder.of(Survivor::new, MobCategory.CREATURE).sized(0.6F, 1.8F)
+                    .clientTrackingRange(10).build("afterfall:survivor"));
+
+    static void register(IEventBus bus) {
+        TYPES.register(bus);
+        bus.addListener(Population::attributes);
+        bus.addListener(Population::placements);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Population::spawns);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Population::join);
+        NeoForge.EVENT_BUS.addListener(Population::flush);
+    }
+
+    // NaturalSpawner checks that the selected entry is still in the pool by identity.
+    private static MobSpawnSettings.SpawnerData pack;
+
+    private static void placements(RegisterSpawnPlacementsEvent event) {
+        event.register(ZOMBIE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                Monster::checkMonsterSpawnRules, RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        pack = new MobSpawnSettings.SpawnerData(ZOMBIE.get(), 100, 1, 4);
+    }
+
+    static void spawns(LevelEvent.PotentialSpawns event) {
+        if (!AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
+        if (event.getMobCategory() != MobCategory.MONSTER) {
+            event.setCanceled(true);
+            return;
+        }
+        var entries = event.getSpawnerDataList();
+        if (entries.isEmpty()) return;
+        boolean zombieHabitat = entries.stream().anyMatch(entry -> entry.type == EntityType.ZOMBIE
+                || entry.type == EntityType.HUSK || entry.type == EntityType.ZOMBIE_VILLAGER
+                || entry.type == ZOMBIE.get());
+        for (int i = entries.size() - 1; i >= 0; i--) event.removeSpawnerData(entries.get(i));
+        if (zombieHabitat) event.addSpawnerData(pack);
+    }
+
+    private static void attributes(EntityAttributeCreationEvent event) {
+        event.put(ZOMBIE.get(), Zombie.createAttributes().build());
+        event.put(HUMAN.get(), Mob.createMobAttributes().add(Attributes.MOVEMENT_SPEED, 0.28)
+                .add(Attributes.ATTACK_DAMAGE, 5).add(Attributes.FOLLOW_RANGE, 24).build());
+    }
+
+    // Joining can happen inside chunk deserialization. Defer world access until the level ticks.
+    private static final Map<ServerLevel, ArrayDeque<Mob>> pending = new WeakHashMap<>();
+
+    static void join(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof Mob mob)
+                || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
+        var type = mob.getType();
+        if (type == HUMAN.get() || type == ZOMBIE.get()) return;
+        event.setCanceled(true);
+        if (type == EntityType.ZOMBIE || type == EntityType.HUSK || type == EntityType.DROWNED
+                || type == EntityType.ZOMBIE_VILLAGER || type == EntityType.VILLAGER
+                || type == EntityType.IRON_GOLEM) {
+            pending.computeIfAbsent(level, key -> new ArrayDeque<>()).add(mob);
+        }
+    }
+
+    static void flush(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        var queue = pending.remove(level);
+        if (queue == null) return;
+        for (Mob source : queue) {
+            if (!level.hasChunkAt(source.blockPosition()) || level.getEntity(source.getUUID()) != null) continue;
+            Mob replacement;
+            if (source instanceof Zombie) {
+                replacement = ZOMBIE.get().create(level);
+            } else {
+                Survivor npc = HUMAN.get().create(level);
+                if (source instanceof Villager person) {
+                    if (person.getVillagerData().getProfession() == VillagerProfession.CLERIC
+                            || Math.floorMod(source.getUUID().hashCode(), 4) == 0) npc.setRole(Survivor.MEDIC);
+                } else {
+                    npc.setRole(Survivor.GUARD);
+                }
+                replacement = npc;
+            }
+            replacement.copyPosition(source);
+            replacement.setUUID(source.getUUID());
+            replacement.setCustomName(source.getCustomName());
+            replacement.setNoAi(source.isNoAi());
+            if (source.isPersistenceRequired()) replacement.setPersistenceRequired();
+            for (var slot : EquipmentSlot.values()) {
+                if (slot != EquipmentSlot.BODY) replacement.setItemSlot(slot, source.getItemBySlot(slot).copy());
+            }
+            if (replacement instanceof Infected infected) infected.initialize(level);
+            level.addFreshEntity(replacement);
+        }
+    }
+}

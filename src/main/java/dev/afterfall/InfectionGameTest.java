@@ -8,10 +8,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.monster.ZombieVillager;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -159,7 +156,7 @@ public final class InfectionGameTest {
             player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
             helper.assertTrue(!Infection.expose(player, Exposure.BITE, EquipmentSlot.HEAD, 50), "helmet ignored");
             player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 1, 4);
+            var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 3, 1, 4);
             player.moveTo(zombie.getX() + 1.25, zombie.getY(), zombie.getZ());
             helper.assertTrue(zombie.hasLineOfSight(player), "bite fixture is obstructed");
             long now = helper.getLevel().getGameTime();
@@ -191,8 +188,8 @@ public final class InfectionGameTest {
             var post = helper.absolutePos(BlockPos.ZERO);
             var data = new RegionalOutbreak();
             var hospital = DistrictService.HOSPITAL;
-            var staff = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
-            staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
+            var staff = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
+            staff.setRole(Survivor.MEDIC);
             try {
                 helper.assertTrue(EmergencyDispatch.request(player, level, post, data, hospital, true).equals("suppressant")
                         && player.getInventory().countItem(Afterfall.SUPPRESSANT.get()) == 1, "missing hospital dose");
@@ -214,9 +211,9 @@ public final class InfectionGameTest {
     public static void villagerCareAndConversion(GameTestHelper helper) {
         preview(helper, () -> {
             var player = helper.makeMockPlayer(GameType.SURVIVAL);
-            var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
-            villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.CLERIC));
-            villager.setVillagerXp(7);
+            var villager = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
+            villager.setRole(Survivor.MEDIC);
+            villager.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
             var bounds = villager.getBoundingBox().inflate(0.5);
             Infection.expose(villager, Exposure.DEEP_SCRATCH, EquipmentSlot.CHEST, 14);
             player.setShiftKeyDown(true);
@@ -233,9 +230,10 @@ public final class InfectionGameTest {
             for (int i = 1; i < Infection.DOSE + Infection.ONSET; i++) Infection.second(villager);
             helper.assertTrue(villager.isAlive() && Infection.remaining(villager) == 1, "villager turned early");
             Infection.second(villager);
-            var turned = helper.getLevel().getEntitiesOfClass(ZombieVillager.class, bounds);
-            helper.assertTrue(villager.isRemoved() && turned.size() == 1 && turned.getFirst().getVillagerXp() == 7
-                    && turned.getFirst().getVillagerData().getProfession() == VillagerProfession.CLERIC, "conversion failed");
+            var turned = helper.getLevel().getEntitiesOfClass(Infected.class, bounds);
+            helper.assertTrue(villager.isRemoved() && turned.size() == 1
+                    && turned.getFirst().strain() == Strain.FRESH
+                    && turned.getFirst().getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET), "conversion failed");
             turned.getFirst().discard();
         });
     }

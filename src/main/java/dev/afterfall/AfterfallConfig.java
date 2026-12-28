@@ -15,7 +15,8 @@ public final class AfterfallConfig {
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.comment("Unfinished alphas stay off. Save data uses SaveVersion.CURRENT and is not a config toggle.");
-        ALPHA1_OUTBREAK = builder.define("alpha1Outbreak", false);
+        ALPHA1_OUTBREAK = builder.comment("Fresh worlds only. Removes other mobs including saved pets and replaces village residents. Back up first. Restart after changing.")
+                .define("alpha1Outbreak", false);
         INFECTION = builder.comment("Enable infection and field suppressants with alpha1Outbreak. Disabled with Contagion.")
                 .define("infection", false);
         FATIGUE_MINUTES = builder

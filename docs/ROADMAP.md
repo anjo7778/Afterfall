@@ -79,7 +79,7 @@ Every alpha and the beta must meet these before it is called done:
 
 ## Alpha 1 — Outbreak and survival
 
-**State:** in progress on [PR #6](https://github.com/anjo7778/Afterfall/pull/6). The opt-in preview covers district decline, broadcasts, civilian alerts, bell dispatch, bleeding, food, fatigue, single-use loot, cloth salvage and group response to noise. Villagers and golems stand in for emergency personnel. A separate infection switch adds exposure, suppression, staff screening and villager conversion. See [HANDOFF.md](HANDOFF.md) for evidence and unresolved checks. Neither flag is enabled by default.
+**State:** in progress on [PR #6](https://github.com/anjo7778/Afterfall/pull/6). The opt-in preview covers district decline, broadcasts, civilian alerts, bell dispatch, bleeding, food, fatigue, single-use loot, cloth salvage and group response to noise. Only Afterfall infected and human NPCs populate outbreak worlds. Medics, relief workers and guards staff emergency services. A separate infection switch adds exposure, suppression, staff screening and survivor conversion. See [HANDOFF.md](HANDOFF.md) for evidence and unresolved checks. Neither flag is enabled by default.
 
 [Thirst Was Taken 2](https://www.curseforge.com/minecraft/mc-mods/thirst-was-taken-2) is selected for hydration and water quality, pending validation. The report reads its API when present. [PR #10](https://github.com/anjo7778/Afterfall/pull/10) isolates this provider and the newer loader. PR #8 tested the original Thirst Was Taken version 2.1.5 and Thirst Was Reclaimed. Neither result validates this separate project.
 
@@ -95,7 +95,7 @@ Every alpha and the beta must meet these before it is called done:
 
 ### Infection progression
 
-**Approved exposure design.** Start with a 3% superficial scratch, 15% deep scratch, 100% exposed bite and 10% blood exposure through a bleeding wound. Fully blocked damage and ordinary proximity carry zero risk. A grab gives the victim time to break contact before a bite. Gear coverage and wear reduce penetration. Test players and civilians, suppressant renewal, quarantine and a villager turning. Use temporary vanilla equipment regions until animated hitboxes and dedicated gear are ready. These are provisional gameplay probabilities.
+**Approved exposure design.** Start with a 3% superficial scratch, 15% deep scratch, 100% exposed bite and 10% blood exposure through a bleeding wound. Fully blocked damage and ordinary proximity carry zero risk. A grab gives the victim time to break contact before a bite. Gear coverage and wear reduce penetration. Test players and civilians, suppressant renewal, quarantine and a survivor turning. Use temporary vanilla equipment regions until animated hitboxes and dedicated gear are ready. These are provisional gameplay probabilities.
 
 **Alpha 1 preview.** With infection enabled, renewable field suppressants pause progression and leave the infection in place. They work after emergency services close. No cure is craftable in this preview. A permanent cure remains an open design decision.
 

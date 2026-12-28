@@ -7,11 +7,7 @@ import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
-import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.BedBlock;
@@ -56,14 +52,13 @@ public final class ShelterGameTest {
         var bed = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.EAST);
         level.setBlock(head.west(), bed.setValue(BedBlock.PART, BedPart.FOOT), 2);
         level.setBlock(head, bed.setValue(BedBlock.PART, BedPart.HEAD), 2);
-        var clerk = helper.spawn(EntityType.VILLAGER, 4, 1, 6);
-        clerk.setVillagerData(clerk.getVillagerData().setProfession(VillagerProfession.CLERIC));
-        clerk.setVillagerXp(7);
+        var clerk = helper.spawn(Population.HUMAN.get(), 4, 1, 6);
+        clerk.setRole(Survivor.MEDIC);
         clerk.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), head));
         helper.runAfterDelay(5, () -> alarm(helper, clerk, head, sealed));
     }
 
-    private static void alarm(GameTestHelper helper, Villager clerk, BlockPos home, boolean sealed) {
+    private static void alarm(GameTestHelper helper, Survivor clerk, BlockPos home, boolean sealed) {
         var level = helper.getLevel();
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var ledger = new RegionalOutbreak();
@@ -71,7 +66,7 @@ public final class ShelterGameTest {
         var bell = helper.absolutePos(new BlockPos(8, 1, 3));
         helper.assertTrue(LocalResponders.staff(level, bell, true) == clerk, "clinic did not open");
         helper.assertTrue(LocalResponders.staff(level, bell, false) == null, "one clerk staffed two desks");
-        var caller = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 2, 1, 6);
+        var caller = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 2, 1, 6);
         caller.setSilent(false);
         CivilianAlerts.warn(level, caller);
         caller.discard();
@@ -85,9 +80,9 @@ public final class ShelterGameTest {
         helper.succeedWhen(() -> {
             var brain = clerk.getBrain();
             long elapsed = level.getGameTime() - start;
-            if (brain.isActive(Activity.HIDE)) triedToHide[0] = true;
+            if (clerk.hiding) triedToHide[0] = true;
             if (clerk.getBlockX() >= wallX) crossed[0] = true;
-            if (!sheltered[0] && brain.isActive(Activity.HIDE) && clerk.position().distanceToSqr(home.getCenter()) < 16) {
+            if (!sheltered[0] && clerk.hiding && clerk.position().distanceToSqr(home.getCenter()) < 16) {
                 sheltered[0] = true;
                 LogUtils.getLogger().info("AF_SHELTER arrived at home after {} ticks", elapsed);
             }
@@ -114,11 +109,11 @@ public final class ShelterGameTest {
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var bell = helper.absolutePos(new BlockPos(4, 1, 4));
         var ledger = new RegionalOutbreak();
-        var clerk = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 2, 1, 4);
-        clerk.setVillagerData(clerk.getVillagerData().setProfession(VillagerProfession.CLERIC));
+        var clerk = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 2, 1, 4);
+        clerk.setRole(Survivor.MEDIC);
         var hospital = DistrictService.HOSPITAL;
         helper.assertTrue(EmergencyDispatch.unavailable(level, bell, hospital) == null, "no opening");
-        var zombie = helper.spawn(EntityType.ZOMBIE, 6, 1, 4);
+        var zombie = helper.spawn(Population.ZOMBIE.get(), 6, 1, 4);
         try {
             helper.assertTrue(clerk.hasLineOfSight(zombie) && !CivilianAlerts.inDanger(clerk),
                     "expected an immediate threat before the next sensor update");
@@ -128,7 +123,7 @@ public final class ShelterGameTest {
             for (int y = 1; y <= 3; y++) helper.setBlock(new BlockPos(4, y, 4), Blocks.STONE);
             helper.assertTrue(!clerk.hasLineOfSight(zombie) && LocalResponders.safe(level, clerk),
                     "solid wall did not block the immediate threat");
-            var relief = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 1, 1, 4);
+            var relief = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 1, 1, 4);
             try {
                 helper.assertTrue(EmergencyDispatch.request(player, level, bell, ledger, DistrictService.MILITARY)
                         .equals("military") && player.getInventory().countItem(Items.COOKED_BEEF) == 1, "relief desk failed");

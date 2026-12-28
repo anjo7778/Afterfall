@@ -33,6 +33,7 @@ public final class Afterfall {
             () -> new SimpleCraftingRecipeSerializer<>(SuppressantRecipe::new));
 
     public Afterfall(IEventBus bus, ModContainer container) {
+        Population.register(bus);
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
         ITEMS.register(bus);

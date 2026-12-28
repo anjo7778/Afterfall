@@ -9,8 +9,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.DimensionDataStorage;
@@ -26,8 +24,8 @@ public final class OutbreakGameTest {
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty")
     public static void civilianLossRequiresZombie(GameTestHelper helper) {
-        var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
-        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+        var villager = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
+        var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 0, 1, 0);
         var sources = helper.getLevel().damageSources();
         var loss = new LivingDeathEvent(villager, sources.mobAttack(zombie));
         helper.assertTrue(EmergencyCare.isCivilianLoss(loss), "missed zombie attack");
@@ -125,8 +123,8 @@ public final class OutbreakGameTest {
     @GameTest(template = "empty")
     public static void clericAidIsFinite(GameTestHelper helper) {
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
-        var cleric = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
-        cleric.setVillagerData(cleric.getVillagerData().setProfession(VillagerProfession.CLERIC));
+        var cleric = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
+        cleric.setRole(Survivor.MEDIC);
         var visit = new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, cleric);
         helper.assertTrue(!EmergencyCare.requestsCare(visit), "normal trade intercepted");
         player.setShiftKeyDown(true);

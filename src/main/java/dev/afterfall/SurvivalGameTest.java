@@ -9,11 +9,8 @@ import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.npc.VillagerProfession;
-import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -47,7 +44,7 @@ public final class SurvivalGameTest {
 
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty", timeoutTicks = 80)
-    public static void civilianEntersVanillaShelterActivity(GameTestHelper helper) {
+    public static void survivorRespondsToAlarm(GameTestHelper helper) {
         // Keep one placement batch. Give the synchronous damage fixtures time to
         // discard their actors before testing the downstream brain response.
         helper.runAfterDelay(5, () -> checkShelter(helper));
@@ -56,16 +53,16 @@ public final class SurvivalGameTest {
     private static void checkShelter(GameTestHelper helper) {
         // Isolate the downstream brain behavior from the damage source. No zombie is
         // present for the listener to see, so ordinary monster detection cannot pass it.
-        var caller = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+        var caller = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
         caller.setSilent(false);
-        var witness = helper.spawn(EntityType.VILLAGER, 0, 1, 0);
+        var witness = helper.spawn(Population.HUMAN.get(), 0, 1, 0);
         helper.assertTrue(helper.getLevel().getEntitiesOfClass(Zombie.class,
                 witness.getBoundingBox().inflate(16)).isEmpty(), "zombie nearby invalidates shelter control");
-        helper.assertTrue(!witness.getBrain().isActive(Activity.HIDE), "already hiding before warning");
+        helper.assertTrue(!witness.hiding, "already hiding before warning");
         CivilianAlerts.warn(helper.getLevel(), caller);
         caller.discard();
         helper.succeedWhen(() -> {
-            helper.assertTrue(witness.getBrain().isActive(Activity.HIDE), "vanilla hiding did not start");
+            helper.assertTrue(witness.hiding, "survivor hiding did not start");
             witness.discard();
         });
     }
@@ -75,11 +72,11 @@ public final class SurvivalGameTest {
     public static void localDistressInterruptsFirstAid(GameTestHelper helper) {
         preview(helper, () -> {
             var level = helper.getLevel();
-            var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            var victim = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
             victim.setSilent(false);
-            var cleric = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
-            cleric.setVillagerData(cleric.getVillagerData().setProfession(VillagerProfession.CLERIC));
-            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var cleric = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
+            cleric.setRole(Survivor.MEDIC);
+            var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 0, 1, 0);
             var player = helper.makeMockPlayer(GameType.SURVIVAL);
             player.setHealth(10);
             player.setShiftKeyDown(true);
@@ -108,9 +105,9 @@ public final class SurvivalGameTest {
     public static void quietAndDistantVillagersStayUnaffected(GameTestHelper helper) {
         preview(helper, () -> {
             var level = helper.getLevel();
-            var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            var victim = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
             victim.setSilent(false);
-            var listener = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 0, 1, 0);
+            var listener = helper.spawnWithNoFreeWill(Population.HUMAN.get(), 0, 1, 0);
             var bell = MemoryModuleType.HEARD_BELL_TIME;
             victim.hurt(level.damageSources().fall(), 2);
             helper.assertTrue(!listener.getBrain().hasMemoryValue(bell), "fall triggered distress");
@@ -131,7 +128,7 @@ public final class SurvivalGameTest {
     public static void woundsAndBandages(GameTestHelper helper) {
         preview(helper, () -> {
             var player = helper.makeMockPlayer(GameType.SURVIVAL);
-            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 0, 1, 0);
             var attack = player.damageSources().mobAttack(zombie);
             var bandage = Afterfall.BANDAGE.get();
             var stack = new ItemStack(bandage, 2);
@@ -181,7 +178,7 @@ public final class SurvivalGameTest {
     public static void clericTreatsBleedingAndWoundsExpire(GameTestHelper helper) {
         preview(helper, () -> {
             var player = helper.makeMockPlayer(GameType.SURVIVAL);
-            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 0, 1, 0);
             var attack = player.damageSources().mobAttack(zombie);
             var data = new RegionalOutbreak();
             var district = new District(0, 0);
@@ -267,7 +264,7 @@ public final class SurvivalGameTest {
             world.advance(OutbreakCalendar.day(8L * 24_000));
             helper.assertTrue(OutbreakBroadcasts.deliver(player, world, seed)
                     && world.report(seed, district).stage() == District.Stage.OFFLINE, "missing collapse or bulletin");
-            var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+            var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 0, 1, 0);
             player.hurt(level.damageSources().mobAttack(zombie), 4);
             zombie.discard();
             helper.assertTrue(Wounds.remaining(player) > 0, "survivor was not bleeding");
@@ -350,7 +347,7 @@ public final class SurvivalGameTest {
         helper.assertTrue(level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level).isEmpty(),
                 "disabled salvage still matched");
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
-        var zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 0, 1, 0);
+        var zombie = helper.spawnWithNoFreeWill(Population.ZOMBIE.get(), 0, 1, 0);
         player.hurt(player.damageSources().mobAttack(zombie), 4);
         helper.assertTrue(Wounds.remaining(player) == 0, "disabled injury still applied");
         zombie.discard();

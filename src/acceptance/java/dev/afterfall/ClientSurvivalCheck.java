@@ -11,11 +11,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -163,7 +160,7 @@ public final class ClientSurvivalCheck {
         chest.clearContent();
         chest.setChanged();
         require(player.getMainHandItem().is(Afterfall.BANDAGE.get()), "scavenging");
-        var zombie = EntityType.ZOMBIE.create(level);
+        var zombie = Population.ZOMBIE.get().create(level);
         zombie.moveTo(player.getX(), player.getY(), player.getZ() + 1);
         zombie.setNoAi(true);
         require(level.addFreshEntity(zombie), "zombie spawn");
@@ -174,7 +171,7 @@ public final class ClientSurvivalCheck {
         Afterfall.BANDAGE.get().finishUsingItem(player.getMainHandItem(), level, player);
         require(Wounds.remaining(player) == 0 && Infection.reserve(player) == 0, "bandage treated infection");
         // Leave the target selector and navigation to the game. Spawn the resident only afterwards.
-        pursuer = EntityType.ZOMBIE.create(level);
+        pursuer = Population.ZOMBIE.get().create(level);
         pursuer.moveTo(player.getX() + 7, player.getY(), player.getZ());
         pursuer.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
         pursuer.setPersistenceRequired();
@@ -182,9 +179,9 @@ public final class ClientSurvivalCheck {
         LogUtils.getLogger().info("AF_CLIENT scavenging, bite and bleeding treatment verified");
     }
 
-    private static Villager resident(ServerPlayer player, double offset) {
+    private static Survivor resident(ServerPlayer player, double offset) {
         var level = player.serverLevel();
-        var person = EntityType.VILLAGER.create(level);
+        var person = Population.HUMAN.get().create(level);
         person.moveTo(player.getX() + offset, player.getY(), player.getZ());
         person.setNoAi(true);
         person.setPersistenceRequired();
@@ -197,7 +194,7 @@ public final class ClientSurvivalCheck {
         bell = player.blockPosition().offset(0, 0, -2);
         level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
         var staff = resident(player, -2);
-        staff.setVillagerData(staff.getVillagerData().setProfession(VillagerProfession.CLERIC));
+        staff.setRole(Survivor.MEDIC);
         var data = RegionalOutbreak.get(level);
         for (int i = 0; i < 2; i++) {
             require(EmergencyDispatch.request(player, level, bell, data, DistrictService.HOSPITAL, true)
@@ -213,7 +210,7 @@ public final class ClientSurvivalCheck {
 
         var patient = resident(player, 2);
         resident = patient.getUUID();
-        var attacker = EntityType.ZOMBIE.create(level);
+        var attacker = Population.ZOMBIE.get().create(level);
         attacker.moveTo(patient.getX() + 1, patient.getY(), patient.getZ());
         attacker.setNoAi(true);
         require(level.addFreshEntity(attacker), "attack on resident");
@@ -246,7 +243,7 @@ public final class ClientSurvivalCheck {
         var data = RegionalOutbreak.get(level);
         require(data.readable() && data.day() == 9 && !OutbreakBroadcasts.deliver(player, data, level.getSeed()),
                 "saved district and bulletin");
-        require(level.getEntity(resident) instanceof Villager patient && Infection.reserve(patient) > 0
+        require(level.getEntity(resident) instanceof Survivor patient && Infection.reserve(patient) > 0
                 && Infection.remaining(patient) == Infection.ONSET, "missing resident or lost treatment");
         require(level.getBlockEntity(cache) instanceof ChestBlockEntity chest && chest.isEmpty()
                 && chest.getLootTable() == null, "depleted chest");

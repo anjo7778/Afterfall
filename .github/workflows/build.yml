@@ -23,6 +23,7 @@ jobs:
       - name: Alpha 1 client save and rejoin
         if: >-
           !cancelled() && steps.compile.outcome == 'success' &&
-          github.event_name == 'pull_request' && (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')
+          ((github.event_name == 'push' && github.ref == 'refs/heads/codex/outbreak-evolution-28') ||
+          (github.event_name == 'pull_request' && (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')))
         timeout-minutes: 12
         run: bash tools/alpha1-client-check.sh

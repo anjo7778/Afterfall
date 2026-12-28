@@ -58,6 +58,7 @@ public final class ClientSurvivalCheck {
         fps = client.getFps();
         if (client.getOverlay() != null) return;
         if (stage == Stage.PLAYING && !profileStarted) {
+            ModelCheck.run(client);
             require(ClientSceneProfile.begin(8), "begin frame sample");
             profileStarted = true;
         }

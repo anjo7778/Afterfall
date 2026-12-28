@@ -64,7 +64,7 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 297 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 303 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check isolated blood pack trial and strict inventory comparison
+      - name: Trace smart chute availability across ZCT client reopens
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
@@ -95,7 +95,7 @@ jobs:
           chmod +x gradlew
           timeout 15m bash tools/alpha3-candidate-jar.sh
           code=0
-          timeout 50m bash tools/alpha3-blood-pack.sh || code=$?
+          timeout 50m bash tools/alpha3-chute-watch.sh || code=$?
           for report in build/alpha3GunCheck/crash-reports/crash-*.txt; do
             if [ -f "$report" ]; then
               grep -E '^(Description:|Caused by:|[a-zA-Z.]+(Exception|Error):|[[:space:]]+Memory:)|OutOfMemoryError|GunCityCheck.java|StackLimitWatch.java' "$report" | cut -c1-200 | head -30 || true

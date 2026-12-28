@@ -1,0 +1,7 @@
+// Used only by tools/alpha3-chute-watch.sh, after the init scripts of the gun check, stack limit and blood pack trial.
+// Adds a read-only log of the client's smart chutes. No submitted file changes.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/chutewatch/java'
+    }
+}

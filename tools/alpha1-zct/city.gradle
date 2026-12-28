@@ -11,6 +11,12 @@ if (!city.mkdir()) throw new GradleException('City profile already exists')
 dependencies {
     localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
 }
+// A synthetic mixin descriptor exists only in the hosted client's disposable checkout.
+def probe = file('src/main/resources/citycontrol.mixins.json')
+if (probe.exists()) throw new GradleException('Control already installed')
+probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
+    'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: ['SunControlMixin']])
+file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="citycontrol.mixins.json"\n'
 sourceSets.main.java.srcDir 'tools/alpha1-zct'
 runs.client.workingDirectory city
 tasks.withType(JavaExec).configureEach {
@@ -20,6 +26,11 @@ tasks.withType(JavaExec).configureEach {
     doFirst {
         new File(city, 'config').mkdirs()
         new File(city, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+        for (def path : ['defaultconfigs', 'saves/City/serverconfig']) {
+            def dir = new File(city, path)
+            dir.mkdirs()
+            new File(dir, 'afterfall-common.toml').text = 'alpha1Outbreak = false\n'
+        }
         new File(city, 'options.txt').text = '''version:3955
 onboardAccessibility:false
 tutorialStep:none
@@ -37,7 +48,8 @@ autoJump:false
         if (log.any { it.contains("Couldn't parse element") && it.contains("minecraft:loot_table") && it.contains("zct:") }) {
             throw new GradleException('Failed to load ZCT loot')
         }
-        for (def key : ['AF_CITY TABLES tacz=present zctLights=3 police=present', 'AF_CITY SITE ', 'AF_CITY AMBIENT ',
+        for (def key : ['AF_CITY CONFIG common=true world=false defaults=false unspawned=2 toggle=on-off-on',
+                         'AF_CITY TABLES tacz=present zctLights=3 police=present', 'AF_CITY SITE ', 'AF_CITY AMBIENT ',
                          'AF_CITY TRIAL ', 'AF_CITY OUTCOME ', 'AF_CITY CLIENT ', 'AF_CITY DONE', 'All dimensions are saved']) {
             if (!log.any { it.contains(key) }) throw new GradleException("Missing city evidence for ${key}")
         }

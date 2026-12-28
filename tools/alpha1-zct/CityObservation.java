@@ -119,6 +119,7 @@ public final class CityObservation {
         require(tables.contains(ResourceLocation.fromNamespaceAndPath("zct", "mods/tacz/epic_police")),
                 "missing ZCT police loot");
         LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3 police=present");
+        SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.
         level.setDefaultSpawnPos(SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());

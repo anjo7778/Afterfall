@@ -19,7 +19,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 
 /** Eight real ingredients wait under power. Only a glass block is supplied after reload. */
 final class MaterialStarvation {
-    private static final BlockPos CENTER = new BlockPos(264, 72, 5);
+    static final BlockPos CENTER = new BlockPos(264, 72, 5);
     private static final Item[] RECIPE = {
             Items.IRON_INGOT, Items.COPPER_INGOT, Items.IRON_INGOT,
             Items.REDSTONE, Items.GLASS, Items.REDSTONE,
@@ -66,9 +66,9 @@ final class MaterialStarvation {
         });
     }
 
-    private static BlockPos cell(int i) { return CENTER.offset(i % 3 - 1, 1 - i / 3, 0); }
+    static BlockPos cell(int i) { return CENTER.offset(i % 3 - 1, 1 - i / 3, 0); }
 
-    private void install() {
+    void install() {
         var level = h.getLevel();
         level.setBlockAndUpdate(CENTER.below(2), Blocks.BARREL.defaultBlockState());
         for (int i = 0; i < RECIPE.length; i++) {
@@ -95,13 +95,13 @@ final class MaterialStarvation {
         throw new IllegalStateException("Missing crafter orientation");
     }
 
-    private IItemHandler port(BlockPos pos) {
+    IItemHandler port(BlockPos pos) {
         var handler = h.getLevel().getCapability(Capabilities.ItemHandler.BLOCK, pos, Direction.SOUTH);
         h.assertTrue(handler != null, "Missing inventory at " + pos);
         return handler;
     }
 
-    private void insert(int i, boolean preview) {
+    void insert(int i, boolean preview) {
         h.assertTrue(port(cell(i)).insertItem(0, new ItemStack(RECIPE[i]), preview).isEmpty(), "Rejected slot " + i);
     }
 

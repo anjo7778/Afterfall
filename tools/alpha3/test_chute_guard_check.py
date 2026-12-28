@@ -120,7 +120,8 @@ class GuardTests(unittest.TestCase):
         # The guard would hide the crash that every other check must show.
         for path in [candidate_jar.REPO / "build.gradle", *(candidate_jar.REPO / "tools").rglob("*")]:
             if path.suffix in (".py", ".sh", ".gradle") and path.name not in (
-                    "alpha3-chute-guard.init.gradle", "test_chute_guard_check.py"):
+                    "alpha3-chute-guard.init.gradle", "test_chute_guard_check.py",
+                    "alpha3-zct-chute-guard.init.gradle", "zct_chute_guard_jar.py"):
                 self.assertNotIn("src/chuteguard", path.read_text(encoding="utf8"), path.name)
 
 

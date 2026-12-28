@@ -1,0 +1,15 @@
+// Used only by tools/alpha3-zct-chute-guard.sh, as the last init script. No submitted file changes.
+// Compiles the derived gun fixture in place of the frozen one, and adds LongTravel and the prototype guard.
+rootProject { project ->
+    project.afterEvaluate {
+        def java = project.sourceSets.main.java
+        def frozen = project.file('src/guncity/java')
+        def derived = project.file('build/alpha3-zct-chute-guard/java')
+        if (!java.srcDirs.contains(frozen)) throw new GradleException('The gun fixture is not part of this run')
+        if (!new File(derived, 'dev/afterfall/GunCityCheck.java').isFile()) {
+            throw new GradleException('Run zct_chute_guard_jar.py prepare first')
+        }
+        def kept = java.srcDirs.findAll { it != frozen }
+        java.setSrcDirs(kept + [derived, project.file('src/longtravel/java'), project.file('src/chuteguard/java')])
+    }
+}

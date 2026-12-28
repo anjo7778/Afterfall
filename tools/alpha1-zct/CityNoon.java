@@ -179,10 +179,11 @@ public final class CityNoon {
             firstDay = world.getDayTime();
             streetY = shop.getY();
             int expected = CityStreet.ACTIVE ? 1700 : 4200;
-            require(firstDay >= expected && firstDay < expected + 400 && shop.closerToCenterThan(player.position(), 24)
+            require(firstDay >= expected && firstDay < expected + 400 && shop.closerToCenterThan(player.position(), CityStreet.ACTIVE ? 48 : 24)
                     && world.getBlockEntity(shop) instanceof RandomizableContainerBlockEntity box
                     && box.getLootTable() != null && box.getLootTable().location().toString().equals("zct:tier/common/shop"),
                     "wrong start");
+            if (CityStreet.ACTIVE) CityStreet.describe(world, player);
             LogUtils.getLogger().info("AF_CITY NOON Calvale observer={} time={} spawning=true", start, firstDay);
         }
         long elapsed = world.getGameTime() - firstTick;

@@ -135,7 +135,10 @@ public final class CityObservation {
         else if (DAWN) level.setDayTime(20500);
         else if (!PLACEMENT && !PERSONNEL) SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.
-        level.setDefaultSpawnPos(PLACEMENT ? PlacementCheck.VIEW : SHOP.east().below(), 0);
+        if (CityStreet.ACTIVE) {
+            level.getGameRules().getRule(GameRules.RULE_SPAWN_RADIUS).set(0, level.getServer());
+            level.setDefaultSpawnPos(CityStreet.STREET, 0);
+        } else level.setDefaultSpawnPos(PLACEMENT ? PlacementCheck.VIEW : SHOP.east().below(), 0);
         LogUtils.getLogger().info("AF_CITY START spawn={}", level.getSharedSpawnPos());
     }
 

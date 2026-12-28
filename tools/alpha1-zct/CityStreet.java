@@ -17,10 +17,19 @@ import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 /** Extra ground, access and sunlight checks for a fresh CityNoon arrival. No navigation goals. */
 public final class CityStreet {
     static final boolean ACTIVE = Boolean.getBoolean("afterfall.cityStreet");
+    // Public ZCT seed 3770. Position the initial observer outside the shop, before any login.
+    static final BlockPos STREET = new BlockPos(3188, 68, -1901);
+    private static final BlockPos SHOP_VIEW = new BlockPos(3184, 69, -1935);
     private static Zombie subject;
     private static BlockPos site;
     private static int before, openBefore, bright, lastAge, protectedCalls, exposedCalls;
     private static long lastTick, unprotectedAt;
+
+    static void describe(ServerLevel world, ServerPlayer player) {
+        var at = player.blockPosition();
+        LogUtils.getLogger().info("AF_CITY VIEW actual={} floor={} sky={} landing={} dry={}", at,
+                world.getBlockState(at.below()), world.canSeeSky(at), STREET, world.getFluidState(at).isEmpty());
+    }
 
     static boolean candidate(ServerLevel world, ServerPlayer observer, Zombie mob) {
         // Final cap recheck after initialization, immediately before the world admits the entity.
@@ -53,8 +62,7 @@ public final class CityStreet {
     }
 
     // A read-only walking query with an expanded search budget. Never move the observer or order pursuit.
-    private static int walk(ServerLevel world, ServerPlayer observer) {
-        var target = observer.blockPosition();
+    private static int walk(ServerLevel world, BlockPos target) {
         var low = new BlockPos(Math.min(site.getX(), target.getX()) - 20, site.getY() - 8,
                 Math.min(site.getZ(), target.getZ()) - 20);
         var high = new BlockPos(Math.max(site.getX(), target.getX()) + 20, site.getY() + 8,
@@ -62,8 +70,14 @@ public final class CityStreet {
         if (!world.hasChunksAt(low, high)) return -1;
         var path = new PathFinder(new WalkNodeEvaluator(), 4096).findPath(
                 new PathNavigationRegion(world, low, high), subject, Set.of(target), 112.0F, 1, 1.0F);
-        if (path == null || !path.canReach() || path.getNodeCount() < 2 || !path.getNodePos(0).equals(site)
-                || path.getNodePos(path.getNodeCount() - 1).distManhattan(target) > 1) return -2;
+        if (path == null || path.getNodeCount() == 0) return -2;
+        var start = path.getNodePos(0);
+        var end = path.getNodePos(path.getNodeCount() - 1);
+        LogUtils.getLogger().info("AF_CITY PATH site={} start={} last={} target={} nodes={} reach={} gap={}",
+                site, start, end, target, path.getNodeCount(), path.canReach(), end.distManhattan(target));
+        if (!path.canReach()) return -5;
+        if (path.getNodeCount() < 2 || !start.equals(site)) return -6;
+        if (end.distManhattan(target) > 1) return -7;
         for (int i = 0; i < path.getNodeCount(); i++) {
             var at = path.getNodePos(i);
             if (Math.abs(at.getY() - site.getY()) > 2 || !world.hasChunkAt(at)
@@ -82,7 +96,15 @@ public final class CityStreet {
                 && world.getFluidState(site).isEmpty(), "exposure changed");
         if (bright == 0) {
             if (age < 2 || (!subject.onGround() && age < 5)) return 0;
-            int nodes = subject.onGround() ? walk(world, observer) : -4;
+            var target = observer.blockPosition();
+            require(target.closerThan(STREET, 12) && world.canSeeSky(target) && observer.onGround()
+                    && world.getFluidState(target).isEmpty() && Math.abs(target.getY() - STREET.getY()) <= 1,
+                    "observer outside open street");
+            int nodes = subject.onGround() ? walk(world, target) : -4;
+            if (subject.onGround()) {
+                int shopNodes = walk(world, SHOP_VIEW);
+                LogUtils.getLogger().info("AF_CITY ACCESS street={} previousShopPoint={}", nodes, shopNodes);
+            }
             if (nodes < 2) {
                 LogUtils.getLogger().info("AF_CITY UNREACHABLE at={} result={}", site, nodes);
                 subject = null;

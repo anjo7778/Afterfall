@@ -33,7 +33,10 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash; then
             echo 'CRASH_CHECK=true' >> "$GITHUB_ENV"
-            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletDraw.java; then
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletInventory.java; then
+              echo 'AF_INVENTORY=true' >> "$GITHUB_ENV"
+              echo 'AF_INLET_SPLIT=true' >> "$GITHUB_ENV"
+            elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletDraw.java; then
               echo 'AF_DRAW=true' >> "$GITHUB_ENV"
               echo 'AF_INLET_SPLIT=true' >> "$GITHUB_ENV"
             elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/crash/java/dev/afterfall/InletConsumption.java; then
@@ -87,7 +90,9 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/crash/crash.gradle -Pneo_version=21.1.262 "-PcrashBoot=$phase"
           done
-          if [[ "${AF_DRAW:-}" == true ]]; then
+          if [[ "${AF_INVENTORY:-}" == true ]]; then
+            grep -F 'AF_CRASH PASS verify inventory bottles=2 glass=1 water=250 fe=125 reserve=7250' "$RUNNER_TEMP/food-crash/logs/latest.log"
+          elif [[ "${AF_DRAW:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify draws=3 water=750 remainingFE=125 reserve=7250' "$RUNNER_TEMP/food-crash/logs/latest.log"
           elif [[ "${AF_CONSUMPTION:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify consumption cases=8 water=6000 energy=12000 reserve=58000' "$RUNNER_TEMP/food-crash/logs/latest.log"

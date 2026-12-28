@@ -23,7 +23,7 @@ final class InletDraw {
     private final MunicipalWater ledger;
     private final District district = District.at(POS.getX(), POS.getZ());
 
-    private InletDraw(GameTestHelper helper, boolean seed) {
+    InletDraw(GameTestHelper helper, boolean seed) {
         h = helper;
         var level = h.getLevel();
         level.setChunkForced(POS.getX() >> 4, POS.getZ() >> 4, true);
@@ -47,9 +47,11 @@ final class InletDraw {
         }
     }
 
-    private UUID id() { return receipt.getUUID("Meter"); }
+    int requested() { return receipt.getInt("Requested"); }
 
-    private void check(int requested, int applied) {
+    UUID id() { return receipt.getUUID("Meter"); }
+
+    void check(int requested, int applied) {
         int water = 750 - applied * 250;
         h.assertTrue(receipt.hasUUID("Meter") && receipt.contains("Applied", 3)
                 && receipt.getInt("Applied") == applied && receipt.getInt("Requested") == requested
@@ -59,7 +61,7 @@ final class InletDraw {
                 "Wrong meter or stock at " + requested + "/" + applied);
     }
 
-    private boolean draw(UUID meter, int request) {
+    boolean draw(UUID meter, int request) {
         if (!id().equals(meter) || request < 1 || request > 3 || request != receipt.getInt("Requested")
                 || receipt.getInt("Applied") != request - 1) return false;
         check(request, request - 1);
@@ -70,7 +72,7 @@ final class InletDraw {
         return true;
     }
 
-    private void reserve(int request) {
+    void reserve(int request) {
         check(request - 1, request - 1);
         receipt.putInt("Requested", request);
         inlet.setChanged();

@@ -38,6 +38,10 @@ public final class FoodCrashGameTest {
                 && "hosted".equals(System.getenv("AF_CRASH_PROFILE"))
                 && Path.of("").toAbsolutePath().normalize().equals(root), "Requires isolated hosted GameTest JVM");
         String phase = System.getProperty("afterfall.crashBoot");
+        if ("true".equals(System.getenv("AF_INVENTORY"))) {
+            h.runAtTickTime(20, () -> InletInventory.run(h, phase, root));
+            return;
+        }
         if ("true".equals(System.getenv("AF_DRAW"))) {
             h.runAtTickTime(20, () -> InletDraw.run(h, phase, root));
             return;

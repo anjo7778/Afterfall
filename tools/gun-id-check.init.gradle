@@ -1,0 +1,17 @@
+// GitHub-hosted only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. Compares real TaCZ guns with and
+// without an ID through a shot, a native reload and changed attachments. No other script compiles GunId. The ordinary GameTests
+// are left out.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/gunid'
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

@@ -24,6 +24,7 @@ public final class Afterfall {
             DeferredRegister.create(Registries.RECIPE_SERIALIZER, MOD_ID);
     private static final DeferredRegister<MapCodec<? extends IGlobalLootModifier>> LOOT =
             DeferredRegister.create(NeoForgeRegistries.Keys.GLOBAL_LOOT_MODIFIER_SERIALIZERS, MOD_ID);
+    static final Supplier<FieldTerminal> TERMINAL = ITEMS.register("field_terminal", FieldTerminal::new);
     static final Supplier<BandageItem> BANDAGE = ITEMS.register("bandage", BandageItem::new);
     static final Supplier<RecipeSerializer<?>> CLOTH_SALVAGE = RECIPES.register("cloth_salvage",
             () -> new SimpleCraftingRecipeSerializer<>(ClothSalvage::new));

@@ -23,9 +23,13 @@ final class Survivor extends PathfinderMob {
     private static final EntityDataAccessor<Integer> ROLE =
             SynchedEntityData.defineId(Survivor.class, EntityDataSerializers.INT);
 
+    final Squad squad;
+
     Survivor(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         setPersistenceRequired();
+        squad = new Squad(this);
+        if (!level.isClientSide) goalSelector.addGoal(4, squad);
     }
 
     @Override
@@ -50,12 +54,14 @@ final class Survivor extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putInt("Role", role());
+        squad.save(tag);
     }
 
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         setRole(tag.getInt("Role"));
+        squad.load(tag);
     }
 
     @Override

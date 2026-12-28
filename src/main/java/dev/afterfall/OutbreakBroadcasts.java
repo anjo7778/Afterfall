@@ -67,7 +67,7 @@ final class OutbreakBroadcasts {
         return true;
     }
 
-    private static Component report(Player player, RegionalOutbreak data, long seed) {
+    static Component report(Player player, RegionalOutbreak data, long seed) {
         District district = District.at(player.getBlockX(), player.getBlockZ());
         District.Report report = data.report(seed, district);
         String stage = report.stage().name().toLowerCase(Locale.ROOT);

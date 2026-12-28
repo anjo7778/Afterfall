@@ -43,6 +43,12 @@ final class CivilianAlerts {
             neighbor.getBrain().setMemoryWithExpiry(MemoryModuleType.HEARD_BELL_TIME, now, SHELTER_TICKS);
         }
         for (Player player : level.players()) {
+            if (player.isAlive() && !player.isSpectator() && player.distanceToSqr(victim) > RANGE * RANGE
+                    && player.distanceToSqr(victim) <= 4096 && victim.squad.belongs(player)
+                    && (player.getMainHandItem().is(Afterfall.TERMINAL.get())
+                    || player.getOffhandItem().is(Afterfall.TERMINAL.get())) && ready(player, now)) {
+                player.sendSystemMessage(warning(victim).copy().append(" / " + victim.getBlockX() + ", " + victim.getBlockZ()));
+            }
             if (player.isAlive() && !player.isSpectator() && player.distanceToSqr(victim) <= RANGE * RANGE
                     && ready(player, now)) {
                 player.displayClientMessage(warning(victim), true);

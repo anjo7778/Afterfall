@@ -59,6 +59,7 @@ public final class ClientSurvivalCheck {
         if (client.getOverlay() != null) return;
         if (stage == Stage.PLAYING && !profileStarted) {
             ModelCheck.run(client);
+            require(FieldView.roll(1, 1, 1, 10, true, 0) == 0 && FieldView.roll(1, 1, -1, 10, true, 2) == 2.5F, "camera limits");
             require(ClientSceneProfile.begin(8), "begin frame sample");
             profileStarted = true;
         }
@@ -223,6 +224,12 @@ public final class ClientSurvivalCheck {
         SuppressantItem.interact(new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, patient));
         player.setShiftKeyDown(false);
         require(doses.isEmpty() && Infection.reserve(patient) == Infection.DOSE, "resident treatment");
+        var terminal = new ItemStack(Afterfall.TERMINAL.get());
+        player.setItemInHand(InteractionHand.OFF_HAND, terminal);
+        Afterfall.TERMINAL.get().interactLivingEntity(terminal, player, patient, InteractionHand.OFF_HAND);
+        require(patient.squad.belongs(player), "squad recruitment");
+        Afterfall.TERMINAL.get().use(level, player, InteractionHand.OFF_HAND);
+        require(FieldTerminal.power(FieldTerminal.data(terminal)) == 23, "pulse cost");
         LogUtils.getLogger().info("AF_CLIENT clinic exhausted, witness alerted and both patients treated");
     }
 
@@ -246,6 +253,11 @@ public final class ClientSurvivalCheck {
                 "saved district and bulletin");
         require(level.getEntity(resident) instanceof Survivor patient && Infection.reserve(patient) > 0
                 && Infection.remaining(patient) == Infection.ONSET, "missing resident or lost treatment");
+        require(level.getEntity(resident) instanceof Survivor recruit && recruit.squad.belongs(player)
+                && recruit.squad.order() == Squad.Order.FOLLOW, "lost squad order");
+        require(player.getOffhandItem().is(Afterfall.TERMINAL.get())
+                && FieldTerminal.power(FieldTerminal.data(player.getOffhandItem())) == 23, "lost terminal charge");
+        LogUtils.getLogger().info("AF_FIELD PASS squad and pulse charge restored");
         require(level.getBlockEntity(cache) instanceof ChestBlockEntity chest && chest.isEmpty()
                 && chest.getLootTable() == null, "depleted chest");
         require(Wounds.remaining(player) == 0 && Infection.reserve(player) > 0

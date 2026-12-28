@@ -48,7 +48,7 @@ final class LocalResponders {
         var center = Vec3.atCenterOf(bell);
         var candidates = new ArrayList<Survivor>(CANDIDATES);
         level.getEntities(Population.HUMAN.get(), new AABB(bell).inflate(16),
-                person -> person.distanceToSqr(center) <= 256 && available(person)
+                person -> person.distanceToSqr(center) <= 256 && !person.squad.assigned() && available(person)
                         && (person.role() == Survivor.MEDIC) == medical,
                 candidates, CANDIDATES);
         for (Survivor person : candidates) {
@@ -62,7 +62,7 @@ final class LocalResponders {
         var center = Vec3.atCenterOf(bell);
         var guards = new ArrayList<Survivor>(CANDIDATES);
         level.getEntities(Population.HUMAN.get(), area, guard -> guard.isAlive() && !guard.isNoAi()
-                && guard.role() == Survivor.GUARD && guard.getTarget() == null && guard.distanceToSqr(center) <= 256,
+                && !guard.squad.assigned() && guard.role() == Survivor.GUARD && guard.getTarget() == null && guard.distanceToSqr(center) <= 256,
                 guards, CANDIDATES);
         if (guards.isEmpty()) return null;
         var infected = new ArrayList<Zombie>(THREATS);

@@ -4,6 +4,8 @@ Afterfall is a Minecraft zombie-apocalypse survival project. **Current developme
 
 The intended delivery is a curated modpack plus a custom Afterfall integration mod. Reuse compatible existing mods where practical; do not assume DeceasedCraft 1.20.1 mods can run on 1.21.1.
 
+See [Field kit](docs/FIELD.md) for the terminal recipe, squad orders and optional first-person camera.
+
 ## Outbreak population
 
 **Use a fresh world or a backup copy.** Enabling alpha1Outbreak filters every dimension, including mobs loaded from disk. Existing animals, pets, bosses and other mobs can disappear permanently on save. Turning the option off does not restore them. Keep this profile separate from ordinary worlds.

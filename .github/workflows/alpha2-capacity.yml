@@ -25,6 +25,10 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/GridReplacement.java; then
             echo 'AF_GRID_REPLACE=true' >> "$GITHUB_ENV"
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/DisconnectedRoute.java; then
+            echo 'AF_GRID_REPLACE=true' >> "$GITHUB_ENV"
+            echo 'AF_GRID_DISCONNECTED=true' >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,7 +58,12 @@ jobs:
               "-Palpha2Trial=$RUNNER_TEMP/providers" "-Palpha2Capacity=$pass"
           done
       - name: Require exact replacement balances on both boots
-        if: env.AF_GRID_REPLACE == 'true'
+        if: env.AF_GRID_DISCONNECTED == 'true'
+        run: |
+          grep -F 'AF_GRID PASS 1 disconnected credit=300 debit=140 remaining=180' build/alpha2-trial/capacity/server/logs/latest.log
+          grep -F 'AF_GRID PASS 2 disconnected credit=0 debit=160 remaining=0' build/alpha2-trial/capacity/reopen/logs/latest.log
+      - name: Require connected restart control balances when selected
+        if: env.AF_GRID_REPLACE == 'true' && env.AF_GRID_DISCONNECTED != 'true'
         run: |
           grep -F 'AF_GRID PASS 1 replacement supplied=300 remaining=180' build/alpha2-trial/capacity/server/logs/latest.log
           grep -F 'AF_GRID PASS 2 replacement supplied=60 remaining=60' build/alpha2-trial/capacity/reopen/logs/latest.log

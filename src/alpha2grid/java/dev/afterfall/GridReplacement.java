@@ -24,6 +24,7 @@ final class GridReplacement {
     private static final BlockPos OUT = BANK.east();
     private static final BlockPos IN = MACHINE.west();
     private final GameTestHelper h;
+    private final boolean disconnectedBoot = DisconnectedRoute.ENABLED;
 
     GridReplacement(GameTestHelper helper) { h = helper; }
 
@@ -68,7 +69,19 @@ final class GridReplacement {
                 int buffered = network();
                 h.assertTrue(buffered >= 0 && buffered <= 180, "Unaccounted standby power");
                 check(180 - buffered, 0, 0, buffered);
+                if (disconnectedBoot) disconnected();
+                else wire(true);
+            });
+        } else if (disconnectedBoot) {
+            h.runAtTickTime(20, this::disconnected);
+            h.runAtTickTime(60, () -> {
+                disconnected();
                 wire(true);
+            });
+            h.runAtTickTime(150, () -> {
+                check(0, 180, 0);
+                spend(180);
+                check(0, 0, 0);
             });
         } else {
             h.runAtTickTime(20, () -> {
@@ -79,6 +92,26 @@ final class GridReplacement {
                 check(0, 0, 0);
                 charge(60);
             });
+        }
+        if (disconnectedBoot) {
+            h.runAtTickTime(180, () -> {
+                if (pass == 1) disconnected();
+                else check(0, 0, 0);
+            });
+            h.runAtTickTime(195, () -> {
+                if (pass == 1) disconnected();
+                else check(0, 0, 0);
+                var audit = (AuditAccumulatorStorage) port(BANK);
+                DisconnectedRoute.ledger(h, audit, pass);
+                flag.set(previous);
+                for (long ticket : level.getForcedChunks().toLongArray())
+                    level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
+                level.getServer().saveEverything(true, true, true);
+                LogUtils.getLogger().info("AF_GRID PASS {} disconnected credit={} debit={} remaining={}", pass,
+                        audit.creditedFe, audit.notifiedFe, pass == 1 ? 180 : 0);
+                h.succeed();
+            });
+            return;
         }
         h.runAtTickTime(180, () -> check(0, pass == 1 ? 180 : 60, 0));
         h.runAtTickTime(195, () -> {
@@ -95,6 +128,15 @@ final class GridReplacement {
                     pass == 1 ? 180 : 60);
             h.succeed();
         });
+    }
+
+    private void disconnected() {
+        var level = h.getLevel();
+        var a = IWireNode.getWireNode(level, OUT);
+        var b = IWireNode.getWireNode(level, IN);
+        h.assertTrue(a != null && b != null && !a.hasConnectionTo(IN) && !b.hasConnectionTo(OUT),
+                "Unexpected wire while disconnected");
+        check(160, 0, 0, 20);
     }
 
     private void connector(BlockPos pos, Direction facing, ConnectorMode mode) {

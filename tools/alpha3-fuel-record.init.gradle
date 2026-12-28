@@ -1,0 +1,7 @@
+// Added as the last init script of a gun run that is approved anyway. See "Fuel recorder" in docs/ALPHA3_HANDOFF.md.
+// Adds a read-only log of the engine fuel. No submitted file changes.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/fuelrecord/java'
+    }
+}

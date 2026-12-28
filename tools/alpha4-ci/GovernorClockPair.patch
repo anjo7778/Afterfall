@@ -1,0 +1,52 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,2 +32,5 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
+-    private static final String WORLD="afterfall-farstock";
++    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int PASS=SESSION>=8?4:SESSION;
++    private static final String WORLD="afterfall-clockpair"+(SESSION==8?"-old":SESSION==9 || SESSION==5 || SESSION==6?"-new":"");
++    private static boolean resumed;
++    private static long savedTick, resumeTick;
+@@ -267,1 +270,2 @@
+-            require(o.mode()==Governor.Mode.AUTO && w.count(SupplyWarehouse.Good.LOG)==0
++            require(o.mode()==(SESSION==9 && !resumed?Governor.Mode.PAUSED:Governor.Mode.AUTO)
++                    && w.count(SupplyWarehouse.Good.LOG)==0
+@@ -287,1 +291,6 @@
+-                preparedAtUnload=d.prepared();
++                preparedAtUnload=d.prepared();
++                if(SESSION>=8) {
++                    savedTick=data.ration(builder).lastTick();
++                    require(SESSION==8 ? now-savedTick>2*Ration.INTERVAL : savedTick>now,"no split clock");
++                    LogUtils.getLogger().info("AF_CLOCK session={} skew={} prepared={}",SESSION,now-savedTick,d.prepared());
++                }
+@@ -294,1 +303,23 @@
+-            if(now-absentSince<440 || PASS==4 && d.prepared()<9) return;
++            if(SESSION>=8) {
++                require(NEXT.id().equals(o.order()),"lost managed order");
++                if(SESSION==9 && !resumed) {
++                    require(d.prepared()==preparedAtUnload,"new pause ignored");
++                    if(now<savedTick+2*Ration.INTERVAL+60) return;
++                    require(data.ration(builder).lastTick()>=savedTick+Ration.INTERVAL,"clock did not recover");
++                    checkReceipts(l,ORDER,0,3,11);
++                    checkReceipts(l,NEXT,3,8,11);
++                    require(command("auto")==1 && g.office(s).mode()==Governor.Mode.AUTO && absent(l)
++                            && data.depot(s).equals(d),"explicit restart");
++                    resumed=true;
++                    resumeTick=now;
++                    LogUtils.getLogger().info("AF_CLOCK paused held={} stock=9 paid=11",d.prepared());
++                    return;
++                }
++                long elapsed=now-(SESSION==8?absentSince:resumeTick);
++                require(d.prepared()>=preparedAtUnload && d.prepared()<=preparedAtUnload+1+elapsed/Ration.INTERVAL,
++                        "clock burst or lost work");
++                if(elapsed<440 || SESSION==9 && d.prepared()<9) return;
++                require(d.prepared()>preparedAtUnload,"Auto stalled");
++                LogUtils.getLogger().info("AF_CLOCK advanced session={} from={} to={} stock=9 paid=11",
++                        SESSION,preparedAtUnload,d.prepared());
++            } else if(now-absentSince<(PASS==4?640:440)) return;
+@@ -299,1 +330,3 @@
+-            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());
++            if(SESSION==4) require(d.prepared()<9 && command("paused")==1
++                    && g.office(s).mode()==Governor.Mode.PAUSED && data.depot(s).equals(d) && absent(l),"remote pause");
++            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());

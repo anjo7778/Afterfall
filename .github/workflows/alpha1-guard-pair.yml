@@ -1,4 +1,4 @@
-name: Alpha 1 shared TaCZ preparation across rejoin
+name: Alpha 1 shared TaCZ preparation during native reload
 on:
   push:
     branches: [codex/ci-alpha1-checks]
@@ -58,8 +58,8 @@ jobs:
               raise SystemExit("Review native trial setup")
           build.write_text(original + "\napply from: 'tools/alpha1-guard-pair/client.gradle'\n")
           PY
-      - name: Verify full-gun fire, rejoin, native reload and a second paid shot
+      - name: Defer an unprepared first-shot binding throughout a native reload with firing disabled
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
-        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runClient
+        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -PguardFirstBind runClient

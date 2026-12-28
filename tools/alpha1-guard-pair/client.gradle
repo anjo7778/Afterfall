@@ -6,7 +6,8 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
     throw new GradleException('Only the dedicated hosted client trial is supported')
 }
 def runner = new File(System.getenv('RUNNER_TEMP'))
-def profile = new File(runner, 'guard-pair')
+def firstBind = providers.gradleProperty('guardFirstBind').isPresent()
+def profile = new File(runner, firstBind ? 'guard-first-bind' : 'guard-pair')
 if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
 def providerJar = new File(runner, 'tacz.jar')
 dependencies {
@@ -25,7 +26,8 @@ tasks.withType(JavaExec).configureEach {
     timeout = Duration.ofMinutes(10)
     maxHeapSize = '4G'
     systemProperty 'afterfall.guardHearing', 'true'
-    systemProperty 'afterfall.soldierFire', 'true'
+    systemProperty 'afterfall.busyFirstBind', firstBind.toString()
+    systemProperty 'afterfall.soldierFire', (!firstBind).toString()
     doFirst {
         new File(profile, 'config').mkdirs()
         new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n'
@@ -46,7 +48,8 @@ autoJump:false
         def markers = log.readLines().findAll { it.contains('AF_PAIR ') }.collect {
             it.substring(it.indexOf('AF_PAIR ') + 8).split(' ')[0]
         }
-        if (markers != ['SHOT', 'REJOIN', 'RELOAD', 'SHOT', 'PASS'] || log.count('All dimensions are saved') != 2
+        def expected = firstBind ? ['DEFER', 'IDLE', 'PASS'] : ['SHOT', 'REJOIN', 'RELOAD', 'SHOT', 'PASS']
+        if (markers != expected || log.count('All dimensions are saved') != (firstBind ? 1 : 2)
                 || log.contains('AF_ACCESS ') || log.contains('AF_GUARD ') || log.contains('IntegratedServer for invalid dist')) {
             throw new GradleException('Incomplete guard pairing, wrong trial or shutdown failure')
         }

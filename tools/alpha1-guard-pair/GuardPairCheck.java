@@ -46,6 +46,8 @@ public final class GuardPairCheck {
     private static final long START = System.nanoTime();
     private enum Stage { TITLE, START, DRAW, RELOAD, READY, SETTLE, QUIT, CLOSING, REOPEN, DONE }
     private static volatile Stage stage = Stage.TITLE;
+    private static final boolean BIND_ONLY = Boolean.getBoolean("afterfall.busyFirstBind");
+    private static int preparations, deferred, feeding, finishing;
     private static int visit = 1, ticks, init, draw, reload, pulls, posts, lookups;
     private static boolean busyDenied;
     private static Responder guard;
@@ -64,11 +66,11 @@ public final class GuardPairCheck {
         public Object operator(Responder r) { return PreparedGuns.TACZ.operator(r); }
         public Object data(Responder r) { return PreparedGuns.TACZ.data(r); }
         public void initialData(Responder r) {
-            check(r == guard && ++init == visit, "reinitialized");
+            check(r == guard && ++init == (BIND_ONLY ? preparations : visit), "reinitialized");
             PreparedGuns.TACZ.initialData(r);
         }
         public void draw(Responder r) {
-            check(r == guard && ++draw == visit, "redrawn");
+            check(r == guard && ++draw == (BIND_ONLY ? preparations : visit), "redrawn");
             PreparedGuns.TACZ.draw(r);
         }
     };
@@ -102,6 +104,12 @@ public final class GuardPairCheck {
             stage = Stage.CLOSING;
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
+            if (BIND_ONLY) {
+                stage = Stage.DONE;
+                LogUtils.getLogger().info("AF_PAIR PASS no-fire binding init={} draw={} reload={}", init, draw, reload);
+                mc.stop();
+                return;
+            }
             if (visit == 2) {
                 stage = Stage.DONE;
                 LogUtils.getLogger().info("AF_PAIR PASS openings=2 init={} draw={} reload={} paid={} requests={}/{}",
@@ -130,9 +138,9 @@ public final class GuardPairCheck {
             guard.station(bell);
             var data = TimelessAPI.getCommonGunIndex(AUG).orElseThrow().getGunData();
             issued = GunItemBuilder.create().setId(AUG).setFireMode(FireMode.SEMI)
-                    .setAmmoCount(30).setAmmoInBarrel(true).build();
+                    .setAmmoCount(BIND_ONLY ? 2 : 30).setAmmoInBarrel(true).build();
             guard.setItemSlot(EquipmentSlot.MAINHAND, issued);
-            guard.setItemSlot(EquipmentSlot.OFFHAND, AmmoItemBuilder.create().setId(data.getAmmoId()).setCount(1).build());
+            guard.setItemSlot(EquipmentSlot.OFFHAND, AmmoItemBuilder.create().setId(data.getAmmoId()).setCount(BIND_ONLY ? 28 : 1).build());
             check(data.getAmmoAmount() == 30 && level.addFreshEntity(guard), "issue failed");
         } else {
             if (!(level.getEntity(guard.getUUID()) instanceof Responder back)) return;
@@ -148,22 +156,89 @@ public final class GuardPairCheck {
             LogUtils.getLogger().info("AF_PAIR REJOIN sameUuid=true oldReferences=denied gun=30 reserve=1");
         }
         check(guard.onDuty() && GuardRoute.eligible(guard, issued) && !NpcShot.isGunner(guard)
-                && GuardRoute.rounds(issued) == 32 - visit && guard.getOffhandItem().getCount() == 1,
+                && GuardRoute.rounds(issued) == (BIND_ONLY ? 3 : 32 - visit)
+                && guard.getOffhandItem().getCount() == (BIND_ONLY ? 28 : 1),
                 "wrong starting actor or ammunition");
         // Scope the table to this immutable issue and this server. No cross-thread equipment listeners.
         guns = new PreparedGuns(COUNTED);
-        int before = lookups;
-        check(SoldierFire.tryShoot(guard, issued, GRANT, 80f, 0f).isEmpty() && lookups == before + 1
-                && pulls == visit - 1 && posts == pulls && init == pulls && draw == pulls, "unprepared trigger");
-        check(guns.prepare(guard, issued) && guns.preparedFor(guard, issued) && guns.size() == 1, "prepare failed");
+        if (!BIND_ONLY) {
+            int before = lookups;
+            check(SoldierFire.tryShoot(guard, issued, GRANT, 80f, 0f).isEmpty() && lookups == before + 1
+                    && pulls == visit - 1 && posts == pulls && init == pulls && draw == pulls, "unprepared trigger");
+        }
+        check(prepareWhenIdle() && guns.preparedFor(guard, issued) && guns.size() == 1, "prepare failed");
         ticks = 0;
         stage = Stage.DRAW;
+    }
+
+    // Both fixture paths consult the native state before entering the sole owner, including on an empty cache.
+    private static boolean prepareWhenIdle() {
+        var level = (ServerLevel) guard.level();
+        if (!level.getServer().isSameThread() || !level.isPositionEntityTicking(guard.blockPosition())
+                || level.getEntity(guard.getUUID()) != guard || level.getEntity(guard.getId()) != guard
+                || !guard.onDuty() || guard.getMainHandItem() != issued) return false;
+        if (IGunOperator.fromLivingEntity(guard).getSynReloadState().getStateType().isReloading()) return false;
+        preparations++;
+        return guns.prepare(guard, issued);
+    }
+
+    // No hide/unhide or reload-adapter simulation. Start first-shot binding with no preparation record
+    // while the very same operator and gun are feeding. Never invoke the trigger in this variant.
+    private static void busyBinding(ServerLevel level, ServerPlayer player) {
+        var op = IGunOperator.fromLivingEntity(guard);
+        var state = op.getSynReloadState().getStateType();
+        check(!Boolean.getBoolean("afterfall.soldierFire") && pulls == 0 && posts == 0 && bullet == null
+                && NpcShot.requests == 0 && ShotListener.staffRequests == 0, "unexpected firing activity");
+        check(observer.equals(player.blockPosition()) && owner.equals(player.getUUID()) && guard.onDuty()
+                && level.isPositionEntityTicking(guard.blockPosition()) && level.getEntity(guard.getId()) == guard
+                && level.getEntity(guard.getUUID()) == guard
+                && guard.getTarget() == null && guard.getMainHandItem() == issued
+                && GuardRoute.rounds(issued) + guard.getOffhandItem().getCount() == 31, "issue changed");
+        if (stage == Stage.DRAW) {
+            if (ticks < 100) return;
+            check(preparations == 1 && init == 1 && draw == 1 && !state.isReloading()
+                    && guns.preparedFor(guard, issued) && op.getCacheProperty() != null, "initial preparation");
+            stage = Stage.RELOAD;
+            ticks = 0;
+            op.reload();
+        } else if (stage == Stage.RELOAD) {
+            if (state.isReloading()) {
+                if (deferred == 0) {
+                    // Drop the fixture's unregistered table only. No change to TaCZ, ammo or equipment.
+                    check(reload == 1 && guard.getOffhandItem().getCount() == 28, "missed feeding");
+                    guns = new PreparedGuns(COUNTED);
+                }
+                check(!GRANT.preparedFor(guard, issued) && !prepareWhenIdle() && guns.size() == 0
+                        && preparations == 1 && init == 1 && draw == 1 && reload == 1, "busy preparation");
+                deferred++;
+                if (state.name().endsWith("_FEEDING")) feeding++;
+                if (state.name().endsWith("_FINISHING")) finishing++;
+                return;
+            }
+            if (deferred == 0) return;
+            check(feeding > 0 && finishing > 0 && reload == 1 && GuardRoute.rounds(issued) == 31
+                    && guard.getOffhandItem().isEmpty(), "reload interrupted or transition missed");
+            LogUtils.getLogger().info("AF_PAIR DEFER ticks={} feeding={} finishing={} callsWhileBusy=0", deferred, feeding, finishing);
+            ticks = 0;
+            stage = Stage.SETTLE;
+        } else if (stage == Stage.SETTLE) {
+            check(!state.isReloading() && reload == 1 && guard.getOffhandItem().isEmpty(), "reload restarted");
+            if (ticks == 1) {
+                check(!GRANT.preparedFor(guard, issued) && prepareWhenIdle(), "idle binding failed");
+            }
+            check(GRANT.preparedFor(guard, issued) && preparations == 2 && init == 2 && draw == 2, "binding count");
+            if (ticks < 100) return;
+            check(op.getCacheProperty() != null && GuardRoute.rounds(issued) == 31, "final cache or rounds");
+            LogUtils.getLogger().info("AF_PAIR IDLE initial=1 afterReload=1 reloads=1 total=31 triggers=0");
+            guns = null;
+            stage = Stage.QUIT;
+        }
     }
 
     @SubscribeEvent
     public static void reloading(GunReloadEvent e) {
         if (e.getLogicalSide() == LogicalSide.SERVER)
-            check(visit == 2 && e.getEntity() == guard && ++reload == 1, "unexpected reload");
+            check((BIND_ONLY || visit == 2) && e.getEntity() == guard && ++reload == 1, "unexpected reload");
     }
 
     @SubscribeEvent
@@ -204,6 +279,10 @@ public final class GuardPairCheck {
             if (player.tickCount >= 60 && player.onGround()) bind(level, player);
             return;
         }
+        if (BIND_ONLY) {
+            busyBinding(level, player);
+            return;
+        }
         check(observer.equals(player.blockPosition()) && guard.onDuty() && guard.getTarget() == null
                 && guns.preparedFor(guard, issued) && draw == visit && init == visit, "binding lost");
         int rounds = GuardRoute.rounds(issued);
@@ -216,8 +295,7 @@ public final class GuardPairCheck {
             stage = visit == 1 ? Stage.READY : Stage.RELOAD;
             if (visit == 2) op.reload();
         } else if (stage == Stage.RELOAD) {
-            // Reload owner may repeat its request. Only one native initialization is allowed.
-            check(guns.prepare(guard, issued), "lost preparation during reload");
+            // The live binding was checked above. Never re-prepare from the reload observer.
             if (busy && !busyDenied) {
                 int before = lookups;
                 check(rounds > 0 && reload == 1 && op.getCacheProperty() != null

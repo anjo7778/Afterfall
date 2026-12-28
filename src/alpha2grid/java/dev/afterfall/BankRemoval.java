@@ -20,6 +20,7 @@ final class BankRemoval {
     private static final BlockPos SINK = BANK.east(16);
     private static final BlockPos RAW = BANK.south(16);
     private static final BlockPos STORE = BANK.north(3);
+    private static final boolean FENCE = "true".equals(System.getenv("AF_BANK_FENCE"));
     private static final int CAP = 2_000_000;
     private final GameTestHelper h;
 
@@ -81,6 +82,11 @@ final class BankRemoval {
         int extracted = raw.extractEnergy(512, false);
         LogUtils.getLogger().warn("AF_BANK raw initial=512 stalePreview={} staleExecute={} residual={}",
                 preview, extracted, raw.getEnergyStored());
+        if (FENCE) {
+            h.assertTrue(preview == 0 && extracted == 0 && raw.getEnergyStored() == 512
+                    && raw.receiveEnergy(17, true) == 0 && raw.receiveEnergy(17, false) == 0, "Detached access");
+            install(RAW);
+        }
         var bank = port(BANK);
         var sink = port(SINK);
         h.assertTrue(bank.receiveEnergy(512, false) == 512 && sink.getMaxEnergyStored() == CAP, "Bank seed");
@@ -99,6 +105,15 @@ final class BankRemoval {
         h.runAtTickTime(385, () -> {
             h.assertTrue(!live(bank) && !evacuate(bank, sink) && port(BANK).getEnergyStored() == 0
                     && port(BANK).receiveEnergy(77, false) == 77, "Replacement or replay");
+            if (FENCE) {
+                var fresh = port(RAW);
+                h.assertTrue(fresh != raw && fresh.getEnergyStored() == 0
+                        && fresh.receiveEnergy(93, false) == 93 && raw.extractEnergy(512, true) == 0
+                        && raw.extractEnergy(512, false) == 0 && raw.receiveEnergy(17, false) == 0
+                        && raw.getEnergyStored() == 512 && fresh.getEnergyStored() == 93
+                        && bank.receiveEnergy(19, false) == 0, "Replacement alias");
+                LogUtils.getLogger().info("AF_BANK fenced staleIn=0 staleOut=0 fresh=93");
+            }
             finish(1);
         });
     }
@@ -107,10 +122,15 @@ final class BankRemoval {
         var level = h.getLevel();
         var plain = new ItemStack(WaterRig.state("createaddition:modular_accumulator").getBlock());
         h.assertTrue(port(BANK).getEnergyStored() == 77 && port(SINK).getEnergyStored() == CAP
-                && port(RAW) == null && box().getItem(0).is(plain.getItem()) && box().getItem(0).getCount() == 1
+                && (FENCE ? port(RAW).getEnergyStored() == 93 : port(RAW) == null) && box().getItem(0).is(plain.getItem()) && box().getItem(0).getCount() == 1
                 && ItemStack.matches(plain, box().getItem(1)) && items(BANK).isEmpty() && items(RAW).isEmpty(), "Stock changed");
         for (int i = 2; i < box().getContainerSize(); i++) h.assertTrue(box().getItem(i).isEmpty(), "Extra drop");
         if (pass == 2) {
+            if (FENCE) {
+                h.assertTrue(port(RAW).extractEnergy(512, false) == 93
+                        && port(RAW).extractEnergy(1, false) == 0, "Repeated replacement debit");
+                LogUtils.getLogger().info("AF_BANK fenced reopen=93 repeat=0");
+            }
             h.assertTrue(port(BANK).extractEnergy(512, false) == 77 && port(BANK).extractEnergy(1, false) == 0
                     && port(SINK).extractEnergy(512, false) == 512 && port(SINK).getEnergyStored() == CAP - 512,
                     "Unspendable stock");

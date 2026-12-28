@@ -1,0 +1,149 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-resupply";
++    private static final String WORLD="afterfall-farstock";
+@@ -43,1 +43,5 @@
+-    private static int stage;
++    private static int stage;
++    private static volatile boolean shrink,observedLoad;
++    private static Villager firstOfficer,firstBuilder;
++    private static long absentSince=-1;
++    private static int preparedAtUnload=-1;
+@@ -100,1 +104,6 @@
+-            connected=mc.player.getUUID();
++            connected=mc.player.getUUID();
++            if(shrink) {
++                mc.options.renderDistance().set(3);
++                mc.options.simulationDistance().set(5);
++                shrink=false;
++            }
+@@ -133,1 +142,33 @@
+-    private static boolean delivered;
++    private static boolean distantPass() { return PASS==2 || PASS==4; }
++
++    private static boolean inArea(int x,int z,int cx,int cz) {
++        return cx>=((x-16)>>4) && cx<=((x+26)>>4) && cz>=((z-16)>>4) && cz<=((z+16)>>4);
++    }
++
++    @SubscribeEvent
++    public static void load(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
++        if(!distantPass() || !(event.getLevel() instanceof ServerLevel level) || level.dimension()!=Level.OVERWORLD) return;
++        var c=event.getChunk().getPos();
++        if(inArea(Integer.parseInt(EXPECT.get(8)),Integer.parseInt(EXPECT.get(9)),c.x,c.z)) observedLoad=true;
++    }
++
++    private static boolean absent(ServerLevel l) {
++        var s=site();
++        for(int x=(s.x()-16)>>4;x<=((s.x()+26)>>4);x++) for(int z=(s.z()-16)>>4;z<=((s.z()+16)>>4);z++) {
++            var c=new ChunkPos(x,z);
++            if(l.getForcedChunks().contains(c.toLong()) || l.areEntitiesLoaded(c.toLong())
++                    || l.hasChunkAt(new BlockPos(x<<4,ORDER.y(),z<<4))
++                    || l.getChunkSource().getChunkNow(x,z)!=null) return false;
++        }
++        return !observedLoad && l.getEntity(officer)==null && l.getEntity(builder)==null
++                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
++    }
++
++    private static void withdrawView(ServerLevel l) {
++        firstOfficer=(Villager)l.getEntity(officer);
++        firstBuilder=(Villager)l.getEntity(builder);
++        stage=8;
++        shrink=true;
++    }
++
++    private static boolean delivered;
+@@ -148,1 +189,4 @@
+-        for(int i=0;i<count;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
++        rows.add(Integer.toString(site().x()));
++        rows.add(Integer.toString(site().z()));
++        rows.add(Integer.toString(data.depot(site())==null?0:data.depot(site()).prepared()));
++        for(int i=0;i<count;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
+@@ -162,1 +206,7 @@
+-        if(founder==null) {
++        if(founder==null) {
++            if(!distantPass() && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++                    || PASS>1 && (l.getEntity(UUID.fromString(EXPECT.get(4)))==null
++                    || l.getEntity(UUID.fromString(EXPECT.get(3)))==null))) {
++                require(player.tickCount<1500,"natural return");
++                return;
++            }
+@@ -170,1 +220,1 @@
+-                var h=founder.blockPosition().east(56);
++                var h=founder.blockPosition().east(160);
+@@ -192,2 +242,4 @@
+-                for(int i=8;i<EXPECT.size();i++) receipts[i-8]=java.util.Base64.getDecoder().decode(EXPECT.get(i));
+-                delivered=PASS>=3;
++                for(int i=11;i<EXPECT.size();i++) receipts[i-11]=java.util.Base64.getDecoder().decode(EXPECT.get(i));
++                require((data.depot(site())==null?0:data.depot(site()).prepared())==Integer.parseInt(EXPECT.get(10)),
++                        "preparation changed on disk");
++                delivered=PASS>=4;
+@@ -210,2 +262,2 @@
+-                && data.memberHome(builder)==s && data.memberHome(officer)==s
+-                && l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"identity");
++                && data.memberHome(builder)==s && data.memberHome(officer)==s
++                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,"identity");
+@@ -213,1 +265,39 @@
+-        if(lastPaid<0) require(total==new int[]{0,0,3,11,20}[PASS],"checkpoint");
++        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,20}[PASS],"checkpoint");
++        if(stage==8 || distantPass()) {
++            require(o.mode()==Governor.Mode.AUTO && w.count(SupplyWarehouse.Good.LOG)==0
++                    && w.count(SupplyWarehouse.Good.STONE)==0 && w.count(SupplyWarehouse.Good.BREAD)==0
++                    && d.stone()==0 && left==1,"away authority or stock");
++            if(PASS<=2) {
++                require(total==3 && reserve==1 && d.logs()==8 && d.planks()==8 && !data.assigned(s)
++                        && d.prepared()==0 && new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip),
++                        "in-flight unit transferred or lost");
++            } else {
++                require(total==11 && reserve==0 && d.logs()==0 && d.planks()==9 && w.trip==null
++                        && g.managed(s) && d.worker().orElseThrow().equals(builder)
++                        && d.prepared()<=9 && !d.carrying(),"unexpected roof charge");
++            }
++            if(!absent(l)) {
++                require(stage==8 && absentSince<0,"requested missing area");
++                return;
++            }
++            if(stage==8) require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"missing unload");
++            if(absentSince<0) {
++                absentSince=now;
++                preparedAtUnload=d.prepared();
++                LogUtils.getLogger().info("AF_FAR start={} paid={} reserve={} prepared={}",PASS,total,reserve,preparedAtUnload);
++            }
++            if(now%100==0) {
++                checkReceipts(l,ORDER,0,wall,total);
++                checkReceipts(l,NEXT,3,roof,total);
++            }
++            if(now-absentSince<440 || PASS==4 && d.prepared()<9) return;
++            if(PASS>=3) require(d.prepared()>preparedAtUnload && d.prepared()<=preparedAtUnload
++                    +1+(now-absentSince)/Ration.INTERVAL,"unloaded progress rate");
++            checkReceipts(l,ORDER,0,wall,total);
++            checkReceipts(l,NEXT,3,roof,total);
++            LogUtils.getLogger().info("AF_FAR end={} paid={} reserve={} prepared={}",PASS,total,reserve,d.prepared());
++            save(total);
++            return;
++        }
++        require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"loaded identities");
+@@ -224,1 +314,1 @@
+-                && d.planks()+reserve==9-Math.max(0,roof-8) && d.prepared()==0,"double billing");
++                && d.planks()+reserve==9-Math.max(0,roof-8) && d.prepared()==(PASS==5?20-total:0),"double billing");
+@@ -241,1 +331,1 @@
+-                if(PASS==2) require(trip!=null && trip.carrying() && trip.carrier().equals(carrier),"lost carrier");
++                if(PASS==3) require(trip!=null && trip.carrying() && trip.carrier().equals(carrier),"lost carrier");
+@@ -248,1 +338,1 @@
+-                        save(total);
++                        withdrawView(l);
+@@ -255,1 +345,1 @@
+-            require(PASS==2 && w.trip==null && w.drop.closerToCenterThan(l.getEntity(carrier).position(),2.5)
++            require(PASS==3 && w.trip==null && w.drop.closerToCenterThan(l.getEntity(carrier).position(),2.5)
+@@ -260,1 +350,1 @@
+-        if(PASS==2 && roof==8) {
++        if(PASS==3 && roof==8) {
+@@ -262,2 +352,2 @@
+-            save(total);
+-        } else if(left==0) {
++            withdrawView(l);
++        } else if(left==0) {
+@@ -266,1 +356,1 @@
+-                require(PASS>=3,"premature completion");
++                require(PASS>=5,"premature completion");

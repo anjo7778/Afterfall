@@ -1,0 +1,66 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,2 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final boolean CUT="9".equals(System.getenv("A4_PASS"));
++    private static final int PASS=CUT?6:Integer.parseInt(System.getenv("A4_PASS"));
+@@ -33,1 +34,1 @@
+-    private static final String WORLD="afterfall-roofedit";
++    private static final String WORLD="afterfall-stockcut";
+@@ -183,1 +184,1 @@
+-            require(i==7?item.is(net.minecraft.world.item.Items.DIAMOND) && item.getCount()==7:item.isEmpty(),"contents");
++            require(i==7?item.is(net.minecraft.world.item.Items.DIAMOND) && item.getCount()==(PASS==5?7:5):item.isEmpty(),"contents");
+@@ -187,1 +188,36 @@
+-    private static boolean blocked() { return PASS==5 || PASS==6 && !moved; }
++    private static void inventory(int stored,int extra) {
++        var bag=founder.getInventory();
++        for(int i=0;i<bag.getContainerSize();i++) {
++            var stack=bag.getItem(i);
++            int count=i==8?stored:i==9?extra:0;
++            require(count==0?stack.isEmpty():stack.is(net.minecraft.world.item.Items.DIAMOND)
++                    && stack.getCount()==count,"founder inventory drift "+i);
++        }
++        require(founder.containerMenu.getCarried().isEmpty(),"unexpected cursor");
++    }
++    private static void transfer(ServerLevel l,int n,int slot) {
++        var box=goods(l,target());
++        var bag=founder.getInventory();
++        require(bag.getItem(slot).isEmpty(),"occupied destination");
++        bag.setItem(slot,box.removeItem(7,n));
++        bag.setChanged();
++        box.setChanged();
++        require(box.getItem(7).is(net.minecraft.world.item.Items.DIAMOND)
++                && box.getItem(7).getCount()==(CUT?2:5),"chest delta");
++        inventory(2,CUT?3:0);
++    }
++    private static void interruptEdit(ServerLevel l) throws java.io.IOException {
++        var server=l.getServer();
++        var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++        require(CUT && !done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                && !server.isPublished() && server.isSameThread() && server.getTickCount()<2100
++                && server.getPlayerList().getPlayer(connected)==founder && root.getFileName().toString().equals(WORLD)
++                && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                    .resolve("candidate/run/client/saves")),"wrong fixture");
++        transfer(l,3,9);
++        java.nio.file.Files.writeString(IDS.resolveSibling("stock-cut"),"paused paid=11 player=5 chest=2",
++                java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
++    private static boolean blocked() { return PASS==5 || PASS==6 && !moved; }
+@@ -330,1 +366,2 @@
+-            goods(l,blocked()?target():parking());
++            goods(l,blocked()?target():parking());
++            inventory(PASS==5?0:2,0);
+@@ -344,1 +381,3 @@
+-                    require(command("paused")==1,"founder pause");
++                    require(command("paused")==1,"founder pause");
++                    transfer(l,2,8);
++                    LogUtils.getLogger().info("AF_EDIT checkpoint player=2 chest=5");
+@@ -346,1 +385,5 @@
+-                } else if(PASS==6 && !moved) {
++                } else if(CUT) {
++                    interruptEdit(l);
++                    throw new IllegalStateException("cut failed");
++                } else if(PASS==6 && !moved) {
++                    LogUtils.getLogger().info("AF_EDIT recovered paused player=2 chest=5 paid=11");

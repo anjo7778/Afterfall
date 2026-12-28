@@ -55,6 +55,7 @@ jobs:
       resupply: ${{ steps.diff.outputs.resupply }}
       farstock: ${{ steps.diff.outputs.farstock }}
       roofedit: ${{ steps.diff.outputs.roofedit }}
+      stockcut: ${{ steps.diff.outputs.stockcut }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -120,6 +121,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorResupply.patch' \
               ':(exclude)tools/alpha4-ci/GovernorFarStock.patch' \
               ':(exclude)tools/alpha4-ci/GovernorRoofEdit.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorStockCut.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -132,7 +134,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -384,6 +386,11 @@ jobs:
               echo "haul=true" >> "$GITHUB_OUTPUT"
               echo "partial=true" >> "$GITHUB_OUTPUT"
               echo "roofedit=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorStockCut.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+              echo "stockcut=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -1282,8 +1289,75 @@ jobs:
           for pass in 7 8; do
             grep -F "AF_RESUPPLY finished pass=$pass wall=3 shelter=17 stock=0" "$RUNNER_TEMP/roofedit-$pass.log"
           done
+      - name: Verify abrupt inventory interruption with paused shelter
+        if: needs.scope.outputs.stockcut == 'true'
+        working-directory: candidate
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
+          test "$(git rev-parse HEAD:src/main)" = ca31586340a174d0b5d67d4854a3ea0ca24b514a
+          test ! -e src/main/java/dev/afterfall/WarehouseBarrel.java
+          dir="$GITHUB_WORKSPACE/tools/alpha4-ci"
+          test "$(git hash-object "$dir/GovernorShell.patch")" = da291bec5cec9b295fa1da41bd041f5fddb97734
+          test "$(git hash-object "$dir/GovernorAdvice.patch")" = 3922ff3bb544e9cde88583712566707c60e6a616
+          test "$(git hash-object "$dir/GovernorNotice.patch")" = 2bbdb94ddbf3b3f7fb8ea482a47ce147293ae203
+          test "$(git hash-object "$dir/GovernorClaim.patch")" = 98fa6b94d855fb89cf27bbfdeb1e93de4facec79
+          for overlay in Shell Advice Notice Claim; do
+            git apply --unidiff-zero --include=src/main/java/dev/afterfall/Governor.java --include=src/main/java/dev/afterfall/GovernorCommands.java --include=src/main/java/dev/afterfall/GovernorLots.java --include=src/main/java/dev/afterfall/SettlementData.java --include=src/main/java/dev/afterfall/CivilianDelivery.java "$dir/Governor$overlay.patch"
+          done
+          test "$(git hash-object src/main/java/dev/afterfall/Governor.java)" = 7e28f5d27ba626e7bb8c22d170033a0b0628656c
+          test "$(git hash-object "$dir/GovernorSuccession.patch")" = d356599c4aaee4d391ac7bf3ad752d432ba7c1a6
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/Governor.java "$dir/GovernorSuccession.patch"
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorResupply.patch"
+          test "$(git hash-object "$dir/GovernorResupply.patch")" = d7f5f21f830b2c724565dec16446539030a1aa52
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorFarStock.patch"
+          test "$(git hash-object "$dir/GovernorFarStock.patch")" = f71784c2809e8537bbecb2507f39bca835e6a601
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorRoofEdit.patch"
+          test "$(git hash-object "$dir/GovernorRoofEdit.patch")" = 8561acbd74aa13cd6e4be1c18d9b0a83407dc99a
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorStockCut.patch"
+          mkdir -p run/client
+          test ! -e run/client/saves/afterfall-stockcut
+          for pass in 1 2 3 4 5 9 6 7 8; do
+            export A4_PASS="$pass"
+            view=14
+            sim=13
+            if [ "$pass" = 2 ] || [ "$pass" = 4 ]; then view=3; sim=5; fi
+            printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' "renderDistance:$view" "simulationDistance:$sim" 'enableVsync:false' 'maxFps:30' > run/client/options.txt
+            log="$RUNNER_TEMP/stockcut-$pass.log"
+            if [ "$pass" = 9 ]; then
+              test ! -e "$RUNNER_TEMP/stock-cut"
+              world=run/client/saves/afterfall-stockcut
+              sha256sum "$RUNNER_TEMP/haul.ids" "$world"/playerdata/*.dat "$world"/data/afterfall_deliveries/*/*/*.paid > "$RUNNER_TEMP/stock.sha256"
+              if xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 2>&1 | tee "$log"; then exit 1; fi
+              grep -F 'non-zero exit value 86' "$log"
+              grep -Fx 'paused paid=11 player=5 chest=2' "$RUNNER_TEMP/stock-cut"
+              sha256sum --quiet -c "$RUNNER_TEMP/stock.sha256"
+              continue
+            fi
+            xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 | tee "$log"
+            grep -F "AF_HAUL closed pass=$pass" "$log"
+          done
+          grep -F 'AF_RESUPPLY shortage logs=8 planks=8 carrying=1' "$RUNNER_TEMP/stockcut-1.log"
+          for pass in 1 2; do
+            grep -F "AF_FAR end=$pass paid=3 reserve=1 prepared=0" "$RUNNER_TEMP/stockcut-$pass.log"
+          done
+          grep -F 'AF_RESUPPLY delivered one reserved plank' "$RUNNER_TEMP/stockcut-3.log"
+          grep -F 'AF_FAR end=3 paid=11 reserve=0' "$RUNNER_TEMP/stockcut-3.log"
+          grep -F 'AF_FAR end=4 paid=11 reserve=0 prepared=9' "$RUNNER_TEMP/stockcut-4.log"
+          grep -F 'AF_ROOF obstructed paid=11 prepared=9 stock=9' "$RUNNER_TEMP/stockcut-5.log"
+          grep -F 'AF_ROOF clear paused paid=11 prepared=9 stock=9' "$RUNNER_TEMP/stockcut-6.log"
+          grep -F 'AF_ROOF resumed paid=11 prepared=9 stock=9' "$RUNNER_TEMP/stockcut-7.log"
+          grep -F 'AF_EDIT checkpoint player=2 chest=5' "$RUNNER_TEMP/stockcut-5.log"
+          grep -F 'AF_EDIT recovered paused player=2 chest=5 paid=11' "$RUNNER_TEMP/stockcut-6.log"
+          for pass in 7 8; do
+            grep -F "AF_RESUPPLY finished pass=$pass wall=3 shelter=17 stock=0" "$RUNNER_TEMP/stockcut-$pass.log"
+          done
       - name: Verify interrupted partial progress on the pre-intake source
-        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true'
+        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true' && needs.scope.outputs.stockcut != 'true'
         working-directory: candidate
         env:
           A4_RUNNER: ${{ runner.environment }}

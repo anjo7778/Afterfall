@@ -71,6 +71,15 @@ final class BankSections {
         h.assertTrue(level.removeBlock(removed, false) && port(removed) == null, "Section removal");
     }
 
+    private void diagnose() {
+        var live = port(survivor);
+        var bank = (ModularAccumulatorBlockEntity) h.getLevel().getBlockEntity(survivor);
+        LogUtils.getLogger().info("AF_SECTIONS removedController={} stock={} cached={} same={} ownerPort={} ownerRemoved={} preview={} cachedPreview={} sink={}",
+                controller, live.getEnergyStored(), cached.getEnergyStored(), live == cached,
+                live == bank.getEnergy(), bank.isRemoved(), live.receiveEnergy(93, true),
+                cached.receiveEnergy(93, true), port(sink).getEnergyStored());
+    }
+
     private void check(int pass) {
         if (pass == 2) {
             survivor = h.getLevel().isEmptyBlock(base) ? base.above() : base;
@@ -80,7 +89,8 @@ final class BankSections {
         h.assertTrue(port(removed) == null && h.getLevel().isEmptyBlock(removed) && controls(survivor)
                 && live.getMaxEnergyStored() == 2000000 && port(sink).getEnergyStored() == amount, "Bad split");
         if (pass == 1) {
-            h.assertTrue(live.getEnergyStored() == 0 && live.receiveEnergy(93, false) == 93, "Survivor");
+            h.assertTrue(live.getEnergyStored() == 0, "Residual FE on survivor");
+            h.assertTrue(live.receiveEnergy(93, false) == 93, "Survivor cannot receive");
             int preview = cached.extractEnergy(93, true);
             LogUtils.getLogger().info("AF_SECTIONS removedController={} cachedPreview={} sameAfter={}",
                     controller, preview, cached == live);
@@ -101,6 +111,7 @@ final class BankSections {
             h.runAtTickTime(90, () -> { a.dismantle(); b.dismantle(); });
         }
         h.runAtTickTime(pass == 1 ? 160 : 60, () -> {
+            if (pass == 1) { a.diagnose(); b.diagnose(); }
             a.check(pass);
             b.check(pass);
             var level = h.getLevel();

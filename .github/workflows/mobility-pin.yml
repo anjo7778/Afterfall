@@ -1,4 +1,4 @@
-name: Check mobility dependencies and public interfaces
+name: Identify movement actions and bow storage interfaces
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
@@ -32,14 +32,7 @@ jobs:
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/8BmcQJ2H/versions/k7D9pAsm/geckolib-neoforge-1.21.1-4.9.6.jar' -o run/mods/geckolib.jar
           echo '71c0a40068fcaeae30d22aae098de107a50d3584aac38f38e0479bd299e7bc1529c8bbdcf1176a7b92ed95fb841e636f07afeb41ab205a5e9ee857231409cf33  run/mods/geckolib.jar' | sha512sum -c -
           cd run/mods
-          python3 -I - <<'PY'
-          import zipfile,tomllib,glob
-          for f in glob.glob('*.jar'):
-              with zipfile.ZipFile(f) as z:
-                  info=tomllib.loads(z.read('META-INF/neoforge.mods.toml').decode())
-                  print(f,[(m['modId'],m['version']) for m in info['mods']],[(d['modId'],d.get('versionRange')) for ds in info.get('dependencies',{}).values() for d in ds if d.get('type')=='required'])
-                  if f=='parcool.jar': print([n for n in z.namelist() if n.endswith(('FastRun.class','Slide.class','Parkourability.class','Crawl.class','ParCool.class','Action.class'))][:10])
-                  if f=='bow.jar': print([n.split('/')[-1] for n in z.namelist() if '/models/item/' in n and n.endswith('.json')][:22])
-          PY
-          javap -public -classpath sprint.jar org.bistroww.sprinttactiquetacz.{Config,capability.IStamina,capability.StaminaAttachments,network.SprintPacket}
-          javap -public -classpath gun.jar com.tacz.guns.api.client.gameplay.IClientPlayerGunOperator
+          javap -public -classpath parcool.jar com.alrex.parcool.common.Parkourability com.alrex.parcool.common.action.impl.{Crawl,FastRun,Slide} com.alrex.parcool.api.action.{Action,ContinuableAction}
+          javap -public -classpath bow.jar com.korkuluk.standalonebow.{QuiverStorage,BowItemData,CompoundBowItem}
+          javap -public -classpath gun.jar com.tacz.guns.api.item.IGun | grep -iE 'ammo|barrel|bullet'
+          javap -public -classpath sprint.jar org.bistroww.sprinttactiquetacz.client.KeyHandler

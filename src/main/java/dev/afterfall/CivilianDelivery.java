@@ -123,6 +123,7 @@ final class CivilianDelivery {
                             site.x(), site.z(), order.plan().key));
                 } else {
                     player.sendSystemMessage(Component.translatable("message.afterfall.build.done", order.plan().key));
+                    if(governed) GovernorCommands.notifyFounder(level,data,data.settlement(site.id()));
                 }
             }
         }

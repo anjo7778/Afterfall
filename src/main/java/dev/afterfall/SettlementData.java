@@ -439,6 +439,7 @@ final class SettlementData extends SavedData {
     boolean enqueue(Settlement site, Construction.Order order) {
         if (disputed(site)) return false;
         if (!readable || placing || assigned(site) || !roster.replace(site, Construction.enqueue(site, order))) return false;
+        governors.forgetNotice(site);
         lots.override(site.id());
         return changed(true);
     }

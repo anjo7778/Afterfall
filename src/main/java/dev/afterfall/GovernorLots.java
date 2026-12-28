@@ -192,6 +192,10 @@ final class GovernorLots {
         });
     }
 
+    boolean pending(Settlement home) {
+        return records.entrySet().stream().anyMatch(e->e.getKey().home().equals(home.id()) && e.getValue().pending!=null);
+    }
+
     List<Choice> constraints(Settlement home) {
         if (records.isEmpty()) return List.of();
         return records.entrySet().stream().filter(e->e.getKey().home().equals(home.id()))

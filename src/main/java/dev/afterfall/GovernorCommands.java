@@ -34,6 +34,12 @@ final class GovernorCommands {
             warehouse.then(Commands.literal(option).executes(c->run(c.getSource().getPlayerOrException(),"warehouse "+option)));
         }
         root.then(warehouse);
+        for(String action:new String[]{"decline","reconsider"}) {
+            var choice=Commands.literal(action);
+            for(String type:new String[]{"barricade","shelter"})
+                choice.then(Commands.literal(type).executes(c->run(c.getSource().getPlayerOrException(),action+" "+type)));
+            root.then(choice);
+        }
         PaidCellResolution.register(root);
         return root;
     }
@@ -72,6 +78,15 @@ final class GovernorCommands {
             }
         } else if (gov.office(site) == null) {
             return fail(player, "Look at a recruited civilian and use /afterfall governor appoint.");
+        } else if(action.startsWith("decline ") || action.startsWith("reconsider ")) {
+            boolean decline=action.startsWith("decline ");
+            String type=action.substring(action.indexOf(' ')+1);
+            var plan=type.equals("shelter")?Construction.Plan.SHELTER_V1:Construction.Plan.BARRICADE_V1;
+            if(!gov.preference(site,owner,plan,decline)) return fail(player,"No change to recommendations.");
+            player.sendSystemMessage(Component.literal(decline
+                    ?"Suggestions stopped. Resume with /afterfall governor reconsider "+type+"."
+                    :"Suggestions enabled. You still choose the plot."));
+            return 1;
         } else if (action.equals("dismiss")) {
             if (!gov.dismiss(site, owner)) return fail(player, "Cannot dismiss during delivery.");
             player.sendSystemMessage(Component.literal("Governor dismissed."));
@@ -119,7 +134,16 @@ final class GovernorCommands {
                 && LocalResponders.safe(level, v);
     }
 
+    static void notifyFounder(ServerLevel level, SettlementData data, Settlement site) {
+        if(!data.governors.pendingNotice(site) || !CampExpansion.enabled(level) || !founder(level,site.owner())
+                || !(level.getPlayerByUUID(site.owner()) instanceof ServerPlayer player)) return;
+        data.governors.takeNotice(site,id->available(level,data,site,id),
+                        level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT))
+                .ifPresent(plan->player.sendSystemMessage(Component.literal(Governor.suggestionText(plan))));
+    }
+
     static void dispatch(ServerLevel level, SettlementData data, Settlement site) {
+        notifyFounder(level,data,site);
         var office = data.governors.office(site);
         if (office != null && office.mode()==Governor.Mode.AUTO && !data.assigned(site) && !data.warehouse.busy(site) && !site.queue().isEmpty()
                 && data.depot(site)!=null && CampExpansion.enabled(level) && founder(level, site.owner())

@@ -54,6 +54,7 @@ final class Governor {
     boolean appoint(Settlement site, UUID founder, UUID citizen, long now) {
         if (!authorized(site, founder) || data.civilianHome(citizen) != site || now < 0) return false;
         data.enroll(citizen, now);
+        forgetNotice(site);
         var old = office(site);
         offices.put(site.id(), new Office(citizen, Mode.ADVISORY, old == null ? null : old.order()));
         data.setDirty();
@@ -74,6 +75,7 @@ final class Governor {
         if (managed(site) && !data.update(site, depot, depot.assign(Optional.empty()))) return false;
         ahead.remove(site.id());
         offices.remove(site.id());
+        forgetNotice(site);
         data.setDirty();
         return true;
     }
@@ -84,11 +86,13 @@ final class Governor {
         if (current == null || !current.citizen().equals(citizen)) return false;
         ahead.remove(site.id());
         offices.remove(site.id());
+        forgetNotice(site);
         return current.order() != null;
     }
 
     // Called in the same mutation as cancellation, direct worker changes or completion.
     void release(Settlement site, boolean override) {
+        forgetNotice(site);
         ahead.remove(site.id());
         var old = office(site);
         if (old != null) offices.put(site.id(), new Office(old.citizen(), override ? Mode.PAUSED : old.mode(), null));
@@ -110,6 +114,87 @@ final class Governor {
         return data.civilianHome(id) == site && data.canWorkAway(id) && present.test(id);
     }
 
+    // A materials recommendation is never a plot, reservation, assignment or building order.
+    // Set only when the final approved order finishes. No catch-up timers or per-tick reminders.
+    private final Map<UUID,UUID> awaitingAdvice=new LinkedHashMap<>();
+
+    void forgetNotice(Settlement site) { awaitingAdvice.remove(site.id()); }
+    boolean pendingNotice(Settlement site) { return awaitingAdvice.containsKey(site.id()); }
+
+    // Claim before chat. A crash or disconnect after creation can lose a hint, never a payment.
+    // Status is always recomputed independently and remains available.
+    private boolean claim(java.nio.file.Path root,UUID site,UUID order) {
+        try {
+            var notices=root.resolve("data/afterfall_notices");
+            java.nio.file.Files.createDirectories(notices);
+            java.nio.file.Files.createFile(notices.resolve(site+"-"+order+".claimed"));
+            return true;
+        } catch(java.nio.file.FileAlreadyExistsException duplicate) {
+            return false;
+        } catch(java.io.IOException | SecurityException failure) {
+            com.mojang.logging.LogUtils.getLogger().warn("Governor notification unavailable. Check governor status.");
+            return false;
+        }
+    }
+
+    Optional<Construction.Plan> takeNotice(Settlement site,Predicate<UUID> present,java.nio.file.Path root) {
+        if(!pendingNotice(site) || office(site)==null || office(site).mode()!=Mode.AUTO) return Optional.empty();
+        var choice=suggestion(site,present);
+        if(choice.isPresent()) {
+            var order=awaitingAdvice.get(site.id());
+            forgetNotice(site);
+            data.setDirty();
+            if(!claim(root,site.id(),order)) return Optional.empty();
+        }
+        return choice;
+    }
+
+    private final Map<UUID,java.util.EnumSet<Construction.Plan>> declined=new LinkedHashMap<>();
+
+    boolean preference(Settlement site, UUID founder, Construction.Plan plan, boolean decline) {
+        if(!authorized(site,founder) || office(site)==null || !shell(plan)) return false;
+        var plans=declined.get(site.id());
+        if(decline) {
+            if(!declined.computeIfAbsent(site.id(),k->java.util.EnumSet.noneOf(Construction.Plan.class)).add(plan)) return false;
+        } else {
+            if(plans==null || !plans.remove(plan)) return false;
+            if(plans.isEmpty()) declined.remove(site.id());
+        }
+        forgetNotice(site);
+        data.setDirty();
+        return true;
+    }
+
+    Optional<Construction.Plan> suggestion(Settlement site,Predicate<UUID> present) {
+        if(site==null || site.kind()!=Owner.PLAYER || !data.mutable(site) || data.disputed(site)
+                || site.project().isPresent() || !site.queue().isEmpty() || data.assigned(site)
+                || data.warehouse.busy(site) || data.lots.pending(site)) return Optional.empty();
+        var current=office(site);
+        if(current==null || current.mode()==Mode.PAUSED || current.order()!=null
+                || !ready(site,current.citizen(),present)) return Optional.empty();
+        var depot=data.depot(site);
+        var store=data.warehouse.get(site);
+        if(store!=null && depot!=null && !store.drop.equals(CivilianDelivery.position(depot))) store=null;
+        // Stable tie break for an idle home. Do not infer a threat or choose a location.
+        for(var plan:java.util.List.of(Construction.Plan.SHELTER_V1,Construction.Plan.BARRICADE_V1)) {
+            if(declined.containsKey(site.id()) && declined.get(site.id()).contains(plan)) continue;
+            boolean funded=true;
+            for(var material:Construction.Material.values()) {
+                int stock=depot==null?0:depot.count(material);
+                if(store!=null) for(var good:SupplyWarehouse.Good.values())
+                    if(good.material==material) stock+=store.count(good);
+                if(stock<plan.remaining(material,0)) { funded=false; break; }
+            }
+            if(funded) return Optional.of(plan);
+        }
+        return Optional.empty();
+    }
+
+    static String suggestionText(Construction.Plan plan) {
+        String shell=plan==Construction.Plan.SHELTER_V1?"shelter":"barricade";
+        return "Supplies can cover a "+shell+". To approve a plot, aim at clear ground and use /afterfall build queue "+shell+". To stop these suggestions use /afterfall governor decline "+shell+".";
+    }
+
     /** Review is read-only. The founder's first project outranks every later goal, even when blocked. */
     Review review(Settlement site, Predicate<UUID> present) {
         var current = office(site);
@@ -118,7 +203,8 @@ final class Governor {
         if (current.mode() == Mode.PAUSED) return new Review("paused", null);
         if (data.assigned(site) && !managed(site)) return new Review("player assignment", null);
         if (!ready(site, current.citizen(), present)) return new Review("governor unavailable or hungry", null);
-        if (site.queue().isEmpty()) return new Review("awaiting /afterfall build queue", null);
+        if (site.queue().isEmpty()) return new Review(suggestion(site,present)
+                .map(Governor::suggestionText).orElse("awaiting /afterfall build queue"),null);
         var plan = site.queue().getFirst().plan();
         if (!shell(plan)) return new Review("requires player construction", null);
         var depot = data.depot(site);
@@ -185,6 +271,7 @@ final class Governor {
                     remaining.logs(), remaining.planks(), remaining.worker(), false, staged.cells(), Optional.empty());
         }
         release(site, false);
+        if(next.queue().isEmpty() && current.mode()==Mode.AUTO) awaitingAdvice.put(site.id(),current.order());
         return remaining.assign(Optional.empty());
     }
 
@@ -212,6 +299,17 @@ final class Governor {
 
 
     void save(CompoundTag tag) {
+        var vetoes=new ListTag();
+        declined.forEach((id,plans)->{
+            var site=data.settlement(id);
+            if(site==null || site.kind()!=Owner.PLAYER) return;
+            var row=new CompoundTag();
+            row.putUUID("Site",id);
+            row.putUUID("Founder",site.owner());
+            for(var plan:plans) row.putBoolean(plan.key,true);
+            vetoes.add(row);
+        });
+        if(!vetoes.isEmpty()) tag.put("GovernorDeclinedShells",vetoes);
         if (offices.isEmpty()) return;
         var rows = new ListTag();
         offices.forEach((site, office) -> {
@@ -220,6 +318,10 @@ final class Governor {
             row.putUUID("Citizen", office.citizen());
             row.putString("Mode", office.mode().key);
             if (office.order() != null) row.putUUID("Order", office.order());
+            if(awaitingAdvice.containsKey(site)) {
+                row.putBoolean("PendingAdvice",true);
+                row.putUUID("AdviceOrder",awaitingAdvice.get(site));
+            }
             saveNext(site, row);
             rows.add(row);
         });
@@ -227,6 +329,14 @@ final class Governor {
     }
 
     void load(CompoundTag tag) {
+        for(Tag entry:tag.getList("GovernorDeclinedShells",Tag.TAG_COMPOUND)) {
+            var row=(CompoundTag)entry;
+            if(!row.hasUUID("Site") || !row.hasUUID("Founder")) continue;
+            var site=data.settlement(row.getUUID("Site"));
+            if(site==null || site.kind()!=Owner.PLAYER || !site.owner().equals(row.getUUID("Founder"))) continue;
+            for(var plan:Construction.Plan.values()) if(shell(plan) && row.getBoolean(plan.key))
+                declined.computeIfAbsent(site.id(),k->java.util.EnumSet.noneOf(Construction.Plan.class)).add(plan);
+        }
         if (!tag.contains("Governors")) return;
         if (!(tag.get("Governors") instanceof ListTag rows)) throw new IllegalArgumentException("Invalid offices");
         for (Tag entry : rows) {
@@ -237,6 +347,9 @@ final class Governor {
             if (site == null || site.kind() != Owner.PLAYER || offices.putIfAbsent(site.id(), office) != null
                     || (order != null && (!data.assigned(site) || !order.equals(site.queue().getFirst().id())
                     || !shell(site.queue().getFirst().plan())))) throw new IllegalArgumentException("Invalid delegation");
+            // Old pending flags without a stable origin remain visible via status only.
+            if(row.getBoolean("PendingAdvice") && row.hasUUID("AdviceOrder") && site.queue().isEmpty() && order==null)
+                awaitingAdvice.put(site.id(),row.getUUID("AdviceOrder"));
             loadNext(site, row);
         }
     }

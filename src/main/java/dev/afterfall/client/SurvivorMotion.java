@@ -45,6 +45,10 @@ final class SurvivorMotion {
             body.yRot+=s*(.42f*cut-.30f*wind);
             body.xRot+=.13f*cut-.05f*wind;
         }
+        if(dev.afterfall.ArmedSurvivors.weapon(owner).getItem() instanceof mod.pbj.item.GunItem){
+            body.yRot+=(owner.getMainArm()==HumanoidArm.RIGHT?1:-1)*(.30f-.12f*run);
+            body.xRot+=.04f;
+        }
         Stride.seat(body,HIPS.x,HIPS.y-.055f*breath,HIPS.z,WORK,POINT);
         var head=m.head;
         Stride.attach(head,body,0,0,0,WORK,POINT);

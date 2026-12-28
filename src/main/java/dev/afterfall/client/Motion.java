@@ -67,6 +67,7 @@ final class Motion {
     final Channel[] height={new Channel(),new Channel()},pivot={new Channel(),new Channel()},lift={new Channel(),new Channel()};
     final ClothMotion.Chain hairSide=new ClothMotion.Chain(),hairBack=new ClothMotion.Chain(),hairLift=new ClothMotion.Chain();
     Wreck wreck=Wreck.NEUTRAL;
+    private int noiseSeed;
     private double phase,lastPhase;
     private float bodyYaw,headYaw,lastForward,lastSide,lastVertical,impact;
     private final float[] footYaw=new float[2],stepFrom=new float[2];
@@ -85,7 +86,8 @@ final class Motion {
         var m=ALL.get(e);
         if(m==null){
             m=new Motion();
-            m.wreck=Wreck.of(e.getUUID());
+            if(e instanceof net.minecraft.world.entity.monster.Zombie)m.wreck=Wreck.of(e.getUUID());
+            else m.noiseSeed=e.getUUID().hashCode();
             m.phase=m.lastPhase=(e.getId()*.381966)%1;
             ALL.put(e,m);
         }
@@ -100,15 +102,22 @@ final class Motion {
         if(m==null)return;
         if(e.isRemoved() || e.tickCount-m.seen>30 || e.tickCount<m.seen){ALL.remove(e);return;}
         double dx=e.getX()-e.xo,dz=e.getZ()-e.zo,dy=e.getY()-e.yo;
-        if(dx*dx+dy*dy+dz*dz>4){dx=dy=dz=0;m.ready=false;}
+        if(dx*dx+dy*dy+dz*dz>4){
+            // No previous velocity, arm sway or landing impulse survives a teleport.
+            ALL.remove(e);
+            m=sample(e,0);
+            dx=dy=dz=0;
+        }
         float yaw=e.yBodyRot*DEG_TO_RAD;
         boolean ground=e.onGround() || e.isInWaterOrBubble() || e.onClimbable()
                 || e instanceof Player p && p.getAbilities().flying;
+        // A hovering body drifts. It should not run on the air.
+        if(e instanceof Player p && p.getAbilities().flying){dx*=.12;dz*=.12;}
         var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         m.distance=(float)Math.sqrt(e.distanceToSqr(camera.x,camera.y,camera.z));
         if(e instanceof Player p)m.tired.ease(p.getFoodData().getFoodLevel()<=6 || p.getHealth()<p.getMaxHealth()*.3f?1:0,.05f);
         m.step(new Input((float)(dz*cos(yaw)-dx*sin(yaw)),(float)(dx*cos(yaw)+dz*sin(yaw)),(float)dy,
-                e.yBodyRot,e.yHeadRot,e.getXRot(),ground,e.isCrouching(),e.isSprinting(),
+                e.yBodyRot,e.yHeadRot,e.getXRot(),ground,e.isCrouching() || (e instanceof net.minecraft.world.entity.npc.Villager && e.isShiftKeyDown()),e.isSprinting(),
                 e instanceof Mob mob && mob.isAggressive(),e.hurtTime>0,e.getAttackAnim(1)>0,e.tickCount));
         m.probe(e);
     }
@@ -217,7 +226,7 @@ final class Motion {
 
     // Repeatable per individual. Replaying a tick gives the same value on every pass.
     private float noise(int n){
-        int h=(n*374761393)^Float.floatToIntBits(wreck.loll)*668265263;
+        int h=noiseSeed^(n*374761393)^Float.floatToIntBits(wreck.loll)*668265263;
         h=(h^h>>>13)*1274126177;
         return ((h^h>>>16)&0xffff)/32767.5f-1;
     }
@@ -235,12 +244,11 @@ final class Motion {
         for(var shape:e.level().getBlockCollisions(e,new AABB(x-.78,y-.6,z-.78,x+.78,y+.62,z+.78)))
             shape.forAllBoxes((a,b,c,d,f,g)->boxes.add(new AABB(a-x,b-y,c-z,d-x,f-y,g-z)));
         float speed=sqrt(forward.value*forward.value+side.value*side.value);
+        float dirF=speed<.004f?1:forward.value/speed,dirS=speed<.004f?0:side.value/speed;
+        var gait=wreck==Wreck.NEUTRAL?Stride.Walker.even(speed,0):UndeadGait.limp(wreck,speed,stumble.value);
         for(int i=0;i<2;i++){
-            int s=i==0?-1:1;
-                        float dirF=speed<.004f?1:forward.value/speed,dirS=speed<.004f?0:side.value/speed;
-            var foot=Stride.path(cyclePosition(s,1),speed,wreck.pace*sidestep(dirS));
-            float px=s*lerp(move.value,2.95f,1.75f)*scale,pz=foot.along()*move.value/16;
-            float fx=px+pz*dirS,fz=pz*dirF;
+            var sole=Stride.placement(gait,i,cyclePosition(i==0?-1:1,1),speed,dirF,dirS,move.value,pivot[i].value);
+            float fx=sole.x()*scale,fz=-sole.z()*scale;
             height[i].ease(support(boxes,fx*cos(yaw)-fz*sin(yaw),fx*sin(yaw)+fz*cos(yaw)),.55f);
         }
     }

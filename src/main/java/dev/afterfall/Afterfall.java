@@ -30,10 +30,19 @@ public final class Afterfall {
 
     public Afterfall(IEventBus bus, ModContainer container) {
         RoxyWardrobe.register(bus);
+        ArmedSurvivors.register(bus);
+        CommandBoard.register(bus,ITEMS);
+        NeoForge.EVENT_BUS.addListener(BuildingSweep::register);
+        NeoForge.EVENT_BUS.addListener(SupplyRuns::register);
+        NeoForge.EVENT_BUS.addListener(RunRoster::register);
+        NeoForge.EVENT_BUS.addListener(SupplyRuns::tick);
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
         ITEMS.register(bus);
         RECIPES.register(bus);
+        NeoForge.EVENT_BUS.addListener(ArmedSurvivors::tick);
+        NeoForge.EVENT_BUS.addListener(BulletImpact::knockback);
+        NeoForge.EVENT_BUS.addListener(BulletImpact::damage);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);
         NeoForge.EVENT_BUS.addListener(CivilianAlerts::onDamage);
         NeoForge.EVENT_BUS.addListener(SurvivalNeeds::tick);

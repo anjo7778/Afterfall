@@ -24,3 +24,13 @@ side="BOTH"
 
 [[mixins]]
 config="afterfall.client.mixins.json"
+
+[[mixins]]
+config="afterfall.impacts.mixins.json"
+
+[[dependencies.afterfall]]
+modId="pointblank"
+type="required"
+versionRange="[2.1.0]"
+ordering="AFTER"
+side="BOTH"

@@ -33,4 +33,35 @@ class FirstPersonPoseTest {
             assertTrue(Grip.palmSpace(arm).transformPosition(new Vector3f(0,2.42f,0)).distance(new Vector3f(sign*1.2f,4,-6))<1.2f);
         }
     }
+
+    @Test void movingBowAndStockCarryTheSupportFingersFromEitherSide(){
+        var rig=new RoxyModel<>(false);
+        for(int sign:new int[]{-1,1})for(boolean bow:new boolean[]{true,false}){
+            var lead=sign<0?rig.leftArm:rig.rightArm;
+            var arm=sign<0?rig.rightArm:rig.leftArm;
+            var kind=bow?Grip.Kind.BOW:Grip.Kind.CROSSBOW;
+            for(int frame=0;frame<=20;frame++){
+                float pull=frame/20f;
+                lead.getChild("elbow").getChild("wrist").yRot=sign*kind.turn;
+                FirstPersonHands.rigPosition(lead,-sign,6-pull,4+pull,14+pull,-1.7f,sign*.64f,.3f*pull);
+                var palm=Grip.palmSpace(lead);
+                var target=FirstPersonHands.supportFrame(palm,sign,bow,pull,1);
+                FirstPersonHands.onto(arm,sign,target);
+                var contact=Grip.palmSpace(arm).transformPosition(new Vector3f(0,2.13f,1.02f));
+                var expected=palm.transformPosition(new Vector3f(bow?0:sign*.41f,bow?-3.46f-2.38f*pull:6.32f,bow?kind.z:kind.z+.99f));
+                assertEquals(0,contact.distance(expected),.002f);
+            }
+        }
+    }
+
+    @Test void miningCooldownCannotHideThePickaxe(){
+        var swap=new FirstPersonHands.Swap();
+        assertEquals(0,swap.amount(20,false,1));
+        assertEquals(.65f,swap.amount(21,true,.65f));
+        assertEquals(.99f,swap.amount(22,false,.99f));
+        assertEquals(0,swap.amount(25,false,0));
+        assertEquals(0,swap.amount(26,false,1));
+        assertEquals(.8f,swap.amount(28,true,.8f));
+        assertEquals(0,swap.amount(33,false,.8f));
+    }
 }

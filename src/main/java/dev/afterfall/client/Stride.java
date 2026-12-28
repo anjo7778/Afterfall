@@ -76,6 +76,18 @@ final class Stride {
         }
     }
 
+    // Both rendering and terrain queries use this point before the heel/toe roll.
+    record Placement(Foot path,float x,float z){}
+    static Placement placement(Walker w,int i,float phase,float speed,float ahead,float aside,float move,float turned){
+        int s=i==0?-1:1;
+        var f=path(phase,speed,w.pace*Motion.sidestep(aside)/RoxyModel.SCALE,w.duty[i],w.clearance[i],w.roll[i]);
+        float restX=s*2.95f*w.width,restZ=s<0?-.72f:.55f;
+        float px=restX*cos(turned)+restZ*sin(turned),pz=restZ*cos(turned)-restX*sin(turned);
+        float x=lerp(move,px,s*(1.75f*w.width+3*Math.abs(aside))+f.along()*aside);
+        // Legs pass each other during a sidestep, they do not cross through.
+        return new Placement(f,s*Math.max(.9f,s*x),lerp(move,pz,-f.along()*ahead));
+    }
+
     /**
      * Plant both feet, then lower the pelvis until the loaded legs reach the ground.
      * Leaves the hips in out. floor is the walking surface in model space.
@@ -94,17 +106,13 @@ final class Stride {
         float backs=1.7f*crouch;
         for(int i=0;i<2;i++){
             int s=i==0?-1:1;
-            var f=path(mo.cyclePosition(s),speed,w.pace*Motion.sidestep(aside)/RoxyModel.SCALE,w.duty[i],w.clearance[i],w.roll[i]);
-            float along=f.along()*move;
-            pitch[i]=f.pitch()*move*ahead;
             float turned=mo.at(mo.pivot[i]);
-            float restX=s*2.95f*w.width,restZ=s<0?-.72f:.55f;
-            float px=restX*cos(turned)+restZ*sin(turned),pz=restZ*cos(turned)-restX*sin(turned);
-            x[i]=lerp(move,px,s*(1.75f*w.width+3*Math.abs(aside)))+along*aside;
-            // Legs pass each other during a sidestep, they do not cross through.
-            x[i]=s*Math.max(.9f,s*x[i]);
+            var sole=placement(w,i,mo.cyclePosition(s),speed,ahead,aside,move,turned);
+            var f=sole.path();
+            pitch[i]=f.pitch()*move*ahead;
+            x[i]=sole.x();
             roll(pitch[i],ankle);
-            z[i]=lerp(move,pz,-along*ahead)+ankle.z;
+            z[i]=sole.z()+ankle.z;
             float ground=floor-mo.at(mo.height[i])*16/RoxyModel.SCALE;
             y[i]=ground-ankle.y-f.lift()*move-1.5f*mo.at(mo.lift[i]);
             yaw[i]=-s*lerp(move,w.splay[i]+.06f,w.splay[i]*.5f)+turned;

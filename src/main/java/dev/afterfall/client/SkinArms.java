@@ -42,8 +42,9 @@ final class SkinArms {
         box(stack,out,light,uv,u,v+6,w,3,4,0,1.42f,0,(slim?2.61f:2.96f)+edge,3.91f+edge,3.19f+edge);
         var palm=elbow.getChild("wrist");
         palm.translateAndRotate(stack);
-        box(stack,out,light,uv,u,v+9,w,2,4,0,.72f,.05f,2.74f+edge,1.87f+edge,1.78f+edge);
-        for(int i=0;i<5;i++){
+        if(!palm.getChild("mitten").visible)box(stack,out,light,uv,u,v+9,w,2,4,0,.72f,.05f,2.74f+edge,1.87f+edge,1.78f+edge);
+        if(palm.getChild("mitten").visible)box(stack,out,light,uv,u,v+9,w,3,4,0,1.45f,.33f,2.88f+edge,2.8f+edge,2.36f+edge);
+        else for(int i=0;i<5;i++){
             var part=palm.getChild(FingerContact.DIGITS[i]);
             stack.pushPose();
             part.translateAndRotate(stack);

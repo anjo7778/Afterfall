@@ -30,6 +30,7 @@ final class Grip {
         CROSSBOW(.76f,0,5.08f,1.42f,135,.09f,.98f),
         TRIDENT(.83f,0,1.44f,1.42f,90,1.51f,1.12f),
         FISHING(.77f,3.45f,1.47f,1.4f,45,1.38f,.86f),
+        GUN(1,0,1.44f,1.39f,0,1.57f,.94f),
         SPECIAL(1,0,1.46f,1.46f,0,.54f,.39f);
         final float scale,x,y,z,rotation,turn,bend;
         Kind(float size,float x,float y,float z,float angle,float turn,float bend){
@@ -45,7 +46,7 @@ final class Grip {
     private Grip(Kind k,BakedModel model){
         kind=k;
         var boxes=new ArrayList<Box>();
-        if(k!=Kind.BLOCK && k!=Kind.SPECIAL && k!=Kind.SHIELD && k!=Kind.TRIDENT && k!=Kind.BOW && k!=Kind.CROSSBOW){
+        if(k!=Kind.GUN && k!=Kind.BLOCK && k!=Kind.SPECIAL && k!=Kind.SHIELD && k!=Kind.TRIDENT && k!=Kind.BOW && k!=Kind.CROSSBOW){
             var icon=model.getParticleIcon().contents();
             int w=icon.width(),h=icon.height();
             if(w<=128 && h<=128){
@@ -79,7 +80,7 @@ final class Grip {
             case SHIELD -> new Box(m,0,k.y,k.z,4.14f,1.84f,1.38f);
             case TRIDENT -> new Box(m,0,k.y,k.z,6,.83f,.83f);
             case BOW,CROSSBOW -> new Box(m,0,1.46f,k.z,5,1.35f,.76f);
-            case TOOL,BLADE,ROD,FISHING,SPECIAL -> new Box(m,0,k.y,k.z,5,1.39f,.76f);
+            case TOOL,BLADE,ROD,FISHING,GUN,SPECIAL -> new Box(m,0,k.y,k.z,5,1.39f,.76f);
             default -> new Box(m,0,k.y,k.z,4,3.8f,k.scale);
         };
     }
@@ -97,7 +98,7 @@ final class Grip {
             case CROSSBOW -> new FingerContact(boxes,.051f,.4f,.4f);
             case TRIDENT -> new FingerContact(boxes,.025f,.31f,.97f);
             case FISHING -> new FingerContact(boxes,.032f,.48f,.78f);
-            case SPECIAL -> new FingerContact(boxes,.028f,.42f,1);
+            case GUN,SPECIAL -> new FingerContact(boxes,.028f,.42f,1);
         };
     }
     static ItemStack stack(LivingEntity mob,HumanoidArm side){
@@ -111,7 +112,8 @@ final class Grip {
         var model=Minecraft.getInstance().getItemRenderer().getModel(held,mob.level(),mob,mob.getId());
         var item=held.getItem();
         Kind k;
-        if(item instanceof ShieldItem)k=Kind.SHIELD;
+        if(item instanceof mod.pbj.item.GunItem)k=dev.afterfall.ArmedSurvivors.weapon(mob)==held && !(mob instanceof net.minecraft.world.entity.monster.Zombie)?Kind.GUN:Kind.SPECIAL;
+        else if(item instanceof ShieldItem)k=Kind.SHIELD;
         else if(item instanceof BowItem)k=Kind.BOW;
         else if(item instanceof CrossbowItem)k=Kind.CROSSBOW;
         else if(item instanceof TridentItem)k=Kind.TRIDENT;
@@ -276,6 +278,7 @@ final class Grip {
         if(side==HumanoidArm.LEFT)pose.mulPose(Axis.YP.rotationDegrees(180));
     }
     void draw(LivingEntity entity,ItemStack item,HumanoidArm side,PoseStack pose,MultiBufferSource buffers,int light){
+        if(kind==Kind.GUN){JellyPose.draw(entity,item,side,pose,buffers,light);return;}
         orient(pose,kind,side);
         if(kind==Kind.SHIELD)pose.mulPose(Axis.XP.rotationDegrees(90));
         pose.mulPose(Axis.ZP.rotation(kind.rotation));

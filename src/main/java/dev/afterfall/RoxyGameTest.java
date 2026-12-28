@@ -15,6 +15,29 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Afterfall.MOD_ID)
 public final class RoxyGameTest {
     @PrefixGameTestTemplate(false)
+    @GameTest(template="empty")
+    public static void namedSurvivorKeepsIdentity(GameTestHelper h){
+        var actor=h.spawn(EntityType.VILLAGER,0,1,0);
+        actor.setCustomName(Component.literal("Mara"));
+        civilian(actor);
+        h.assertTrue(SurvivorLook.of(actor)==SurvivorLook.MARA && contoured(actor),"named body");
+        var shirt=Slot.SHIRT.get(actor).copy();
+        Slot.COAT.put(actor,ItemStack.EMPTY);
+        actor.setCustomName(null);
+        var z=actor.convertTo(EntityType.ZOMBIE_VILLAGER,true);
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+                new net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post(actor,z));
+        civilian(z);
+        h.assertTrue(SurvivorLook.of(z)==SurvivorLook.MARA && Slot.COAT.get(z).isEmpty()
+                && !shirt.isEmpty() && ItemStack.isSameItemSameComponents(Slot.SHIRT.get(z),shirt),"look changed after infection");
+        var human=z.convertTo(EntityType.VILLAGER,false);
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+                new net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post(z,human));
+        civilian(human);
+        h.assertTrue(SurvivorLook.of(human)==SurvivorLook.MARA && Slot.COAT.get(human).isEmpty(),"cure reset look");
+        h.succeed();
+    }
+    @PrefixGameTestTemplate(false)
     @GameTest(template = "empty")
     public static void playerModelChoice(GameTestHelper helper){
         var p=helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);

@@ -206,4 +206,16 @@ class StrideTest {
         assertEquals(0,m.alert.value);
         assertTrue(m.bite()<0);
     }
+
+    @Test void terrainFollowsTheRestingStaggerAndSidestepWidth(){
+        var gait=Stride.Walker.even(.18f,0);
+        var right=Stride.placement(gait,0,0,0,1,0,0,0);
+        assertEquals(-2.95f,right.x(),.001f);
+        assertEquals(-.72f,right.z(),.001f);
+        for(int i=0;i<2;i++){
+            var step=Stride.placement(gait,i,.41f*Motion.duty(.18f),.18f,0,1,1,0);
+            assertEquals(i==0?-4.75f:4.75f,step.x(),.001f);
+            assertEquals(0,step.z(),.001f);
+        }
+    }
 }

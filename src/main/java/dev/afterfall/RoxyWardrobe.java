@@ -45,7 +45,7 @@ public final class RoxyWardrobe {
         public ItemStack get(Entity e){return e.hasData(data)?e.getData(data):ItemStack.EMPTY;}
         ItemStack spare(Entity e){return e.hasData(reserve)?e.getData(reserve):ItemStack.EMPTY;}
         void stash(Entity e,ItemStack stack){e.setData(reserve,stack);}
-        void put(Entity e, ItemStack stack){e.setData(data,stack);}
+        public void put(Entity e, ItemStack stack){e.setData(data,stack);}
     }
     static final Supplier<AttachmentType<Boolean>> FIT=TYPES.register("body_fit",
             ()->AttachmentType.builder(()->false).serialize(Codec.BOOL).sync(ByteBufCodecs.BOOL).build());
@@ -57,8 +57,15 @@ public final class RoxyWardrobe {
     static void choose(Player p,boolean selected){
         p.setData(AVATAR,selected);
     }
+    private static final Supplier<AttachmentType<Integer>> IDENTITY=TYPES.register("survivor_identity",
+            ()->AttachmentType.builder(()->0).serialize(Codec.INT).sync(ByteBufCodecs.VAR_INT).build());
+    static int identity(Entity e){
+        return e.hasData(IDENTITY)?e.getData(IDENTITY):SurvivorLook.initial(e);
+    }
     public static boolean contoured(Entity owner){
-        return owner.hasData(FIT)?owner.getData(FIT):matches(owner) || roxy(owner);
+        if(owner.hasData(FIT))return owner.getData(FIT);
+        var look=SurvivorLook.of(owner);
+        return look==null?matches(owner) || roxy(owner):look.fitted;
     }
 
     private static final Slot[] SLOTS=Slot.values();
@@ -139,10 +146,29 @@ public final class RoxyWardrobe {
         SHOES.put(e,new ItemStack(KICKS.get()));
         if(e instanceof ZombieVillager)soil(e,60);
     }
+    // Only dress an entirely new civilian. An empty slot after this first
+    // visit is intentional, even when the survivor has changed form.
+    static void civilian(Entity e){
+        if(!eligible(e) || matches(e) || e.hasData(IDENTITY))return;
+        int seed=SurvivorLook.initial(e);
+        e.setData(IDENTITY,seed);
+        if(e.hasData(OUTER) && "equipped".equals(e.getData(OUTER)))return;
+        for(var slot:SLOTS)if(!slot.get(e).isEmpty() || !slot.spare(e).isEmpty())return;
+        var outfit=SurvivorLook.clothes(seed);
+        for(var slot:Slot.outfit()){
+            var id=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Afterfall.MOD_ID,outfit.ids[slot.ordinal()]);
+            slot.put(e,new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id)));
+        }
+        if(e instanceof ZombieVillager)soil(e,60);
+    }
+    /** Explicitly select a named profile without replacing existing clothes. */
+    public static void identify(Entity e,SurvivorLook look){
+        if(eligible(e) && !e.level().isClientSide)e.setData(IDENTITY,look.ordinal());
+    }
     private static void tick(EntityTickEvent.Post event){
         Entity e=event.getEntity();
         if(e.level().isClientSide || !(e instanceof Player || e instanceof Villager || e instanceof ZombieVillager))return;
-        if(!(e instanceof Player) && e.tickCount%10==1)initialize(e);
+        if(!(e instanceof Player) && e.tickCount%10==1){initialize(e);civilian(e);}
         if(e.tickCount%2400==0)soil(e,10);
         if(e instanceof Villager v && (v.tickCount+v.getId())%200==0)CivilianClothes.routine(v);
     }
@@ -170,6 +196,7 @@ public final class RoxyWardrobe {
     private static void convert(LivingConversionEvent.Post event){
         var from=event.getEntity();
         var to=event.getOutcome();
+        if(eligible(from) && eligible(to) && !matches(from))to.setData(IDENTITY,identity(from));
         if(from.hasData(FIT))to.setData(FIT,from.getData(FIT));
         if(from.hasData(OUTER))to.setData(OUTER,from.getData(OUTER));
         for(Slot slot:SLOTS){

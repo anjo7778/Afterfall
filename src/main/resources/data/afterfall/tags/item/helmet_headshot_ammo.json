@@ -1,0 +1,36 @@
+{
+  "values": [
+    {
+      "id": "pointblank:ammo50ae",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo556",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo545",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo68",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo762",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo762x51",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo338lapua",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo50bmg",
+      "required": false
+    }
+  ]
+}

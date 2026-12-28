@@ -6,7 +6,8 @@
   "client": [
     "AbstractZombieModelMixin",
     "ZombieVillagerModelMixin",
-    "PlayerHeldMixin"
+    "PlayerHeldMixin",
+    "JellyRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

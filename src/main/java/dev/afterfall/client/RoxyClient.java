@@ -45,28 +45,8 @@ public final class RoxyClient {
             PlayerRenderer player=event.getSkin(skin);
             if(player!=null)player.addLayer(new ClothingLayer(player));
         }
-        var village=event.getRenderer(net.minecraft.world.entity.EntityType.VILLAGER);
-        if(village instanceof VillagerRenderer renderer)renderer.addLayer(new VillageClothes<>(renderer));
-        var zombie=event.getRenderer(net.minecraft.world.entity.EntityType.ZOMBIE_VILLAGER);
-        if(zombie instanceof ZombieVillagerRenderer renderer)renderer.addLayer(new VillageClothes<>(renderer));
         survivor = new Renderer(event.getContext(), false);
         turned = new Renderer(event.getContext(), true);
-    }
-
-    private static final class VillageClothes<T extends Mob,M extends net.minecraft.client.model.EntityModel<T>> extends RenderLayer<T,M>{
-        final RoxyModel<Mob> clothes=new RoxyModel<>(false);
-        VillageClothes(RenderLayerParent<T,M> parent){super(parent);}
-        @Override public void render(PoseStack stack,MultiBufferSource buffers,int light,T mob,
-                float swing,float amount,float partial,float age,float yaw,float pitch){
-            if(mob.isBaby()||mob.isInvisible()||!hasClothes(mob))return;
-            clothes.dress(mob,partial);
-            var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ClothingLayer.ATLAS));
-            int uv=LivingEntityRenderer.getOverlayCoords(mob,0);
-            if(getParentModel() instanceof net.minecraft.client.model.VillagerModel<?> v)
-                clothes.folded(v.root(),stack,out,light,uv);
-            else if(getParentModel() instanceof net.minecraft.client.model.HumanoidModel<?> h)
-                clothes.overlay(h,stack,out,light,uv);
-        }
     }
 
     private static boolean hasClothes(net.minecraft.world.entity.LivingEntity entity){
@@ -162,7 +142,7 @@ public final class RoxyClient {
                     var grip=side==HumanoidArm.LEFT?avatar.leftGrip:avatar.rightGrip;
                     if(grip==null)continue;
                     stack.pushPose();
-                    avatar.toWrist(side,stack);
+                    if(grip.kind!=Grip.Kind.GUN)avatar.toWrist(side,stack);
                     grip.draw(player,Grip.stack(player,side),side,stack,buffers,light);
                     stack.popPose();
                 }
@@ -180,7 +160,7 @@ public final class RoxyClient {
                 var grip=side==net.minecraft.world.entity.HumanoidArm.LEFT?clothes.leftGrip:clothes.rightGrip;
                 if(grip==null)continue;
                 stack.pushPose();
-                clothes.toWrist(side,stack);
+                if(grip.kind!=Grip.Kind.GUN)clothes.toWrist(side,stack);
                 grip.draw(player,Grip.stack(player,side),side,stack,buffers,light);
                 stack.popPose();
             }
@@ -189,8 +169,7 @@ public final class RoxyClient {
 
     private void render(RenderLivingEvent.Pre<?, ?> event) {
         if (event.isCanceled() || event.getRenderer() instanceof Renderer ||
-                !(event.getEntity() instanceof Mob mob) || mob.isBaby() ||
-                !mob.hasCustomName() || !"Roxy".equals(mob.getCustomName().getString())) return;
+                !(event.getEntity() instanceof Mob mob) || !RoxyWardrobe.eligible(mob)) return;
         Renderer renderer = mob instanceof ZombieVillager ? turned : mob instanceof Villager ? survivor : null;
         if (renderer == null) return;
         event.setCanceled(true);
@@ -199,11 +178,12 @@ public final class RoxyClient {
     }
 
     private static final class Renderer extends MobRenderer<Mob, RoxyModel<Mob>> {
-        private final ResourceLocation texture;
+        private final SurvivorPalette palette;
         Renderer(EntityRendererProvider.Context ctx, boolean zombie) {
             super(ctx, new RoxyModel<>(zombie), .48f);
-            texture = ResourceLocation.fromNamespaceAndPath("afterfall",
+            var texture = ResourceLocation.fromNamespaceAndPath("afterfall",
                     "textures/entity/roxy" + (zombie ? "_turned" : "") + ".png");
+            palette=new SurvivorPalette(texture,zombie);
             addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<Mob,RoxyModel<Mob>>(this,ctx.getItemInHandRenderer()){
                 @Override protected void renderArmWithItem(net.minecraft.world.entity.LivingEntity mob,
                         net.minecraft.world.item.ItemStack item, net.minecraft.world.item.ItemDisplayContext display,
@@ -216,7 +196,7 @@ public final class RoxyClient {
                         return;
                     }
                     stack.pushPose();
-                    model.toWrist(arm,stack);
+                    if(grip.kind!=Grip.Kind.GUN)model.toWrist(arm,stack);
                     grip.draw(mob,item,arm,stack,buffers,light);
                     stack.popPose();
                 }
@@ -228,6 +208,6 @@ public final class RoxyClient {
             stack.translate(0,-scale*RoxyModel.LEG_EXTRA/16,0);
             stack.scale(scale,scale,scale);
         }
-        @Override public ResourceLocation getTextureLocation(Mob entity) { return texture; }
+        @Override public ResourceLocation getTextureLocation(Mob entity) { return palette.forLook(dev.afterfall.SurvivorLook.of(entity)); }
     }
 }

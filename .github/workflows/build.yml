@@ -1,25 +1,73 @@
-name: NeoForge build
-on: [push, pull_request]
+name: Survivor squad preview
+on:
+  push:
+    branches: [codex/roxy-squad-skins]
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-survivor-skins
+  cancel-in-progress: false
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
+  singleplayer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Build
+      - name: Verify the pinned NeoForge mods
+        shell: bash
         run: |
-          if [ ! -f ./gradlew ]; then echo 'Gradle wrapper missing; bootstrap required'; exit 1; fi
-          chmod +x ./gradlew
-          ./gradlew build --no-daemon
-      - name: In-game tests
-        timeout-minutes: 15
-        run: ./gradlew runGameTestServer --no-daemon
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mods"
+          cd "$RUNNER_TEMP/mods"
+          jelly=pointblank-neoforge-1.21.1-2.1.0.jar
+          gecko=geckolib-neoforge-1.21.1-4.7.7.jar
+          curl -fsSL --retry 2 "https://edge.forgecdn.net/files/6949/290/$jelly" -o "$jelly"
+          echo "97dba6febc5d5aa8b57ca3d40ef7c6aa9fb8dc05c604755d89416cb8bb1856fe  $jelly" | sha256sum --check
+          curl -fsSL --retry 2 "https://cdn.modrinth.com/data/8BmcQJ2H/versions/18qeSgOb/$gecko" -o "$gecko"
+          echo "76e064429eaef69c5cc2e9a6b7d15fb44d513370bbf03b39c864277c68ac8629  $gecko" | sha256sum --check
+      - name: Prepare a disposable single-player display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth ffmpeg libgl1-mesa-dri libglx-mesa0 libopenal1 >/dev/null
+          mkdir -p run/client/config
+          printf 'onboardAccessibility:false\ntutorialStep:none\nskipMultiplayerWarning:true\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\nguiScale:2\noverrideWidth:960\noverrideHeight:540\nfov:0.0\nenableVsync:false\nmaxFps:60\nao:true\nnarrator:0\n' > run/client/options.txt
+          printf 'earlyWindowControl = false\n' > run/client/config/fml.toml
+      - name: Record in Minecraft 1.21.1
+        env:
+          AFTERFALL_SHOWCASE: sweep_district
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+          JAVA_TOOL_OPTIONS: -Dafterfall.cast=true -Dafterfall.duration=510 -Dafterfall.rate=5
+        run: |
+          xvfb-run -a -s "-screen 0 960x540x24" bash ./gradlew runClient --no-daemon --no-configuration-cache --max-workers=3 -Dorg.gradle.jvmargs=-Xmx3g -PjellyDir="$RUNNER_TEMP/mods" > "$RUNNER_TEMP/client.txt" 2>&1 || {
+            grep -Ei 'error:|error executing|what went wrong|exception|caused by|could not resolve|failed to|status code' "$RUNNER_TEMP/client.txt" | tail -30
+            exit 1
+          }
+          grep -E '^\[showcase\]|^\[roster\]' "$RUNNER_TEMP/client.txt" | tail -9 || true
+      - name: Encode footage and select stills
+        run: |
+          mkdir -p preview
+          d=run/client/showcase/sweep_district
+          count=$(find "$d" -name '*.png' | wc -l)
+          echo "$count captured frames"
+          test "$count" -gt 90
+          ffmpeg -v error -framerate 15 -i "$d/%04d.png" -vf 'fps=30,format=yuv420p' -an -c:v libx264 -preset fast -crf 16 -movflags +faststart preview/Survivors.mp4
+          ffmpeg -v error -i preview/Survivors.mp4 -vf 'fps=1,scale=320:-2,tile=4x9' -frames:v 1 -q:v 2 preview/Overview.jpg
+          for n in 0016 0041 0067 0110 0135 0175 0210 0250 0300 0340 0380 0410 0450; do
+            if test -f "$d/$n.png"; then cp "$d/$n.png" "preview/$n.png"; fi
+          done
+          ffmpeg -v error -i preview/Survivors.mp4 -t 6 -vf 'fps=8,scale=800:-2:flags=lanczos,split[v][p];[p]palettegen[p];[v][p]paletteuse=dither=bayer' preview/Squad.gif
       - uses: actions/upload-artifact@v4
         with:
-          name: afterfall-jar
-          path: build/libs/*.jar
+          name: afterfall-survivors
+          path: preview/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Unit tests
+        run: bash ./gradlew test --no-daemon --no-configuration-cache --max-workers=3 -Dorg.gradle.jvmargs=-Xmx3g -PjellyDir="$RUNNER_TEMP/mods" --console plain

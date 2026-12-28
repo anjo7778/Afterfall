@@ -1,0 +1,28 @@
+{
+  "values": [
+    {
+      "id": "pointblank:ammo9mm",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo45acp",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo46",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo57",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo357",
+      "required": false
+    },
+    {
+      "id": "pointblank:ammo12gauge",
+      "required": false
+    }
+  ]
+}

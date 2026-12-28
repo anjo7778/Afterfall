@@ -277,6 +277,7 @@ final class Tailoring {
                     new Ring(.75f,s*2.03f,-1.51f,2.04f,3.88f),new Ring(2.18f,s*.85f,-2.99f,1.24f,1.44f));
             c.box(0xb8aba0,s*1.08f,1.6f,-3.63f,.39f,.4f,.21f);
             float x=s*.62f;
+            c.box(p,s*3.64f,1.34f,0,2.71f,3.06f,3.67f);
             var arm=result[ARM*2+(s>0?1:0)]=new Cloth();
             float length=sun?3.78f:5.84f;
             arm.color(p).loft(11,new Ring(-2.25f,x,0,3.88f,4.47f),
@@ -363,6 +364,8 @@ final class Tailoring {
                     c.color(pale).loft(11,new Ring(a,s*(a-5.78f),2.98f,.78f,.17f),new Ring(b,s*(b-5.78f),2.98f,.78f,.18f));
                 }
                 int k=s>0?1:0;
+                // The torso still needs a shoulder cap when the arm reaches the fore-end.
+                c.box(outer,s*3.64f,1.34f,0,2.71f,3.06f,3.67f);
                 var arm=parts[ARM*2+k]=new Cloth();
                 float x=.62f*s;
                 // Two soft volumes with a pinched fold between them.
@@ -482,6 +485,7 @@ final class Tailoring {
                 if(coat?style.vest():style==HIBISCUS || style==CITRUS || style==SPRINT || style==DUNE || style==CABANA || style==COAST || style==MOTO || style==DENIM || style==FESTIVAL || style==BALLET)continue;
                 float x=sign*.62f,w=coat?3.84f:3.23f,d=coat?4.38f:3.85f;
                 int sleeve=coat && style==VARSITY?accent:main;
+                if(coat)parts[TORSO*2].box(sleeve,sign*3.64f,1.34f,0,2.71f,3.06f,3.67f);
                 var arm=parts[ARM*2+side]=new Cloth();
                 boolean longSleeve=coat?!style.summer():style.winter();
                 float h=longSleeve?5.81f:coat?4.13f:3.66f;

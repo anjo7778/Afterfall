@@ -17,6 +17,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     // Preserve the original height and shoe contact plane with a longer stride.
     static final float LEG_EXTRA=4.86f, SCALE=34f/(34f+LEG_EXTRA);
     private final boolean turned;
+    private dev.afterfall.SurvivorLook look;
     private static final int SKIN=0, HAIR=1, LOCK=2, ORANGE=3, RED=4, WHITE=5,
             DARK=6, PANTS=7, POCKET=8, GOLD=9, IRIS=10, EYE=11, INK=12,
             FRECKLE=13, STEEL=14, WATCH=15, WOUND=16, SOLE=17, LIP=18, TEE=19,
@@ -29,6 +30,8 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     RoxyModel(boolean turned,boolean gloves){
         super(mesh(turned,gloves));
         this.turned = turned;
+        for(var arm:new ModelPart[]{leftArm,rightArm})
+            blockHand(arm.getChild("elbow").getChild("wrist"),!turned);
         tailor.pallid=turned;
         // The standalone player layer does not pass through LivingEntityRenderer.
         // Keep the cuboid parts and the tailored surfaces in the same coordinate space.
@@ -289,7 +292,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         super.renderToBuffer(stack,out,light,overlay,tint);
         leftLeg.visible=rightLeg.visible=true;
         figure.draw(stack,out,light,overlay,tint,body);
-        Sculpt.hair(stack,out,light,overlay,head,motion,!head.getChild("looseHair").visible,turned?0xffd6cfc6:-1);
+        Sculpt.hair(stack,out,light,overlay,head,motion,!head.getChild("looseHair").visible,turned?0xffd6cfc6:-1,look);
         tailor.head(head,stack,out,light,overlay,1);
         if(body.getChild("shirt").visible) tankFit().draw(stack,out,light,overlay,tint,body);
         if(body.getChild("racing").visible) jacketFit().draw(stack,out,light,overlay,tint,body,tailor.motion,false);
@@ -304,16 +307,19 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         tailor.draw(Tailoring.SEAT,0,stack,out,light,overlay);
         stack.popPose();
         for(int s:new int[]{-1,1}){
-            stack.pushPose();
-            var arm=s<0?rightArm:leftArm;
-            arm.translateAndRotate(stack);
-            tailor.draw(Tailoring.ARM,s,stack,out,light,overlay);
-            joint(arm.getChild("elbow"),1,Tailoring.ELBOW,s,stack,out,light,overlay);
-            arm.getChild("elbow").translateAndRotate(stack);
-            tailor.draw(Tailoring.CUFF,s,stack,out,light,overlay);
-            stack.popPose();
+            sleeve(s,stack,out,light,overlay);
             leg(s,stack,out,light,overlay,tint);
         }
+    }
+    void sleeve(int s,PoseStack stack,VertexConsumer out,int light,int overlay){
+        stack.pushPose();
+        var arm=s<0?rightArm:leftArm;
+        arm.translateAndRotate(stack);
+        tailor.draw(Tailoring.ARM,s,stack,out,light,overlay);
+        joint(arm.getChild("elbow"),1,Tailoring.ELBOW,s,stack,out,light,overlay);
+        arm.getChild("elbow").translateAndRotate(stack);
+        tailor.draw(Tailoring.CUFF,s,stack,out,light,overlay);
+        stack.popPose();
     }
     // Fabric gathers around a hinge at half its angle and closes the gap behind it.
     private void joint(ModelPart hinge,float stretch,int part,int s,PoseStack stack,VertexConsumer out,int light,int uv){
@@ -364,7 +370,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         head.box(SKIN,0,-3.75f,0,7.68f,7.5f,7.4f);
         Piece looseHair=new Piece(head.root,"looseHair",0,0,0);
         head.box(HAIR,0,-7,0,8,2,8);
-        looseHair.box(HAIR,0,-4.1f,3.22f,7.9f,7.2f,2);
+        new Piece(looseHair.root,"back",0,0,0).box(HAIR,0,-4.1f,3.22f,7.9f,7.2f,2);
         Piece eyes = new Piece(head.root,"eyes",0,-3.16f,0);
         Piece closed=new Piece(head.root,"closed",0,0,0);
         Piece gaze=new Piece(eyes.root,"gaze",0,0,0);
@@ -424,8 +430,9 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         var stripe=new Piece(looseHair.root,"stripe",0,0,0);
         stripe.tilt(ORANGE,-1.24f,-9.72f,-1.4f,1.2f,.5f,3.6f,.05f,0);
         // The square dressing on her left cheek.
-        head.tilt(dead?BRUISE:SHADE,2.75f,-1.02f,-3.76f,1.22f,.82f,.12f,0,.06f);
-        head.tilt(dead?WOUND:HEM,2.75f,-1.02f,-3.83f,.5f,.5f,.1f,0,.06f);
+        Piece dressing=new Piece(head.root,"dressing",0,0,0);
+        dressing.tilt(dead?BRUISE:SHADE,2.75f,-1.02f,-3.76f,1.22f,.82f,.12f,0,.06f);
+        dressing.tilt(dead?WOUND:HEM,2.75f,-1.02f,-3.83f,.5f,.5f,.1f,0,.06f);
 
         Piece body = new Piece(root,"body",0,0,0);
         body.box(SKIN,0,2.57f,0,6.26f,5.64f,3.48f);
@@ -450,6 +457,11 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         shirt.box(DARK,0,1,-2,3.56f,.6f,.26f);
         Piece coat=new Piece(body.root,"racing",0,0,0);
         Piece hood=new Piece(body.root,"hoodie",0,0,0);
+        // Keep the armhole covered when a two-handed reach brings the sleeve forward.
+        for(int s:new int[]{-1,1}){
+            coat.tilt(RED,s*3.66f,1.35f,0,2.61f,3.03f,3.59f,0,s*.07f);
+            hood.tilt(TEAL,s*3.66f,1.35f,0,2.61f,3.03f,3.59f,0,s*.07f);
+        }
         hood.box(TEAL,0,4.68f,0,7.49f,9.26f,4.74f);
         hood.box(PETROL,0,8.93f,0,7.64f,1.03f,4.79f);
         Piece hoodBack=new Piece(hood.root,"back",0,0,0);
@@ -550,6 +562,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
             hand.box(palm,0,.77f,0,2.77f,1.69f,1.61f);
             if(gloves)hand.box(POCKET,0,.43f,-.82f,2.64f,.43f,.19f);
             hand.box(palm,0,1.23f,.46f,2.63f,.81f,1.04f);
+            new Piece(hand.root,"mitten",0,0,0).box(palm,0,1.55f,.35f,2.85f,2.64f,2.35f);
             float[] lengths=FingerContact.LENGTH;
             for(int f=0;f<4;f++){
                 float len=lengths[f],dx=s*(f-1.5f)*.696f;
@@ -679,12 +692,14 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         root.translateAndRotate(stack);
         var fit=tailoring();
         tailor.head(root.getChild("head"),stack,out,light,uv,1.12f);
+        if(root.getChild("arms").visible){
         stack.pushPose();
         root.getChild("arms").translateAndRotate(stack);
         for(int s:new int[]{-1,1})tailor.draw(Tailoring.FOLDED,s,stack,out,light,uv);
         if(body.getChild("racing").visible)fit.getChild("jacket").render(stack,out,light,uv);
         if(body.getChild("hoodie").visible)fit.getChild("sweatshirt").render(stack,out,light,uv);
         stack.popPose();
+        }
         stack.pushPose();
         root.getChild("body").translateAndRotate(stack);
         tailor.draw(Tailoring.YOKE,0,stack,out,light,uv);
@@ -812,9 +827,17 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
 
     // All local angles are rewritten on each draw, including when a renderer
     // switches from an armed mob to a relaxed one.
+    static void blockHand(ModelPart hand,boolean block){
+        hand.getChild("mitten").visible=block;
+        for(int j=0;j<2;j++)hand.getChild("detail"+j).visible=!block;
+        if(hand.hasChild("detail2"))hand.getChild("detail2").visible=!block;
+        for(String id:FingerContact.DIGITS)hand.getChild(id).visible=!block;
+    }
+
     static void handPose(ModelPart arm,int sign,boolean undead,boolean held,boolean alert,
                          float phase,float speed,float age,float strike){
         ModelPart hand=arm.getChild("elbow").getChild("wrist");
+        blockHand(hand,!undead);
         float tension=held?1:undead?0:Math.clamp((speed-.28f)*1.45f,0,1);
         float swing=(float)Math.sin(phase-.48f)*speed;
         float breath=(float)Math.sin(age*.083f+sign);
@@ -881,6 +904,10 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
             var brow=brows.getChild(s<0?"right":"left");
             // Inner ends drop with effort and lift with fatigue.
             brow.zRot=s*(-.02f)-s*(anger-.18f*pain);
+            if(look!=null){
+                brow.zRot+=s*switch(look){case MARA,COLE -> -.12f;case NICO,SAGE -> .08f;default -> .01f;};
+            }
+            brow.yScale=look!=null && !look.fitted?1.37f:1;
             brow.y=-4.42f+(s>0?-.10f:0);
         }
         ModelPart mouth=head.getChild("mouth");
@@ -922,11 +949,14 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         dress(mob,partial);
         head.getChild("looseHair").visible=!dev.afterfall.Garment.raised(COAT.get(mob));
         alley=wearer || tailor.coat==dev.afterfall.Style.ALLEY || tailor.shirt==dev.afterfall.Style.ALLEY;
-        head.getChild("looseHair").getChild("stripe").visible=!alley;
+        look=dev.afterfall.SurvivorLook.of(mob);
+        head.getChild("looseHair").getChild("back").visible=look==null;
+        head.getChild("dressing").visible=look==null;
+        head.getChild("looseHair").getChild("stripe").visible=look==null && !alley;
         reach.getChild("watch").visible=!alley;
         var eyes=head.getChild("eyes").getChild("gaze");
-        eyes.getChild("teal").visible=turned || !alley;
-        eyes.getChild("slate").visible=!turned && alley;
+        eyes.getChild("teal").visible=look!=null || turned || !alley;
+        eyes.getChild("slate").visible=look==null && !turned && alley;
         boolean eating=mob.isUsingItem() && mob.getUseItem().has(net.minecraft.core.component.DataComponents.FOOD);
         float strain=Math.max(mo.at(mo.run)*.62f,attackTime>0?(float)Math.sin(Math.PI*attackTime):0);
         expression(age+(mob.getId()%97)*7,yaw,turned?speed:0,mob.hurtTime>0 || alert,strain,
@@ -1032,6 +1062,10 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         rightGrip=Grip.select(owner,net.minecraft.world.entity.HumanoidArm.RIGHT);
         if(leftGrip!=null)leftGrip.pose(leftArm,1,speed,stride,turned?strike:0,turned);
         if(rightGrip!=null)rightGrip.pose(rightArm,-1,speed,stride,turned?strike:0,turned);
+        if(!turned && dev.afterfall.ArmedSurvivors.weapon(owner).getItem() instanceof mod.pbj.item.GunItem){
+            JellyPose.pose(this,owner,partial);
+            return;
+        }
         if(!turned && owner.isUsingItem() && owner.getUseItem().getItem() instanceof net.minecraft.world.item.BowItem){
             boolean left=(owner.getMainArm()==net.minecraft.world.entity.HumanoidArm.LEFT)
                     !=(owner.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND);

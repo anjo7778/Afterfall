@@ -41,7 +41,10 @@ public final class SurvivalNeedsGameTest {
     public static void sprintCostFollowsVanillaRestStat(GameTestHelper helper) {
         helper.assertTrue(helper.getLevel().getServer() instanceof GameTestServer,
                 "use the isolated GameTest server for this config test");
-        var player = helper.makeMockServerPlayerInLevel();
+        // This stat test needs a server player but no network login. Jelly sends
+        // a login packet that a headless GameTest connection cannot receive.
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(helper.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"RestTest"));
         var flag = AfterfallConfig.ALPHA1_OUTBREAK;
         var minutes = AfterfallConfig.FATIGUE_MINUTES;
         boolean previous = flag.get();

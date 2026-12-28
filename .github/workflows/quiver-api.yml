@@ -1,0 +1,31 @@
+name: Verify Curios and quiver public API
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/quiver-api.yml']
+permissions:
+  contents: read
+jobs:
+  signatures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Inspect supported interfaces without starting mods
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir -p run/mods
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://www.cursemaven.com/curse/maven/tacz-tactical-military-bow-1737749/10228662/tacz-tactical-military-bow-1737749-10228662.jar' -o run/mods/bow.jar
+          echo 'a4caba651069ca58e1a0bc24e96508e94484cc52c547067c225c925731d4d80f  run/mods/bow.jar' | sha256sum -c -
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/vvuO3ImH/versions/8lywiRts/curios-neoforge-9.6.1%2B1.21.1.jar' -o run/mods/curios.jar
+          echo 'da2b98fac6c9c01cddbc37e35392f9ba4ef430b580549297bfbff2f04632d31b63da66f5db281e28bc7828f7a0f31672c0a71008ac8f2f530fe43e78ae0c4bc0  run/mods/curios.jar' | sha512sum -c -
+          cd run/mods
+          jar tf bow.jar | grep -Ei '^data/.*curios.*json$|/[^/]*(Curio|BowItemData|Quiver|BowAmmo)[^/]*class$' || true
+          api=top.theillusivec4.curios.api
+          javap -public -classpath curios.jar "$api".{CuriosApi,SlotContext,type.capability.ICuriosItemHandler,type.inventory.ICurioStacksHandler,type.inventory.IDynamicStackHandler} | grep -E 'class |interface |SlotContext\(|getItemStackSlots\(|isStackValid\(|getCuriosInventory\(|getStacksHandler\(|getStacks\(|[gs]etStackInSlot\('
+          javap -public -classpath bow.jar com.korkuluk.standalonebow.{BowItemData,CompoundBowItem,QuiverStorage} | grep -Ei 'public .*([Aa]mmo|[Aa]rrow|[Ll]oad|[Qq]uiver|[Cc]urio|[Ss]tack|[Cc]ount)'
+          jdeps --ignore-missing-deps -verbose:class -filter:none --multi-release 21 bow.jar | grep -E 'com.korkuluk.* -> top.theillusivec4.curios' || true

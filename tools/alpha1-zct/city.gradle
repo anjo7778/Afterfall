@@ -7,7 +7,8 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
 }
 def personnel = providers.gradleProperty('cityPersonnel').isPresent()
 def placement = providers.gradleProperty('cityPlacement').isPresent()
-if (placement && personnel) throw new GradleException('Select a single observation')
+def dawn = providers.gradleProperty('cityDawn').isPresent()
+if ([placement, personnel, dawn].count(true) > 1) throw new GradleException('Select a single observation')
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def city = new File(runner, 'fresh-city')
 if (!city.mkdir()) throw new GradleException('City profile already exists')
@@ -19,15 +20,16 @@ if (!personnel && !placement) {
     def probe = file('src/main/resources/citycontrol.mixins.json')
     if (probe.exists()) throw new GradleException('Control already installed')
     probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
-        'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: ['SunControlMixin']])
+        'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: [dawn ? 'DawnMixin' : 'SunControlMixin']])
     file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="citycontrol.mixins.json"\n'
 }
 sourceSets.main.java.srcDir 'tools/alpha1-zct'
 runs.client.workingDirectory city
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
-    timeout = Duration.ofMinutes(9)
+    timeout = Duration.ofMinutes(dawn ? 14 : 9)
     maxHeapSize = '5G'
+    systemProperty 'afterfall.cityDawn', dawn
     systemProperty 'afterfall.cityPersonnel', personnel
     systemProperty 'afterfall.cityPlacement', placement
     doFirst {
@@ -43,8 +45,8 @@ tasks.withType(JavaExec).configureEach {
 onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false
-renderDistance:${placement ? 6 : 4}
-simulationDistance:${placement ? 6 : 5}
+renderDistance:${dawn ? 7 : placement ? 6 : 4}
+simulationDistance:${dawn ? 7 : placement ? 6 : 5}
 enableVsync:false
 maxFps:30
 soundCategory_master:0.0
@@ -58,7 +60,13 @@ autoJump:false
         }
         def required = ['AF_CITY TABLES tacz=present zctLights=3 police=present',
                         'AF_CITY DONE', 'All dimensions are saved']
-        if (placement) {
+        if (dawn) {
+            required += ['AF_CITY NIGHT ', 'AF_CITY BIRTH ', 'AF_CITY PROTECTED ticks=210 ', 'AF_CITY IGNITED ']
+            if (log.count { it.contains('AF_CITY IGNITED ') } != 1 ||
+                    log.any { it.contains('AF_CITY SAMPLE ') || it.contains('AF_CITY TRIAL ') || it.contains('AF_CITY CONFIG ') }) {
+                throw new GradleException('Expected only the natural night cohort')
+            }
+        } else if (placement) {
             required += ['AF_CITY PLACEMENT phase=FIRST ', 'AF_CITY PLACEMENT phase=REOPEN ', 'AF_CITY REOPEN disk=true ']
             if (log.count { it.contains('All dimensions are saved') } != 2 ||
                     log.count { it.contains('AF_CITY PLACEMENT phase=') } != 2 ||

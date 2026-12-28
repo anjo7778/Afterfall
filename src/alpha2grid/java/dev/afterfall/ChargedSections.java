@@ -16,7 +16,22 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 
 /** Controlled vertical pair. No over-capacity split, new credit or migration to another store. */
-final class ChargedSections {
+@net.neoforged.fml.common.EventBusSubscriber(modid = Afterfall.MOD_ID)
+public final class ChargedSections {
+    private static final BlockPos CONTROL = new BlockPos(264, 72, 8);
+    private static final BlockPos VAULT = CONTROL.east(6);
+
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void preserve(net.neoforged.neoforge.event.level.BlockDropsEvent event) {
+        if (!"true".equals(System.getenv("AF_CHARGED")) || !CONTROL.equals(event.getPos())
+                || !(event.getLevel().getServer() instanceof net.minecraft.gametest.framework.GameTestServer)
+                || !(event.getBlockEntity() instanceof ModularAccumulatorBlockEntity owner)) return;
+        var storage = (AuditAccumulatorStorage) owner.getEnergy();
+        var escrow = event.getLevel().getCapability(Capabilities.EnergyStorage.BLOCK, VAULT, Direction.NORTH);
+        LogUtils.getLogger().info("AF_CHARGED drop stock={} controller={}", storage.getEnergyStored(), owner.isController());
+        if (!storage.quarantine(escrow)) throw new IllegalStateException("Quarantine refused");
+    }
+
     private final GameTestHelper h;
     private final BlockPos base;
     private final BlockPos gone;
@@ -42,6 +57,10 @@ final class ChargedSections {
             level.setBlockAndUpdate(base, WaterRig.state("createaddition:modular_accumulator"));
             level.setBlockAndUpdate(base.above(), WaterRig.state("createaddition:modular_accumulator"));
             level.setBlockAndUpdate(base.east(3), Blocks.BARREL.defaultBlockState());
+            if (lower) {
+                h.assertTrue(level.isEmptyBlock(VAULT), "Occupied custody");
+                level.setBlockAndUpdate(VAULT, WaterRig.state("createaddition:modular_accumulator"));
+            }
         }
     }
 
@@ -102,19 +121,28 @@ final class ChargedSections {
         var survivor = section(kept);
         var storage = (AuditAccumulatorStorage) survivor.getEnergy();
         var live = port(kept, Direction.NORTH);
-        LogUtils.getLogger().info("AF_CHARGED pass={} lower={} expected={} actual={} capacity={}", pass, controller,
-                amount, live.getEnergyStored(), live.getMaxEnergyStored());
+        var stock = controller ? port(VAULT, Direction.NORTH) : live;
+        LogUtils.getLogger().info("AF_CHARGED pass={} lower={} expected={} actual={} capacity={} held={}", pass, controller,
+                amount, live.getEnergyStored(), live.getMaxEnergyStored(), controller ? stock.getEnergyStored() : 0);
         h.assertTrue(level.isEmptyBlock(gone) && port(gone, Direction.NORTH) == null
                 && survivor.isController() && live.getMaxEnergyStored() == 2_000_000
-                && live.getEnergyStored() == amount && ItemStack.matches(plain, box().getItem(0))
+                && live.getEnergyStored() == (controller ? 0 : amount) && stock.getEnergyStored() == amount
+                && ItemStack.matches(plain, box().getItem(0))
                 && level.getEntitiesOfClass(ItemEntity.class, new AABB(base).inflate(4)).isEmpty(), "Split balance");
         if (pass == 1) {
             h.assertTrue(live.extractEnergy(1, false) == 0 && storage.finishSplit(survivor)
                     && !storage.finishSplit(survivor), "Ambiguous handoff");
             rejectStale();
-            h.assertTrue(live.extractEnergy(1, true) == 1 && live.getEnergyStored() == amount, "Unavailable charge");
+            h.assertTrue(stock.extractEnergy(1, true) == 1 && stock.getEnergyStored() == amount
+                    && (!controller || live.extractEnergy(1, false) == 0), "Unavailable or duplicated charge");
             LogUtils.getLogger().info("AF_CHARGED lower={} saved={} stale=7", controller, amount);
         } else {
+            if (controller) {
+                // Do not choose a recipient. Verify the full balance and keep it in the sealed fixture bank.
+                h.assertTrue(stock.extractEnergy(5000, true) == 5000 && stock.getEnergyStored() == amount
+                        && live.extractEnergy(1, false) == 0 && !storage.finishSplit(survivor), "Held balance");
+                return;
+            }
             int total = 0;
             while (total < amount) {
                 int moved = live.extractEnergy(Math.min(5000, amount - total), false);
@@ -141,7 +169,7 @@ final class ChargedSections {
                 level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
             level.getServer().saveEverything(true, true, true);
             LogUtils.getLogger().info("AF_GRID PASS {} charged supplied=4000002 priorDraw=3 remaining={}", pass,
-                    pass == 1 ? 3999999 : 0);
+                    pass == 1 ? 3999999 : 2000000);
             h.succeed();
         });
     }

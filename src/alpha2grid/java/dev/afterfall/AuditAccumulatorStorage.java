@@ -22,6 +22,22 @@ public final class AuditAccumulatorStorage extends InternalEnergyStorage {
         return true;
     }
 
+    // Only the retiring controller resets the store. Move its FE before the provider clears it.
+    boolean quarantine(net.neoforged.neoforge.energy.IEnergyStorage empty) {
+        if (pending == null || pending != member || !attached() || reserved <= 0
+                || getEnergyStored() != reserved || empty == null || empty.getEnergyStored() != 0
+                || empty.getMaxEnergyStored() < reserved) return false;
+        while (reserved > 0) {
+            int n = Math.min(5000, reserved);
+            if (super.extractEnergy(n, true) != n || empty.receiveEnergy(n, true) != n) return false;
+            if (super.extractEnergy(n, false) != n || empty.receiveEnergy(n, false) != n)
+                throw new IllegalStateException("Unexpected transfer under exclusive custody");
+            reserved -= n;
+        }
+        owner.setChanged();
+        return true;
+    }
+
     boolean finishSplit(ModularAccumulatorBlockEntity survivor) {
         if (pending != survivor || survivor.isRemoved() || !survivor.isController()
                 || !(survivor.getLevel() instanceof ServerLevel level) || survivor.getEnergy() != this

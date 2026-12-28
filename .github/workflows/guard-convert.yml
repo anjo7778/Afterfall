@@ -1,0 +1,52 @@
+name: Guard ammunition during conversion
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/guardconvert/**'
+      - 'tools/guard-convert-check.init.gradle'
+      - '.github/workflows/guard-convert.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify pinned dependency and count rounds through reload
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/tacz-pace-check.init.gradle -I tools/guard-convert-check.init.gradle \
+            -Palpha1GameTestCheck "-Palpha5Run=k9-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer 2>&1 | tee "$RUNNER_TEMP/k9.log"
+          grep -F 'All 3 required tests passed' "$RUNNER_TEMP/k9.log"
+          for stage in COLLECTED RELOADING REFUSED; do
+            grep -F "AF5 guard TaCZ turned $stage tacz:aug dropped=29 barrel=31 guard=removed" "$RUNNER_TEMP/k9.log"
+          done
+          if ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/tacz-pace-check.init.gradle -I tools/guard-convert-check.init.gradle \
+            -Palpha1GameTestCheck -Palpha5NoTurnFix "-Palpha5Run=k10-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer > "$RUNNER_TEMP/k10.log" 2>&1; then exit 1; fi
+          grep -Ei '(^|[^0-9])3 required tests failed' "$RUNNER_TEMP/k10.log"
+          grep -F 'turned: 60 rounds became 31' "$RUNNER_TEMP/k10.log" | grep -F 'LogTestReporter' | tee "$RUNNER_TEMP/failures.txt"
+          test "$(wc -l < "$RUNNER_TEMP/failures.txt")" -eq 3
+          ./gradlew --no-daemon --max-workers=1 --no-configuration-cache --console=plain \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle -I tools/tacz-pace-check.init.gradle -I tools/mock-login.init.gradle -I tools/guard-errand.init.gradle \
+            -Palpha1GameTestCheck "-Palpha5Run=k7-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" \
+            runGameTestServer 2>&1 | tee "$RUNNER_TEMP/k7.log"
+          grep -F 'All 44 required tests passed' "$RUNNER_TEMP/k7.log"
+          grep -F 'AF5 guard TaCZ reload ' "$RUNNER_TEMP/k7.log"
+          grep -F 'AF5 guard TaCZ errand ' "$RUNNER_TEMP/k7.log"

@@ -1,0 +1,16 @@
+// Development only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. Turns guards into zombies while
+// they hold collected rounds for a real TaCZ gun. -Palpha5NoTurnFix leaves the correction out, and all three tests must then
+// fail. All other GameTests are left out, because these leave the settings on.
+rootProject {
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/guardconvert'
+            exclude 'dev/afterfall/*GameTest.java'
+            if (providers.gradleProperty('alpha5NoTurnFix').isPresent()) exclude 'dev/afterfall/GuardReplaced.java'
+        }
+        // The test must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+}

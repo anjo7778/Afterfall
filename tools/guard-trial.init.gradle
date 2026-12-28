@@ -9,6 +9,10 @@ rootProject {
             // The order rules are reused as they are. Their own unit tests stay with supply-orders-check.init.gradle.
             srcDir 'src/alpha5/orders'
             exclude 'dev/afterfall/SupplyOrdersTest.java'
+            // Only GuardReplaced, so that a guard that turns into a zombie drops the rounds in its hand. It stays a class of
+            // its own, because the controls of guard-turn-check and guard-discard-check need GuardTrial without it.
+            srcDir 'src/alpha5/guarddiscard'
+            exclude 'dev/afterfall/GuardDiscardCheck.java'
             if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) srcDir 'src/alpha5/guardgametest'
         }
         sourceSets.test.java.srcDir 'src/alpha5/guardtest'

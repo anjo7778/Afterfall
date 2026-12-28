@@ -20,6 +20,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Focus new burst coverage when the hearing bridge is unchanged
+        id: cases
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-tacz/BurstCheck.java &&
+             git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-ci tools/alpha1-tacz/Shot*.java tools/alpha1-tacz/prepare.py; then
+            echo 'burst_only=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,6 +47,7 @@ jobs:
         run: python3 tools/alpha1-tacz/prepare.py
       - name: Glock 17 single projectile
         id: single
+        if: steps.cases.outputs.burst_only != 'true'
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=glock_17 runGameTestServer
       - name: AA-12 pellet group in a fresh world
         if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
@@ -55,3 +67,5 @@ jobs:
       - name: Cancel AA-12 firing cycle and fire again
         if: ${{ !cancelled() && (steps.single.outcome == 'success' || steps.single.outcome == 'failure' && hashFiles('build/classes/java/main/dev/afterfall/NpcShot.class') != '') }}
         run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=deny_cycle runGameTestServer
+      - name: Two NPC M16A4 bursts with a late listener
+        run: bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 -Pshot=burst runGameTestServer

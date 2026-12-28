@@ -85,6 +85,7 @@ public final class NpcShot {
     private final List<EntityKineticBullet> joins = new ArrayList<>();
     private int triggers, cycles, posts, paid, admitted;
     private long postTick = -1;
+    private BurstCheck burst;
 
     public static boolean isGunner(LivingEntity entity) {
         return shooters.containsKey(entity);
@@ -146,13 +147,15 @@ public final class NpcShot {
         postTick = gunner.level().getGameTime();
         posts++;
         ShotListener.audit.observe(e, true, requests, ShotListener.staffRequests);
-        if (e.getGunItemStack() == issued && equipped() && rounds() == 2 && cycles == refusal.cycles + 1) paid++;
+        int balance = burst == null ? 2 : BurstCheck.LOADED - posts;
+        if (e.getGunItemStack() == issued && equipped() && rounds() == balance && cycles == refusal.cycles + posts) paid++;
         // Join is cancellable and precedes the server's UUID check. Require both lookups.
         var level = (ServerLevel) gunner.level();
         for (var b : joins) {
             if (!b.isRemoved() && b.getOwner() == gunner && ids.add(b.getUUID())
                     && level.getEntity(b.getId()) == b && level.getEntity(b.getUUID()) == b) admitted++;
         }
+        if (burst != null) burst.observe(postTick, posts, triggers, cycles, paid, joins.size(), admitted, rounds());
     }
 
     private boolean equipped() {
@@ -171,7 +174,8 @@ public final class NpcShot {
         String name = System.getProperty("afterfall.shot");
         boolean apart = "apart".equals(name);
         boolean near = "near".equals(name);
-        h.assertTrue((apart || near || "glock_17".equals(name) || "aa12".equals(name) || Refusal.forCase(name) != Refusal.NONE)
+        boolean bursts = "burst".equals(name);
+        h.assertTrue((apart || near || bursts || "glock_17".equals(name) || "aa12".equals(name) || Refusal.forCase(name) != Refusal.NONE)
                 && shooters.isEmpty() && level.getServer() instanceof GameTestServer
                 && level.players().isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                 && !AfterfallConfig.PERSONNEL.get(), "expected a clean NPC trial");
@@ -183,6 +187,11 @@ public final class NpcShot {
             }
         }
         var first = new NpcShot(h, apart ? "glock_17" : near ? "aa12" : name, apart ? 5 : 17, near ? 5 : 6);
+        if (bursts) {
+            first.burst = new BurstCheck(h, first.gunner, medic(h, 18, 4), listener(h, 5, 5), listener(h, 5, 7));
+            h.runAfterDelay(61, () -> first.fireBurst(h, 0));
+            return;
+        }
         var second = apart || near ? new NpcShot(h, "aa12", 17, near ? 7 : 6) : null;
         var medics = apart ? List.of(medic(h, 1, 1), medic(h, 21, 1)) : List.of(medic(h, 18, 4));
         var group = new ArrayList<Husk>();
@@ -220,23 +229,25 @@ public final class NpcShot {
     private NpcShot(GameTestHelper h, String name, int x, int z) {
         var level = h.getLevel();
         refusal = Refusal.forCase(name);
+        boolean burstMode = "burst".equals(name);
         String weapon = switch (refusal) {
-            case NONE -> name;
+            case NONE -> burstMode ? "m16a4" : name;
             case EMPTY, TRIGGER -> "glock_17";
             case CYCLE -> "aa12";
         };
-        expected = "glock_17".equals(weapon) ? 1 : 10;
-        int initial = refusal == Refusal.EMPTY ? 0 : 3;
+        expected = "aa12".equals(weapon) ? 10 : 1;
+        int initial = burstMode ? BurstCheck.LOADED : refusal == Refusal.EMPTY ? 0 : 3;
         boolean chamber = expected == 1 && initial > 0;
         gunner = h.spawn(EntityType.VILLAGER, x, 1, z);
         gunner.setNoAi(true);
         shooters.put(gunner, this);
         var id = ResourceLocation.fromNamespaceAndPath("tacz", weapon);
-        issued = GunItemBuilder.create().setId(id).setFireMode(FireMode.SEMI)
+        var mode = burstMode ? FireMode.BURST : FireMode.SEMI;
+        issued = GunItemBuilder.create().setId(id).setFireMode(mode)
                 .setAmmoCount(chamber ? initial - 1 : initial).setAmmoInBarrel(chamber)
                 .putAllVirtualAttachment(DefaultGunAttachments.defaults(id)).build(level.registryAccess());
         var gun = IGun.getIGunOrNull(issued);
-        h.assertTrue(gun != null && id.equals(gun.getGunId(issued)) && gun.getFireMode(issued) == FireMode.SEMI
+        h.assertTrue(gun != null && id.equals(gun.getGunId(issued)) && gun.getFireMode(issued) == mode
                 && !gun.useDummyAmmo(issued) && !gun.useInventoryAmmo(issued)
                 && gun.hasBulletInBarrel(issued) == chamber && rounds() == initial, "invalid initial loadout");
         stick = new ItemStack(Items.STICK);
@@ -245,6 +256,38 @@ public final class NpcShot {
         operator = IGunOperator.fromLivingEntity(gunner);
         operator.initialData();
         operator.draw(gunner::getOffhandItem);
+    }
+
+    private void fireBurst(GameTestHelper h, int completed) {
+        boolean scheduled = false;
+        try {
+            if (completed == 0) {
+                AfterfallConfig.ALPHA1_OUTBREAK.set(true);
+                AfterfallConfig.PERSONNEL.set(true);
+                burst.start();
+            }
+            h.assertTrue(triggers == completed && cancellations == 0 && equipped() && gunner.isAlive(),
+                    "burst trigger or equipment mismatch");
+            burst.checkGap(completed * 3, posts, cycles, paid, joins.size(), admitted, ids.size(), rounds());
+            if (completed == 2) {
+                LogUtils.getLogger().info("AF_SHOT PASS gun=burst spent={} projectiles={} paths={} staff={} requests={}/{} searches={}/{}",
+                        paid, ids.size(), ShotListener.paths, ShotListener.alerted, requests,
+                        ShotListener.staffRequests, searches, ShotListener.staffSearches);
+            } else {
+                var result = operator.shoot(() -> 0F, () -> -90F);
+                h.assertTrue(result == ShootResult.SUCCESS, "burst rejected " + result);
+                h.runAfterDelay(24, () -> fireBurst(h, completed + 1));
+                scheduled = true;
+            }
+        } finally {
+            if (!scheduled) {
+                disable();
+                burst.discard();
+                gunner.discard();
+                shooters.clear();
+            }
+        }
+        if (!scheduled) h.succeed();
     }
 
     private void assertSilent(GameTestHelper h, List<Responder> medics, List<Husk> group) {

@@ -156,6 +156,10 @@ public final class GridReopen {
     public static void nearCapacity(GameTestHelper h) {
         var level = h.getLevel();
         check(PASS == 1 || PASS == 2, "missing pass");
+        if ("true".equals(System.getenv("AF_GRID_REPLACE"))) {
+            new GridReplacement(h).run(PASS);
+            return;
+        }
         setup(level);
         if (PASS == 1) {
             for (int tick : new int[]{10, 40, 50, 100}) {

@@ -19,6 +19,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select replacement route when changed
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2grid/java/dev/afterfall/GridReplacement.java; then
+            echo 'AF_GRID_REPLACE=true' >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -47,5 +53,11 @@ jobs:
               -Pneo_version=21.1.262 -Palpha1GameTestCheck -Palpha2Power \
               "-Palpha2Trial=$RUNNER_TEMP/providers" "-Palpha2Capacity=$pass"
           done
+      - name: Require exact replacement balances on both boots
+        if: env.AF_GRID_REPLACE == 'true'
+        run: |
+          grep -F 'AF_GRID PASS 1 replacement supplied=300 remaining=180' build/alpha2-trial/capacity/server/logs/latest.log
+          grep -F 'AF_GRID PASS 2 replacement supplied=60 remaining=60' build/alpha2-trial/capacity/reopen/logs/latest.log
       - name: Inspect persisted batteries before and after withdrawal
+        if: env.AF_GRID_REPLACE != 'true'
         run: python3 -B tools/alpha2/capacity.py build/alpha2-trial/capacity

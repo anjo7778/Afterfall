@@ -97,6 +97,7 @@ def check_fuel(log, saves, least):
 
     A reopened engine must load exactly the value in the save. After that its value may only fall, by at most one
     per game tick. One extra tick is allowed per step, because chunks load and save in the middle of a tick.
+    A save that is older than the last live value is not judged here. fuel_continuity.py is the gate for that.
     """
     failures, review, samples = [], [], {}
     for number, when, time, x, y, z, burn in FUEL.findall(log):
@@ -200,6 +201,8 @@ def main(argv=None):
         return 2
     print(f"PASS scope {args.scope}: one hosted single-player world and two reopens. "
           "REVIEW lines, if any, are not judged")
+    if SCOPES[args.scope]["engines"]:
+        print("This does not show that engine fuel was saved up to date. See the separate fuel continuity report")
     return 0
 
 

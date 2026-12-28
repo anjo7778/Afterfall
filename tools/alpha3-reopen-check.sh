@@ -23,5 +23,14 @@ client=0
 xvfb-run -a ./gradlew runClient "-Palpha3ReopenCheck=$scope" --no-daemon --max-workers=1 --no-parallel --no-configuration-cache \
     > build/alpha3-reopen.log 2>&1 || client=$?
 grep -a -F 'AF_ZCT_SAVE' build/alpha3-reopen.log || true
+stability=0
 python3 -B tools/alpha3/reopen_check.py "$root" --scope "$scope" --exit "$client" 2>&1 \
-    | tee build/alpha3-reopen-report.txt
+    | tee build/alpha3-reopen-report.txt || stability=$?
+if [[ $scope == full ]]; then
+    # A separate strict gate with its own report. It never changes the result above, and it is never ignored.
+    continuity=0
+    python3 -B tools/alpha3/fuel_continuity.py "$root" 2>&1 | tee build/alpha3-continuity-report.txt || continuity=$?
+    echo "Stability exit $stability, fuel continuity exit $continuity"
+    if [[ $stability == 0 && $continuity != 0 ]]; then exit 3; fi
+fi
+exit "$stability"

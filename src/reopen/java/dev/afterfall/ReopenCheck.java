@@ -11,7 +11,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NumericTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,13 +36,15 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.level.ChunkDataEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * Compiled only with -Palpha3ReopenCheck. Creates one single-player ZCT world, visits a known site,
  * Calvale with ZCT alone or the vehicle base with the full profile, then saves and reopens it twice.
- * Each stopped save is copied for reopen_check.py, which judges the result.
+ * Each stopped save is copied for reopen_check.py and fuel_continuity.py, which judge the result.
  * The player is a spectator and nothing is built, opened or changed.
  */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
@@ -55,6 +59,9 @@ public final class ReopenCheck {
     private static final String PROFILE_SCREEN = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen";
     private static final String SCOPE = System.getProperty("afterfall.reopenScope", "full");
     private static final boolean ZCT_ONLY = SCOPE.equals("zct");
+    /** The full profile adds one visit that ends with explicit normal saves. The first three stay as they were. */
+    private static final int VISITS = ZCT_ONLY ? PASSES : PASSES + 1;
+    private static final String ENGINE = "simulated:portable_engine";
     private static final long SEED = ZCT_ONLY ? 3770L : 7211L;
     private static final ChunkPos CENTER = ZCT_ONLY ? new ChunkPos(201, -122) : new ChunkPos(114, 432);
     private static final Vec3 VIEW = ZCT_ONLY ? new Vec3(3224.5, 100, -1943.5) : new Vec3(1835.5, 77, 6912.5);
@@ -98,9 +105,9 @@ public final class ReopenCheck {
             client.disconnect(new TitleScreen()); // Returns after the integrated server has saved and stopped.
             copy(save(client), client.gameDirectory.toPath().resolve("copies").resolve(Integer.toString(pass)));
             LogUtils.getLogger().info("AF_ZCT_SAVE copied pass={}", pass);
-            if (pass == PASSES) {
+            if (pass == PASSES) LogUtils.getLogger().info("AF_ZCT_SAVE DONE passes={}", PASSES);
+            if (pass == VISITS) {
                 stage = Stage.DONE;
-                LogUtils.getLogger().info("AF_ZCT_SAVE DONE passes={}", PASSES);
                 client.stop();
             } else {
                 pass++;
@@ -146,6 +153,8 @@ public final class ReopenCheck {
         } else if (stage == Stage.HOLDING && server.getTickCount() - heldFrom >= HOLD_TICKS) {
             requireAtSite(player);
             siteFuel("held", server.overworld());
+            siteState("held", server.overworld());
+            if (pass > PASSES) normalSaves(server);
             chunks.removeRegionTicket(TICKET, CENTER, RADIUS, CENTER);
             stage = Stage.LEAVE;
         }
@@ -169,16 +178,75 @@ public final class ReopenCheck {
 
     /** Logs the value that each portable engine would save now. Read only, for the fuel check of reopen_check.py. */
     private static void fuel(String when, ServerLevel level, LevelChunk chunk) {
-        if (ZCT_ONLY) return;
-        for (var engine : List.copyOf(chunk.getBlockEntities().values())) {
-            var id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(engine.getType());
-            if (id == null || !id.toString().equals("simulated:portable_engine")) continue;
-            var pos = engine.getBlockPos();
-            var burn = engine.saveWithoutMetadata(level.registryAccess()).get("BurnTime") instanceof NumericTag number
-                    ? Double.toString(number.getAsDouble()) : "absent";
+        for (var engine : engines(level, chunk)) {
             LogUtils.getLogger().info("AF_ZCT_SAVE fuel pass={} when={} time={} pos={},{},{} burn={}",
-                    pass, when, level.getGameTime(), pos.getX(), pos.getY(), pos.getZ(), burn);
+                    pass, when, level.getGameTime(), engine.getInt("x"), engine.getInt("y"), engine.getInt("z"), burn(engine));
         }
+    }
+
+    /** The last look at a chunk that unloads before or while the server stops. The game saves it right after this. */
+    @SubscribeEvent
+    public static void unloading(ChunkEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level && level.dimension() == Level.OVERWORLD
+                && event.getChunk() instanceof LevelChunk chunk) {
+            for (var engine : engines(level, chunk)) state("unloading", level.getGameTime(), engine, chunk.isUnsaved());
+        }
+    }
+
+    /** The world no longer ticks here, and nothing has been saved for the exit yet. */
+    @SubscribeEvent
+    public static void stopping(ServerStoppingEvent event) {
+        siteState("stopping", event.getServer().overworld());
+    }
+
+    /** Logs what the game itself writes for a chunk, taken from the data it is about to store. */
+    @SubscribeEvent
+    public static void written(ChunkDataEvent.Save event) {
+        if (ZCT_ONLY || !(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
+        for (var tag : event.getData().getList("block_entities", Tag.TAG_COMPOUND)) {
+            if (tag instanceof CompoundTag engine && engine.getString("id").equals(ENGINE)) {
+                state("written", event.getData().getLong("LastUpdate"), engine, event.getChunk().isUnsaved());
+            }
+        }
+    }
+
+    /**
+     * Two saves that a player can cause: opening the pause menu, then the stronger "save-all flush". Neither marks a
+     * chunk as changed, so this shows whether a normal save would have kept the fuel.
+     */
+    private static void normalSaves(MinecraftServer server) {
+        server.saveEverything(false, false, false);
+        siteState("paused_save", server.overworld());
+        server.saveEverything(false, true, true);
+        siteState("flushed_save", server.overworld());
+    }
+
+    private static void siteState(String when, ServerLevel level) {
+        for (int dx = -RADIUS; dx <= RADIUS; dx++) {
+            for (int dz = -RADIUS; dz <= RADIUS; dz++) {
+                var chunk = level.getChunkSource().getChunkNow(CENTER.x + dx, CENTER.z + dz);
+                if (chunk == null) continue;
+                for (var engine : engines(level, chunk)) state(when, level.getGameTime(), engine, chunk.isUnsaved());
+            }
+        }
+    }
+
+    /** For fuel_continuity.py. "unsaved" is Minecraft's own mark that a chunk has changed. It is only read. */
+    private static void state(String when, long time, CompoundTag engine, boolean unsaved) {
+        LogUtils.getLogger().info("AF_ZCT_SAVE state pass={} when={} time={} pos={},{},{} burn={} unsaved={}",
+                pass, when, time, engine.getInt("x"), engine.getInt("y"), engine.getInt("z"), burn(engine), unsaved);
+    }
+
+    /** The data that each portable engine in a chunk would save now, with its position. */
+    private static List<CompoundTag> engines(ServerLevel level, LevelChunk chunk) {
+        if (ZCT_ONLY) return List.of();
+        return List.copyOf(chunk.getBlockEntities().values()).stream()
+                .filter(entity -> ENGINE.equals(String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(entity.getType()))))
+                .map(entity -> entity.saveWithFullMetadata(level.registryAccess())).toList();
+    }
+
+    private static String burn(CompoundTag engine) {
+        return engine.get("BurnTime") instanceof NumericTag number ? Double.toString(number.getAsDouble()) : "absent";
     }
 
     /**

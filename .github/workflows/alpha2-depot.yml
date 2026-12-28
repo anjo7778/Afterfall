@@ -72,7 +72,9 @@ jobs:
             phases="block release verify"
             export AF_BRANCH_ISOLATION=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReturn.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
+            export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryReturn.java; then
             phases="block release verify"
             export AF_LAUNDRY=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SealedTransfer.java; then
@@ -140,11 +142,26 @@ jobs:
             export AF_PRESS_RESTART=true
           fi
           for phase in $phases; do
+            if [[ "${AF_WASH_CUT:-}" == true && "$phase" == block ]]; then
+              cutlog="$RUNNER_TEMP/laundry-cut.txt"
+              if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  --init-script src/alpha2depot/restart/depot.gradle \
+                  -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$cutlog"; then
+                exit 1
+              fi
+              grep -F 'AF_WASH_CUT saved masks=0..7 conflict=medical exit=86' "$cutlog"
+              grep -F 'non-zero exit value 86' "$cutlog"
+              continue
+            fi
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2depot/restart/depot.gradle \
               -Pneo_version=21.1.262 "-PdepotBoot=$phase"
           done
-          if [[ "${AF_LAUNDRY:-}" == true ]]; then
+          if [[ "${AF_WASH_CUT:-}" == true ]]; then
+            for phase in release verify; do
+              grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_LAUNDRY:-}" == true ]]; then
             for phase in $phases; do
               grep -F "AF_LAUNDRY PASS $phase" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done

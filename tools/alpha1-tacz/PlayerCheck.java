@@ -81,6 +81,10 @@ final class PlayerCheck {
         var pos = h.absolutePos(new BlockPos(17, 1, 6));
         // Initialize the entity bounds directly. ServerPlayer.moveTo synchronizes a connected client.
         player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        // The detached source never ticks. TaCZ interpolates the muzzle from both positions.
+        player.xOld = player.getX();
+        player.yOld = player.getY();
+        player.zOld = player.getZ();
         player.setOnGround(true);
         free = new Witness(h, 5);
         busy = new Witness(h, 7);
@@ -125,6 +129,7 @@ final class PlayerCheck {
         check(n);
         var b = bullets.getLast();
         var level = h.getLevel();
+        h.assertTrue(b.position().distanceToSqr(player.getEyePosition()) < 1.0E-6, "unexpected projectile origin");
         h.assertTrue(!b.isRemoved() && b.getOwner() == player && level.getEntity(b.getId()) == b
                 && level.getEntity(b.getUUID()) == b, "missing player projectile");
     }

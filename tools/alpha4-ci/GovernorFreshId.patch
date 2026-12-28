@@ -1,0 +1,131 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-stockveto";
++    private static final String WORLD="afterfall-freshid";
+@@ -49,1 +49,3 @@
+-    private static UUID courier;
++    private static UUID courier, replacement;
++    private static Construction.Order fresh;
++    private static boolean cleared;
+@@ -146,1 +148,1 @@
+-    private static boolean distantPass() { return PASS==3 || PASS==5 || PASS==6; }
++    private static boolean distantPass() { return PASS==3 || PASS==6; }
+@@ -201,1 +203,1 @@
+-            if((PASS==2 || PASS==4 || PASS==7) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++            if((PASS==2 || PASS==4 || PASS==5 || PASS>=7) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -237,1 +239,5 @@
+-                    courier=UUID.fromString(EXPECT.get(13));
++                    courier=UUID.fromString(EXPECT.get(13));
++                    fresh=new Construction.Order(PASS==5?UUID.randomUUID():UUID.fromString(EXPECT.get(14)),
++                            NEXT.plan(),NEXT.x(),NEXT.y(),NEXT.z());
++                    require(!fresh.id().equals(NEXT.id()) && !fresh.id().equals(ORDER.id()),"reused project");
++                    if(PASS==8) for(int i=0;i<3;i++) second[i]=java.util.Base64.getDecoder().decode(EXPECT.get(15+i));
+@@ -323,1 +329,106 @@
+-        if(stage==8 || stage==9) {
++        if(PASS>=5) {
++            var stale=new SupplyWarehouse.Trip(courier,STONE,NEXT.id(),true);
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .resolve("data/afterfall_deliveries").resolve(SITE.toString());
++            require(data.memberHome(courier)==home && ahead()==0,"membership or duplicate labor");
++            if(PASS==5 && stage==9) {
++                require(office.mode()==Governor.Mode.PAUSED && home.queue().isEmpty() && stale.equals(store.trip)
++                        && reserve==1 && depot.stone()==2 && command("advisory")==1,"prior veto");
++                require(GovernorSurvey.approve(l,data,home,founder,fresh)==GovernorSurvey.Result.CLEAR
++                        && !data.cancel(home,0) && site().queue().equals(List.of(fresh))
++                        && command("paused")==1,"fresh approval");
++                firstOfficer=(Villager)l.getEntity(officer);
++                firstBuilder=(Villager)l.getEntity(builder);
++                shrink=true;
++                stage=10;
++                return;
++            }
++            if(PASS<=6) {
++                require(home.queue().equals(List.of(fresh)) && Construction.completed(home)==0
++                        && !data.assigned(home) && depot.prepared()==0 && depot.stone()==2 && reserve==1
++                        && stale.equals(store.trip) && office.order()==null
++                        && office.mode()==(PASS==6 && observed>=0?Governor.Mode.AUTO:Governor.Mode.PAUSED),"unauthorized work");
++                if(!absent(l)) {
++                    require(PASS==5 && observed<0,"forced return");
++                    return;
++                }
++                if(observed<0) {
++                    if(PASS==5) {
++                        require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                                && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"no unload");
++                        var rows=new java.util.ArrayList<>(EXPECT);
++                        rows.add(fresh.id().toString());
++                        java.nio.file.Files.write(IDS,rows);
++                    } else {
++                        require(!gov.setMode(home,officer,Governor.Mode.AUTO) && command("auto")==1
++                                && command("warehouse recall")==0 && absent(l),"remote approval");
++                    }
++                    observed=now;
++                }
++                if(now-observed<440) return;
++                checkReceipts(l,3);
++                LogUtils.getLogger().info("AF_FRESH pass={} unloaded paid=3 depot=2 oldTrip=1",PASS);
++            } else {
++                int paid=home.queue().isEmpty()?3:Construction.completed(home);
++                require(office.mode()==Governor.Mode.AUTO && (office.order()==null || office.order().equals(fresh.id()))
++                        && home.queue().equals(paid==3?List.of():List.of(fresh))
++                        && (depot==null?0:depot.stone())+reserve+paid==3,"reused order or debit");
++                if(PASS==7 && !delivered) {
++                    require(paid==0,"early payment");
++                    for(var cell:fresh.plan().cells) {
++                        var pos=ConstructionCommands.position(fresh,cell);
++                        require(l.hasChunkAt(pos) && l.getBlockState(pos).isAir(),"early placement");
++                    }
++                    if(reserve==1) {
++                        require(!data.assigned(home) && depot.prepared()==0 && depot.stone()==2,"premature assignment");
++                        var trip=store.trip;
++                        if(trip==null) {
++                            require(replacement==null,"dropped new carrier");
++                            cleared=true;
++                        } else if(!cleared) require(stale.equals(trip),"stale trip reassigned");
++                        else {
++                            if(replacement==null) {
++                                replacement=trip.carrier();
++                            }
++                            require(replacement.equals(trip.carrier()) && data.memberHome(replacement)==home
++                                    && trip.good()==STONE && fresh.id().equals(trip.order())
++                                    && (!collected || trip.carrying()),"wrong courier");
++                            if(!collected && trip.carrying()) {
++                                require(store.pickup.closerToCenterThan(l.getEntity(replacement).position(),2.5),"pickup");
++                                collected=true;
++                            }
++                        }
++                        return;
++                    }
++                    require(cleared && collected && depot.stone()==3 && store.trip==null
++                            && store.drop.closerToCenterThan(l.getEntity(replacement).position(),2.5),"stale delivery");
++                    delivered=true;
++                    LogUtils.getLogger().info("AF_FRESH old trip cleared, fresh pickup and one delivery");
++                }
++                require(reserve==0 && (store==null || store.empty()),"repeat transfer");
++                if(paid<3) { require(PASS==7,"work lost"); return; }
++                require(depot==null && office.order()==null && !data.assigned(home)
++                        && l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager,"final identity");
++                if(observed<0) observed=now;
++                if(now-observed<440) return;
++                stage=6;
++                checkReceipts(l,3);
++                wall(l,ORDER);
++                wall(l,fresh);
++                require(java.nio.file.Files.notExists(root.resolve(NEXT.id().toString())),"canceled order charged");
++                var rows=new java.util.ArrayList<>(EXPECT);
++                for(int i=0;i<3;i++) {
++                    var folder=root.resolve(fresh.id().toString());
++                    var bytes=java.nio.file.Files.readAllBytes(folder.resolve(i+".paid"));
++                    require(bytes.length>0 && java.nio.file.Files.notExists(folder.resolve(i+".pending")),"missing debit");
++                    if(PASS==7) rows.add(java.util.Base64.getEncoder().encodeToString(bytes));
++                    else require(java.util.Arrays.equals(second[i],bytes),"changed debit");
++                }
++                if(PASS==7) java.nio.file.Files.write(IDS,rows);
++                LogUtils.getLogger().info("AF_FRESH pass={} canceled=0 original=3 fresh=3 stock=0 citizens=2",PASS);
++            }
++            done=true;
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++            return;
++        }
++        if(stage==8 || stage==9) {

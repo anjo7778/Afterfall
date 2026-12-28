@@ -28,6 +28,8 @@ final class SupplyWarehouse {
         final BlockPos pickup,drop;
         final int[] stock=new int[Good.values().length];
         Trip trip;
+        WarehouseBarrel barrel;
+        boolean pending() { return barrel!=null && barrel.pending!=null; }
 
         Store(BlockPos pickup,BlockPos drop) {
             this.pickup=pickup.immutable();
@@ -51,7 +53,7 @@ final class SupplyWarehouse {
                 && !pickup.closerThan(drop,5) && pickup.closerThan(drop,33);
     }
 
-    private boolean editable(Settlement s,UUID owner) {
+    boolean editable(Settlement s,UUID owner) {
         var office=data.governors.office(s);
         return data.mutable(s) && !data.disputed(s) && s.owner().equals(owner)
                 && office!=null && office.mode()==Governor.Mode.PAUSED && !data.assigned(s);
@@ -60,7 +62,7 @@ final class SupplyWarehouse {
     boolean mark(Settlement s,UUID owner,BlockPos pickup) {
         var depot=data.depot(s);
         if (!editable(s,owner) || depot==null || !valid(s,pickup,CivilianDelivery.position(depot))
-                || (get(s)!=null && !get(s).empty())) return false;
+                || (get(s)!=null && (!get(s).empty() || get(s).barrel!=null))) return false;
         stores.put(s.id(),new Store(pickup,CivilianDelivery.position(depot)));
         data.setDirty();
         return true;
@@ -69,7 +71,7 @@ final class SupplyWarehouse {
     // Only reallocate existing stock. No access to player inventory, containers or a separate save.
     boolean reserve(Settlement s,UUID owner,Good g) {
         var w=get(s);
-        if (w==null || !editable(s,owner) || busy(s) || w.count(g)>=32) return false;
+        if (w==null || w.pending() || !editable(s,owner) || busy(s) || w.count(g)>=32) return false;
         if (g==Good.BREAD) {
             if (!data.camps.takeMeal(s)) return false;
         } else {
@@ -100,7 +102,7 @@ final class SupplyWarehouse {
 
     boolean recall(Settlement s,UUID owner,long now) {
         var w=get(s);
-        if (w==null || !editable(s,owner)) return false;
+        if (w==null || w.pending() || !editable(s,owner)) return false;
         if (busy(s)) {
             w.trip=null;
             data.setDirty();
@@ -136,7 +138,7 @@ final class SupplyWarehouse {
     void tick(ServerLevel l) {
         for (var entry:stores.entrySet()) {
             var s=data.settlement(entry.getKey());
-            if (s!=null && !entry.getValue().empty()) step(l,s,entry.getValue());
+            if (s!=null && !entry.getValue().pending() && !entry.getValue().empty()) step(l,s,entry.getValue());
         }
     }
 
@@ -187,16 +189,22 @@ final class SupplyWarehouse {
         var pos=p.blockPosition();
         boolean ok=switch(action) {
             case "status" -> true;
+            case "bind","intake","unlink" -> WarehouseBarrel.command(p,data,s,action);
             case "mark" -> point(l,p,pos) && mark(s,p.getUUID(),pos);
             case "recall" -> recall(s,p.getUUID(),l.getGameTime());
             default -> reserve(s,p.getUUID(),Good.valueOf(action.toUpperCase(java.util.Locale.ROOT)));
         };
-        if (!ok) p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+        if (action.equals("bind") || action.equals("intake") || action.equals("unlink")) {
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal(ok?"Warehouse "+action+" complete."
+                    :"Check the paused warehouse and look at its closed adjacent barrel. Only empty barrels may be bound."));
+        } else if (!ok) p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                 "Pause an idle governor. Mark a clear spot 5 to 32 blocks from the depot at the same height. Reserve existing supplies only."));
         var w=get(s);
         String stock=w==null?"No warehouse marked.":("Warehouse at "+w.pickup.toShortString()+" to "+w.drop.toShortString()
                 +" • bread "+w.count(Good.BREAD)+" stone "+w.count(Good.STONE)+" logs "+w.count(Good.LOG)
                 +" planks "+w.count(Good.PLANK)+(w.trip==null?"":" • "+(w.trip.carrying()?"carrying ":"collecting ")+w.trip.good()));
+        if (w!=null && w.barrel!=null) stock+=" • barrel "+w.barrel.pos.toShortString()
+                +(w.pending()?" • unresolved batch, use intake to reconcile":" • intake checkpoints the world");
         p.sendSystemMessage(net.minecraft.network.chat.Component.literal(stock));
         return ok?1:0;
     }
@@ -210,6 +218,7 @@ final class SupplyWarehouse {
             row.putLong("Pickup",w.pickup.asLong());
             row.putLong("Drop",w.drop.asLong());
             row.putIntArray("Stock",w.stock.clone());
+            if (w.barrel!=null) row.put("Barrel",w.barrel.save());
             if (w.trip!=null) {
                 row.putUUID("Carrier",w.trip.carrier());
                 row.putString("Good",w.trip.good().name());
@@ -241,6 +250,7 @@ final class SupplyWarehouse {
                     throw new IllegalArgumentException("warehouse trip");
                 w.trip=new Trip(row.getUUID("Carrier"),g,order,row.getBoolean("Carrying"));
             }
+            if (row.contains("Barrel")) w.barrel=WarehouseBarrel.load(w,row.getCompound("Barrel"));
         }
     }
 }

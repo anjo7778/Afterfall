@@ -1,0 +1,142 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,3 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int RUN=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int PASS=RUN>=4?1:RUN;
++    private static final java.nio.file.Path BATCH=java.nio.file.Path.of(System.getenv("RUNNER_TEMP")).resolve("batch.ids");
+@@ -36,2 +38,2 @@
+-        if (PASS==1) return List.of();
+-        try { return java.nio.file.Files.readAllLines(IDS); }
++        if (RUN==4) return List.of();
++        try { return java.nio.file.Files.readAllLines(PASS==1?BATCH:IDS); }
+@@ -69,1 +71,1 @@
+-    private static final UUID SITE=PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
++    private static final UUID SITE=RUN==4?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
+@@ -70,1 +72,1 @@
+-    private static final Construction.Order ORDER=new Construction.Order(PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(1)),
++    private static final Construction.Order ORDER=new Construction.Order(RUN==4?UUID.randomUUID():UUID.fromString(EXPECT.get(1)),
+@@ -93,2 +95,2 @@
+-            if (PASS>1) {
+-                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++            if (RUN!=4) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
+@@ -162,1 +164,1 @@
+-        var depot=new Depot(HOME.getX(),190,HOME.getZ(),3,0,0,Optional.empty(),false);
++        var depot=new Depot(HOME.getX(),190,HOME.getZ(),2,0,0,Optional.empty(),false);
+@@ -168,8 +170,74 @@
+-        require(data.deposit(site(),owner,l.getGameTime()) && w.mark(site(),owner,STORE)
+-                && !w.reserve(site(),UUID.randomUUID(),ROCK)
+-                && w.reserve(site(),owner,FOOD) && !w.reserve(site(),owner,FOOD)
+-                && w.reserve(site(),owner,ROCK) && !w.reserve(site(),owner,SupplyWarehouse.Good.LOG)
+-                && !w.mark(site(),owner,HOME.east(10)),"reserve");
+-        mode(Governor.Mode.AUTO);
+-        require(!w.recall(site(),owner,l.getGameTime()) && !w.reserve(site(),owner,ROCK),"override");
+-    }
++        var pos=STORE.south();
++        require(w.mark(site(),owner,STORE) && l.setBlockAndUpdate(pos,Blocks.BARREL.defaultBlockState()),"mark");
++        var b=barrel(l);
++        b.setItem(4,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK,3));
++        require(!WarehouseBarrel.bind(l,founder,data,site(),pos),"nonempty bind");
++        b.clearContent();
++        require(!WarehouseBarrel.bind(l,founder,data,site(),pos.east())
++                && WarehouseBarrel.bind(l,founder,data,site(),pos)
++                && !WarehouseBarrel.bind(l,founder,data,site(),pos),"binding");
++        b.setItem(0,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD));
++        b.setItem(2,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COBBLESTONE));
++        b.setItem(4,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK,3));
++        b.setChanged();
++        try {
++            java.nio.file.Files.write(BATCH,List.of(SITE.toString(),ORDER.id().toString(),owner.toString(),
++                    officer.toString(),builder.toString(),w.get(site()).barrel.id.toString()),java.nio.file.StandardOpenOption.CREATE_NEW);
++        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        w.get(site()).barrel.intake(l,founder,data,site());
++        throw new IllegalStateException("expected interruption before debit");
++    }
++
++    private static net.minecraft.world.level.block.entity.BarrelBlockEntity barrel(ServerLevel l) {
++        return (net.minecraft.world.level.block.entity.BarrelBlockEntity)l.getBlockEntity(STORE.south());
++    }
++
++    private static void items(ServerLevel l,boolean full) {
++        var b=barrel(l);
++        require(b.getItem(4).is(net.minecraft.world.item.Items.STICK) && b.getItem(4).getCount()==3,"unrelated item");
++        require(full ? b.getItem(0).is(net.minecraft.world.item.Items.BREAD) && b.getItem(0).getCount()==1
++                && b.getItem(2).is(net.minecraft.world.item.Items.COBBLESTONE) && b.getItem(2).getCount()==1
++                : b.getItem(0).isEmpty() && b.getItem(2).isEmpty(),"barrel quantity");
++    }
++
++    static void interrupt(ServerLevel l,int window) {
++        if (RUN!=window) return;
++        require("github-hosted".equals(System.getenv("A4_RUNNER")) && "true".equals(System.getenv("GITHUB_ACTIONS"))
++                && !l.getServer().isDedicatedServer()
++                && l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize()
++                .equals(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).resolve("run/client/saves").resolve(WORLD)),
++                "sandbox only");
++        items(l,window==4);
++        require(data.warehouse.get(site()).pending() && data.warehouse.get(site()).empty()
++                && data.governors.office(site()).mode()==Governor.Mode.PAUSED,"early credit");
++        Runtime.getRuntime().addShutdownHook(new Thread(()->{
++            try { java.nio.file.Files.createFile(BATCH.resolveSibling("graceful")); }
++            catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        }));
++        try { java.nio.file.Files.createFile(BATCH.resolveSibling("cut-"+window)); }
++        catch (java.io.IOException e) { throw new IllegalStateException(e); }
++        Runtime.getRuntime().halt(86);
++    }
++
++    private static void reconcile(ServerLevel l) {
++        var w=data.warehouse.get(site());
++        require(w.pending() && w.empty() && w.barrel.id.toString().equals(EXPECT.get(5))
++                && w.barrel.serial==0 && data.governors.office(site()).mode()==Governor.Mode.PAUSED
++                && !data.warehouse.reserve(site(),founder.getUUID(),ROCK) && data.depot(site()).stone()==2
++                && data.camps.bread(site())==0,"bad checkpoint");
++        items(l,RUN==5);
++        if (RUN==5) {
++            require(!w.barrel.intake(l,founder,data,site()) && w.empty() && !w.pending(),"unpaid credit");
++            items(l,true);
++            w.barrel.intake(l,founder,data,site());
++            throw new IllegalStateException("expected interruption after debit");
++        }
++        require(w.barrel.intake(l,founder,data,site()) && !w.pending() && w.barrel.serial==1
++                && !w.barrel.intake(l,founder,data,site()),"duplicate credit");
++        balance(1,1);
++        items(l,false);
++        LogUtils.getLogger().info("AF_BARREL reconciled bread=1 stone=1 sticks=3 paused=true");
++        mode(Governor.Mode.AUTO);
++        require(!w.barrel.intake(l,founder,data,site()),"auto import");
++        stage=10;
++    }
+@@ -341,2 +409,7 @@
+-            if (PASS>1) {
+-                require(founder.getUUID().toString().equals(EXPECT.get(2)),"wrong world");
++            if (RUN!=4 && PASS==1) {
++                require(founder.getUUID().toString().equals(EXPECT.get(2)),"wrong checkpoint founder");
++                officer=UUID.fromString(EXPECT.get(3));
++                builder=UUID.fromString(EXPECT.get(4));
++                stage=11;
++            } else if (PASS>1) {
++                require(founder.getUUID().toString().equals(EXPECT.get(2)),"wrong world");
+@@ -361,1 +434,6 @@
+-        if (stage==0) {
++        if (stage==11) {
++            if (!ready(l) || l.getEntity(officer)==null || l.getEntity(builder)==null) return;
++            governor=(Villager)l.getEntity(officer);
++            worker=residents(l);
++            reconcile(l);
++        } else if (stage==0) {
+@@ -413,1 +491,3 @@
+-            require(data.warehouse.get(site()).empty() && !data.warehouse.busy(site())
++            items(l,false);
++            require(data.warehouse.get(site()).barrel.serial==1 && !data.warehouse.get(site()).pending(),"barrel replay");
++            require(data.warehouse.get(site()).empty() && !data.warehouse.busy(site())
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -148,1 +148,2 @@
+-            select(b,w,true);
++            GovernorDistanceProof.interrupt(l,4);
++            select(b,w,true);
+@@ -153,1 +154,2 @@
+-        l.getChunkSource().save(true);
++        l.getChunkSource().save(true);
++        GovernorDistanceProof.interrupt(l,5);

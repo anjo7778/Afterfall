@@ -30,7 +30,7 @@ final class GovernorCommands {
             root.then(Commands.literal(action).executes(c -> run(c.getSource().getPlayerOrException(), action)));
         }
         var warehouse=Commands.literal("warehouse").executes(c->run(c.getSource().getPlayerOrException(),"warehouse status"));
-        for (String option:new String[]{"mark","bread","stone","log","plank","recall"}) {
+        for (String option:new String[]{"mark","bread","stone","log","plank","recall","bind","intake","unlink"}) {
             warehouse.then(Commands.literal(option).executes(c->run(c.getSource().getPlayerOrException(),"warehouse "+option)));
         }
         root.then(warehouse);

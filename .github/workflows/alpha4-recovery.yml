@@ -25,6 +25,7 @@ jobs:
       supply: ${{ steps.diff.outputs.supply }}
       haul: ${{ steps.diff.outputs.haul }}
       warehouse: ${{ steps.diff.outputs.warehouse }}
+      barrel: ${{ steps.diff.outputs.barrel }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +60,8 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorSupply.patch' \
               ':(exclude)tools/alpha4-ci/GovernorHaul.patch' \
               ':(exclude)tools/alpha4-ci/GovernorWarehouse.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorBarrel.patch' \
+              ':(exclude)src/main/java/dev/afterfall/WarehouseBarrel.java' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -71,7 +74,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -123,6 +126,12 @@ jobs:
               echo "mobile=true" >> "$GITHUB_OUTPUT"
               echo "haul=true" >> "$GITHUB_OUTPUT"
               echo "warehouse=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorBarrel.patch'; then
+              echo "mobile=true" >> "$GITHUB_OUTPUT"
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "warehouse=true" >> "$GITHUB_OUTPUT"
+              echo "barrel=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -250,12 +259,30 @@ jobs:
               git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java tools/alpha4-ci/GovernorWarehouse.patch
             fi
             test ! -e run/client/saves/afterfall-haul
+            if [ "${{ needs.scope.outputs.barrel }}" = true ]; then
+              test "$(git hash-object tools/alpha4-ci/GovernorWarehouse.patch)" = a71d80636e2a64bcaf7b703f880dbd8c2c894e56
+              test "$(git hash-object src/main/java/dev/afterfall/WarehouseBarrel.java)" = 16f1b0fc3ae84ff9e9cf1f6f6958671a6e69a0f8
+              git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java --include=src/main/java/dev/afterfall/WarehouseBarrel.java tools/alpha4-ci/GovernorBarrel.patch
+              for cut in 4 5; do
+                export A4_PASS="$cut"
+                test ! -e "$RUNNER_TEMP/cut-$cut"
+                if xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 2>&1 | tee "$RUNNER_TEMP/cut-$cut.log"; then
+                  exit 1
+                fi
+                grep -F 'non-zero exit value 86' "$RUNNER_TEMP/cut-$cut.log"
+                test -f "$RUNNER_TEMP/cut-$cut"
+                test ! -e "$RUNNER_TEMP/graceful"
+              done
+            fi
             for pass in 1 2 3; do
               export A4_PASS="$pass"
               xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 | tee "$RUNNER_TEMP/haul-$pass.log"
               grep -F "AF_HAUL closed pass=$pass" "$RUNNER_TEMP/haul-$pass.log"
             done
             if [ "${{ needs.scope.outputs.warehouse }}" = true ]; then
+              if [ "${{ needs.scope.outputs.barrel }}" = true ]; then
+                grep -F 'AF_BARREL reconciled bread=1 stone=1 sticks=3 paused=true' "$RUNNER_TEMP/haul-1.log"
+              fi
               grep -F 'AF_STORE unloaded bread=1 stone=1 pantry=0 depot=2' "$RUNNER_TEMP/haul-1.log"
               grep -F 'AF_STORE restored carrier=1 pausedTicks=200' "$RUNNER_TEMP/haul-2.log"
               grep -F 'AF_STORE pantry=1 depot=2 travel=' "$RUNNER_TEMP/haul-2.log"

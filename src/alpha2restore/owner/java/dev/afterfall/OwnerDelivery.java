@@ -87,13 +87,16 @@ public final class OwnerDelivery {
                 && server.getPlayerCount() == 1 && server.isSingleplayerOwner(player.getGameProfile())
                 && player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL, "owner");
         ran = true;
-        AfterfallConfig.ALPHA2_UTILITIES.set(true);
-        new Trial(player).run();
+        boolean pending = "true".equals(System.getenv("AF_PENDING"));
+        AfterfallConfig.ALPHA2_UTILITIES.set(!pending || PHASE.equals("debit"));
+        var trial = new Trial(player);
+        if (pending) new PendingBottle(trial).run(PHASE);
+        else trial.run();
         AfterfallConfig.ALPHA2_UTILITIES.set(false);
         done = true;
     }
 
-    private static final class Trial {
+    static final class Trial {
         final ServerPlayer player;
         final BlockPos pos;
         final ShelterInlet inlet;
@@ -182,6 +185,7 @@ public final class OwnerDelivery {
         boolean repair(UUID token, int n) {
             if (!id().equals(token) || !data().getUUID("Meter").equals(token)
                     || !data().getUUID("Owner").equals(player.getUUID()) || data().getInt("Requested") != n) return false;
+            if ("true".equals(System.getenv("AF_PENDING")) && !new PendingBottle(this).authorize()) return false;
             int a = data().getInt("Applied"), d = receipt.getInt("Delivered");
             if (a == n && d == n - 1 && player.getInventory().getFreeSlot() == n) {
                 check(n, a, d, n);

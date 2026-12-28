@@ -48,6 +48,9 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner; then
             echo 'AF_OWNER=true' >> "$GITHUB_ENV"
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/PendingBottle.java; then
+              echo 'AF_PENDING=true' >> "$GITHUB_ENV"
+            fi
           fi
           if git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner src/alpha2restore/food src/alpha2restore/split src/alpha2restore/crash || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/java tools/alpha2/water-check.gradle src/main/java/dev/afterfall/ShelterInlet.java; then
             echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
@@ -85,7 +88,14 @@ jobs:
             grep -E 'AF_OWNER (verified|opening|PASS|failed)|: error:|^  symbol:|^> |^Caused by:|^Exception in thread|^FAILURE:|^Execution failed|[Ee]xception:|^BUILD ' "$trace" | tail -30 || true
             test "$result" -eq 0
           done
-          grep -F 'AF_OWNER PASS verify bottles=2 glass=1 water=250 fe=125 reserve=7250' "$trace"
+          if [[ "${AF_PENDING:-}" == true ]]; then
+            grep -F 'AF_OWNER held moved' "$RUNNER_TEMP/owner-credit.txt"
+            grep -F 'AF_OWNER held replacement' "$RUNNER_TEMP/owner-resume.txt"
+            grep -F 'AF_OWNER held missing' "$trace"
+            grep -F 'AF_OWNER PASS verify pending held=1 control=1 glass=3 stock=750 fe=125 reserve=7250' "$trace"
+          else
+            grep -F 'AF_OWNER PASS verify bottles=2 glass=1 water=250 fe=125 reserve=7250' "$trace"
+          fi
       - name: Interrupt the disposable GameTest JVM and recover both chunk save orders
         if: env.CRASH_CHECK == 'true'
         env:

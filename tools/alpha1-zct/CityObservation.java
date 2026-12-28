@@ -38,6 +38,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class CityObservation {
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
+    private static final boolean NOON = Boolean.getBoolean("afterfall.cityNoon");
     private static final boolean DAWN = Boolean.getBoolean("afterfall.cityDawn");
     private static final boolean PLACEMENT = Boolean.getBoolean("afterfall.cityPlacement");
     private static final boolean PERSONNEL = Boolean.getBoolean("afterfall.cityPersonnel");
@@ -82,7 +83,7 @@ public final class CityObservation {
             require(ModList.get().isLoaded("zct_cities"), "ZCT missing");
             var rules = new GameRules();
             rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
-            var settings = new LevelSettings("City", DAWN ? GameType.CREATIVE : GameType.SURVIVAL, false, Difficulty.NORMAL, false,
+            var settings = new LevelSettings("City", (DAWN || NOON) ? GameType.CREATIVE : GameType.SURVIVAL, false, Difficulty.NORMAL, false,
                     rules, WorldDataConfiguration.DEFAULT);
             LogUtils.getLogger().info("AF_CITY CREATE seed=3770 preset=normal structures=true");
             client.createWorldOpenFlows().createFreshLevel("City", settings, new WorldOptions(3770L, true, false),
@@ -93,13 +94,13 @@ public final class CityObservation {
             PlacementCheck.client(client, SHOP);
             return;
         }
-        if (!DAWN && !PERSONNEL && client.level != null) {
+        if (!DAWN && !NOON && !PERSONNEL && client.level != null) {
             for (var entity : client.level.entitiesForRendering()) {
                 if (entity instanceof Zombie) seenByClient.add(entity.getUUID());
             }
         }
         if (done && client.level != null) {
-            if (!DAWN && !PERSONNEL) {
+            if (!DAWN && !NOON && !PERSONNEL) {
                 LogUtils.getLogger().info("AF_CITY CLIENT naturalTracked={} trialTracked={}",
                         ambient.stream().filter(seenByClient::contains).count(),
                         trial.stream().filter(seenByClient::contains).count());
@@ -130,7 +131,8 @@ public final class CityObservation {
                 "missing ZCT police loot");
         LogUtils.getLogger().info("AF_CITY TABLES tacz=present zctLights=3 police=present");
         if (PLACEMENT && PlacementCheck.returning()) return;
-        if (DAWN) level.setDayTime(20500);
+        if (NOON) level.setDayTime(4200);
+        else if (DAWN) level.setDayTime(20500);
         else if (!PLACEMENT && !PERSONNEL) SunControl.verify(level);
         // Choose the initial world spawn before first login, never teleport an entity.
         level.setDefaultSpawnPos(PLACEMENT ? PlacementCheck.VIEW : SHOP.east().below(), 0);
@@ -144,7 +146,7 @@ public final class CityObservation {
 
     @SubscribeEvent
     public static void joined(EntityJoinLevelEvent event) {
-        if (!DAWN && !PLACEMENT && !PERSONNEL && !event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
+        if (!NOON && !DAWN && !PLACEMENT && !PERSONNEL && !event.loadedFromDisk() && event.getLevel() instanceof ServerLevel
                 && event.getEntity() instanceof Zombie mob && mob.getSpawnType() == MobSpawnType.NATURAL) {
             arrivals.add(new Entry(mob, mob.blockPosition()));
         }
@@ -157,8 +159,8 @@ public final class CityObservation {
             return;
         }
         if (done) return;
-        if (DAWN) {
-            done = CityDawn.observe(event.getServer(), SHOP);
+        if (NOON || DAWN) {
+            done = NOON ? CityNoon.observe(event.getServer(), SHOP) : CityDawn.observe(event.getServer(), SHOP);
             return;
         }
         var level = event.getServer().overworld();

@@ -36,7 +36,7 @@ record Depot(int x, int y, int z, int stone, int logs, int planks, Optional<UUID
         return accepted > 0 ? change(material, accepted) : this;
     }
 
-    private Depot change(Material material, int delta) {
+    Depot change(Material material, int delta) {
         return new Depot(x, y, z, stone + (material == Material.COBBLESTONE ? delta : 0),
                 logs + (material == Material.OAK_LOG ? delta : 0),
                 planks + (material == Material.OAK_PLANKS ? delta : 0), worker, carrying, prepared, sponsor);

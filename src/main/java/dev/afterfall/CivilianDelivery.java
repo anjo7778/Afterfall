@@ -94,7 +94,7 @@ final class CivilianDelivery {
         }
 
         if (!level.getWorldBorder().isWithinBounds(pos) || !level.isEmptyBlock(pos)
-                || damaged(level, order, done) != null) return;
+                || damaged(level, site, depot, done) != null) return;
         if (autonomous) {
             if (data.deliver(site, depot, () -> CampExpansion.place(level, worker, pos, cell))) {
                 worker.swing(InteractionHand.MAIN_HAND, true);
@@ -128,12 +128,12 @@ final class CivilianDelivery {
         }
     }
 
-    private static boolean visible(ServerLevel level, Villager worker, BlockPos pos) {
+    static boolean visible(ServerLevel level, Villager worker, BlockPos pos) {
         return level.clip(new ClipContext(worker.getEyePosition(), Vec3.atCenterOf(pos), ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, worker)).getType() == HitResult.Type.MISS;
     }
 
-    private static void walk(Villager worker, BlockPos pos) {
+    static void walk(Villager worker, BlockPos pos) {
         // Vanilla rewrites WALK_TARGET every tick while seeking a prospective workstation.
         // Yield only that reservation during active delivery. Leave established jobs and homes intact.
         var brain = worker.getBrain();

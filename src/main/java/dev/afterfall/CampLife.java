@@ -180,6 +180,7 @@ final class CampLife {
         boolean independent = CampExpansion.enabled(level);
         if (independent) {
             CampRecovery.tick(level, data);
+            data.warehouse.tick(level);
             CampGuard.watch(level, data, now);
             CampExpansion.discover(level, data);
         }

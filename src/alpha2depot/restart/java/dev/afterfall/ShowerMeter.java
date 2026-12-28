@@ -36,13 +36,13 @@ final class ShowerMeter {
         return water;
     }
 
-    private void stock(BlockPos p, FluidStack expected) {
+    void stock(BlockPos p, FluidStack expected) {
         var actual = tank(p).getFluidInTank(0);
         h.assertTrue(actual.getAmount() == expected.getAmount()
                 && FluidStack.isSameFluidSameComponents(actual, expected), "Unexpected shower stock at " + p);
     }
 
-    private boolean interval(BlockPos source) {
+    boolean interval(BlockPos source) {
         if (h.getLevel().hasNeighborSignal(FEED)) return false;
         var in = tank(source);
         var out = tank(RETURN);

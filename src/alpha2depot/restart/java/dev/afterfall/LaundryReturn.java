@@ -28,17 +28,17 @@ final class LaundryReturn {
     private final GameTestHelper h;
     LaundryReturn(GameTestHelper h) { this.h = h; }
 
-    private IFluidHandler tank(BlockPos pos) {
+    IFluidHandler tank(BlockPos pos) {
         var handler = h.getLevel().getCapability(Capabilities.FluidHandler.BLOCK, pos, Direction.UP);
         h.assertTrue(handler != null && handler.getTanks() == 1, "Missing tank");
         return handler;
     }
 
-    private BarrelBlockEntity barrel() {
+    BarrelBlockEntity barrel() {
         return (BarrelBlockEntity) h.getLevel().getBlockEntity(BARREL);
     }
 
-    private static FluidStack grey(int amount) {
+    static FluidStack grey(int amount) {
         var water = ShelterInlet.pure(amount);
         var tag = new CompoundTag();
         tag.putString("afterfall_trial_stage", "GREY");
@@ -46,7 +46,7 @@ final class LaundryReturn {
         return water;
     }
 
-    private static ItemStack tunic(boolean dyed) {
+    static ItemStack tunic(boolean dyed) {
         var item = new ItemStack(Items.LEATHER_CHESTPLATE);
         item.set(DataComponents.CUSTOM_NAME, Component.literal("Laundry witness"));
         item.setDamageValue(7);
@@ -58,7 +58,7 @@ final class LaundryReturn {
         return actual.getAmount() == expected.getAmount() && FluidStack.isSameFluidSameComponents(actual, expected);
     }
 
-    private void put(BlockPos pos, FluidStack water) {
+    void put(BlockPos pos, FluidStack water) {
         int amount = water.getAmount();
         h.assertTrue(tank(pos).fill(water, EXECUTE) == amount, "Short fill");
     }
@@ -69,7 +69,7 @@ final class LaundryReturn {
         put(STORE, moved);
     }
 
-    private boolean wash(BlockPos source) {
+    boolean wash(BlockPos source) {
         var garment = barrel().getItem(0);
         if (!garment.is(Items.LEATHER_CHESTPLATE) || garment.getCount() != 1
                 || !garment.has(DataComponents.DYED_COLOR)) return false;

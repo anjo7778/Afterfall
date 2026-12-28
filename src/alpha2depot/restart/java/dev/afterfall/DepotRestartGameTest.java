@@ -51,6 +51,10 @@ public final class DepotRestartGameTest {
             LaundryCut.run(h, phase);
             return;
         }
+        if ("true".equals(System.getenv("AF_SHARED_WATER"))) {
+            new SharedWater(h).run(phase);
+            return;
+        }
         if ("true".equals(System.getenv("AF_SHOWER"))) {
             new ShowerMeter(h).run(phase);
             return;

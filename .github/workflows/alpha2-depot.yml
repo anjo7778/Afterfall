@@ -122,6 +122,9 @@ jobs:
             export AF_WASH_RACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/SharedWater.java; then
+            phases="block release verify"
+            export AF_SHARED_WATER=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ShowerMeter.java; then
             phases="block release verify"
             export AF_SHOWER=true
@@ -351,6 +354,11 @@ jobs:
           elif [[ "${AF_WASH_CUT:-}" == true ]]; then
             for phase in release verify; do
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_SHARED_WATER:-}" == true ]]; then
+            grep -F "AF_SHARED_WATER PASS block clean=200 grey=130 washed=false" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_SHARED_WATER PASS $phase clean=25 grey=330 washed=true" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
           elif [[ "${AF_SHOWER:-}" == true ]]; then
             grep -F "AF_SHOWER PASS block clean=225 grey=130 retained=20" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"

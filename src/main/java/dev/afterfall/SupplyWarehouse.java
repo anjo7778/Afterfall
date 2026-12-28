@@ -41,6 +41,14 @@ final class SupplyWarehouse {
     }
 
     private final SettlementData data;
+    // Rate-limit checkpoint attempts per running world, even if the barrel is rebound.
+    private long nextSave;
+    boolean beginSave(ServerLevel l) {
+        long now=l.getGameTime();
+        if (now<nextSave) return false;
+        nextSave=now+Ration.INTERVAL;
+        return true;
+    }
     private final Map<UUID,Store> stores=new HashMap<>();
     SupplyWarehouse(SettlementData data) { this.data=data; }
     Store get(Settlement s) { return stores.get(s.id()); }
@@ -138,7 +146,10 @@ final class SupplyWarehouse {
     void tick(ServerLevel l) {
         for (var entry:stores.entrySet()) {
             var s=data.settlement(entry.getKey());
-            if (s!=null && !entry.getValue().pending() && !entry.getValue().empty()) step(l,s,entry.getValue());
+            var w=entry.getValue();
+            if (s==null) continue;
+            if (w.pending()) w.barrel.settleSaved(l,data,s,w);
+            else if (!w.empty()) step(l,s,w);
         }
     }
 
@@ -194,7 +205,10 @@ final class SupplyWarehouse {
             case "recall" -> recall(s,p.getUUID(),l.getGameTime());
             default -> reserve(s,p.getUUID(),Good.valueOf(action.toUpperCase(java.util.Locale.ROOT)));
         };
-        if (action.equals("bind") || action.equals("intake") || action.equals("unlink")) {
+        if (!ok && action.equals("intake") && l.getGameTime()<nextSave) {
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    "Warehouse checkpoint cooldown. Retry in "+(nextSave-l.getGameTime())+" ticks."));
+        } else if (action.equals("bind") || action.equals("intake") || action.equals("unlink")) {
             p.sendSystemMessage(net.minecraft.network.chat.Component.literal(ok?"Warehouse "+action+" complete."
                     :"Check the paused warehouse and look at its closed adjacent barrel. Only empty barrels may be bound."));
         } else if (!ok) p.sendSystemMessage(net.minecraft.network.chat.Component.literal(
@@ -204,7 +218,7 @@ final class SupplyWarehouse {
                 +" • bread "+w.count(Good.BREAD)+" stone "+w.count(Good.STONE)+" logs "+w.count(Good.LOG)
                 +" planks "+w.count(Good.PLANK)+(w.trip==null?"":" • "+(w.trip.carrying()?"carrying ":"collecting ")+w.trip.good()));
         if (w!=null && w.barrel!=null) stock+=" • barrel "+w.barrel.pos.toShortString()
-                +(w.pending()?" • unresolved batch, use intake to reconcile":" • intake checkpoints the world");
+                +(w.pending()?" • use intake to reconcile, or Auto to finish a saved debit":" • intake checkpoints the world");
         p.sendSystemMessage(net.minecraft.network.chat.Component.literal(stock));
         return ok?1:0;
     }

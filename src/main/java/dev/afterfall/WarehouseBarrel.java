@@ -26,6 +26,30 @@ final class WarehouseBarrel {
     final UUID id;
     long serial;
     int[] pending;
+    private boolean fromSave;
+
+    // An intent and matching debit read back after restart already have durable evidence.
+    // Never inspect slots, take new items or clear an unconfirmed intent from the governor tick.
+    void settleSaved(ServerLevel l,SettlementData d,Settlement s,Store w) {
+        if (!fromSave || pending==null || serial==Long.MAX_VALUE || w.barrel!=this || w.trip!=null
+                || !d.mutable(s) || d.disputed(s) || d.assigned(s) || !GovernorCommands.founder(l,s.owner())
+                || !(l.getPlayerByUUID(s.owner()) instanceof ServerPlayer p)) return;
+        var office=d.governors.office(s);
+        if (office==null || office.mode()!=Governor.Mode.AUTO || !GovernorCommands.available(l,d,s,office.citizen())
+                || !l.hasChunkAt(pos) || !l.isPositionEntityTicking(pos) || !l.mayInteract(p,pos)
+                || !l.getWorldBorder().isWithinBounds(pos) || !(l.getBlockEntity(pos) instanceof BarrelBlockEntity b)
+                || b.getClass()!=BarrelBlockEntity.class || !l.getBlockState(pos).is(Blocks.BARREL)
+                || !stamp(serial+1,pending).equals(b.getPersistentData().getCompound(KEY))) return;
+        credit(w,d);
+    }
+
+    private void credit(Store w,SettlementData d) {
+        for (int i=0;i<pending.length;i++) w.stock[i]+=pending[i];
+        serial++;
+        pending=null;
+        fromSave=false;
+        d.setDirty();
+    }
 
     private WarehouseBarrel(BlockPos pos,UUID id) {
         this.pos=pos.immutable();
@@ -130,14 +154,20 @@ final class WarehouseBarrel {
             if (t.getLong("Serial")==serial) {
                 // No debit in the reopened chunk. Clear the intent only. A new intake requires another action.
                 pending=null;
+                fromSave=false;
                 d.setDirty();
                 return false;
             }
             if (!t.equals(stamp(serial+1,pending))) return false;
+            if (fromSave) {
+                credit(w,d);
+                return true;
+            }
+            if (!d.warehouse.beginSave(l)) return false;
         } else {
             if (t.getLong("Serial")!=serial) return false;
             var batch=select(b,w,false);
-            if (Arrays.stream(batch).sum()==0) return false;
+            if (Arrays.stream(batch).sum()==0 || !d.warehouse.beginSave(l)) return false;
             pending=batch;
             d.setDirty();
             // Checkpoint the founder's inventory, original barrel and exact intent before changing any stack.
@@ -153,10 +183,7 @@ final class WarehouseBarrel {
         l.getChunkSource().save(true);
         if (source(l,p,pos)!=b || !stamp(serial+1,pending).equals(b.getPersistentData().getCompound(KEY))
                 || !allowed(l,p,d,s) || w.barrel!=this) return false;
-        for (int i=0;i<pending.length;i++) w.stock[i]+=pending[i];
-        serial++;
-        pending=null;
-        d.setDirty();
+        credit(w,d);
         return true;
     }
 
@@ -177,6 +204,7 @@ final class WarehouseBarrel {
                 || !t.contains("Serial",Tag.TAG_LONG) || link.serial<0) throw new IllegalArgumentException("barrel link");
         if (t.contains("Pending")) {
             link.pending=t.getIntArray("Pending");
+            link.fromSave=true;
             if (w.trip!=null || link.pending.length!=Good.values().length || Arrays.stream(link.pending).sum()<=0)
                 throw new IllegalArgumentException("barrel intent");
             for (int i=0;i<link.pending.length;i++) if (link.pending[i]<0 || link.pending[i]>32-w.stock[i])

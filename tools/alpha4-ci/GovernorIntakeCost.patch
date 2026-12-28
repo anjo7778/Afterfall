@@ -1,0 +1,112 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -235,9 +235,48 @@
+-        require(w.barrel.intake(l,founder,data,site()) && !w.pending() && w.barrel.serial==1
+-                && !w.barrel.intake(l,founder,data,site()),"duplicate credit");
+-        balance(1,1);
+-        items(l,false);
+-        LogUtils.getLogger().info("AF_BARREL reconciled bread=1 stone=1 sticks=3 paused=true");
+-        mode(Governor.Mode.AUTO);
+-        require(!w.barrel.intake(l,founder,data,site()),"auto import");
+-        stage=10;
+-    }
++        barrel(l).setItem(6,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG));
++        barrel(l).setChanged();
++        pausedAt=l.getGameTime();
++        stage=12;
++    }
++
++    static int checkpoints,flushes;
++    static long checkpointNs,flushNs;
++    private static void untouched(ServerLevel l) {
++        var stack=barrel(l).getItem(6);
++        require(stack.is(net.minecraft.world.item.Items.OAK_LOG) && stack.getCount()==1,"unapproved withdrawal");
++    }
++
++    private static void recovery(ServerLevel l,long now) {
++        var w=data.warehouse.get(site());
++        untouched(l);
++        require(checkpoints==0 && flushes==0 && !data.warehouse.busy(site()),"save or carrier before credit");
++        if (stage==12) {
++            require(data.governors.office(site()).mode()==Governor.Mode.PAUSED && w.pending() && w.empty(),"pause lost");
++            if (now-pausedAt<200) return;
++            mode(Governor.Mode.AUTO);
++            barrel(l).getPersistentData().getCompound("AfterfallSupply").putLong("Serial",9);
++            pausedAt=now;
++            stage=13;
++        } else if (stage==13) {
++            require(w.pending() && w.empty(),"mismatched receipt credited");
++            if (now-pausedAt<60) return;
++            barrel(l).getPersistentData().getCompound("AfterfallSupply").putLong("Serial",1);
++            stage=14;
++        } else if (!w.pending()) {
++            require(w.barrel.serial==1 && !w.barrel.intake(l,founder,data,site()),"duplicate credit");
++            balance(1,1);
++            items(l,false);
++            LogUtils.getLogger().info("AF_COST auto credit=1 saves=0 mismatchTicks=60 pauseTicks=200");
++            stage=10;
++        }
++    }
++
++    private static void measure(ServerLevel l,int expected) {
++        var w=data.warehouse.get(site());
++        long before=System.nanoTime();
++        boolean accepted=w.barrel.intake(l,founder,data,site());
++        long elapsed=System.nanoTime()-before;
++        require(accepted && checkpoints==expected && flushes==expected && w.barrel.serial==1+expected
++                && w.count(SupplyWarehouse.Good.LOG)==expected && barrel(l).getItem(6).isEmpty(),"batch accounting");
++        LogUtils.getLogger().info("AF_COST sample={} checkpointUs={} flushUs={} totalUs={}",
++                expected,checkpointNs/1000,flushNs/1000,elapsed/1000);
++    }
+@@ -434,1 +473,15 @@
+-        if (stage==11) {
++        if (stage>=12 && stage<=14) {
++            recovery(l,now);
++        } else if (stage==15) {
++            var w=data.warehouse.get(site());
++            if (now-pausedAt<200) {
++                require(!w.barrel.intake(l,founder,data,site()) && checkpoints==1 && flushes==1
++                        && !w.pending() && w.count(SupplyWarehouse.Good.LOG)==1,"cooldown bypass");
++                untouched(l);
++                return;
++            }
++            measure(l,2);
++            LogUtils.getLogger().info("AF_COST bounded ticks={} requests=200 accepted=0 extraSaves=0",now-pausedAt);
++            force(l,false);
++            stage=9;
++        } else if (stage==11) {
+@@ -496,3 +549,14 @@
+-            if (now-pausedAt<Ration.INTERVAL) return;
+-            force(l,false);
+-            stage=9;
++            untouched(l);
++            if (now-pausedAt<Ration.INTERVAL) return;
++            if (PASS==3) {
++                mode(Governor.Mode.PAUSED);
++                measure(l,1);
++                barrel(l).setItem(6,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG));
++                barrel(l).setChanged();
++                require(!data.warehouse.get(site()).barrel.intake(l,founder,data,site()),"same-tick replay");
++                pausedAt=now;
++                stage=15;
++                return;
++            }
++            force(l,false);
++            stage=9;
+--- a/src/main/java/dev/afterfall/WarehouseBarrel.java
++++ b/src/main/java/dev/afterfall/WarehouseBarrel.java
+@@ -174,1 +174,3 @@
+-            if (!l.getServer().saveEverything(false,true,true) || !allowed(l,p,d,s)
++            GovernorDistanceProof.checkpoints++;
++            long startSave=System.nanoTime();
++            if (!l.getServer().saveEverything(false,true,true) || !allowed(l,p,d,s)
+@@ -178,1 +180,2 @@
+-            GovernorDistanceProof.interrupt(l,4);
++            GovernorDistanceProof.checkpointNs=System.nanoTime()-startSave;
++            GovernorDistanceProof.interrupt(l,4);
+@@ -184,1 +187,4 @@
+-        l.getChunkSource().save(true);
++        GovernorDistanceProof.flushes++;
++        long startFlush=System.nanoTime();
++        l.getChunkSource().save(true);
++        GovernorDistanceProof.flushNs=System.nanoTime()-startFlush;

@@ -14,7 +14,8 @@ import reopen_check
 
 RECORD = re.compile(r"AF_LONG_TRAVEL (first|later) pass=(\d+) trip=(\d+) kind=(\w+) reach=(\w+) chutes=(\d+) others=(\d+)")
 LOOK = re.compile(r"AF_LONG_TRAVEL (client|server) pass=(\d+) moment=(\w+) (chunk=.*)")
-WAIT = re.compile(r"AF_LONG_TRAVEL (waiting|ready) pass=(\d+) (ticks=.*)")
+WAIT = re.compile(r"AF_LONG_TRAVEL (waiting|ready|settling|settled|back) pass=(\d+) (ticks=.*)")
+QUIET = 40
 CHANGE = re.compile(r"AF_LONG_TRAVEL (changed|kind|block) side=(client|server) pass=(\d+) (.*)")
 STOPPED = re.compile(r"AF_LONG_TRAVEL failed .*")
 DROPPED = re.compile(r"AF_CHUTE_GUARD dropped pos=(\S+)")
@@ -87,6 +88,17 @@ def check_changes(visit, looks, changes):
     return review
 
 
+def check_settled(visit, log, waits):
+    """The first description must come after the fluids around the chute had come to rest by themselves."""
+    texts = [text for what, number, text in waits if (what, number) == ("settled", visit)]
+    state = re.search(r" quiet=(\d+) fluids=0 ", texts[0]) if len(texts) == 1 else None
+    settled, described = (log.find(f"AF_LONG_TRAVEL {text} ") for text in (
+        f"settled pass={visit}", f"server pass={visit} moment=baseline"))
+    if not state or int(state[1]) < QUIET or described < settled:
+        return [f"visit {visit}: no proof that the fluids had settled before the first description"]
+    return []
+
+
 def check(log, code):
     failures, review = [], []
     if code or chute_fault_report.FAULT.search(log):
@@ -116,6 +128,7 @@ def check(log, code):
                 print(f"Visit {visit} {side} {moment}: {text}")
         if [wait[:2] for wait in waits].count(("ready", visit)) != 1:
             review.append(f"visit {visit}: not exactly one record that the chute's chunk was ready")
+        review += check_settled(visit, log, waits)
         seen = rows.get(visit, [])
         trips = check_trips(visit, [row for row in seen if row[2] in KINDS.values()])
         natural = sum(row[2] == "visit" and not row[3] and row[4] > 0 for row in seen)

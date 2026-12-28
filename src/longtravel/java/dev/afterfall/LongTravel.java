@@ -46,6 +46,10 @@ public final class LongTravel {
     private static final int LIMIT = 600;
     /** The chute's chunk is outside the area that GunCityCheck loads, so a new world generates it only now. */
     private static final int READY_LIMIT = 1200;
+    /** Generated lava flows for a while. It moves once in 30 ticks, and a rise can take 120. */
+    private static final int SETTLE_LIMIT = 3600;
+    /** Ticks in a row without any fluid tick waiting in the chute's chunk and the eight around it. */
+    private static final int QUIET = 40;
     private static final Set<String> CHUTES = Set.of("create:chute", "create:smart_chute");
 
     /** For each side and visit. Everything beyond this is only counted. */
@@ -57,7 +61,7 @@ public final class LongTravel {
     /** The first description of this visit by side. Each side uses only its own entry. */
     private static final Map<String, Seen> BASELINE = new ConcurrentHashMap<>();
 
-    private enum Step { START, SETTLING, BASELINE, OUT, SENDING, WATCHING, RETURNED }
+    private enum Step { START, SETTLING, FLOWING, BASELINE, OUT, SENDING, WATCHING, RETURNED }
     // Written on the server thread, read on both.
     private static volatile int pass;
     /** Every trip has its own number, also the return. */
@@ -73,6 +77,7 @@ public final class LongTravel {
     private static int since;
     /** The same for the server, counted only while the first description waits. */
     private static int serverHeld;
+    private static int quiet;
     private static boolean sent;
     private static boolean finished;
     // Client thread only.
@@ -91,7 +96,7 @@ public final class LongTravel {
         kind = "approach";
         ask = null;
         step = Step.START;
-        serverHeld = 0;
+        serverHeld = quiet = 0;
         BASELINE.clear();
         sent = finished = false;
     }
@@ -102,7 +107,7 @@ public final class LongTravel {
         int now = level.getServer().getTickCount();
         if (step == Step.START) since = now;
         int waited = now - since;
-        if (waited >= (step == Step.SETTLING ? READY_LIMIT : LIMIT)) {
+        if (waited >= (step == Step.SETTLING ? READY_LIMIT : step == Step.FLOWING ? SETTLE_LIMIT : LIMIT)) {
             throw new IllegalStateException("AF_LONG_TRAVEL failed no progress at " + step + " of trip " + trip
                     + ", ticks=" + waited + " " + state(player, level));
         }
@@ -118,6 +123,16 @@ public final class LongTravel {
                     return false;
                 }
                 report("ready", waited, player, level);
+                next(Step.FLOWING, now);
+            }
+            case FLOWING -> {
+                // The player only stands here, as at the start, and the world runs on by itself.
+                quiet = fluidTicks(level) == 0 ? quiet + 1 : 0;
+                if (quiet < QUIET || clientHeld < LATER) {
+                    if (waited % 200 == 0) report("settling", waited, player, level);
+                    return false;
+                }
+                report("settled", waited, player, level);
                 look(player, level, "baseline");
                 next(Step.BASELINE, now);
             }
@@ -143,6 +158,7 @@ public final class LongTravel {
                 if (answered != trip) return false;
                 if (trip <= OUTBOUND) next(Step.OUT, now);
                 else {
+                    report("back", waited, player, level);
                     look(player, level, "returned");
                     next(Step.RETURNED, now);
                 }
@@ -234,9 +250,23 @@ public final class LongTravel {
         LogUtils.getLogger().info("AF_LONG_TRAVEL {} pass={} ticks={} {}", what, pass, waited, state(player, level));
     }
 
+    /** Fluid ticks that wait in the nine chunks, or -1 while one of them does not run, because then nothing can settle. */
+    private static int fluidTicks(ServerLevel level) {
+        int waiting = 0;
+        for (int x = HOME.x - 1; x <= HOME.x + 1; x++) {
+            for (int z = HOME.z - 1; z <= HOME.z + 1; z++) {
+                long pos = ChunkPos.asLong(x, z);
+                var here = level.getChunkSource().getChunkNow(x, z);
+                if (here == null || !level.areEntitiesLoaded(pos) || !level.getChunkSource().isPositionTicking(pos)) return -1;
+                waiting += here.getFluidTicks().count();
+            }
+        }
+        return waiting;
+    }
+
     /** Where the chute's chunk is on its way to the client. Only reads, and loads nothing. No value contains a space. */
     private static String state(ServerPlayer player, ServerLevel level) {
-        return "serverHeld=" + serverHeld + " clientHeld=" + clientHeld + " player=" + place(player.chunkPosition())
+        return "serverHeld=" + serverHeld + " clientHeld=" + clientHeld + " quiet=" + quiet + " fluids=" + fluidTicks(level) + " player=" + place(player.chunkPosition())
                 + " tracked=" + player.getChunkTrackingView().contains(HOME)
                 + " pending=" + player.connection.chunkSender.isPending(HOME.toLong())
                 + " holder=" + level.getChunkSource().getChunkDebugData(HOME).replaceAll("\u00a7(\\d+|r)", "").replaceAll("\\s+", "_");

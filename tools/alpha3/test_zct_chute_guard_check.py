@@ -35,6 +35,10 @@ def ready(visit):
     return f"AF_LONG_TRAVEL ready pass={visit} ticks=60 serverHeld=40 clientHeld=30 {STATE}"
 
 
+def settled(visit, what="settled", quiet=40, fluids=0):
+    return f"AF_LONG_TRAVEL {what} pass={visit} ticks=900 serverHeld=40 clientHeld=900 quiet={quiet} fluids={fluids} {STATE}"
+
+
 def changed(side, visit, total=0, listed=0, kinds=0):
     return f"AF_LONG_TRAVEL changed side={side} pass={visit} total={total} listed={listed} kinds={kinds} time=900..1400"
 
@@ -48,7 +52,7 @@ def visit(number):
     looks = {moment: [look(side, number, moment) for side in ("server", "client")] for moment in ("baseline", "returned")}
     trips = [line for trip in (1, 2, 3) for line in (
         row("first", number, trip, "outbound", "false", 1), DROPPED, row("later", number, trip, "outbound", "false", 0))]
-    return [row("first", number, 0, "approach", "true", 1), ready(number), *looks["baseline"], *trips,
+    return [row("first", number, 0, "approach", "true", 1), ready(number), settled(number), *looks["baseline"], *trips,
             row("first", number, 4, "return", "true", 1), row("later", number, 4, "return", "true", 1), *looks["returned"],
             changed("server", number), changed("client", number),
             row("first", number, 4, "visit", "true", 1)]
@@ -134,7 +138,36 @@ class ZctGuardTests(unittest.TestCase):
         self.assertIn("ticks=1200 player=116,432", out)
         source = read("src/longtravel/java/dev/afterfall/LongTravel.java")
         self.assertIn("waited < 60 || serverHeld < LATER || clientHeld < LATER", source)
-        self.assertIn("step == Step.SETTLING ? READY_LIMIT : LIMIT", source)
+        self.assertIn("step == Step.SETTLING ? READY_LIMIT : step == Step.FLOWING ? SETTLE_LIMIT : LIMIT", source)
+
+    def test_the_baseline_needs_settled_fluids(self):
+        for name, lines in (("missing", self.change(settled(1), None)), ("still waiting", self.change(settled(1), settled(1, fluids=2))),
+                            ("a chunk did not run", self.change(settled(1), settled(1, fluids=-1))),
+                            ("too short", self.change(settled(1), settled(1, quiet=39))), ("twice", [*GOOD, settled(1)]),
+                            ("too late", [*self.change(settled(1), None), settled(1)])):
+            with self.subTest(name):
+                code, out = self.judge(lines)
+                self.assertEqual(2, code, out)
+                self.assertIn("visit 1: no proof that the fluids had settled before the first description", out)
+        code, out = self.judge([settled(1, "settling", 0, 7), *GOOD, settled(1, "back", 40, 0)])
+        self.assertEqual(0, code, out)
+        self.assertIn("quiet=0 fluids=7", out)
+        code, out = self.judge([*GOOD, settled(1, "failed no progress at FLOWING of trip 0,", 0, 7)])
+        self.assertEqual(1, code, out)
+        source = read("src/longtravel/java/dev/afterfall/LongTravel.java")
+        self.assertIn(f"QUIET = {guard.QUIET};", source)
+        for text in ("SETTLE_LIMIT = 3600;", "if (quiet < QUIET || clientHeld < LATER)", "here.getFluidTicks().count()"):
+            self.assertIn(text, source)
+        for text in ("scheduleTick", "removeIf", "setTickRate", "clearArea"):
+            self.assertNotIn(text, source)
+
+    def test_a_change_after_settling_still_fails(self):
+        """Settling only moves the first description. Lava that flows after it is a failure, as in run 52297216566."""
+        lines = [line.replace("minecraft:water", "minecraft:lava") for line in self.with_changed_blocks((1,))]
+        code, out = self.judge(lines)
+        self.assertEqual(1, code, out)
+        for side in ("server", "client"):
+            self.assertIn(f"FAIL visit 1: ['blocks'] changed on the {side}", out)
 
     def with_changed_blocks(self, visits):
         """The shape of run 52292392071: the blocks differ after the return, on both sides alike."""

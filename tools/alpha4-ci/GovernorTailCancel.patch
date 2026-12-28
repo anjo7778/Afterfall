@@ -1,0 +1,80 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -103,2 +103,14 @@
+-    // Called in the same mutation as cancellation, direct worker changes or completion.
+-    void release(Settlement site, boolean override) {
++    // Later cancellations pause the active crew without discarding work on unaffected orders.
++    void cancel(Settlement site, int index) {
++        if (index == 0 || !managed(site)) {
++            release(site, true);
++            return;
++        }
++        var active = office(site);
++        forgetNotice(site);
++        if (index == 1) ahead.remove(site.id());
++        offices.put(site.id(), new Office(active.citizen(), Mode.PAUSED, active.order()));
++    }
++
++    // Release the current job on head cancellation, direct worker changes or completion.
++    void release(Settlement site, boolean override) {
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -534,2 +534,3 @@
+-        governors.release(site, true);
+-        if (assigned(site)) store(site.id(), depot(site).assign(Optional.empty()));
++        governors.cancel(site, index);
++        if (assigned(site) && !governors.managed(site))
++            store(site.id(), depot(site).assign(Optional.empty()));
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-cancel";
++    private static final String WORLD="afterfall-tailcancel";
+@@ -55,1 +55,1 @@
+-                require(orders.count()==(stage>=6?2:1),"unexpected payment folder");
++                require(orders.count()==1,"unexpected payment folder");
+@@ -227,1 +227,3 @@
+-                stage=PASS==2?3:PASS==5?6:4;
++                if(PASS==5) for(int i=1;i<=2;i++)
++                    receipts[i]=java.util.Base64.getDecoder().decode(EXPECT.get(10+i));
++                stage=PASS==2?3:PASS==5?6:4;
+@@ -253,2 +255,2 @@
+-        checkReceipts(l,1);
+-        if(stage<=3) {
++        checkReceipts(l,stage==6?3:1);
++        if(stage<=3) {
+@@ -273,1 +275,1 @@
+-                require(depot.prepared()==2 && ahead()>0 && command("cancel 1")==1,"cancel while absent");
++                require(depot.prepared()==2 && ahead()>0 && command("cancel 2")==1,"cancel while absent");
+@@ -280,3 +282,4 @@
+-            require(home.queue().equals(List.of(NEXT)) && Construction.completed(home)==0
+-                    && office.mode()==Governor.Mode.PAUSED && office.order()==null && !data.assigned(home)
+-                    && depot.stone()==5 && !depot.ready() && ahead()==0,"leaked approval or refund");
++            require(home.queue().equals(List.of(ORDER)) && Construction.completed(home)==1
++                    && office.mode()==Governor.Mode.PAUSED && ORDER.id().equals(office.order())
++                    && depot.worker().orElseThrow().equals(builder) && !depot.carrying()
++                    && depot.stone()==5 && depot.prepared()==2 && ahead()==0,"lost work or stale approval");
+@@ -297,11 +300,12 @@
+-            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !data.assigned(home)
+-                    && home.queue().isEmpty() && home.project().isEmpty() && depot.stone()==2,"incorrect final balance");
+-            original(l);
+-            wall(l,NEXT);
+-            require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"return");
+-            var path=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+-                    .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(NEXT.id().toString());
+-            for(int i=0;i<3;i++) require(java.nio.file.Files.size(path.resolve(i+".paid"))>0
+-                    && java.nio.file.Files.notExists(path.resolve(i+".pending")),"next payment");
+-            if(now-start<420) return;
+-            LogUtils.getLogger().info("AF_CANCEL finished pass={} first=1 second=3 stock=2",PASS);
++            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !data.assigned(home)
++                    && home.queue().isEmpty() && home.project().isEmpty() && depot.stone()==3,"incorrect final balance");
++            wall(l,ORDER);
++            for(var cell:NEXT.plan().cells) require(l.isEmptyBlock(ConstructionCommands.position(NEXT,cell)),"canceled placement");
++            require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"return");
++            if(now-start<420) return;
++            if(PASS==4) {
++                var rows=new java.util.ArrayList<>(EXPECT);
++                for(int i=1;i<=2;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
++                java.nio.file.Files.write(IDS,rows);
++            }
++            LogUtils.getLogger().info("AF_TAIL finished pass={} first=3 second=0 stock=3",PASS);

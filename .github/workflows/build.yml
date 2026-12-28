@@ -64,7 +64,7 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 206 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 210 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
@@ -97,4 +97,4 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 150 --retry 2 https://edge.forgecdn.net/files/7963/363/create-1.21.1-6.0.10.jar -o "$jar"
           echo "ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a  $jar" | sha256sum -c -
           chmod +x gradlew
-          bash tools/alpha3-reopen-check.sh full build-inputs
+          bash tools/alpha3-reopen-check.sh full-fix build-inputs

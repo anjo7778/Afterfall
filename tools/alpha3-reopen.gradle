@@ -10,6 +10,11 @@ if (['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1Gam
     throw new GradleException('Run -Palpha3ReopenCheck without other test profiles.')
 }
 sourceSets.main.java.srcDir 'src/reopen/java'
+// Opt-in trial fix for engine fuel. Without this property the same check runs as the unfixed control.
+if (providers.gradleProperty('alpha3EngineFuelFix').isPresent()) {
+    if (reopenScope != 'full') throw new GradleException('The engine fuel fix needs -Palpha3ReopenCheck=full')
+    sourceSets.main.java.srcDir 'src/enginefuel/java'
+}
 def reopenDir = layout.buildDirectory.dir('alpha3ReopenCheck').get().asFile
 runs.client.workingDirectory reopenDir
 tasks.withType(JavaExec).configureEach {

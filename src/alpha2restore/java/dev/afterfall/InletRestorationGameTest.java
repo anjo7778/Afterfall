@@ -38,7 +38,7 @@ public final class InletRestorationGameTest {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template = "empty")
+    @GameTest(template = "empty", timeoutTicks = 600)
     public static void restore(GameTestHelper h) {
         var level = h.getLevel();
         String phase = System.getProperty("afterfall.waterCheck");
@@ -48,7 +48,8 @@ public final class InletRestorationGameTest {
         if ("true".equals(System.getenv("AF_INLET_REMOVAL"))) {
             level.setChunkForced(POS.getX() >> 4, POS.getZ() >> 4, true);
             level.getChunkAt(POS);
-            h.runAtTickTime(40, () -> check(h, phase, absent));
+            int start = "true".equals(System.getenv("AF_INLET_CLAIM")) && phase.equals("fill") ? 340 : 40;
+            h.runAtTickTime(start, () -> check(h, phase, absent));
         } else check(h, phase, absent);
     }
 

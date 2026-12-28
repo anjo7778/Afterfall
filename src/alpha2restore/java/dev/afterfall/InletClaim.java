@@ -54,6 +54,12 @@ final class InletClaim {
 
     private void pack(MunicipalWater ledger, District district) {
         var level = h.getLevel();
+        var probe = SOURCE.above(2);
+        level.setBlockAndUpdate(probe, Blocks.DIRT.defaultBlockState());
+        h.assertTrue(level.destroyBlock(probe, true) && drops().size() == 1
+                && drops().get(0).getItem().is(Items.DIRT), "Fresh chunk not exposing vanilla drops");
+        drops().get(0).discard();
+        h.assertTrue(drops().isEmpty(), "Probe still visible");
         level.setBlockAndUpdate(RECORD, Blocks.BARREL.defaultBlockState());
         level.setBlockAndUpdate(OCCUPIED, Blocks.BARREL.defaultBlockState());
         inventory(OCCUPIED).setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
@@ -64,8 +70,10 @@ final class InletClaim {
         h.assertTrue(old.receiveEnergy(625, false) == 625 && ledger.transfer(district, District.Stage.OPEN, old) == 625
                 && old.receiveEnergy(125, false) == 125, "Seed debit");
         InletRestorationGameTest.stock(h, old, 125, 625);
-        h.assertTrue(level.destroyBlock(SOURCE, true) && drops().size() == 1
-                && !level.destroyBlock(SOURCE, true) && old.isRemoved(), "Missing or repeated drop");
+        h.assertTrue(level.destroyBlock(SOURCE, true), "Removal failed");
+        h.assertTrue(drops().size() == 1, "Expected one visible drop, got " + drops().size());
+        h.assertTrue(!level.destroyBlock(SOURCE, true) && drops().size() == 1, "Repeated removal");
+        h.assertTrue(old.isRemoved(), "Stale machine active");
         var entity = drops().get(0);
         var packed = entity.getItem();
         h.assertTrue(packed.getCount() == 1 && packed.has(DataComponents.BLOCK_ENTITY_DATA), "No packed data");

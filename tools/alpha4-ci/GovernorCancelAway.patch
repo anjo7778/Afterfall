@@ -1,0 +1,315 @@
+--- /dev/null
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -0,0 +1,312 @@
++package dev.afterfall;
++
++import com.mojang.logging.LogUtils;
++import java.util.List;
++import java.util.Optional;
++import java.util.UUID;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.gui.screens.TitleScreen;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.registries.Registries;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.world.Difficulty;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.ai.attributes.Attributes;
++import net.minecraft.world.entity.npc.Villager;
++import net.minecraft.world.level.*;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.levelgen.WorldOptions;
++import net.minecraft.world.level.levelgen.presets.WorldPresets;
++import net.minecraft.world.phys.AABB;
++import net.neoforged.api.distmarker.Dist;
++import net.neoforged.bus.api.SubscribeEvent;
++import net.neoforged.fml.common.EventBusSubscriber;
++import net.neoforged.neoforge.client.event.ClientTickEvent;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++
++/** Runner-only integrated client. No input, teleport, fake profile, presence injection or simulated ticks. */
++@EventBusSubscriber(modid=Afterfall.MOD_ID,value=Dist.CLIENT)
++public final class GovernorDistanceProof {
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final String WORLD="afterfall-cancel";
++    private static final java.nio.file.Path IDS=java.nio.file.Path.of(System.getenv("RUNNER_TEMP")).resolve("haul.ids");
++    private static List<String> expected() {
++        if (PASS==1) return List.of();
++        try { return java.nio.file.Files.readAllLines(IDS); }
++        catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++    private static final List<String> EXPECT=expected();
++    private static UUID officer,builder;
++    private static volatile boolean shrink;
++    private static Villager firstOfficer,firstBuilder;
++    private static boolean observedLoad;
++    private static Construction.Order ORDER,NEXT;
++    private static int stage;
++    private static long start;
++    private static boolean original;
++    private static final byte[][] receipts=new byte[3][];
++    private static void checkReceipts(ServerLevel level,int count) {
++        var folder=level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(ORDER.id().toString());
++        try {
++            try(var orders=java.nio.file.Files.list(folder.getParent())) {
++                require(orders.count()==(stage>=6?2:1),"unexpected payment folder");
++            }
++            for (int i=0;i<3;i++) {
++                var bill=folder.resolve(i+".paid");
++                require(java.nio.file.Files.notExists(folder.resolve(i+".pending")),"open delivery");
++                if (i>=count) require(java.nio.file.Files.notExists(bill),"early receipt");
++                else {
++                    var bytes=java.nio.file.Files.readAllBytes(bill);
++                    if (receipts[i]==null) receipts[i]=bytes;
++                    require(bytes.length>0 && java.util.Arrays.equals(bytes,receipts[i]),"changed payment");
++                }
++            }
++        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
++    }
++    private static final UUID SITE=PASS==1?UUID.randomUUID():UUID.fromString(EXPECT.get(0));
++    private static volatile UUID connected;
++    private static volatile boolean started,done;
++    private static ServerPlayer founder;
++    private static SettlementData data;
++    private static void require(boolean ok,String message) {
++        if (!ok) throw new IllegalStateException("AF_AWAY stage "+stage+" "+message);
++    }
++
++    @SubscribeEvent
++    public static void client(ClientTickEvent.Post event) {
++        var mc=Minecraft.getInstance();
++        if (mc.getOverlay()!=null) return;
++        if (!started && mc.screen instanceof TitleScreen title) {
++            require("true".equals(System.getenv("GITHUB_ACTIONS")) && "github-hosted".equals(System.getenv("A4_RUNNER")),
++                    "hosted client only");
++            started=true;
++            if (PASS>1) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++                return;
++            }
++            var rules=new GameRules();
++            rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false,null);
++            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.PEACEFUL,false,
++                    rules,WorldDataConfiguration.DEFAULT);
++            mc.createWorldOpenFlows().createFreshLevel(WORLD,settings,new WorldOptions(7211L,false,false),
++                    r->r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(),title);
++        } else if (done) {
++            mc.level.disconnect();
++            mc.disconnect(new TitleScreen());
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            mc.stop();
++        } else if (started && mc.player!=null && mc.getSingleplayerServer()!=null && mc.getConnection()!=null
++                && mc.getConnection().getConnection().isConnected()) {
++            connected=mc.player.getUUID();
++            if(shrink) {
++                mc.options.renderDistance().set(3);
++                mc.options.simulationDistance().set(5);
++                shrink=false;
++            }
++        } else connected=null;
++    }
++    private static Villager citizen(ServerLevel l,BlockPos pos,int skill) {
++        var v=EntityType.VILLAGER.create(l);
++        v.setPersistenceRequired();
++        v.setInvulnerable(true);
++        require(!v.isNoAi() && v.getAttributeValue(Attributes.MOVEMENT_SPEED)>0,"natural movement");
++        v.setPos(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5);
++        v.getPersistentData().putInt("AwayRole",skill);
++        require(l.addFreshEntity(v) && data.register(v.getUUID(),SettlementRoster.Role.CIVILIAN,
++                new SettlementRoster.Skills(skill,1,1),new SettlementRoster.Needs(0,0,0),
++                SettlementRoster.Personality.BOLD) && data.recruit(v.getUUID(),SITE)
++                && data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"recruit");
++        for (int i=1;i<5;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
++        return v;
++    }
++
++    private static SettlementRoster.Settlement site() { return data.settlement(SITE); }
++
++    private static int command(String action) {
++        try {
++            return founder.serverLevel().getServer().getCommands().getDispatcher().execute(
++                    (action.startsWith("cancel")?"afterfall build ":"afterfall governor ")+action,founder.createCommandSourceStack());
++        } catch(com.mojang.brigadier.exceptions.CommandSyntaxException e) { throw new IllegalStateException(e); }
++    }
++
++    private static void wall(ServerLevel l,Construction.Order order) {
++        for(var cell:order.plan().cells)
++            require(l.getBlockState(ConstructionCommands.position(order,cell)).is(ConstructionCommands.block(cell)),"wall");
++    }
++
++    private static boolean distantPass() { return PASS==2 || PASS==3; }
++
++    private static boolean inArea(int x,int z,int cx,int cz) {
++        return cx>=((x-16)>>4) && cx<=((x+26)>>4) && cz>=((z-16)>>4) && cz<=((z+16)>>4);
++    }
++
++    @SubscribeEvent
++    public static void load(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
++        if(!distantPass() || !(event.getLevel() instanceof ServerLevel level) || level.dimension()!=Level.OVERWORLD) return;
++        var c=event.getChunk().getPos();
++        if(inArea(Integer.parseInt(EXPECT.get(9)),Integer.parseInt(EXPECT.get(10)),c.x,c.z)) observedLoad=true;
++    }
++
++    private static boolean absent(ServerLevel l) {
++        var s=site();
++        for(int x=(s.x()-16)>>4;x<=((s.x()+26)>>4);x++) for(int z=(s.z()-16)>>4;z<=((s.z()+16)>>4);z++) {
++            var c=new ChunkPos(x,z);
++            if(l.getForcedChunks().contains(c.toLong()) || l.areEntitiesLoaded(c.toLong())
++                    || l.hasChunkAt(new BlockPos(x<<4,ORDER.y(),z<<4))
++                    || l.getChunkSource().getChunkNow(x,z)!=null) return false;
++        }
++        return !observedLoad && l.getEntity(officer)==null && l.getEntity(builder)==null
++                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
++    }
++
++    private static int ahead() {
++        var tag=new net.minecraft.nbt.CompoundTag();
++        data.governors.save(tag);
++        var row=tag.getList("Governors",10).getCompound(0);
++        if(!row.hasUUID("NextOrder")) return 0;
++        require(row.getUUID("NextOrder").equals(NEXT.id()),"wrong preparation");
++        return row.getInt("NextCells");
++    }
++
++    private static void original(ServerLevel l) {
++        int n=0;
++        for(var cell:ORDER.plan().cells) {
++            var state=l.getBlockState(ConstructionCommands.position(ORDER,cell));
++            require(n++==0?state.is(ConstructionCommands.block(cell)):state.isAir(),"cancelled terrain changed");
++        }
++    }
++
++    @SubscribeEvent
++    public static void tick(ServerTickEvent.Post event) throws java.io.IOException {
++        var server=event.getServer();
++        if(done || !started || server.isDedicatedServer() || connected==null) return;
++        var l=server.overworld();
++        var player=server.getPlayerList().getPlayer(connected);
++        if(player==null || player.tickCount<100 || !player.onGround()) return;
++        long now=l.getGameTime();
++        if(founder==null) {
++            if(PASS==1 && !l.isPositionEntityTicking(player.blockPosition().east(172))) {
++                require(player.tickCount<1500,"natural simulation distance");
++                return;
++            }
++            if(PASS>=4 && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++                    || l.getEntity(UUID.fromString(EXPECT.get(3)))==null || l.getEntity(UUID.fromString(EXPECT.get(4)))==null)) {
++                require(player.tickCount<1500,"natural return");
++                return;
++            }
++            founder=player;
++            require(GovernorCommands.founder(l,connected),"private Survival");
++            start=now;
++            original=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
++            data=SettlementData.get(server).orElseThrow();
++            if(PASS==1) {
++                var h=founder.blockPosition().east(160);
++                require(l.isPositionEntityTicking(h) && l.getBlockState(h.below()).is(Blocks.GRASS_BLOCK),"flat");
++                require(data.found(SITE,SettlementRoster.Owner.PLAYER,connected,h.getX(),h.getZ(),Optional.empty()),"home");
++                officer=citizen(l,h.south(6),2).getUUID();
++                builder=citizen(l,h.east(2),4).getUUID();
++                ORDER=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,h.getX()+10,h.getY(),h.getZ());
++                NEXT=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,h.getX()-10,h.getY(),h.getZ());
++                require(data.enqueue(site(),ORDER) && data.enqueue(site(),NEXT) && data.update(site(),null,
++                        new Depot(h.getX(),h.getY(),h.getZ(),6,0,0,Optional.empty(),false))
++                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"two approvals");
++                stage=1;
++            } else {
++                require(connected.toString().equals(EXPECT.get(2)),"founder");
++                officer=UUID.fromString(EXPECT.get(3));
++                builder=UUID.fromString(EXPECT.get(4));
++                ORDER=new Construction.Order(UUID.fromString(EXPECT.get(1)),Construction.Plan.BARRICADE_V1,
++                        site().x()+10,Integer.parseInt(EXPECT.get(5)),site().z());
++                NEXT=new Construction.Order(UUID.fromString(EXPECT.get(7)),Construction.Plan.BARRICADE_V1,
++                        site().x()-10,ORDER.y(),site().z());
++                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                stage=PASS==2?3:PASS==5?6:4;
++            }
++        }
++        var home=site();
++        var gov=data.governors;
++        var office=gov.office(home);
++        var depot=data.depot(home);
++        require(now-start<3600,"timeout "+home+" "+depot);
++        require(data.memberHome(officer)==home && data.memberHome(builder)==home && office.citizen().equals(officer)
++                && !data.disputed(home) && home.owner().equals(connected),"ownership");
++        if(stage==1) {
++            if(Construction.completed(home)==0) return;
++            require(Construction.completed(home)==1 && command("paused")==1,"first cell");
++            original(l);
++            firstOfficer=(Villager)l.getEntity(officer);
++            firstBuilder=(Villager)l.getEntity(builder);
++            shrink=true;
++            start=now;
++            stage=2;
++            return;
++        }
++        if(stage==2 && !absent(l)) return;
++        if(distantPass() || stage==2) require(absent(l),"unexpected load");
++        if(stage==5 && !home.queue().isEmpty()) return;
++        if(stage==5) { stage=6; start=now; }
++        if(now%20!=0) return;
++        checkReceipts(l,1);
++        if(stage<=3) {
++            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++                    && depot.stone()==5 && depot.worker().orElseThrow().equals(builder),"unpaid preparation");
++            if(stage==2) {
++                require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
++                if(office.mode()==Governor.Mode.PAUSED) {
++                    require(command("auto")==1 && absent(l),"resume unloaded");
++                    return;
++                }
++                if(ahead()<1) return;
++                require(depot.prepared()==2,"head not ready");
++                java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
++                        officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
++                        java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),"two",
++                        Integer.toString(home.x()),Integer.toString(home.z())));
++                LogUtils.getLogger().info("AF_CANCEL prepared both stock=5 paid=1");
++                done=true;
++            } else {
++                require(depot.prepared()==2 && ahead()>0 && command("cancel 1")==1,"cancel while absent");
++                require(!data.cancel(home,0) && command("cancel 2")==0 && absent(l),"stale cancellation");
++                stage=4;
++                start=now;
++                return;
++            }
++        } else if(stage==4) {
++            require(home.queue().equals(List.of(NEXT)) && Construction.completed(home)==0
++                    && office.mode()==Governor.Mode.PAUSED && office.order()==null && !data.assigned(home)
++                    && depot.stone()==5 && !depot.ready() && ahead()==0,"leaked approval or refund");
++            if(PASS==4) {
++                original(l);
++                for(var cell:NEXT.plan().cells) require(l.isEmptyBlock(ConstructionCommands.position(NEXT,cell)),"early second");
++            }
++            if(now-start<440) return;
++            LogUtils.getLogger().info("AF_CANCEL paused pass={} stock=5 paid=1",PASS);
++            if(PASS==4) {
++                require(command("auto")==1,"explicit resume");
++                stage=5;
++                start=now;
++                return;
++            }
++            done=true;
++        } else {
++            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !data.assigned(home)
++                    && home.queue().isEmpty() && home.project().isEmpty() && depot.stone()==2,"incorrect final balance");
++            original(l);
++            wall(l,NEXT);
++            require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"return");
++            var path=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(NEXT.id().toString());
++            for(int i=0;i<3;i++) require(java.nio.file.Files.size(path.resolve(i+".paid"))>0
++                    && java.nio.file.Files.notExists(path.resolve(i+".pending")),"next payment");
++            if(now-start<420) return;
++            LogUtils.getLogger().info("AF_CANCEL finished pass={} first=1 second=3 stock=2",PASS);
++            done=true;
++        }
++        if(done) AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++    }
++}

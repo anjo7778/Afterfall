@@ -1,6 +1,6 @@
 --- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
 +++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
-@@ -45,1 +45,64 @@
+@@ -45,1 +45,75 @@
 -    private static final List<ChunkPos> AREA=List.of(new ChunkPos(HOME),new ChunkPos(DESK),new ChunkPos(WORK));
 +    private static final List<ChunkPos> AREA=area();
 +    private static final java.nio.file.Path ROSTER=BATCH.resolveSibling("residents.ids");
@@ -43,11 +43,22 @@
 +        catch(java.io.IOException ex) { throw new IllegalStateException(ex); }
 +    }
 +
-+    private static void residentsLoaded(ServerLevel l) {
++    private static long returning=-1;
++
++    private static void verifyResidents(ServerLevel l) {
 +        require(extras.size()==22 && l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(72)).size()==24,
 +                "resident count");
-+        for (var id:extras) require(data.memberHome(id)==site() && l.getEntity(id) instanceof Villager v
-+                && v.isAlive() && v.getPersistentData().getInt("AwayRole")==1 && !data.ration(id).unloaded(),"lost resident");
++        for (var id:extras) {
++            require(data.memberHome(id)==site(),"wrong membership");
++            require(l.getEntity(id) instanceof Villager,"missing original UUID");
++            var v=(Villager)l.getEntity(id);
++            require(v.isAlive() && v.getPersistentData().getInt("AwayRole")==1,"lost role or death");
++        }
++    }
++
++    private static void residentsLoaded(ServerLevel l) {
++        verifyResidents(l);
++        require(extras.stream().noneMatch(id->data.ration(id).unloaded()),"stale resident presence");
 +    }
 +
 +    private static void dirty(ServerLevel l,int sample) {
@@ -66,26 +77,26 @@
 +        require(count==5184,"scale");
 +        LogUtils.getLogger().info("AF_SCALE residents=24 chunks=81 changed={} sample={}",count,sample);
 +    }
-@@ -130,1 +193,2 @@
+@@ -130,1 +204,2 @@
 -        return l.getEntity(officer)==null && l.getEntity(builder)==null;
 +        return l.getEntity(officer)==null && l.getEntity(builder)==null
 +                && extras.stream().allMatch(id->l.getEntity(id)==null && data.ration(id).unloaded());
-@@ -160,1 +224,2 @@
+@@ -160,1 +235,2 @@
 -        worker=citizen(l,WORK,4);
 +        worker=citizen(l,WORK,4);
 +        neighborhood(l);
-@@ -275,1 +340,2 @@
+@@ -275,1 +351,2 @@
 -        long before=System.nanoTime();
 +        dirty(l,expected);
 +        long before=System.nanoTime();
-@@ -288,1 +354,1 @@
+@@ -288,1 +365,1 @@
 -                && !data.disputed(s) && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,
 +                && !data.disputed(s) && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==24,
-@@ -368,1 +434,2 @@
+@@ -368,1 +445,2 @@
 -        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate entities");
 +        residentsLoaded(l);
 +        require(l.getEntitiesOfClass(Villager.class,new AABB(HOME).inflate(48)).size()==2,"duplicate workers");
-@@ -447,1 +514,11 @@
+@@ -447,1 +525,11 @@
 -            data=SettlementData.get(server).orElseThrow();
 +            data=SettlementData.get(server).orElseThrow();
 +            if (RUN!=4) try {
@@ -98,7 +109,7 @@
 +                    LogUtils.getLogger().info("AF_SCALE wallMs={} elapsedTicks={} sessionTicks={}",wallMs,elapsed,server.getTickCount());
 +                }
 +            } catch(java.io.IOException ex) { throw new IllegalStateException(ex); }
-@@ -501,2 +578,59 @@
+@@ -501,2 +589,73 @@
 -        } else if (stage==2) {
 -            travel(l,now);
 +        } else if (stage==2) {
@@ -137,8 +148,22 @@
 +            stage=22;
 +        } else if (stage==22) {
 +            if (!ready(l) || l.getEntity(builder)==null || l.getEntity(officer)==null) return;
-+            residents(l);
++            verifyResidents(l);
++            identity();
++            require(data.governors.office(site()).mode()==Governor.Mode.PAUSED
++                    && data.depot(site()).stone()==3 && data.depot(site()).prepared()==3
++                    && site().queue().equals(List.of(ORDER)) && Construction.completed(site())==0,"return balance");
 +            terrain(l,0);
++            checkReceipts(l,0);
++            if (returning<0) returning=now;
++            long stale=extras.stream().filter(id->data.ration(id).unloaded()).count();
++            if (data.ration(builder).unloaded()) stale++;
++            if (data.ration(officer).unloaded()) stale++;
++            if (returning==now) LogUtils.getLogger().info("AF_SCALE identities=24 staleAtReturn={}",stale);
++            require(now-returning<=Ration.INTERVAL+20,"presence refresh overdue");
++            if (stale!=0) return;
++            residents(l);
++            LogUtils.getLogger().info("AF_SCALE allPresent=24 afterTicks={}",now-returning);
 +            mode(Governor.Mode.AUTO);
 +            stage=23;
 +        } else if (stage==23) {
@@ -160,14 +185,14 @@
 +                stage=8;
 +                pausedAt=now;
 +            }
-@@ -512,1 +646,3 @@
+@@ -512,1 +671,3 @@
 -            LogUtils.getLogger().info("AF_STORE unloaded bread=1 stone=1 pantry=0 depot=2");
 +            try { java.nio.file.Files.write(CLOCK,List.of(""+now,""+System.currentTimeMillis()),java.nio.file.StandardOpenOption.CREATE_NEW); }
 +            catch(java.io.IOException ex) { throw new IllegalStateException(ex); }
 +            LogUtils.getLogger().info("AF_STORE unloaded bread=1 stone=1 pantry=0 depot=2");
-@@ -548,1 +684,1 @@
+@@ -548,1 +709,1 @@
 -            require(picks==3 && paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");
 +            require(paid==3 && data.depot(site())==null && site().queue().isEmpty(),"replay");
-@@ -570,1 +706,1 @@
+@@ -570,1 +731,1 @@
 -            LogUtils.getLogger().info("AF_HAUL finished pass={} receipts=3 remaining=0 residents=2",PASS);
 +            LogUtils.getLogger().info("AF_HAUL finished pass={} receipts=3 remaining=0 residents=24",PASS);

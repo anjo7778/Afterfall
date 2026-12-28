@@ -48,7 +48,10 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner; then
             echo 'AF_OWNER=true' >> "$GITHUB_ENV"
-            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InterruptedOwner.java; then
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InletSwap.java; then
+              echo 'AF_SWAP=true' >> "$GITHUB_ENV"
+              echo 'AF_FENCE=true' >> "$GITHUB_ENV"
+            elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InterruptedOwner.java; then
               echo 'AF_INTERRUPTED=true' >> "$GITHUB_ENV"
               echo 'AF_FENCE=true' >> "$GITHUB_ENV"
             elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/owner/java/dev/afterfall/InletFence.java src/alpha2restore/owner/owner.gradle; then
@@ -89,7 +92,9 @@ jobs:
           test "${{ runner.environment }}" = github-hosted
           profiles=standard
           phases="debit credit resume verify"
-          if [[ "${AF_FIRST:-}" == true ]]; then
+          if [[ "${AF_SWAP:-}" == true ]]; then
+            profiles="machine journal"
+          elif [[ "${AF_FIRST:-}" == true ]]; then
             profiles="replacement missing"
             phases="debit credit verify"
           fi
@@ -103,7 +108,11 @@ jobs:
             grep -E 'AF_OWNER (verified|opening|PASS|failed)|: error:|^  symbol:|^> |^Caused by:|^Exception in thread|^FAILURE:|^Execution failed|[Ee]xception:|^BUILD ' "$trace" | tail -30 || true
             test "$result" -eq 0
           done
-          if [[ "${AF_INTERRUPTED:-}" == true ]]; then
+          if [[ "${AF_SWAP:-}" == true ]]; then
+            grep -F "AF_OWNER split $profile debit repairedInMemory" "$RUNNER_TEMP/owner-debit.txt"
+            grep -F "AF_OWNER split $profile credit repairedInMemory" "$RUNNER_TEMP/owner-credit.txt"
+            grep -F "AF_OWNER swap $profile verify held=750/125 replacement=277/0 reserve=6873" "$trace"
+          elif [[ "${AF_INTERRUPTED:-}" == true ]]; then
             for row in 'debit 7125' 'credit 6700' 'resume 6575' 'verify 6450'; do
               read -r boot balance <<< "$row"
               grep -F "AF_OWNER interrupted $boot receipt=missing held=750 fe=125 healthy=125 reserve=$balance" "$RUNNER_TEMP/owner-$boot.txt"

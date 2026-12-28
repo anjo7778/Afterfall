@@ -17,13 +17,13 @@ rootProject { p ->
             def generated = new File(System.getenv('RUNNER_TEMP'), 'owner-fence-src')
             def variant = new File(generated, 'dev/afterfall/ShelterInlet.java')
             variant.parentFile.mkdirs()
-            variant.setText(text.replace(guard, 'return !getPersistentData().contains("TrialHold") && !isRemoved() && level != null'), 'UTF-8')
+            variant.setText(text.replace(guard, 'return !getPersistentData().contains("TrialHold") && !getPersistentData().contains("TrialSwap") && !isRemoved() && level != null'), 'UTF-8')
             p.sourceSets.main.java.exclude { entry -> entry.file == original }
             p.sourceSets.main.java.srcDir(generated)
             p.tasks.named('jar').configure { doFirst { throw new GradleException('No trial packaging') } }
         }
         def observation = System.getenv('AF_OBSERVATION')
-        if (!(observation in [null, 'replacement', 'missing'])) throw new GradleException('Unknown fixture')
+        if (!(observation in [null, 'replacement', 'missing', 'machine', 'journal'])) throw new GradleException('Unknown fixture')
         def dir = new File(System.getenv('RUNNER_TEMP'), observation ? "inlet-owner-${observation}" : 'inlet-owner')
         def expected = phase == 'debit' ? 86 : phase == 'credit' ? 87 : 0
         def marker = new File(dir, "proof-${phase}")

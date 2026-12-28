@@ -128,6 +128,10 @@ final class InletFence {
             t.data().put("TrialHold", key());
             t.inlet.setChanged();
         }
+        if ("true".equals(System.getenv("AF_SWAP"))) {
+            new InletSwap(t, this, boot == 0).run(boot, phase);
+            return;
+        }
         if ("true".equals(System.getenv("AF_INTERRUPTED"))) {
             new InterruptedOwner(t, this).run(boot, phase);
             return;

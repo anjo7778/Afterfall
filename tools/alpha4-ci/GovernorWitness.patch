@@ -1,0 +1,115 @@
+--- a/src/main/java/dev/afterfall/ResidentLosses.java
++++ b/src/main/java/dev/afterfall/ResidentLosses.java
+@@ -19,1 +19,1 @@
+-    private Path root;
++    private Path root, witness;
+@@ -47,5 +47,21 @@
+-    void validate(Path directory, SettlementData data) {
+-        if (root != null) return;
+-        root = directory;
+-        try {
+-            var missing = new LinkedHashSet<>(confirmed);
++    void validate(Path directory, Path witnessDirectory, SettlementData data) {
++        if (root != null) return;
++        root = directory;
++        witness = witnessDirectory;
++        var history = new HashSet<UUID>();
++        var markers = new HashSet<UUID>();
++        // Read both even on error. Verified identities still gate stale joins on a held world.
++        boolean validHistory = read(witness, history, data);
++        boolean validMarkers = read(root, markers, data);
++        if (!validHistory || !validMarkers) {
++            data.holdForReview();
++            return;
++        }
++        for (var id : confirmed) {
++            if (!history.contains(id) || !markers.contains(id)) pending.add(id);
++        }
++        if (!pending.isEmpty()) data.setDirty();
++    }
++
++    private boolean read(Path root, Set<UUID> present, SettlementData data) {
++        try {
+@@ -66,1 +82,1 @@
+-                            missing.remove(id);
++                            present.add(id);
+@@ -75,5 +91,4 @@
+-            pending.addAll(missing);
+-            if (!pending.isEmpty()) data.setDirty();
+-        } catch (IOException | RuntimeException error) {
+-            data.holdForReview();
+-            LogUtils.getLogger().error("Resident history unreadable. Settlement simulation held.", error);
++            return true;
++        } catch (IOException | RuntimeException error) {
++            LogUtils.getLogger().error("Resident history unreadable. Settlement simulation held.", error);
++            return false;
+@@ -102,1 +117,8 @@
+-    private boolean write(UUID id) {
++    private boolean write(UUID id) {
++        // Independent world-local proof first. Always attempt the legacy marker as well.
++        boolean witnessed = write(witness, id);
++        boolean marked = write(root, id);
++        return witnessed && marked;
++    }
++
++    private static boolean write(Path root, UUID id) {
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -145,1 +145,2 @@
+-        if (server.isSingleplayer()) ledger.activate(server.overworld(),directory);
++        if (server.isSingleplayer()) ledger.activate(server.overworld(),directory,
++                server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("afterfall_resident_history"));
+@@ -159,3 +160,8 @@
+-    void activate(net.minecraft.server.level.ServerLevel level, java.nio.file.Path directory) {
+-        if (!readable || activated) return;
+-        losses.validate(directory.resolve("afterfall_resident_deaths"), this);
++    void activate(net.minecraft.server.level.ServerLevel level, java.nio.file.Path directory) {
++        activate(level, directory, directory.resolve("afterfall_resident_history"));
++    }
++
++    private void activate(net.minecraft.server.level.ServerLevel level, java.nio.file.Path directory,
++                          java.nio.file.Path witness) {
++        if (!readable || activated) return;
++        losses.validate(directory.resolve("afterfall_resident_deaths"), witness, this);
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,1 +34,1 @@
+-    private static final String WORLD="afterfall-splitfix";
++    private static final String WORLD="afterfall-witness";
+@@ -190,1 +190,19 @@
+-    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
++    private static boolean staleSeen;
++    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST)
++    public static void observe(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
++        if(SESSION==32 && e.getLevel() instanceof ServerLevel && e.getEntity() instanceof Villager v
++                && v.getUUID().equals(UUID.fromString(EXPECT.get(7))) && v.isAlive()) staleSeen=true;
++    }
++
++    private static void witnesses(ServerLevel level) throws java.io.IOException {
++        var root=level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
++        var dir=root.resolve("afterfall_resident_history");
++        try(var records=java.nio.file.Files.list(dir)) {
++            require(records.toList().equals(List.of(dir.resolve(carrier+".dead"))),"incorrect death history");
++        }
++        require(data.losses.contains(carrier) && !data.losses.contains(builder) && !data.losses.contains(officer)
++                && data.memberHome(carrier)==null && data.ration(carrier)==null && level.getEntity(carrier)==null,
++                "citizen misclassified");
++    }
++
++    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
+@@ -202,1 +220,3 @@
+-        java.nio.file.Files.writeString(IDS.resolveSibling("ledger-cut"),"previous=3 staged=2 dead=1 paid=3",
++        require(!previous.contains("ConfirmedResidentDeaths") && java.nio.file.Files.isRegularFile(
++                root.resolve("afterfall_resident_history").resolve(carrier+".dead")),"wrong witness boundary");
++        java.nio.file.Files.writeString(IDS.resolveSibling("ledger-cut"),"previous=3 staged=2 dead=1 paid=3",
+@@ -339,1 +359,4 @@
+-            LogUtils.getLogger().info("AF_LOSS replacement carrying on unload paid=3 reserve=1");
++            require(staleSeen && data.ration(officer).unloaded() && data.ration(builder).unloaded(),"stale join or unload");
++            witnesses(l);
++            LogUtils.getLogger().info("AF_WITNESS stale=denied livingUnloaded=2 dead=1");
++            LogUtils.getLogger().info("AF_LOSS replacement carrying on unload paid=3 reserve=1");
+@@ -505,1 +528,3 @@
+-                    LogUtils.getLogger().info("AF_SPLIT final dead=1 citizens=2 paid=20 stock=0");
++                    witnesses(l);
++                    LogUtils.getLogger().info("AF_WITNESS final living=2 dead=1 paid=20");
++                    LogUtils.getLogger().info("AF_SPLIT final dead=1 citizens=2 paid=20 stock=0");

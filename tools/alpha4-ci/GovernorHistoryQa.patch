@@ -1,0 +1,250 @@
+--- a/src/main/java/dev/afterfall/ResidentLosses.java
++++ b/src/main/java/dev/afterfall/ResidentLosses.java
+@@ -18,1 +18,2 @@
+-    private Path root;
++    private final Set<UUID> pending = new LinkedHashSet<>();
++    private Path root;
+@@ -26,1 +27,1 @@
+-        if (SettlementData.get(server).filter(d -> d.losses.contains(resident.getUUID())).isPresent())
++        if (SettlementData.confirmedDead(server, resident.getUUID()))
+@@ -46,1 +47,1 @@
+-    void attach(Path directory, SettlementData data, ServerLevel level) {
++    void validate(Path directory, SettlementData data) {
+@@ -50,1 +51,4 @@
+-            if (!Files.notExists(root)) {
++            var missing = new LinkedHashSet<>(confirmed);
++            boolean invalid = false;
++            if (!Files.notExists(root, LinkOption.NOFOLLOW_LINKS)) {
++                if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid death directory");
+@@ -53,8 +57,14 @@
+-                        String name = file.getFileName().toString();
+-                        if (name.length()!=41 || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+-                            throw new IOException("Invalid death marker");
+-                        var id = UUID.fromString(name.substring(0,36));
+-                        if (!name.equals(id+".dead") || Files.size(file)!=proof(id).length()
+-                                || !proof(id).equals(Files.readString(file)))
+-                            throw new IOException("Invalid death proof");
+-                        if (confirmed.add(id)) data.setDirty();
++                        try {
++                            String name = file.getFileName().toString();
++                            if (name.length()!=41 || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
++                                throw new IOException("Invalid death marker");
++                            var id = UUID.fromString(name.substring(0,36));
++                            if (!name.equals(id+".dead") || Files.size(file)!=proof(id).length()
++                                    || !proof(id).equals(Files.readString(file)))
++                                throw new IOException("Invalid death proof");
++                            if (confirmed.add(id)) data.setDirty();
++                            missing.remove(id);
++                        } catch (IOException | IllegalArgumentException badRecord) {
++                            // Still collect other independently verified deaths for the join filter.
++                            invalid = true;
++                        }
+@@ -64,1 +74,4 @@
+-        } catch (IOException | RuntimeException error) {
++            if (invalid) throw new IOException("Invalid resident death history");
++            pending.addAll(missing);
++            if (!pending.isEmpty()) data.setDirty();
++        } catch (IOException | RuntimeException error) {
+@@ -67,3 +80,5 @@
+-            return;
+-        }
+-        for (var id : confirmed) {
++        }
++    }
++
++    void cleanup(SettlementData data, ServerLevel level) {
++        for (var id : confirmed) {
+@@ -77,1 +92,11 @@
+-        if (root==null || !confirmed.add(id)) return;
++        if (!confirmed.add(id)) return;
++        pending.add(id);
++        if (root!=null && write(id)) pending.remove(id);
++    }
++
++    boolean flushPending() {
++        if (root!=null) pending.removeIf(this::write);
++        return pending.isEmpty();
++    }
++
++    private boolean write(UUID id) {
+@@ -79,1 +104,8 @@
+-            Files.createDirectories(root);
++            Files.createDirectories(root);
++            if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid death directory");
++            var marker = root.resolve(id+".dead");
++            if (!Files.notExists(marker, LinkOption.NOFOLLOW_LINKS)) {
++                if (Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) && Files.size(marker)==proof(id).length()
++                        && proof(id).equals(Files.readString(marker))) return true;
++                throw new IOException("Conflicting death marker");
++            }
+@@ -89,2 +121,4 @@
+-        } catch (IOException | SecurityException error) {
+-            LogUtils.getLogger().error("Death marker unavailable. Retaining the ledger record.",error);
++            return true;
++        } catch (IOException | RuntimeException error) {
++            LogUtils.getLogger().error("Death marker unavailable. Retaining ledger proof and retrying on save.",error);
++            return false;
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -107,1 +107,1 @@
+-        if (placing || refunds.held(site) || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
++        if (losses.contains(site.owner()) || placing || refunds.held(site) || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
+@@ -142,9 +142,25 @@
+-        data.ifPresent(value -> value.openReceipts(server.getWorldPath(
+-                net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data/afterfall_deliveries")));
+-        if (server.isSingleplayer() && data.isPresent()) {
+-            var ledger = data.get();
+-            ledger.losses.attach(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+-                    .resolve("data/afterfall_resident_deaths"), ledger, server.overworld());
+-            if (!ledger.readable) return Optional.empty();
+-        }
+-        return data;
++        if (data.isEmpty()) return data;
++        var directory = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data");
++        var ledger = data.get();
++        if (server.isSingleplayer()) ledger.activate(server.overworld(),directory);
++        else ledger.openReceipts(directory.resolve("afterfall_deliveries"));
++        return ledger.readable ? data : Optional.empty();
++    }
++
++    static boolean confirmedDead(MinecraftServer server, UUID id) {
++        if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return false;
++        var active = get(server);
++        // A held ledger cannot run, but its independently validated tombstones remain authoritative.
++        return active.orElseGet(() -> server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_NAME))
++                .losses.contains(id);
++    }
++
++    private boolean activated;
++    void activate(net.minecraft.server.level.ServerLevel level, java.nio.file.Path directory) {
++        if (!readable || activated) return;
++        losses.validate(directory.resolve("afterfall_resident_deaths"), this);
++        if (!readable) return;
++        activated = true;
++        // Paid transport is proven against the saved assignment before removing the deceased worker.
++        openReceipts(directory.resolve("afterfall_deliveries"));
++        losses.cleanup(this,level);
+@@ -665,1 +681,2 @@
+-        var target = file.toPath().toAbsolutePath();
++        boolean marked = losses.flushPending();
++        var target = file.toPath().toAbsolutePath();
+@@ -678,1 +695,1 @@
+-                setDirty(false);
++                setDirty(!marked);
+--- a/src/main/java/dev/afterfall/DeliveryReceipts.java
++++ b/src/main/java/dev/afterfall/DeliveryReceipts.java
+@@ -93,1 +93,1 @@
+-            if (site.queue().isEmpty()) continue;
++            if (data.losses.contains(site.owner()) || site.queue().isEmpty()) continue;
+--- a/src/main/java/dev/afterfall/RefundJournal.java
++++ b/src/main/java/dev/afterfall/RefundJournal.java
+@@ -61,1 +61,1 @@
+-            if (home.kind() != SettlementRoster.Owner.FACTION) continue;
++            if (data.losses.contains(home.owner()) || home.kind() != SettlementRoster.Owner.FACTION) continue;
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,1 +34,1 @@
+-    private static final String WORLD="afterfall-splitguard";
++    private static final String WORLD="afterfall-historyqa";
+@@ -196,1 +196,93 @@
+-    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
++    private static void historyChecks(ServerLevel level) throws java.io.IOException {
++        var base=IDS.resolveSibling("history-checks");
++        var registry=level.registryAccess();
++        var checkpoint=base.resolve("camp.dat");
++        var markers=base.resolve("afterfall_resident_deaths");
++        var files=java.nio.file.Files.createDirectories(markers);
++        if(SESSION==36) {
++            var input=new SettlementData();
++            var owner=UUID.randomUUID();
++            var order=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,15,64,5);
++            var depot=new Depot(5,64,5,3,0,0,Optional.of(owner),false,0,Optional.of(connected));
++            require(input.sponsor(owner,5,5,0) && input.enqueue(input.memberHome(owner),order)
++                    && input.update(input.memberHome(owner),null,depot),"sponsored setup");
++            var camp=input.memberHome(owner);
++            var prior=input.save(new net.minecraft.nbt.CompoundTag(),registry);
++            var paid=java.nio.file.Files.createDirectories(base.resolve("afterfall_deliveries")
++                    .resolve(camp.id().toString()).resolve(order.id().toString())).resolve("0.paid");
++            java.nio.file.Files.write(paid,DeliveryReceipts.proof(camp,depot));
++            var live=SettlementData.load(prior.copy(),registry);
++            live.activate(level,base);
++            live.activate(level,base);
++            require(Construction.completed(live.memberHome(owner))==1 && live.depot(live.memberHome(owner)).stone()==2,
++                    "live control must replay exactly once");
++
++            var bad=markers.resolve("bad.dead");
++            java.nio.file.Files.writeString(bad,"broken");
++            var blocked=SettlementData.load(prior.copy(),registry);
++            blocked.activate(level,base);
++            blocked.activate(level,base);
++            var untouched=blocked.memberHome(owner);
++            require(!blocked.mutable(untouched) && Construction.completed(untouched)==0
++                    && depot.equals(blocked.depot(untouched)) && !blocked.isDirty(),"invalid history replay");
++            blocked.setDirty();
++            blocked.save(checkpoint.toFile(),registry);
++            require(java.nio.file.Files.notExists(checkpoint),"held save");
++            java.nio.file.Files.move(bad,base.resolve("bad-proof"));
++
++            // Remember detached deaths, and exercise failed writes without modifying the real world folder.
++            var detached=SettlementData.load(prior.copy(),registry);
++            detached.residentKilled(owner,1);
++            require(detached.losses.contains(owner),"detached history");
++            var nbt=detached.save(new net.minecraft.nbt.CompoundTag(),registry);
++            var nbtOnly=SettlementData.load(nbt.copy(),registry);
++            nbtOnly.activate(level,base);
++            heldFounder(nbtOnly,owner);
++
++            var retry=SettlementData.load(prior.copy(),registry);
++            var retryBase=base.resolve("retry");
++            retry.activate(level,retryBase);
++            var target=retryBase.resolve("afterfall_resident_deaths");
++            java.nio.file.Files.createDirectories(retryBase);
++            java.nio.file.Files.writeString(target,"unavailable");
++            retry.residentKilled(owner,1);
++            retry.save(checkpoint.toFile(),registry);
++            require(retry.isDirty() && retry.losses.contains(owner)
++                    && readHistory(checkpoint,level).losses.contains(owner),"ledger fallback");
++            java.nio.file.Files.move(target,base.resolve("unavailable-proof"));
++            retry.save(checkpoint.toFile(),registry);
++            var marker=target.resolve(owner+".dead");
++            require(!retry.isDirty() && java.nio.file.Files.isRegularFile(marker),"marker retry");
++            java.nio.file.Files.copy(marker,markers.resolve(owner+".dead"));
++            var markerOnly=SettlementData.load(prior.copy(),registry);
++            markerOnly.activate(level,base);
++            heldFounder(markerOnly,owner);
++            markerOnly.setDirty();
++            markerOnly.save(base.toFile(),registry);
++            require(markerOnly.isDirty(),"failed checkpoint discarded retry");
++            markerOnly.save(checkpoint.toFile(),registry);
++            require(!markerOnly.isDirty(),"checkpoint retry");
++            LogUtils.getLogger().info("AF_HISTORY live=1 corrupt=held nbt=held marker=held retry=ok");
++        }
++        var both=readHistory(checkpoint,level);
++        var founderId=both.settlements().getFirst().owner();
++        require(both.losses.contains(founderId) && java.nio.file.Files.isRegularFile(files.resolve(founderId+".dead")),
++                "missing proof");
++        both.activate(level,base);
++        heldFounder(both,founderId);
++        LogUtils.getLogger().info("AF_HISTORY session={} founder=held stone=3 paid=1",SESSION);
++    }
++
++    private static SettlementData readHistory(java.nio.file.Path path,ServerLevel level) throws java.io.IOException {
++        return SettlementData.load(net.minecraft.nbt.NbtIo.readCompressed(path,
++                net.minecraft.nbt.NbtAccounter.create(8388608)).getCompound("data"),level.registryAccess());
++    }
++
++    private static void heldFounder(SettlementData value,UUID owner) {
++        var home=value.memberHome(owner);
++        require(value.losses.contains(owner) && value.disputed(home) && !value.mutable(home)
++                && !value.due(100000).contains(owner) && home.queue().size()==1 && Construction.completed(home)==0
++                && value.depot(home).stone()==3 && !value.reclaim(home,connected,value.depot(home)),
++                "dead founder replay or refund");
++    }
++    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
+@@ -328,1 +420,1 @@
+-            require(SESSION==37 || staleSeen,"stale entity missing from input");
++            require(SESSION>=37 || staleSeen,"stale entity missing from input");
+@@ -341,1 +433,2 @@
+-            LogUtils.getLogger().info("AF_HOLD session={} dead=1 survivors=2 ledger=3 receipts=11 reserve=1",SESSION);
++            try { historyChecks(l); } catch(java.io.IOException failure) { throw new IllegalStateException(failure); }
++            LogUtils.getLogger().info("AF_HOLD session={} dead=1 survivors=2 ledger=3 receipts=11 reserve=1",SESSION);

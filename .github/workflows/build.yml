@@ -155,6 +155,17 @@ jobs:
       github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
       github.event.head_commit.message == '[road-window] Compile ten district observer units with one readiness window'
     uses: ./.github/workflows/alpha03-road-window.yml
+  bd9-retained:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '9f5d2baa4c777a7a1447107b126288b30c28cc7d' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[bd9-retained] Diagnose retained founder delivery across two openings'
+    uses: ./.github/workflows/alpha03-bd9-retained.yml
   core:
     if: >-
       github.event_name != 'push' ||
@@ -169,7 +180,8 @@ jobs:
        (github.event.before != 'e066ea4d9ed2cf0e393ce6f3f19980d41ad00bab' || github.event.head_commit.message != '[inlet-metadata] Read Mojang and NeoForged publisher metadata only') &&
        (github.event.before != 'e6311ae56751d9b65d16c13825073f901ada8816' || github.event.head_commit.message != '[bd9] Verify cleaned then retained founder revocation across two openings each') &&
        (github.event.before != 'd901e25e9788565a9b80a149558133fae0dbca39' || github.event.head_commit.message != '[road-availability] Check ten scripted district birth window cases') &&
-       (github.event.before != '97dc15330856f9769c1aecd90f1f29645ed13c42' || github.event.head_commit.message != '[road-window] Compile ten district observer units with one readiness window'))
+       (github.event.before != '97dc15330856f9769c1aecd90f1f29645ed13c42' || github.event.head_commit.message != '[road-window] Compile ten district observer units with one readiness window') &&
+       (github.event.before != '9f5d2baa4c777a7a1447107b126288b30c28cc7d' || github.event.head_commit.message != '[bd9-retained] Diagnose retained founder delivery across two openings'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

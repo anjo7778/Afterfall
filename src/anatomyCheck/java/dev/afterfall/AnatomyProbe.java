@@ -83,6 +83,7 @@ public final class AnatomyProbe {
     }
     if(name.equals("12-drag") || name.equals("15-medic") || name.equals("16-corpse")) verifyDrag(name);
     if(name.equals("09-rest") || name.equals("10-clear")) verifyBodies(name);
+    if(name.equals("76-husk")) BloomGoreProbe.verifyHusk();
     if(name.equals("47-pack") || name.equals("51-pull") || name.equals("54-rest")) HoundProbe.verify(name);
     if(name.equals("37-haul") || name.equals("43-fallen")) PallbearerProbe.verify(name);
     if(name.equals("22-rest") || name.equals("23-haul") || name.equals("24-blood")) KnellbackProbe.verify(name);

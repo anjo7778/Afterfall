@@ -19,6 +19,7 @@ final class BloomGoreProbe {
     private static Bloom plant;
     private static float injured;
     private static int severed;
+    private static volatile int finalWounds;
     static boolean active() { return origin>=0; }
 
     static void start(int absolute,ServerPlayer p,Bloom keeper) {
@@ -91,21 +92,29 @@ final class BloomGoreProbe {
         }
         if (t==314) shooter(p);
         if (t==337) {
+            float before=plant.getHealth();
             shoot(p,plant,1.71,0);
+            log("BLOOM carbine from="+before+" to="+plant.getHealth()+" mask="+plant.wounds());
             injured=plant.getHealth();
             require(plant.isAlive() && lost(plant.wounds(),HEART) && !plant.regenerates(),"carbine heart hit "+injured);
             p.setGameMode(GameType.SPECTATOR);
             view(p,-.52,1.56,-2.87,0,1.41,-.23);
         }
         if (t==351) shot="74-core";
+        if (t==367) view(p,-1.27,1.28,-3.54,0,1.27,0);
+        if (t==393) shot="74-still";
         if (t==403) {
             require(plant.getHealth()==injured,"healed through heart damage");
             log("BLOOM HEART PASS hp="+injured+" after 66 ticks="+plant.getHealth());
             shooter(p);
         }
         if (t==416) {
+            int previous=plant.wounds();
+            require(previous==(severed | (1<<HEART)),"prior damage changed "+previous);
             shoot(p,plant,.85,0);
-            require(plant.isDeadOrDying(),"fatal carbine shot");
+            finalWounds=plant.wounds();
+            log("BLOOM final hit before="+previous+" after="+finalWounds+" added="+(finalWounds & ~previous));
+            require(plant.isDeadOrDying() && (finalWounds&previous)==previous,"fatal carbine shot");
             p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
             p.setGameMode(GameType.SPECTATOR);
             view(p,2.86,1.58,-3.04,0,1.07,-.35);
@@ -113,7 +122,9 @@ final class BloomGoreProbe {
         if (t==430) shot="75-fall";
         if (t==439) view(p,-2.43,3.32,-3.41,-.14,.49,-.48);
         if (t==472) {
-            require(!plant.isRemoved() && plant.deathTime>=48 && plant.wounds()==(severed|1<<HEART),"fallen Bloom wounds");
+            require(!plant.isRemoved(),"premature Bloom cleanup at "+plant.deathTime);
+            require(plant.deathTime>=48,"missing collapse "+plant.deathTime);
+            require(plant.wounds()==finalWounds,"fallen wounds "+plant.wounds()+" expected "+finalWounds);
             log("BLOOM COLLAPSE PASS age="+plant.deathTime+" mask="+plant.wounds());
             shot="76-husk";
         }
@@ -122,6 +133,12 @@ final class BloomGoreProbe {
             p.connection.teleport(12,y,13,0,0);
         }
         if (t==518) stage="leave";
+    }
+    static void verifyHusk() {
+        var entity=net.minecraft.client.Minecraft.getInstance().level.getEntity(plant.getId());
+        require(entity instanceof Bloom fallen && fallen.deathTime>26 && fallen.wounds()==finalWounds,
+                "client did not keep final wounds");
+        log("BLOOM HUSK PASS mask="+finalWounds);
     }
     static void reload(UUID keeper) {
         require(level.getEntity(keeper) instanceof Bloom b && b.getHealth()==8 && !b.regenerates()

@@ -80,8 +80,8 @@ jobs:
           grep -Fq 'KNELL RESERVE PASS' build/anatomy.log
           grep -Fq 'KNELL RELOAD PASS' build/anatomy.log
           for marker in HAUL COLLECT RETREAT RIG ANATOMY RELOAD; do grep -Fq "PALL $marker PASS" build/anatomy.log; done
-          for marker in RUPTURE CUT RECOVER HEART COLLAPSE PERSIST; do grep -Fq "BLOOM $marker PASS" build/anatomy.log; done
-          for name in 66-pod 67-petals 68-heart 69-sever 70-stalk 71-rupture 72-regen 73-target 74-core 75-fall 76-husk; do test -s "$dir/screenshots/$name.png"; done
+          for marker in RUPTURE CUT RECOVER HEART COLLAPSE HUSK PERSIST; do grep -Fq "BLOOM $marker PASS" build/anatomy.log; done
+          for name in 66-pod 67-petals 68-heart 69-sever 70-stalk 71-rupture 72-regen 73-target 74-core 74-still 75-fall 76-husk; do test -s "$dir/screenshots/$name.png"; done
           for marker in WARNING PAIR PLAYER EXHAUST COVER RELOAD; do grep -Fq "BLOOM $marker PASS" build/anatomy.log; done
           for name in 55-bloom 56-roots 57-opening 58-maw 59-spores 60-pair 61-mask 62-recovery 63-protected 64-exposed 65-cover; do test -s "$dir/screenshots/$name.png"; done
           for marker in SPAWN COATS HUNT BAIT DRAG MEAL RIG RELOAD; do grep -Fq "HOUND $marker PASS" build/anatomy.log; done

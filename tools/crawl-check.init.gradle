@@ -85,6 +85,7 @@ rootProject {
 tutorialStep:none
 pauseOnLostFocus:false
 lang:en_us
+key_key.tacz.crawl.desc:key.keyboard.unknown
 renderDistance:6
 simulationDistance:5
 enableVsync:false

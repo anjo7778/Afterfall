@@ -1,0 +1,26 @@
+{
+  "core": "1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a",
+  "host": "e5363d62d2d7d8f08a2d6cf4c0fc18f18c55ee20",
+  "overlay_sha256": "9ae5335cbdf71592e908deb5fc880f268836084e17d05bae71242dd35c3fb11f",
+  "mod_id": "af_reach_day",
+  "entry": "dev.afreach.ArrivalObserver",
+  "world": "zct-arrival-host",
+  "observer_java_sha256": {
+    "src/arrivalhost/java/dev/afreach/ArrivalHost.java": "f2cb77c683fe8d14af6f8a04179663e1c4d46f4be4404bc2c3d237585f32c3d9",
+    "src/arrivalcity/java/dev/afreach/ResidentStreet.java": "40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0",
+    "tools/alpha1-arrival-observer/ArrivalHandoff.java": "d1d902f0bd95aa0da1b181c6d29a33ec36338bd4d7dbb289b9ed4168fc89f106",
+    "tools/alpha1-arrival-observer/ArrivalObserver.java": "3bae585a5c4adfd0adc3fab0117a5ff6411d963854d0951f669ba7c7029f89f9",
+    "tools/alpha1-daylight-live/SunQuery.java": "b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f"
+  },
+  "evidence_python_sha256": {
+    "tools/alpha1-calvale-observer/street_evidence.py": "6d29d3d66550a00c0e84a56d1ef051ac619539397c293af2b466b9f3d28aefd5",
+    "tools/alpha1-arrival-observer/arrival_evidence.py": "f08bd5ac191f1896c50f493870b613bed395194f7541f2f1e51b726ac725bb35"
+  },
+  "observer_build_sha256": {
+    "tools/alpha1-arrival-observer/arrival.gradle": "43e81cd84b47b43fe2b81aabbb52ebc4ce8995e8f61a5f040a05a8cfcc960560",
+    "tools/alpha1-arrival-observer/observer.mods.toml": "ded8d7df6b9edd7db9754c735dc2f3ddacf486512bfe2a5b5e1afd34d95ca469",
+    "tools/alpha1-arrival-observer/afreach.observe.json": "2dd57644bcbaa94b63db1b249af0c3fecc5f4c163a4f5c22e4c28a917ec130b8"
+  },
+  "source_set": "arrivalObserver",
+  "archive": "build/arrivalObserver/observer.jar"
+}

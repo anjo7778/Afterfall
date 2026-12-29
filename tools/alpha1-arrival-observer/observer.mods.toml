@@ -1,0 +1,19 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="af_reach_day"
+version="1.0.0"
+displayName="Arrival daylight observer"
+description="Single-use hosted observation of the packaged Afterfall daylight selector"
+
+[[dependencies.af_reach_day]]
+modId="afterfall"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="CLIENT"
+
+[[mixins]]
+config="afreach.observe.json"

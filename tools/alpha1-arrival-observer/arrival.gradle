@@ -1,0 +1,134 @@
+// Sole observer source set for the disposable combined profile. No launch or publishing task.
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
+import java.util.jar.JarFile
+
+def root = new File(System.getenv('RUNNER_TEMP'), 'alpha1-arrival')
+def observerInputs = new File(root, 'observer')
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' || System.getenv('RUNNER_OS') != 'Linux'
+        || System.getenv('GITHUB_REPOSITORY') != 'anjo7778/Afterfall'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha03-combined'
+        || projectDir.canonicalFile != new File(root, 'game').canonicalFile
+        || neo_version != '21.1.262' || providers.gradleProperty('alpha1Daylight').orNull != 'true'
+        || gradle.startParameter.taskNames != ['runClient'] || gradle.startParameter.maxWorkerCount != 1) {
+    throw new GradleException('Require one disposable hosted arrival job')
+}
+
+def pins = [
+    'ArrivalHost.java': 'f2cb77c683fe8d14af6f8a04179663e1c4d46f4be4404bc2c3d237585f32c3d9',
+    'ResidentStreet.java': '40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0',
+    'ArrivalObserver.java': '3bae585a5c4adfd0adc3fab0117a5ff6411d963854d0951f669ba7c7029f89f9',
+    'ArrivalHandoff.java': 'd1d902f0bd95aa0da1b181c6d29a33ec36338bd4d7dbb289b9ed4168fc89f106',
+    'observer.mods.toml': 'ded8d7df6b9edd7db9754c735dc2f3ddacf486512bfe2a5b5e1afd34d95ca469',
+    'afreach.observe.json': '2dd57644bcbaa94b63db1b249af0c3fecc5f4c163a4f5c22e4c28a917ec130b8',
+    'SunQuery.java': 'b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f'
+]
+def rawInput = { String name ->
+    def source = new File(observerInputs, name)
+    if (!source.isFile() || Files.isSymbolicLink(source.toPath()) || source.length() > 65536L)
+        throw new GradleException('Missing or invalid observer input ' + name)
+    byte[] bytes = source.bytes
+    if (MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() != pins[name])
+        throw new GradleException('Unreviewed observer input ' + name)
+    bytes
+}
+
+def generated = layout.buildDirectory.dir('generated/arrivalObserver')
+def sourceDir = generated.map { it.dir('java') }
+def resourceDir = generated.map { it.dir('resources') }
+def prepare = tasks.register('prepareArrivalObserver') {
+    inputs.files(pins.keySet().collect { new File(observerInputs, it) })
+    inputs.property('inputPins', pins)
+    outputs.dir(generated)
+    doLast {
+        def writeOnce = { File file, byte[] data ->
+            Files.createDirectories(file.parentFile.toPath())
+            Files.write(file.toPath(), data, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        }
+        pins.keySet().findAll { it.endsWith('.java') }.each { name ->
+            byte[] data = rawInput(name)
+            if (name == 'ArrivalHost.java') {
+                // Remove only the three registration lines from the generated copy. Preserve line numbers.
+                String host = new String(data, 'UTF-8')
+                String subscriber = '@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)'
+                String listen = '    @SubscribeEvent'
+                if (host.readLines().count(subscriber) != 1 || host.readLines().count(listen) != 2)
+                    throw new GradleException('Host registration changed')
+                host = host.replace(subscriber, '').replace(listen, '')
+                if (host.contains('@EventBusSubscriber') || host.contains('@SubscribeEvent') || host.contains('@Mod('))
+                    throw new GradleException('Unexpected host entry point')
+                data = host.getBytes('UTF-8')
+            }
+            def folder = name == 'SunQuery.java' ? 'dev/afreach/mixin/' : 'dev/afreach/'
+            writeOnce(new File(sourceDir.get().asFile, folder + name), data)
+        }
+        writeOnce(new File(resourceDir.get().asFile, 'META-INF/neoforge.mods.toml'), rawInput('observer.mods.toml'))
+        writeOnce(new File(resourceDir.get().asFile, 'afreach.observe.json'), rawInput('afreach.observe.json'))
+    }
+}
+
+def gameMain = sourceSets.main
+def observer = sourceSets.create('arrivalObserver') {
+    java.setSrcDirs([sourceDir])
+    resources.setSrcDirs([resourceDir])
+    compileClasspath = gameMain.compileClasspath + gameMain.output
+}
+tasks.named(observer.compileJavaTaskName, JavaCompile) {
+    dependsOn prepare
+    options.compilerArgs.add('-proc:none')
+    javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+    doFirst {
+        def filesToCompile = source.files
+        def names = pins.keySet().findAll { it.endsWith('.java') }
+        if (filesToCompile.size() != 5 || filesToCompile.collect { it.name }.toSet() != names.toSet()
+                || filesToCompile.any { !it.toPath().startsWith(sourceDir.get().asFile.toPath()) })
+            throw new GradleException('Unexpected observer source set')
+    }
+}
+tasks.named(observer.processResourcesTaskName) { dependsOn prepare }
+
+def gameplay = tasks.named('jar', Jar)
+def archive = tasks.register('arrivalObserverJar', Jar) {
+    dependsOn gameplay, tasks.named(observer.classesTaskName)
+    from observer.output
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    destinationDirectory = layout.buildDirectory.dir('arrivalObserver')
+    archiveFileName = 'observer.jar'
+    doLast {
+        new JarFile(gameplay.get().archiveFile.get().asFile).withCloseable { game ->
+            if (game.entries().toList().any { it.name.startsWith('dev/afreach/') || it.name == 'afreach.observe.json' })
+                throw new GradleException('Observer in gameplay archive')
+        }
+        new JarFile(archiveFile.get().asFile).withCloseable { jar ->
+            def resources = ['META-INF/neoforge.mods.toml': 'observer.mods.toml', 'afreach.observe.json': 'afreach.observe.json']
+            resources.each { path, input ->
+                def item = jar.getJarEntry(path)
+                if (item == null || !Arrays.equals(jar.getInputStream(item).bytes, rawInput(input)))
+                    throw new GradleException('Changed observer metadata ' + path)
+            }
+            def owners = ['ArrivalHost', 'ArrivalHandoff', 'ArrivalObserver', 'ResidentStreet', 'mixin/SunQuery']
+            def required = owners.collect { 'dev/afreach/' + it + '.class' }
+            if (required.any { jar.getJarEntry(it) == null })
+                throw new GradleException('Missing observer class')
+            def markers = ['Lnet/neoforged/fml/common/Mod;', 'Lnet/neoforged/fml/common/EventBusSubscriber;',
+                           'Lnet/neoforged/bus/api/SubscribeEvent;']
+            jar.entries().toList().each { entry ->
+                def name = entry.name
+                if (entry.directory || name == 'META-INF/MANIFEST.MF' || resources.containsKey(name)) return
+                if (!name.endsWith('.class') || !owners.any { name == 'dev/afreach/' + it + '.class'
+                        || name.startsWith('dev/afreach/' + it + '$') })
+                    throw new GradleException('Unexpected observer archive entry')
+                String constants = new String(jar.getInputStream(entry).bytes, 'ISO-8859-1')
+                boolean entryPoint = name == 'dev/afreach/ArrivalObserver.class'
+                if (markers.any { constants.contains(it) != entryPoint })
+                    throw new GradleException('Unexpected observer registration ' + name)
+            }
+        }
+    }
+}
+
+// The supervisor-owned client staging step installs only the verified jars and removes loose classes.
+tasks.withType(JavaExec).configureEach {
+    if (name == 'runClient') dependsOn archive
+}

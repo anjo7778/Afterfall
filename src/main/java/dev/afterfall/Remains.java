@@ -242,7 +242,8 @@ public final class Remains extends Entity {
         if (scavenger!=null) {
             var gap=scavenger.position().subtract(position()).multiply(1,0,1);
             double len=gap.length();
-            if (len>1.89) pull=gap.scale(Math.min(.24,(len-1.89)*.74)/len);
+            // Leave space for the long snout and the ragdoll's extended neck.
+            if (len>2.26) pull=gap.scale(Math.min(.24,(len-2.26)*.74)/len);
         }
         var before=position();
         double vy=Math.max(-2,(getDeltaMovement().y-.08)*.98);

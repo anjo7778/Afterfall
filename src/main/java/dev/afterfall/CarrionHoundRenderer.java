@@ -8,6 +8,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -58,9 +59,9 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
             rig=null;
             wounds=h.wounds();
             switch(h.coat()) {
-                case 1 -> { coat=0x655e57; shade=0x403d41; light=0x9b9181; }
-                case 2 -> { coat=0x4b3c3a; shade=0x292631; light=0x937161; }
-                default -> { coat=0x995333; shade=0x532e27; light=0xc98a55; }
+                case 1 -> { coat=0x827e73; shade=0x49484d; light=0xc7bda4; }
+                case 2 -> { coat=0x443b3c; shade=0x25222b; light=0x947364; }
+                default -> { coat=0xa85732; shade=0x592e26; light=0xd29154; }
             }
             byte state=h.state();
             haul=state==CarrionHound.HAUL;
@@ -69,7 +70,7 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
             travel=Mth.clamp(amount*2.65F,0,1);
             breath=Mth.sin(age*(h.hunger()>=65?.27F:.14F));
             sway=Mth.sin(age*.093F);
-            lower=eating?1:haul?.77F:state==CarrionHound.TRACK?.44F:state==CarrionHound.FLEE?.32F:0;
+            lower=eating?(AfterfallRagdoll.gripped(h) instanceof Remains?.63F:1):haul?.55F:state==CarrionHound.TRACK?.44F:state==CarrionHound.FLEE?.32F:0;
             snarl=state==CarrionHound.SNARL || state==CarrionHound.BITE?1:state==CarrionHound.CHASE?.64F:0;
             chew=eating?.5F+.5F*Mth.sin(age*.86F):0;
             look=haul || eating?0:Mth.clamp(yaw*Mth.DEG_TO_RAD,-.49F,.49F);
@@ -107,7 +108,7 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
             d.box(CHAR,0,0,0,9.42,8.65,3.04);
             d.box(STRAP,0,0,0,9.63,8.82,2.61);
             for (int s=-1;s<=1;s+=2) {
-                d.box(BRASS,s*4.93,-.24,0,.46,7.47,1.27);
+                d.box(BRASS,s*4.93,-.24,0,.54,7.47,1.67);
                 d.box(CHAR,s*5.02,.88,.03,.59,1.78,2);
                 d.box(METAL,s*5.33,.85,.04,.21,1.04,1.3);
             }
@@ -128,7 +129,7 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
                 double ear=s<0?4.79:6.25;
                 d.begin(new Vec3(s*3.15,-3.58,1.36),-.21F-.55F*snarl,0,s*(.29F+.23F*snarl));
                 d.box(shade,0,-1.39,0,3.61,4.44,2.12);
-                d.box(CHAR,s*.2,-ear+.97,.1,2.49,2.42,1.66);
+                d.box(CHAR,s*.2,-ear+1.21,.1,2.66,3.38,1.83);
                 d.box(SCAR,0,-1.72,-1.12,1.96,3.23,.54);
                 d.box(0xbb7560,0,-3.57,-.94,.96,1.39,.4);
                 if (s>0) d.box(INK,.35,-ear-.46,.07,1.24,1.11,1.39);
@@ -136,13 +137,14 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
                 d.end();
                 d.line(shade,s*3.08,-2.3,1.33,s*5.39,2.2,2.77,2.15);
                 d.line(coat,s*3.85,-1.03,-1.1,s*4.51,2.16,.8,1.68);
-                d.box(INK,s*2.44,-1.33,-3.71,2.88,2.04,1.42);
-                d.box(INK,s*4.32,-1.13,-2.36,.56,1.87,2.37);
+                // A single recessed eye on each chamfer stays visible in profile.
+                d.begin(new Vec3(s*3.54,-1.24,-3.16),0,-s*.84F,0);
+                d.box(INK,0,0,-.36,3.04,1.95,1.63);
                 if (!dead && !BRAIN.destroyed(wounds)) {
-                    d.box(0xe15b15,s*2.51,-1.21,-4.47,1.54,.86,.37);
-                    d.box(0xffd167,s*2.28,-1.28,-4.72,.59,.72,.19);
-                    d.box(0xf09825,s*4.63,-1.08,-2.65,.19,.62,.9);
+                    d.boxLit(0xf26f19,0,.02,-1.22,1.47,.87,.28,LightTexture.FULL_BRIGHT);
+                    d.boxLit(0xffdb73,-s*.16,-.03,-1.39,.62,.76,.12,LightTexture.FULL_BRIGHT);
                 }
+                d.end();
                 d.line(s<0?light:BONE,s*.78,-1.68,-4.32,s*4.01,-2.76,-3.47,1.05);
                 d.line(s<0?coat:light,s*3.86,-2.73,-3.41,s*4.52,-1.9,-.45,.96);
                 d.line(BONE,s*3.63,.18,-3.26,s*3.07,1.16,-5.32,1.11);
@@ -233,7 +235,13 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
                         d.line(BLOOD,s*5.19,low,z+.83,s*4.91,2.53,z+.92,.93);
                     }
                 }
+                // Irregular saddle markings and short tufts break up the flank.
+                d.line(shade,s*4.1,-4.5,4.95,s*4.57,-2.12,7.34,1.1);
+                d.line(shade,s*4.09,-4.35,7.5,s*4.51,-2.6,9.34,1.04);
                 d.line(light,s*4.03,-3.07,5.57,s*4.45,-.5,8.72,1.48);
+                d.line(shade,s*4.82,-5.15,-6.46,s*5.26,-2.58,-4.38,1.15);
+                d.line(shade,s*4.74,-5.31,-4.03,s*5.19,-3.39,-2.19,1.01);
+                d.line(light,s*4.96,-2.21,-8.04,s*5.25,-.94,-6.33,.89);
                 d.line(CHAR,s*4.26,-2.87,6.95,s*4.64,-.97,8.79,.84);
             }
         }
@@ -278,7 +286,9 @@ final class CarrionHoundRenderer extends MobRenderer<CarrionHound,CarrionHoundRe
             d.link(shade,root,knee,front?4.47:4.96,front?5.46:5.95);
             var bulk=root.lerp(knee,.23);
             d.box(coat,bulk,front?5.42:5.06,front?8.47:6.49,front?6.01:5.43);
-            d.link(light,bulk.add(s*2.22,-2,-1.24),knee.add(s*1.99,-1,.78),.97,1.31);
+            d.link(light,bulk.add(s*2.62,-2,-1.24),knee.add(s*2.19,-1,.78),.97,1.31);
+            d.link(shade,bulk.add(s*2.46,-2.17,1.14),bulk.add(s*2.62,.38,2.61),1.01,.91);
+            d.link(shade,bulk.add(s*2.51,-1.01,-.32),bulk.add(s*2.69,.83,.97),.66,.77);
             d.box(gore && part.hurt(wounds)?BLOOD:shade,knee,3.52,3.54,3.87);
             d.link(front?coat:shade,knee,hock,2.81,3.14);
             d.link(front?light:coat,knee.add(s*1.3,0,-.31),hock.add(s*1.13,0,-.33),.68,.82);

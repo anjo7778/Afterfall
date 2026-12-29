@@ -29,6 +29,14 @@ final class HoundProbe {
     private static BlockPos den;
     private static int hunger;
     private static boolean pulled;
+    private static boolean encounters;
+    private static final BlockPos.MutableBlockPos clearing=new BlockPos.MutableBlockPos();
+    private static boolean spawnable() {
+        var random=net.minecraft.util.RandomSource.create(82176);
+        for (int i=0;i<128;i++) if (net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(
+                Population.HOUND.get(),level,net.minecraft.world.entity.MobSpawnType.NATURAL,clearing,random)) return true;
+        return false;
+    }
 
     private static void put(int x,int h,int z,Block b) {
         var state=b.defaultBlockState();
@@ -86,23 +94,42 @@ final class HoundProbe {
     static void start(int t,ServerPlayer p) {
         origin=t;
         p.setGameMode(GameType.SPECTATOR);
-        view(p,-2.37,1.05,-2.29,0,.83,-.13);
+        view(p,-2.25,1.13,-2.02,0,.83,-.07);
         roadside();
         dog=dog(0,0,0,45,false);
     }
     static void frame(int absolute,ServerPlayer p) {
         int t=absolute-origin;
         if (t==52) shot="44-hound";
-        if (t==60) view(p,1.09,1.13,-2.74,0,1.09,-.86);
+        if (t==60) view(p,1.15,1.24,-2.61,0,1.12,-.86);
         if (t==79) shot="45-jaws";
         if (t==87) view(p,-3.11,.98,-.25,0,.79,-.04);
         if (t==106) shot="46-profile";
-        if (t==114) {
+        if (t==110) {
+            clearing.set(X-37,y,Z);
+            level.getChunkAt(clearing);
+            encounters=AfterfallConfig.HOUND_ENCOUNTERS.get();
+            AfterfallConfig.HOUND_ENCOUNTERS.set(true);
+            level.setDayTime(12*24000L+18000);
+        }
+        if (t==113) {
+            require(!spawnable(),"early encounter");
+            level.setDayTime(13*24000L+18000);
+        }
+        if (t==116) {
+            require(spawnable(),"day 14 placement "+clearing+" dark="+level.getSkyDarken());
             ash=dog(-2.04,1.04,1,58,false);
             coal=dog(2.15,.69,2,68,false);
-            view(p,-1.05,1.29,-5.56,0,.81,.24);
+            view(p,-.58,1.08,-4.59,0,.83,.19);
         }
-        if (t==137) shot="47-pack";
+        if (t==119) {
+            require(!spawnable(),"pack cap exceeded");
+            AfterfallConfig.HOUND_ENCOUNTERS.set(encounters);
+            log("HOUND SPAWN PASS day 13 blocked, day 14 eligible, cap 3 blocked");
+        }
+        if (t==128) shot="47-night";
+        if (t==133) level.setDayTime(10100);
+        if (t==142) shot="47-pack";
         if (t==147) {
             ash.discard(); coal.discard();
             dog.hunger(79);
@@ -136,7 +163,7 @@ final class HoundProbe {
             route=t;
             dog=dog(4,0,1,49,true);
             walker=PallbearerProbe.corpse(X-4,Z,Strain.WALKER);
-            view(p,.15,1.41,-4.32,-1,.68,.13);
+            view(p,.15,1.27,-3.6,-.93,.68,.63);
         }
         if (route<0) { require(t<bite+180,"bait timeout "+dog.state()); return; }
         if (t%40==0 && done<0) log("HOUND route "+t+" "+dog.state()+" "+dog.position()+" grip="+walker.grip());
@@ -147,7 +174,7 @@ final class HoundProbe {
         }
         if (carry>=0 && meal<0 && dog.state()==CarrionHound.FEED) {
             meal=t;
-            view(p,1.03,1.78,-2.96,2.61,.57,.34);
+            view(p,1.14,1.88,-2.83,2.47,.61,.34);
         }
         if (meal>=0 && t==meal+22) shot="52-feed";
         if (done<0 && walker.isRemoved()) {
@@ -169,7 +196,7 @@ final class HoundProbe {
             fallen=level.getEntitiesOfClass(Remains.class,dog.getBoundingBox().inflate(3),
                     r->r.look().getUUID("source").equals(dog.getUUID())).getFirst();
             require(fallen.look().getInt(CarrionHound.KEY)==dog.wounds(),"corpse snapshot");
-            view(p,-2.58,2.23,-.9,0,.26,-.1);
+            view(p,2.59,2.31,-1.03,0,.28,-.1);
         }
         if (n==120) {
             require(dog.isRemoved() && !fallen.isRemoved(),"independent hound remains");
@@ -197,6 +224,16 @@ final class HoundProbe {
         log("HOUND RELOAD PASS");
     }
     static void verify(String name) {
+        if (name.equals("47-pack")) {
+            var client=net.minecraft.client.Minecraft.getInstance().level;
+            int coat=0;
+            for (var server:new CarrionHound[]{dog,ash,coal}) {
+                require(client.getEntity(server.getId()) instanceof CarrionHound h && h.coat()==coat,"coat sync "+coat);
+                coat++;
+            }
+            log("HOUND COATS PASS");
+            return;
+        }
         try {
             for (var e:((Map<?,?>)read(null,"bodies")).entrySet()) {
                 var b=e.getValue();

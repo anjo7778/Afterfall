@@ -42,7 +42,8 @@ final class CarrionHound extends Monster {
 
     CarrionHound(EntityType<? extends CarrionHound> type,Level level) {
         super(type,level);
-        coat(random.nextInt(3));
+        // The server can omit default-valued data from a spawn packet. Clients must start at coat 0.
+        if (!level.isClientSide) coat(random.nextInt(3));
     }
     @Override protected void registerGoals() { goalSelector.addGoal(0,new FloatGoal(this)); }
     @Override protected void defineSynchedData(SynchedEntityData.Builder b) {

@@ -37,10 +37,13 @@ final class CreatureMesh {
     }
     void box(int rgb,Vec3 v,double w,double h,double dep) { box(rgb,v.x,v.y,v.z,w,h,dep); }
     void box(int rgb,double x,double y,double z,double w,double h,double dep) {
+        boxLit(rgb,x,y,z,w,h,dep,light);
+    }
+    void boxLit(int rgb,double x,double y,double z,double w,double h,double dep,int packed) {
         pose.pushPose();
         pose.translate(x/16,y/16,z/16);
         pose.scale((float)w,(float)h,(float)dep);
-        cube.render(pose,out,light,overlay,FastColor.ARGB32.multiply(color,0xff000000|rgb));
+        cube.render(pose,out,packed,overlay,FastColor.ARGB32.multiply(color,0xff000000|rgb));
         pose.popPose();
     }
 }

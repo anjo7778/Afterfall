@@ -1,0 +1,54 @@
+import java.nio.file.Files
+import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.compile.JavaCompile
+
+// Guard the existing packaged client. Do not register another task, source set or launch.
+rootProject { p ->
+    p.afterEvaluate {
+        def stop = { String why -> throw new GradleException('AF_ROAD_HOLD ' + why) }
+        def env = System.getenv()
+        def args = p.gradle.startParameter
+        if (env.GITHUB_ACTIONS != 'true' || env.RUNNER_ENVIRONMENT != 'github-hosted'
+                || env.RUNNER_OS != 'Linux' || env.RUNNER_ARCH != 'X64'
+                || env.GITHUB_REPOSITORY != 'anjo7778/Afterfall' || env.AF_ROAD_VISIBILITY != 'public'
+                || env.GITHUB_REF != 'refs/heads/codex/ci-alpha03-combined'
+                || env.GITHUB_EVENT_NAME != 'push' || env.GITHUB_RUN_ATTEMPT != '1'
+                || !env.RUNNER_TEMP || !env.GITHUB_WORKSPACE || args.taskNames != ['runClient']
+                || args.maxWorkerCount != 1 || args.projectProperties.alpha1Daylight != 'true'
+                || args.projectProperties.keySet().any { it.startsWith('alpha') && it != 'alpha1Daylight' }
+                || p.gradle.gradleVersion != '9.2.1' || JavaVersion.current().majorVersion != '21'
+                || p.neo_version != '21.1.262') stop('profile')
+
+        def root = new File(env.RUNNER_TEMP, 'alpha03-district')
+        def probe = new File(root, 'observer')
+        def staged = new File(env.RUNNER_TEMP, 'district-input/tools')
+        def initFile = new File(env.GITHUB_WORKSPACE, 'qa/tools/alpha03-district-1015/road-client.gradle')
+        if (args.initScripts != [initFile] || initFile.canonicalFile != initFile
+                || p.rootDir != new File(root, 'game')
+                || [p.rootDir, probe, staged].any { it.canonicalFile != it || !it.isDirectory() }) stop('workspace')
+
+        def names = ['OpenDay', 'ResidentStreet', 'RoadBirths', 'RoadEdges', 'RoadLand', 'RoadRows', 'RoadShape', 'SunQuery']
+        def units = names.collect { new File(probe, it + '.java') } as Set
+        def compiler = p.tasks.named('compileOpenObserverJava', JavaCompile)
+        compiler.configure { task ->
+            task.options.compilerArgs.add('-implicit:none')
+            task.doFirst {
+                if (task.source.files != units) stop('source')
+                units.each { file ->
+                    def folder = file.name == 'SunQuery.java' ? 'alpha1-daylight-live' : 'alpha1-open-day'
+                    def original = new File(new File(staged, folder), file.name)
+                    if ([file, original].any { it.canonicalFile != it || !it.isFile() }
+                            || Files.mismatch(original.toPath(), file.toPath()) != -1L) stop('source')
+                }
+            }
+        }
+        p.gradle.taskGraph.whenReady { graph ->
+            def plan = graph.allTasks
+            def client = p.tasks.named('runClient', JavaExec).get()
+            if (!plan.contains(compiler.get()) || !plan.contains(p.tasks.named('openObserverJar').get())
+                    || plan.findAll { it instanceof JavaExec && it.name ==~ /run[A-Z].*/ } != [client]
+                    || plan.any { it.name.startsWith('test') || it.name.startsWith('publish')
+                            || it.name.startsWith('upload') || it.name == 'compileDistrictRoadObserver' }) stop('scope-task')
+        }
+    }
+}

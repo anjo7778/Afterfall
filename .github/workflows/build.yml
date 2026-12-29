@@ -83,6 +83,16 @@ jobs:
       github.event.after == github.sha && github.event.head_commit.id == github.sha &&
       github.event.head_commit.message == '[district-road-visibility] Verify public access before road compilation and synthetic controls'
     uses: ./.github/workflows/alpha03-district-road.yml
+  district-1015:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '78594187a39123b9b08315491a4d262dcf494ccb' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[district-1015] Observe one fresh district birth cohort with road context'
+    uses: ./.github/workflows/alpha03-district-1015.yml
   core:
     if: >-
       github.event_name != 'push' ||
@@ -92,7 +102,8 @@ jobs:
        (github.event.before != 'e003f1d68c7849bc1c720c32dee45a00441c7c00' || github.event.head_commit.message != '[bd8] Verify founder revocation during native guard reload') &&
        (github.event.before != 'b871f895149708a5dae2d3e631dd6e7e6b1db44e' || github.event.head_commit.message != '[inlet-compile] Compile full Phase 2 inlet against native siblings') &&
        (github.event.before != 'd9ca5c155689c54f656890c9ee8f95658ec8a031' || github.event.head_commit.message != '[district-road] Compile the attached road observer and check synthetic birth evidence') &&
-       (github.event.before != '68e0738361cbbba8a7b1e9b8533815a6f9114183' || github.event.head_commit.message != '[district-road-visibility] Verify public access before road compilation and synthetic controls'))
+       (github.event.before != '68e0738361cbbba8a7b1e9b8533815a6f9114183' || github.event.head_commit.message != '[district-road-visibility] Verify public access before road compilation and synthetic controls') &&
+       (github.event.before != '78594187a39123b9b08315491a4d262dcf494ccb' || github.event.head_commit.message != '[district-1015] Observe one fresh district birth cohort with road context'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

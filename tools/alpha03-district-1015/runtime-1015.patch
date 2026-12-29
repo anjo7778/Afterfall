@@ -1,0 +1,38 @@
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index c4a1dc7..ba1c5ed 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -57,7 +57,7 @@ public final class OpenDay {
+     private enum Phase { TITLE, OPEN, WATCH, QUIT, DONE }
+     private static volatile Phase phase = Phase.TITLE;
+     private static final long START = System.nanoTime();
+-    private static final long SEED = 1012L;
++    private static final long SEED = 1015L;
+     private static final String PICK = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen";
+     private static final StackWalker WALKER = StackWalker.getInstance();
+     // Ten opportunities with a full 210-tick follow-up, plus the two intervening boundaries.
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index f751255..605859e 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -15,7 +15,7 @@ BASE = "1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a"
+ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+-    "OpenDay.java": "ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654",
++    "OpenDay.java": "8e8e97b24fd93298fd4e9d14dde9cd1306869781ccac3f964b651ed3b73c174b",
+     "ResidentStreet.java": "40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0",
+     "RoadBirths.java": "b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5",
+     "RoadEdges.java": "7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb",
+@@ -321,8 +321,10 @@ side="CLIENT"
+             "=https", "--max-time", "240", "-o", str(mods / name), url)
+     verify_imports(mods)
+     os.environ.update(GRADLE_USER_HOME=str(root / "gradle-home"), LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null")
++    init = workspace / "qa/tools/alpha03-district-1015/road-client.gradle"
++    pin(init, "7aea968b2d00f84b6742e73384cb0908491780ece624a42bd3fedb00d5f6904c")
+     command = ["timeout", "--kill-after=30s", "24m", "xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
+-               "bash", "gradlew", "--no-daemon", "--no-parallel", "--no-build-cache", "--no-scan",
++               "bash", "gradlew", "-I", str(init), "--no-daemon", "--no-parallel", "--no-build-cache", "--no-scan",
+                "--max-workers=1", "--no-configuration-cache", "--console=plain",
+                "-Porg.gradle.java.installations.auto-download=false", "-Pneo_version=21.1.262",
+                "-Palpha1Daylight=true", "runClient"]

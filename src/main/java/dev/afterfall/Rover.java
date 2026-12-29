@@ -29,10 +29,16 @@ final class Rover extends VehicleEntity {
     final double[] springs=new double[4];
     double pitch,roll,travel,speed;
     private Vec3 waypoint;
+    private net.minecraft.world.level.pathfinder.Path route;
+    private BlockPos destination;
+    private int routeUntil,routeDriver;
+    private double cargoMass=-1;
+    private final BlockPos.MutableBlockPos contact=new BlockPos.MutableBlockPos();
     private int expires,leanTicks,interpolation;
     private double tx,ty,tz;
     private float yaw;
     private final SimpleContainer cargo=new SimpleContainer(9) {
+        @Override public void setChanged() { cargoMass=-1; super.setChanged(); }
         @Override public boolean stillValid(Player p) { return Rover.this.isAlive() && Rover.this.distanceToSqr(p)<36; }
     };
 
@@ -123,17 +129,38 @@ final class Rover extends VehicleEntity {
 
     void pilot(Survivor driver,Vec3 goal) {
         waypoint=null;
+        var target=BlockPos.containing(goal);
         if (driver!=getFirstPassenger() || !driver.squad.assigned() || Infection.offDuty(driver)
-                || !level().hasChunkAt(BlockPos.containing(goal)) || horizontal(goal)<2.5) return;
-        driver.getNavigation().stop();
-        var path=driver.getNavigation().createPath(BlockPos.containing(goal),1);
-        if (path==null) return;
-        for (int i=0;i<path.getNodeCount();i++) {
-            var next=Vec3.atBottomCenterOf(path.getNodePos(i));
-            if (horizontal(next)<1) continue;
+                || !level().hasChunkAt(target) || horizontal(goal)<2.5) { route=null; return; }
+        if (route==null || tickCount>=routeUntil || driver.getId()!=routeDriver || !target.equals(destination)) {
+            driver.getNavigation().stop();
+            route=driver.getNavigation().createPath(target,1);
+            if (route==null) return;
+            routeDriver=driver.getId();
+            destination=target;
+            routeUntil=tickCount+36;
+        }
+        // A driver can travel past multiple nodes between squad updates.
+        int start=route.getNextNodeIndex();
+        double nearest=Double.MAX_VALUE;
+        for (int i=start;i<Math.min(start+6,route.getNodeCount());i++) {
+            var node=route.getNode(i);
+            double dx=node.x+.5-getX(), dz=node.z+.5-getZ();
+            double distance=dx*dx+dz*dz;
+            if (distance<nearest) { nearest=distance; route.setNextNodeIndex(i); }
+        }
+        while (!route.isDone()) {
+            var next=Vec3.atBottomCenterOf(route.getNextNodePos());
+            if (horizontal(next)>=1) break;
+            route.advance();
+        }
+        for (int i=route.getNextNodeIndex();i<route.getNodeCount();i++) {
+            var next=Vec3.atBottomCenterOf(route.getNodePos(i));
+            if (!level().hasChunkAt(route.getNodePos(i)) || horizontal(next)>25) { route=null; break; }
             waypoint=next;
             if (horizontal(next)>=9) break;
         }
+        if (waypoint==null) route=null;
         expires=tickCount+30;
     }
     private double horizontal(Vec3 v) { return position().subtract(v).horizontalDistanceSqr(); }
@@ -152,23 +179,24 @@ final class Rover extends VehicleEntity {
     }
     double suspension() {
         Vec3 f=Vec3.directionFromRotation(0,getYRot());
-        Vec3 side=new Vec3(f.z,0,-f.x);
-        var pos=new BlockPos.MutableBlockPos();
+        var pos=contact;
+        int top=Mth.floor(getY()+.68),bottom=Mth.floor(getY()-1.2);
         double traction=0;
-        boolean wet=level().isRainingAt(blockPosition().above());
+        boolean wet=!level().isClientSide && level().isRaining() && level().isRainingAt(blockPosition().above());
         for (int i=0;i<4;i++) {
-            Vec3 wheel=position().add(f.scale(i<2?.95:-.95)).add(side.scale(i%2==0?.72:-.72));
+            double along=i<2?.95:-.95,across=i%2==0?.72:-.72;
+            int wx=Mth.floor(getX()+f.x*along+f.z*across),wz=Mth.floor(getZ()+f.z*along-f.x*across);
             double delta=-.65;
-            for (int y=Mth.floor(getY()+.68);y>=Mth.floor(getY()-1.2);y--) {
-                pos.set(wheel.x,y,wheel.z);
-                if (!level().hasChunkAt(pos)) break;
+            if (level().hasChunkAt(pos.set(wx,top,wz))) for (int y=top;y>=bottom;y--) {
+                pos.setY(y);
                 var b=level().getBlockState(pos);
+                if (b.isAir()) continue;
                 var shape=b.getCollisionShape(level(),pos);
                 if (shape.isEmpty()) continue;
                 double rise=y+shape.max(net.minecraft.core.Direction.Axis.Y)-getY();
                 if (rise<=1.05 && rise>=-.8) {
                     delta=rise;
-                    traction+=grip(b,wet);
+                    if (!level().isClientSide) traction+=grip(b,wet);
                 }
                 break;
             }
@@ -240,15 +268,17 @@ final class Rover extends VehicleEntity {
         }
         setDeltaMovement(movement);
         move(MoverType.SELF,movement);
-        if (horizontalCollision) speed*=.25;
+        if (horizontalCollision) { speed*=.25; route=null; waypoint=null; }
     }
 
     double cargoWeight() {
+        if (cargoMass>=0) return cargoMass;
         double weight=0;
         for (int i=0;i<cargo.getContainerSize();i++) {
             var s=cargo.getItem(i);
             if (!s.isEmpty()) weight+=.065*s.getCount()/s.getMaxStackSize();
         }
+        cargoMass=weight;
         return weight;
     }
 }

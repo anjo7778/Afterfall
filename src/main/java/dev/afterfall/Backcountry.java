@@ -48,21 +48,93 @@ final class Backcountry {
         return a*a*(3-2*a);
     }
 
+    private record NorthSouth(double angle,double sin,double trail,double first,double second,double wave) {
+        static NorthSouth at(double a) {
+            double sine=Math.sin(a);
+            return new NorthSouth(a,sine,6*sine+3*Math.sin(a*2),10*Math.sin(a*1.2),8*Math.sin(a*.6),Math.sin(a*1.7));
+        }
+    }
+
+    private record EastWest(double angle,double cos,double bend,double river,double wave) {
+        static EastWest at(double b) {
+            return new EastWest(b,Math.cos(b),12*Math.sin(b),6*Math.sin(b*1.5),Math.cos(b*1.4));
+        }
+    }
+
+    /** A private, read-only chunk plan. No world, chunk or entity references escape. */
+    static final class Grid {
+        final long seed;
+        final int x0,z0;
+        private final Column[] cells=new Column[256];
+        private final long[] clear=new long[4];
+        Grid(Backcountry map,int x0,int z0) {
+            seed=map.seed;
+            this.x0=x0;
+            this.z0=z0;
+            var site=map.site(x0,z0);
+            var flat=new Column(site.elevation,site.elevation,8,Road.NONE,true,false,false);
+            int half=site.width/2;
+            // Region boundaries are multiples of 16. Streams and trunk roads never enter a plot.
+            if (x0>=site.x-half && z0>=site.z-half && x0+15<site.x+half && z0+15<site.z+half) {
+                java.util.Arrays.fill(cells,flat);
+                java.util.Arrays.fill(clear,-1L);
+                return;
+            }
+            var ns=new NorthSouth[16];
+            for (int i=0;i<16;i++) ns[i]=NorthSouth.at(map.phase+(x0+i)*.019);
+            for (int j=0;j<16;j++) {
+                int z=z0+j;
+                var ew=EastWest.at(map.phase+z*.021);
+                for (int i=0;i<16;i++) {
+                    int x=x0+i,k=j*16+i;
+                    var c=map.sample(site,x,z,ns[i],ew);
+                    cells[k]=c;
+                    if (c.plot || c.verge || c.farm) clear[k>>>6]|=1L<<(k&63);
+                }
+            }
+        }
+        Column at(int i) { return cells[i]; }
+        boolean needsWork() { return (clear[0]|clear[1]|clear[2]|clear[3])!=0; }
+        long mask(int word) { return clear[word]; }
+    }
+
+    static final class Plans {
+        // Eviction only costs a recomputation. Cap retention even if generation is interrupted.
+        private final java.util.concurrent.atomic.AtomicReferenceArray<Grid> pending=
+                new java.util.concurrent.atomic.AtomicReferenceArray<>(256);
+        private int slot(int x,int z) { return ((x>>4)*31+(z>>4)*17)&255; }
+        Grid surface(Backcountry map,int x,int z) {
+            var grid=new Grid(map,x,z);
+            pending.set(slot(x,z),grid);
+            return grid;
+        }
+        Grid decorate(Backcountry map,int x,int z) {
+            int slot=slot(x,z);
+            var grid=pending.get(slot);
+            if (grid==null || grid.x0!=x || grid.z0!=z || grid.seed!=map.seed) return new Grid(map,x,z);
+            pending.compareAndSet(slot,grid,null);
+            return grid;
+        }
+    }
+
     Column sample(Site s,int x,int z) {
+        return sample(s,x,z,NorthSouth.at(phase+x*.019),EastWest.at(phase+z*.021));
+    }
+
+    private Column sample(Site s,int x,int z,NorthSouth ns,EastWest ew) {
         int u=x-s.x,v=z-s.z,half=s.width/2;
         double edge=Math.max(Math.abs(u+.5),Math.abs(v+.5))-half;
         boolean plot=edge<0;
-        double a=phase+x*.019,b=phase+z*.021;
-        double major=70+2*Math.sin(a)+2*Math.cos(b);
-        double trailZ=6*Math.sin(a)+3*Math.sin(a*2);
-        double offset=Math.abs(z-10*Math.sin(a*1.2)-8*Math.sin(a*.6)+192);
+        double a=ns.angle,b=ew.angle;
+        double major=70+2*ns.sin+2*ew.cos;
+        double offset=Math.abs(z-ns.first-ns.second+192);
         double east=Math.abs(offset-SPAN*Math.rint(offset/SPAN));
-        double north=Math.abs(x-12*Math.sin(b)+192);
+        double north=Math.abs(x-ew.bend+192);
         north=Math.abs(north-SPAN*Math.rint(north/SPAN));
         double trunk=Math.min(east,north);
-        double spur=u< -half || u>=192+12*Math.sin(b)-2.6?Math.abs(v-trailZ):Double.MAX_VALUE;
-        double river=Math.abs(u+151-6*Math.sin(b*1.5));
-        double waves=Math.sin(a*1.7)*Math.cos(b*1.4);
+        double spur=u< -half || u>=192+ew.bend-2.6?Math.abs(v-ns.trail):Double.MAX_VALUE;
+        double river=Math.abs(u+151-ew.river);
+        double waves=ns.wave*ew.wave;
         double local=switch(s.land) {
             case PEAK -> 93+25*waves+12*Math.sin(a*.6+b);
             case HILLS -> 74+8*waves;

@@ -2,6 +2,7 @@ package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
 import java.util.UUID;
+import static dev.afterfall.Backcountry.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.Registries;
@@ -23,6 +24,41 @@ final class TrailProfile {
     private static int tick;
     private static String name;
     private static int settle;
+
+    // Isolate the planning math from renderer/driver variability. Compare the same two generation stages.
+    static void planningSample() {
+        long[] scalar=new long[5],batched=new long[5];
+        var map=new Backcountry(7211);
+        var cache=new Plans();
+        for (int pass=-2;pass<5;pass++) {
+            long first=0;
+            for (int order=0;order<2;order++) {
+                boolean grid=((pass+order)&1)==0;
+                long begin=System.nanoTime(),signature=0;
+                for (int i=0;i<384;i++) {
+                    int x=((i%32)-16)*16,z=(i/32-6)*16;
+                    var site=map.site(x,z);
+                    var plan=grid?cache.surface(map,x,z):null;
+                    for (int k=0;k<256;k++) {
+                        var c=grid?plan.at(k):map.sample(site,x+(k&15),z+(k>>4));
+                        signature+=c.ground()+c.surface()+c.eighths();
+                    }
+                    if (grid) plan=cache.decorate(map,x,z);
+                    for (int k=0;k<256;k++) {
+                        var c=grid?plan.at(k):map.sample(site,x+(k&15),z+(k>>4));
+                        if (c.plot() || c.verge() || c.farm()) signature+=c.top();
+                    }
+                }
+                long elapsed=System.nanoTime()-begin;
+                if (order==0) first=signature;
+                else if (first!=signature) throw new AssertionError("terrain planning checksum");
+                if (pass>=0) (grid?batched:scalar)[pass]=elapsed;
+            }
+        }
+        java.util.Arrays.sort(scalar);
+        java.util.Arrays.sort(batched);
+        LogUtils.getLogger().info("AF_PLANNING chunks=384 scalarUs={} gridUs={}",scalar[2]/1000,batched[2]/1000);
+    }
 
     static void client(Minecraft mc) {
         if (phase==Phase.LOADING && mc.screen instanceof TitleScreen) throw new IllegalStateException("profile world failed");
@@ -52,6 +88,7 @@ final class TrailProfile {
             mc.disconnect(new TitleScreen());
             if (done) {
                 LogUtils.getLogger().info("AF_ROUTE PASS generated clearings, roads, matched profiles and rejoin");
+                planningSample();
                 mc.stop();
             } else {
                 mc.setScreen(new TitleScreen());

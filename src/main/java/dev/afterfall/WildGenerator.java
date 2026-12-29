@@ -25,6 +25,7 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
     ).apply(b,WildGenerator::new));
     private static final ResourceLocation SALT=ResourceLocation.fromNamespaceAndPath("afterfall","backcountry");
     private final java.util.function.Supplier<List<Holder<Biome>>> palette;
+    private final Plans plans=new Plans();
     private final java.util.function.Supplier<NoiseBasedChunkGenerator> underground;
     WildGenerator(BiomeSource source,Holder<NoiseGeneratorSettings> settings) {
         super(source,settings);
@@ -86,10 +87,11 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
         super.buildSurface(level,structures,random,chunk);
         var map=plan(random);
         int x0=chunk.getPos().getMinBlockX(),z0=chunk.getPos().getMinBlockZ();
+        var grid=plans.surface(map,x0,z0);
         var site=map.site(x0,z0);
         var p=new BlockPos.MutableBlockPos();
         for (int z=z0;z<z0+16;z++) for (int x=x0;x<x0+16;x++) {
-            var col=map.sample(site,x,z);
+            var col=grid.at(((z-z0)<<4)+(x-x0));
             int h=col.ground();
             int old=chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG,x,z);
             for (int y=old;y>h;y--) chunk.setBlockState(p.set(x,y,z),Blocks.AIR.defaultBlockState(),false);
@@ -117,15 +119,17 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
 
     @Override public void applyBiomeDecoration(WorldGenLevel world,ChunkAccess chunk,StructureManager structures) {
         super.applyBiomeDecoration(world,chunk,structures);
-        var protectedAreas=structures.startsForStructure(chunk.getPos(),s->true).stream()
-                .map(start->start.getBoundingBox()).filter(box->box.maxY()>=60).toList();
         var map=plan(world.getLevel().getChunkSource().randomState());
         int x0=chunk.getPos().getMinBlockX(),z0=chunk.getPos().getMinBlockZ();
-        var site=map.site(x0,z0);
+        var grid=plans.decorate(map,x0,z0);
+        if (!grid.needsWork()) return;
+        var protectedAreas=structures.startsForStructure(chunk.getPos(),s->true).stream()
+                .map(start->start.getBoundingBox()).filter(box->box.maxY()>=60).toList();
         var p=new BlockPos.MutableBlockPos();
-        for (int z=z0;z<z0+16;z++) for (int x=x0;x<x0+16;x++) {
-            var c=map.sample(site,x,z);
-            if (!c.plot() && !c.verge() && !c.farm()) continue;
+        for (int word=0;word<4;word++) for (long mask=grid.mask(word);mask!=0;mask&=mask-1) {
+            int index=(word<<6)+Long.numberOfTrailingZeros(mask);
+            int x=x0+(index&15),z=z0+(index>>4);
+            var c=grid.at(index);
             int y=c.top();
             boolean occupied=false;
             for (var box:protectedAreas) if (box.intersects(x,z,x,z)) { occupied=true; break; }

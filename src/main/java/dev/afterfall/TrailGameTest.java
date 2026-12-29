@@ -13,6 +13,33 @@ import static dev.afterfall.Backcountry.*;
 
 @GameTestHolder(Afterfall.MOD_ID)
 public final class TrailGameTest {
+    @GameTest(template="empty")
+    @PrefixGameTestTemplate(false)
+    public static void chunkPlanParity(GameTestHelper h) {
+        var pending=new Plans();
+        for (int s=0;s<4;s++) {
+            var map=new Backcountry(77331L*s);
+            for (int i=-24;i<24;i++) for (int j=-12;j<=12;j++) {
+                int x=i*16,z=j*16;
+                var site=map.site(x,z);
+                var grid=pending.surface(map,x,z);
+                if (j%3==0) pending.surface(map,x+4096,z);
+                var next=pending.decorate(map,x,z);
+                for (int k=0;k<256;k++) {
+                    var col=map.sample(site,x+(k&15),z+(k>>4));
+                    if (!col.equals(grid.at(k)) || !col.equals(next.at(k))) throw new AssertionError("terrain mismatch "+x+","+z);
+                    boolean included=(next.mask(k>>>6)&(1L<<(k&63)))!=0;
+                    if (included!=(col.plot() || col.verge() || col.farm())) throw new AssertionError("decoration mask");
+                }
+            }
+        }
+        var a=new Backcountry(7);
+        var b=new Backcountry(8);
+        pending.surface(a,0,0);
+        h.assertTrue(pending.decorate(b,0,0).seed==8,"seed isolation");
+        h.succeed();
+    }
+
     private static void checkGrade(GameTestHelper h,Column a,Column b,int x,int z) {
         if (b.road()==Road.NONE) return;
         int difference=(a.surface()-b.surface())*8+a.eighths()-b.eighths();

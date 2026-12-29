@@ -57,7 +57,7 @@ public final class KnellbackGameTest {
     public static void knellbackDisablingHits(GameTestHelper h) {
         fixture(h,k->{
             int slot=leg(1,-1);
-            int mask=advance(0,slot,9,false);
+            long mask=advance(0,slot,9,false);
             h.assertTrue(stage(mask,slot)==1 && advance(mask,slot,6,false)==mask,"blunt dismemberment");
             mask=advance(mask,slot,3,true);
             double base=k.getAttributeValue(Attributes.MOVEMENT_SPEED);
@@ -79,10 +79,97 @@ public final class KnellbackGameTest {
     }
 
     @GameTest(template="empty")
+    public static void knellbackOrganTargets(GameTestHelper h) {
+        fixture(h,k->{
+            for (int yaw:new int[]{0,90,180,-90,31}) {
+                k.setYBodyRot(yaw);
+                var front=Vec3.directionFromRotation(0,yaw);
+                var left=Vec3.directionFromRotation(0,yaw-90);
+                var p=k.position();
+                for (int s:new int[]{-1,1}) {
+                    var ribs=p.add(front.scale(.32)).add(left.scale(s*.62));
+                    h.assertTrue(locate(k,ribs.add(0,.74,0))==lung(s),"lung at "+yaw);
+                    h.assertTrue(locate(k,ribs.add(0,.96,0))==sac(s),"sac at "+yaw);
+                    var belly=p.add(front.scale(-.26)).add(left.scale(s*.62));
+                    h.assertTrue(locate(k,belly.add(0,.74,0))==STOMACH,"belly at "+yaw);
+                    h.assertTrue(locate(k,belly.add(0,.9,0))==RESERVE,"reserve at "+yaw);
+                }
+                h.assertTrue(locate(k,p.add(front.scale(.55)).add(0,1.25,0))==NERVE,"nerve at "+yaw);
+                h.assertTrue(locate(k,p.add(front.scale(-.35)).add(0,1.5,0))==SPINE,"spine at "+yaw);
+            }
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void knellbackOrganEffects(GameTestHelper h) {
+        fixture(h,k->{
+            double base=k.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            k.wounds(advance(0,RIGHT_LUNG,3,false));
+            h.assertTrue(k.endurance()==46 && stage(k.wounds(),RIGHT_LUNG)==1,"light wound");
+            k.wounds(put(advance(k.wounds(),RIGHT_LUNG,3,false),RIGHT_SAC,2));
+            h.assertTrue(k.endurance()==27 && Math.abs(k.hearing()-.7)<.001,"first lung and sac");
+            k.wounds(put(put(put(k.wounds(),LEFT_LUNG,2),LEFT_SAC,2),LEFT_FORK,2));
+            h.assertTrue(k.endurance()==12 && Math.abs(k.hearing()-.3)<.001,"paired damage");
+            k.wounds(put(put(put(k.wounds(),SPINE,2),STOMACH,2),HEART,2));
+            h.assertTrue(k.downtime()==150 && Math.abs(k.getAttributeValue(Attributes.MOVEMENT_SPEED)-base*.375)<.001,"belly and cord");
+            k.wounds(0);
+            h.assertTrue(k.downtime()==100 && k.endurance()==46 && k.hearing()==1
+                    && k.getAttributeValue(Attributes.MOVEMENT_SPEED)==base,"reset");
+        });
+    }
+
+    private static void strike(Knellback k,Vec3 start,Vec3 delta) {
+        var arrow=net.minecraft.world.entity.EntityType.ARROW.create(k.level());
+        arrow.setPos(k.position().add(start));
+        arrow.setDeltaMovement(delta);
+        k.invulnerableTime=0;
+        k.hurt(k.damageSources().arrow(arrow,null),32);
+    }
+
+    @GameTest(template="empty")
+    public static void knellbackSecondHeartOnce(GameTestHelper h) {
+        fixture(h,k->{
+            k.setYBodyRot(180);
+            strike(k,new Vec3(0,.68,-2),new Vec3(0,0,3));
+            h.assertTrue(k.isAlive() && k.getHealth()==5 && k.state()==Knellback.RECOVER
+                    && lost(k.wounds(),RESERVE) && lost(k.wounds(),JAW),"reserve did not save one lethal shot");
+            strike(k,new Vec3(0,.57,-2),new Vec3(0,0,3));
+            h.assertTrue(!k.isAlive(),"reserve used twice");
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void knellbackHeartDestroyedOnImpact(GameTestHelper h) {
+        fixture(h,k->{
+            k.setYBodyRot(180);
+            strike(k,new Vec3(-2,.93,.27),new Vec3(3,0,0));
+            h.assertTrue(!k.isAlive() && lost(k.wounds(),RESERVE) && k.state()!=Knellback.RECOVER,
+                    "a destroyed reserve blocked the killing shot");
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void knellbackLegacyWounds(GameTestHelper h) {
+        fixture(h,k->{
+            var old=new CompoundTag();
+            long original=put(put(0,LEFT_FORK,2),GUT,1);
+            old.putInt(KEY,(int)original);
+            h.assertTrue(KnellbackAnatomy.read(old)==original,"old saves gained new wounds");
+            long all=original;
+            for (int i=RIGHT_LUNG;i<COUNT;i++) all=put(all,i,1+i%2);
+            KnellbackAnatomy.write(old,all);
+            h.assertTrue(old.getInt(KEY)==original && KnellbackAnatomy.read(old)==all,"wound bits overlapped");
+            k.hurt(k.damageSources().genericKill(),Float.MAX_VALUE);
+            h.assertTrue(!k.isAlive() && !lost(k.wounds(),RESERVE),"administrative kill consumed reserve");
+        });
+    }
+
+    @GameTest(template="empty")
     public static void knellbackSaveAndDisable(GameTestHelper h) {
         fixture(h,k->{
-            int mask=put(put(put(0,LEFT_FORK,2),leg(-1,1),2),HEART,1);
-            h.assertTrue(clean(put(mask,GUT,3)|0xf0000000)==mask,"reserved wound bits");
+            long mask=put(put(put(0,LEFT_FORK,2),leg(-1,1),2),HEART,1);
+            h.assertTrue(clean(put(mask,GUT,3)|0xf0000000L)==mask,"reserved wound bits");
+            mask=put(put(mask,RESERVE,2),SPINE,2);
             k.wounds(mask);
             var tag=new CompoundTag();
             k.addAdditionalSaveData(tag);

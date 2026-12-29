@@ -17,7 +17,7 @@ Each rush lasts at most 2.3 seconds and can deliver one hit for 5 base damage. A
 
 Enable `infectedAnatomy` with `alpha1Outbreak` for localized Knellback injuries. Use a fresh world in a separate profile. The natural encounter switch is independent of injury handling. You can summon a Knellback for testing with encounters disabled. Clients can hide blood, tissue, fragments and trails with `infectedGoreDetails = false`. Structural damage and its gameplay effects remain.
 
-The server tracks six individual legs, both fork bases, the jaw, heart and abdomen. Aim low for legs, high for a fork base, from the front for the jaw or across the flanks for the organs. The exposed tips of the forks are decorative. A wound can progress on a second hit. Blunt strikes alone cannot sever a leg or fork. Blades, projectiles and sufficiently strong blasts can.
+The server tracks 19 separate wound zones. A first wound can open the plates and expose an organ. A severe hit or a second damaging hit can destroy it. Aim low for legs, high for a fork base, from the front for the jaw or across the flanks for the organs. The exposed tips of the forks are decorative. Blunt strikes alone cannot sever a leg or fork. Blades, projectiles and sufficiently strong blasts can.
 
 | Severe injury | Effect |
 | --- | --- |
@@ -25,11 +25,17 @@ The server tracks six individual legs, both fork bases, the jaw, heart and abdom
 | Fork | Each lost fork subtracts a quarter of the original hearing range. Close contact still works when enough legs remain. |
 | Jaw | Charge damage falls by 60%. |
 | Heart | The remaining movement speed falls by 25%. |
-| Abdomen | The remaining charge damage falls by 30%. |
+| Intestines, far rear flank | The remaining charge damage falls by 30%. |
+| Lungs, behind the forelegs | Losing one shortens the maximum rush from 2.3 to 1.35 seconds. Losing both cuts it to 0.6 seconds. |
+| Resonance sacs, above the lungs | One ruptured sac leaves 70% of the range provided by the forks. Two leave 40% and reduce the warning to a bone click. The forks still open. |
+| Nerve cluster, above the jaw on the centerline | The legs fall out of sync and the creature stumbles for three ticks out of every nine during a rush. |
+| Stomach, low on the rear flank | A rupture spills partially digested fragments and lengthens recovery from 5 to 7.5 seconds. Fragments are cosmetic. |
+| Secondary heart, high on the rear flank | An intact reserve can save the Knellback from a lethal physical hit once. It collapses into recovery with 5 HP. Destroying this heart first or with the killing blow prevents the recovery. |
+| Spinal cord, center of the back | The hind legs trail behind and movement speed is halved. |
 
-The attack retains its fixed destination and one-hit limit. Leg and heart penalties combine by multiplication, as do jaw and abdominal penalties. Injury state survives saving and reloading. Disabling injury gameplay leaves saved wounds dormant.
+The attack retains its fixed destination and one-hit limit. Leg, heart and spinal penalties combine by multiplication, as do jaw and abdominal penalties. Injury state survives saving and reloading. Disabling injury gameplay leaves saved wounds dormant.
 
-Enable `fieldRescue` and use a positive `corpseSeconds` to move dead Knellbacks. With both hands empty, hold Sneak and press Use on the shell within three blocks. Walk backward and release Sneak to drop it. Knellbacks cannot be revived. Drops stay where they fell. The server controls the body position while each client animates the surviving legs with `afterfallRagdolls`. See [field rescue](FIELD_RESCUE.md) for expiry, unloading and body limits.
+Enable `fieldRescue` and use a positive `corpseSeconds` to move dead Knellbacks. With both hands empty, hold Sneak and press Use on the shell within three blocks. Walk backward and release Sneak to drop it. Once a body appears, the secondary heart cannot bring it back. Drops stay where they fell. The server controls the body position while each client animates the surviving legs with `afterfallRagdolls`. See [field rescue](FIELD_RESCUE.md) for expiry, unloading and body limits.
 
 ## Outdoor worlds
 

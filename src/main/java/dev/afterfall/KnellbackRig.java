@@ -13,7 +13,7 @@ final class KnellbackRig {
     private final float lean;
     private float y=12.5F, oldY=y, pitch, oldPitch, roll, oldRoll, speed;
 
-    KnellbackRig(AfterfallRagdoll body,int mask) {
+    KnellbackRig(AfterfallRagdoll body,long mask) {
         owner=body;
         int balance=0;
         for (int s:new int[]{-1,1}) for (int row=-1;row<=1;row++) {

@@ -35,7 +35,7 @@ public final class InfectedDebris extends Particle {
             ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png"));
     private static final ModelPart CUBE = cube();
     private final boolean arm;
-    private int knellPiece=-1;
+    private int knellPiece=-1, morsel;
     private InfectedAnatomy.Part fragment;
     private final float heading;
     private final int sleeve, skin;
@@ -95,7 +95,7 @@ public final class InfectedDebris extends Particle {
 
     @SubscribeEvent public static void observeKnellback(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof Knellback beast) || !(beast.level() instanceof ClientLevel level)) return;
-        int before=beast.lastClientWounds, mask=beast.wounds();
+        long before=beast.lastClientWounds, mask=beast.wounds();
         beast.lastClientWounds=mask;
         if (before<0 || mask==before || mask==0 || beast.isInvisible() || !AfterfallConfig.GORE_DETAILS.get()) return;
         var mc=Minecraft.getInstance();
@@ -109,11 +109,39 @@ public final class InfectedDebris extends Particle {
                     slot==KnellbackAnatomy.GUT?front.scale(-1):left.scale(level.random.nextBoolean()?1:-1);
             Vec3 point=beast.position().add(0,fork?1.13:.68,0).add(out.scale(leg?.48:fork?.32:.45))
                     .add(front.scale(leg?(1-slot%3)*.41:fork?.18:slot==KnellbackAnatomy.JAW?.53:0));
+            if (slot>=KnellbackAnatomy.RIGHT_LUNG) {
+                boolean sac=slot==KnellbackAnatomy.LEFT_SAC || slot==KnellbackAnatomy.RIGHT_SAC;
+                boolean lung=slot==KnellbackAnatomy.LEFT_LUNG || slot==KnellbackAnatomy.RIGHT_LUNG;
+                if (sac || lung) {
+                    out=left.scale(slot==KnellbackAnatomy.LEFT_LUNG || slot==KnellbackAnatomy.LEFT_SAC?1:-1);
+                    point=beast.position().add(out.scale(.46)).add(front.scale(.29)).add(0,sac?1:.68,0);
+                } else if (slot==KnellbackAnatomy.STOMACH) {
+                    out=left.scale(-1);
+                    point=beast.position().add(out.scale(.49)).add(front.scale(-.38)).add(0,.45,0);
+                } else {
+                    boolean reserve=slot==KnellbackAnatomy.RESERVE;
+                    out=slot==KnellbackAnatomy.NERVE?front:reserve?left:front.scale(-1);
+                    point=beast.position().add(front.scale(slot==KnellbackAnatomy.NERVE?.5:-.24))
+                            .add(left.scale(reserve?.24:0)).add(0,1.09,0);
+                }
+            }
             if (severe) {
                 var piece=new InfectedDebris(level,point,out,false,null);
                 piece.knellPiece=slot;
                 piece.yd=fork?.27:.18;
                 mc.particleEngine.add(piece);
+                if (slot==KnellbackAnatomy.STOMACH) {
+                    // The same particle budget and gravity as the rest of the debris. No loot.
+                    for (int j=0;j<7;j++) {
+                        var v=out.yRot((j-3)*.38F).scale(.42+.82*level.random.nextFloat());
+                        var spill=new InfectedDebris(level,point,v,false,null);
+                        spill.knellPiece=slot;
+                        spill.morsel=j+1;
+                        spill.yd=.03+.14*level.random.nextFloat();
+                        spill.setSize(.12F,.1F);
+                        mc.particleEngine.add(spill);
+                    }
+                }
                 for (int i=-1;i<=1;i++) {
                     var direction=out.yRot(i*.75F);
                     var chip=new InfectedDebris(level,point,direction,false,null);
@@ -161,6 +189,21 @@ public final class InfectedDebris extends Particle {
                 segment(pose,buffer,light,0xd8c8ad,-1.32F,.5F,i%2==0?2.39F:1.73F);
                 pose.translate(.056,0,0);
             }
+        } else if (morsel!=0) {
+            boolean bone=morsel%3==0;
+            segment(pose,buffer,light,bone?0xd4b89b:morsel%2==0?0x604226:0x8f7031,0,bone?.64F:1.52F,bone?3.39F:1.76F);
+            segment(pose,buffer,light,bone?0xb5997b:0x562026,1.12F,1.07F,.86F);
+        } else if (knellPiece==KnellbackAnatomy.SPINE || knellPiece==KnellbackAnatomy.NERVE) {
+            segment(pose,buffer,light,0xeeb78d,0,.85F,5.55F);
+            segment(pose,buffer,light,knellPiece==KnellbackAnatomy.SPINE?0xd8c8ad:0xa74d70,-.78F,2.31F,1.85F);
+            segment(pose,buffer,light,0x8f243a,2.08F,1.38F,1.2F);
+        } else if (knellPiece==KnellbackAnatomy.LEFT_SAC || knellPiece==KnellbackAnatomy.RIGHT_SAC) {
+            segment(pose,buffer,light,0x953831,0,1.96F,3.85F);
+            for (int j=-1;j<=1;j++) segment(pose,buffer,light,0xe4904a,j*1.48F,2.68F,.91F);
+        } else if (knellPiece==KnellbackAnatomy.LEFT_LUNG || knellPiece==KnellbackAnatomy.RIGHT_LUNG) {
+            segment(pose,buffer,light,0xcb6171,0,2.36F,3.81F);
+            pose.translate(.12,.03,0);
+            segment(pose,buffer,light,0x92334c,0,1.82F,2.7F);
         } else {
             segment(pose,buffer,light,0x79132b,0,3.9F,3.41F);
             pose.translate(.077,.09,0);
@@ -189,9 +232,10 @@ public final class InfectedDebris extends Particle {
     @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
 
     @Override public void render(VertexConsumer unused, Camera camera, float partial) {
+        if (knellPiece>=0 && !AfterfallConfig.GORE_DETAILS.get()) return;
         var eye = camera.getPosition();
         var pose = new PoseStack();
-        pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+(fragment==null?.13:.06), Mth.lerp(partial,zo,z)-eye.z);
+        pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+(fragment==null && morsel==0?.13:.06), Mth.lerp(partial,zo,z)-eye.z);
         pose.mulPose(Axis.YP.rotationDegrees(heading));
         pose.mulPose(Axis.XP.rotationDegrees(onGround ? 90 : (age+partial)*24));
         float scale = Math.min(1, (lifetime-age)/16F);

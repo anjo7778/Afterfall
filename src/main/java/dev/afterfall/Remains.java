@@ -73,7 +73,7 @@ public final class Remains extends Entity {
         tag.putLong("born",level.getGameTime());
         tag.putFloat("yaw",actor.yBodyRot);
         if (actor instanceof Knellback k) {
-            tag.putInt(KnellbackAnatomy.KEY,k.wounds());
+            KnellbackAnatomy.write(tag,k.wounds());
         } else if (actor instanceof Infected z) {
             tag.putString("strain",z.strain().key());
             tag.putInt("injuries",z.injuries());

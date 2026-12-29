@@ -26,10 +26,10 @@ final class Knellback extends Monster {
     static final byte REST = 0, WARN = 1, RUSH = 2, RECOVER = 3;
     static final int WINDUP = 30, BURST = 46, REST_TIME = 100;
     private static final EntityDataAccessor<Byte> STATE = SynchedEntityData.defineId(Knellback.class, EntityDataSerializers.BYTE);
-    private static final EntityDataAccessor<Integer> WOUNDS=SynchedEntityData.defineId(Knellback.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> WOUNDS=SynchedEntityData.defineId(Knellback.class,EntityDataSerializers.LONG);
     private static final ResourceLocation TRAUMA=ResourceLocation.fromNamespaceAndPath("afterfall","knellback_trauma");
-    private int dormant;
-    int lastClientWounds=-1;
+    private long dormant;
+    long lastClientWounds=-1;
     private int remaining;
     private Vec3 mark;
 
@@ -42,15 +42,34 @@ final class Knellback extends Monster {
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(STATE, REST);
-        builder.define(WOUNDS,0);
+        builder.define(WOUNDS,0L);
     }
 
     byte state() { return entityData.get(STATE); }
 
-    int wounds() { return entityData.get(WOUNDS); }
+    long wounds() { return entityData.get(WOUNDS); }
     boolean crippled() { return missing(wounds())>=4; }
     double hearing() {
-        return 1-.25*((lost(wounds(),LEFT_FORK)?1:0)+(lost(wounds(),RIGHT_FORK)?1:0));
+        double forks=1-.25*((lost(wounds(),LEFT_FORK)?1:0)+(lost(wounds(),RIGHT_FORK)?1:0));
+        return forks*(1-.30*brokenSacs());
+    }
+    int brokenSacs() { return (lost(wounds(),LEFT_SAC)?1:0)+(lost(wounds(),RIGHT_SAC)?1:0); }
+    int endurance() {
+        int lungs=(lost(wounds(),LEFT_LUNG)?1:0)+(lost(wounds(),RIGHT_LUNG)?1:0);
+        return lungs==0?BURST:lungs==1?27:12;
+    }
+    boolean misstep() {
+        return lost(wounds(),NERVE) && state()==RUSH && tickCount%9<3;
+    }
+    int downtime() { return REST_TIME+(lost(wounds(),STOMACH)?50:0); }
+
+    void spendReserve() {
+        wounds(put(wounds(),RESERVE,2));
+        setHealth(Math.min(5,getMaxHealth()));
+        setDeltaMovement(0,getDeltaMovement().y,0);
+        getNavigation().stop();
+        recover();
+        playSound(SoundEvents.WARDEN_HEARTBEAT,1.35F,.73F);
     }
 
     private static void apply(AttributeInstance attribute,double scale) {
@@ -59,22 +78,24 @@ final class Knellback extends Monster {
                 AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
 
-    void wounds(int bits) {
-        int mask=clean(bits);
+    void wounds(long bits) {
+        long mask=clean(bits);
         entityData.set(WOUNDS,mask);
         if (level().isClientSide) return;
-        apply(getAttribute(Attributes.MOVEMENT_SPEED),(1-.12*missing(mask))*(lost(mask,HEART)?.75:1));
+        double mobility=(1-.12*missing(mask))*(lost(mask,HEART)?.75:1)*(lost(mask,SPINE)?.5:1);
+        apply(getAttribute(Attributes.MOVEMENT_SPEED),mobility);
         apply(getAttribute(Attributes.ATTACK_DAMAGE),(lost(mask,JAW)?.4:1)*(lost(mask,GUT)?.7:1));
         if (crippled() && (state()==WARN || state()==RUSH)) recover();
+        else if (state()==RUSH) remaining=Math.min(remaining,endurance());
     }
 
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
-        tag.putInt(KEY,dormant!=0?dormant:wounds());
+        KnellbackAnatomy.write(tag,dormant!=0?dormant:wounds());
     }
     @Override public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        int mask=clean(tag.getInt(KEY));
+        long mask=KnellbackAnatomy.read(tag);
         dormant=InfectedAnatomy.enabled()?0:mask;
         wounds(dormant==0?mask:0);
     }
@@ -121,15 +142,17 @@ final class Knellback extends Monster {
         mark = point;
         entityData.set(STATE, WARN);
         remaining = WINDUP;
-        playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 1.4F, .52F);
-        playSound(SoundEvents.RAVAGER_ROAR, .65F, 1.45F);
+        int sacs=brokenSacs();
+        if (sacs<2) playSound(SoundEvents.AMETHYST_BLOCK_CHIME,1.4F-.61F*sacs,.52F-.12F*sacs);
+        if (sacs==2) playSound(SoundEvents.BONE_BLOCK_HIT,.55F,.73F);
+        else playSound(SoundEvents.RAVAGER_ROAR,.65F-.23F*sacs,1.45F-.26F*sacs);
     }
 
     private void recover() {
         getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0);
         mark = null;
         entityData.set(STATE, RECOVER);
-        remaining = REST_TIME;
+        remaining = downtime();
     }
 
     // Contact only. Ambient villagers, equipment, workstations and other mobs cannot start a hunt.
@@ -153,7 +176,7 @@ final class Knellback extends Monster {
                 getLookControl().setLookAt(mark.x, mark.y, mark.z, 40, 25);
                 if (--remaining > 0) return;
                 entityData.set(STATE, RUSH);
-                remaining = BURST;
+                remaining = endurance();
                 getMoveControl().setWantedPosition(mark.x, getY(), mark.z, 1.42);
             }
             case RUSH -> {
@@ -164,6 +187,9 @@ final class Knellback extends Monster {
                     recover();
                 } else if (--remaining <= 0 || horizontalCollision || distanceToSqr(mark) < 1) {
                     recover();
+                } else if (misstep()) {
+                    getMoveControl().setWantedPosition(getX(),getY(),getZ(),0);
+                    setDeltaMovement(getDeltaMovement().multiply(.3,1,.3));
                 } else {
                     // Aim at the sound itself. A wide mob's navigation node can end short of contact.
                     getMoveControl().setWantedPosition(mark.x, getY(), mark.z, 1.42);

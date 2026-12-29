@@ -29,6 +29,8 @@ public final class DoorController extends BarrelBlock {
     // One unit per mode in this disposable profile. Diagnostic counters never control sampling.
     private int entries;
     private int due;
+    private int requests;
+    private int supplied;
 
     void trace(String stage, ServerLevel level, BarrelBlockEntity unit) {
         var pos = unit.getBlockPos();
@@ -37,6 +39,10 @@ public final class DoorController extends BarrelBlock {
         LogUtils.getLogger().info("AF_CONTROLLER {} mode={} time={} entries={} due={} current={} state={} removed={} border={} ticking={}",
                 stage, mode, level.getGameTime(), entries, due, current, unit.getBlockState().is(this), unit.isRemoved(),
                 level.getWorldBorder().isWithinBounds(pos), level.shouldTickBlocksAt(new ChunkPos(pos).toLong()));
+        LogUtils.getLogger().info("AF_DISPATCH {} mode={} requests={} supplied={} barrel={} valid={} status={} entities={}",
+                stage, mode, requests, supplied, unit.getType() == BlockEntityType.BARREL,
+                unit.getType().isValid(unit.getBlockState()), chunk == null ? "absent" : chunk.getFullStatus(),
+                level.areEntitiesLoaded(new ChunkPos(pos).toLong()));
         try {
             var reading = mode.read(unit);
             var power = FridgeEnergy.read(unit);
@@ -70,7 +76,13 @@ public final class DoorController extends BarrelBlock {
 
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return level.isClientSide ? null : createTickerHelper(type, BlockEntityType.BARREL, this::tickRoom);
+        if (level.isClientSide) return null;
+        BlockEntityTicker<T> result = createTickerHelper(type, BlockEntityType.BARREL, this::tickRoom);
+        requests++;
+        if (result != null) supplied++;
+        LogUtils.getLogger().info("AF_FACTORY mode={} typeMatch={} returned={} time={}",
+                mode, type == BlockEntityType.BARREL, result != null, level.getGameTime());
+        return result;
     }
 
     private void tickRoom(Level level, BlockPos pos, BlockState state, BarrelBlockEntity unit) {

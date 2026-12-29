@@ -5,6 +5,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -28,6 +31,7 @@ public final class DoorRestart {
         h.assertTrue(level.getBlockState(pos).is(block), "Missing controller after restart");
         var unit = (BarrelBlockEntity) level.getBlockEntity(pos);
         var room = new DoorCheck.Room(unit, mode, heating ? Blocks.OAK_DOOR : Blocks.IRON_DOOR);
+        block.trace("reopened", level, unit);
         var prior = mode.read(unit);
         meter(h, room, 10, 10);
         h.assertTrue(RoomClimate.volume(unit, true) == 0, "Expected saved open doorway");
@@ -72,41 +76,73 @@ public final class DoorRestart {
         if ("write".equals(phase)) {
             var rooms = new DoorCheck.Room[2];
             long[] initial = new long[2];
-            h.runAtTickTime(20, () -> {
-                rooms[0] = DoorCheck.build(h, A, RoomClimate.HEATING, Blocks.OAK_DOOR, 160, DoorController.heater);
-                rooms[1] = DoorCheck.build(h, B, RoomClimate.COOLING, Blocks.IRON_DOOR, 260, DoorController.cooler);
-                for (int i = 0; i < rooms.length; i++)
-                    initial[i] = rooms[i].mode().read(rooms[i].unit()).through();
-                DoorController.heater.trace("installed", level, rooms[0].unit());
-                DoorController.cooler.trace("installed", level, rooms[1].unit());
-            });
-            h.runAtTickTime(24, () -> {
-                DoorController.heater.trace("period", level, rooms[0].unit());
-                DoorController.cooler.trace("period", level, rooms[1].unit());
-            });
-            h.runAtTickTime(25, () -> {
-                DoorController.heater.trace("check", level, rooms[0].unit());
-                DoorController.cooler.trace("check", level, rooms[1].unit());
-                for (int i = 0; i < rooms.length; i++) {
-                    var room = rooms[i];
-                    var reading = room.mode().read(room.unit());
-                    var power = FridgeEnergy.read(room.unit());
-                    String label = room.mode().name();
-                    h.assertTrue(reading.through() - initial[i] >= RoomClimate.PERIOD
-                            && reading.through() <= level.getGameTime(), label + " first timestamp missing");
-                    h.assertTrue(reading.active(), label + " first cycle inactive");
-                    h.assertTrue(!power.source(), label + " wrong port");
-                    h.assertTrue(power.spent() == 10, label + " first debit mismatch");
-                    h.assertTrue(power.charge() == 0, label + " first balance mismatch");
-                    h.assertTrue(reading.temperature() == (i == 0 ? 162 : 258), label + " first temperature mismatch");
-                }
-                for (var room : rooms) {
-                    room.set(true);
-                    room.fill(h);
-                    meter(h, room, 10, 10);
-                }
-                finish(h, chunk, phase);
-            });
+            // A forced chunk can be resident before block entities are dispatched. Observe a
+            // vanilla transfer before commissioning, never wait for the tested controller itself.
+            // Request both factories before the readiness gate, even if dispatch is delayed.
+            level.setBlockAndUpdate(A, DoorController.heater.defaultBlockState());
+            level.setBlockAndUpdate(B, DoorController.cooler.defaultBlockState());
+            DoorController.heater.trace("uncommissioned", level, (BarrelBlockEntity) level.getBlockEntity(A));
+            DoorController.cooler.trace("uncommissioned", level, (BarrelBlockEntity) level.getBlockEntity(B));
+            var probe = A.north(4);
+            level.setBlockAndUpdate(probe.below(), Blocks.BARREL.defaultBlockState());
+            level.setBlockAndUpdate(probe, Blocks.HOPPER.defaultBlockState());
+            var hopper = (Container) level.getBlockEntity(probe);
+            var sink = (Container) level.getBlockEntity(probe.below());
+            hopper.setItem(0, new ItemStack(Items.STONE));
+            long[] start = {-1};
+            for (int tick = 20; tick <= 105; tick++) {
+                int now = tick;
+                h.runAtTickTime(now, () -> {
+                    if (start[0] < 0) {
+                        boolean flowing = hopper.isEmpty() && sink.countItem(Items.STONE) == 1;
+                        if (now == 20 || now == 25 || now == 100 || flowing)
+                            LogUtils.getLogger().info("AF_SCHEDULE tick={} vanilla={} ticking={} entities={} status={}",
+                                    now, flowing, level.shouldTickBlocksAt(chunk.toLong()),
+                                    level.areEntitiesLoaded(chunk.toLong()), level.getChunkAt(A).getFullStatus());
+                        if (!flowing) {
+                            h.assertTrue(now < 100, "Vanilla hopper never dispatched before commissioning");
+                            return;
+                        }
+                        start[0] = now;
+                        rooms[0] = DoorCheck.build(h, A, RoomClimate.HEATING, Blocks.OAK_DOOR, 160, DoorController.heater);
+                        rooms[1] = DoorCheck.build(h, B, RoomClimate.COOLING, Blocks.IRON_DOOR, 260, DoorController.cooler);
+                        for (int i = 0; i < rooms.length; i++)
+                            initial[i] = rooms[i].mode().read(rooms[i].unit()).through();
+                        DoorController.heater.trace("installed", level, rooms[0].unit());
+                        DoorController.cooler.trace("installed", level, rooms[1].unit());
+                        // A fresh hopper avoids carrying its previous eight-tick transfer cooldown.
+                        level.setBlockAndUpdate(probe, Blocks.AIR.defaultBlockState());
+                        level.setBlockAndUpdate(probe, Blocks.HOPPER.defaultBlockState());
+                        ((Container) level.getBlockEntity(probe)).setItem(0, new ItemStack(Items.STONE));
+                    } else if (now == start[0] + 4) {
+                        DoorController.heater.trace("period", level, rooms[0].unit());
+                        DoorController.cooler.trace("period", level, rooms[1].unit());
+                    } else if (now == start[0] + 5) {
+                        LogUtils.getLogger().info("AF_WITNESS transferred={}", sink.countItem(Items.STONE));
+                        DoorController.heater.trace("check", level, rooms[0].unit());
+                        DoorController.cooler.trace("check", level, rooms[1].unit());
+                        for (int i = 0; i < rooms.length; i++) {
+                            var room = rooms[i];
+                            var reading = room.mode().read(room.unit());
+                            var power = FridgeEnergy.read(room.unit());
+                            String label = room.mode().name();
+                            h.assertTrue(reading.through() - initial[i] >= RoomClimate.PERIOD
+                                    && reading.through() <= level.getGameTime(), label + " first timestamp missing");
+                            h.assertTrue(reading.active(), label + " first cycle inactive");
+                            h.assertTrue(!power.source(), label + " wrong port");
+                            h.assertTrue(power.spent() == 10, label + " first debit mismatch");
+                            h.assertTrue(power.charge() == 0, label + " first balance mismatch");
+                            h.assertTrue(reading.temperature() == (i == 0 ? 162 : 258), label + " first temperature mismatch");
+                        }
+                        for (var room : rooms) {
+                            room.set(true);
+                            room.fill(h);
+                            meter(h, room, 10, 10);
+                        }
+                        finish(h, chunk, phase);
+                    }
+                });
+            }
             return;
         }
         h.assertTrue("read".equals(phase), "Unexpected door phase");

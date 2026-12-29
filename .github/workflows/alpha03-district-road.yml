@@ -1,0 +1,435 @@
+name: District road observer compile and synthetic controls
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-district-road
+  cancel-in-progress: false
+
+jobs:
+  districtRoadCheck:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'd9ca5c155689c54f656890c9ee8f95658ec8a031' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[district-road] Compile the attached road observer and check synthetic birth evidence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      PARENT: d9ca5c155689c54f656890c9ee8f95658ec8a031
+      SUITE: ac47b899373e123b8a605548ada5e9524090d8b4
+      PHASE3: c44c5746d77f77fd73a45c0641b35172613d7671
+      AF_ROAD_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Require a fresh public combined push on hosted Linux
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          stage=identity
+          trap 'if (( $? != 0 )); then echo "AF_ROAD_HOLD $stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$AF_ROAD_VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$BEFORE" == "$PARENT" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$PARENT" && "$GITHUB_SHA" != "$SUITE" && "$GITHUB_SHA" != "$PHASE3" ]]
+          [[ "$SUBJECT" == '[district-road] Compile the attached road observer and check synthetic birth evidence' ]]
+          stage=tools
+          for tool in git cmp curl sha256sum tar unzip timeout python3; do command -v "$tool" >/dev/null; done
+          stage=visibility
+          curl --fail --silent --proto '=https' --max-time 30 https://api.github.com/repos/anjo7778/Afterfall |
+            python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if (r["full_name"]=="anjo7778/Afterfall" and r["visibility"]=="public" and r["private"] is False) else 1)' 2>/dev/null
+          python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3,11))'
+          for name in road-build district-input; do
+            [[ ! -e "$RUNNER_TEMP/$name" && ! -L "$RUNNER_TEMP/$name" ]]
+          done
+
+      - name: Select the exact combined controls
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-district-road/BirthEdgeCases.java.in
+            /tools/alpha03-district-road/RoadBirths.java
+            /tools/alpha03-district-road/RoadEdges.java
+            /tools/alpha03-district-road/RoadRows.java
+            /tools/alpha03-district-road/attach.patch
+            /tools/alpha03-district-road/birth-edge.patch
+            /tools/alpha03-district-road/check_birth_edge.py
+            /tools/alpha03-district-road/prepare_geometry.py
+            /tools/alpha03-district-road/protected-floor.patch
+            /tools/alpha03-district-road/road-compile.gradle
+      - name: Require one direct child and only reviewed paths
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_ROAD_HOLD $stage"; fi' EXIT
+          [[ "$(git -C qa rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C qa show -s --format=%P HEAD)" == "$PARENT" ]]
+          [[ "$(git -C qa rev-parse "$PARENT:.github/workflows")" == 98df899821bcf6d504aaf217d07df961a09cd753 ]]
+          [[ "$(git -C qa rev-parse HEAD:.github/workflows/build.yml)" == e6d1cfd06dd75eeac98eaa3fc54be9f0f74e2060 ]]
+          stage=delta
+          root="$RUNNER_TEMP/road-build"
+          mkdir "$root"
+          git -C qa diff --no-renames --name-status "$PARENT" HEAD | tr '\t' ' ' | LC_ALL=C sort -k2 > "$root/delta"
+          cmp -s - "$root/delta" <<'DELTA'
+          A .github/workflows/alpha03-district-road.yml
+          M .github/workflows/build.yml
+          A tools/alpha03-district-road/BirthEdgeCases.java.in
+          A tools/alpha03-district-road/RoadBirths.java
+          A tools/alpha03-district-road/RoadEdges.java
+          A tools/alpha03-district-road/RoadRows.java
+          A tools/alpha03-district-road/attach.patch
+          A tools/alpha03-district-road/birth-edge.patch
+          A tools/alpha03-district-road/check_birth_edge.py
+          A tools/alpha03-district-road/prepare_geometry.py
+          A tools/alpha03-district-road/protected-floor.patch
+          A tools/alpha03-district-road/road-compile.gradle
+          DELTA
+          while read -r change file; do
+            [[ "$(git -C qa ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$root/delta"
+          stage=inputs
+          while read -r pin blob name; do
+            rel="tools/alpha03-district-road/$name"
+            [[ -f "qa/$rel" && ! -L "qa/$rel" && "$(git -C qa rev-parse "HEAD:$rel")" == "$blob" ]]
+            printf '%s  %s\n' "$pin" "qa/$rel" | sha256sum --check --strict --status
+          done <<'INPUTS'
+          55498716b378ae7e87faa0a13a8cb7e5d8043f9ca9744e543d1356c4f109ccb3 c34237c10c86ab8b312ee1c1df9bc9ed2be6f19f BirthEdgeCases.java.in
+          b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5 51dedadba95a38ce970899f06201acc6600c8617 RoadBirths.java
+          c279b0e24a527c44d7950a33780f04b92cc6492c42e84b874f313b5265a3af48 b08ba7afa63105f5330b02c80c0e54bb93854d5b RoadEdges.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea 2db2cf05d5e50943b79b22698c7cb1493712be1d RoadRows.java
+          bcd1f592d73bd9d36d07840e169321ffcfb0fc25e9651895ac0b733bd9ca025b fe28fe83c08c331811def960459cd28d9677385e attach.patch
+          cc658ff9b8cbf61d5468a0f489e706d6aab554c2456465e7af186ae242379cf5 f10475ed2e61252bdcbd6abb272d6a4d9a418b69 birth-edge.patch
+          1183ee974bf70649ac07ef18356483f6121d37d0f699fd25603031cc0f63d644 c587f14ad42326e9cb412ce9f69f27d9d7c219a5 check_birth_edge.py
+          786ba2700be6d2cb2d1b5fb184baf5697dbfcdc782f9768e84f81827442a5a5b fd7374013e1cd19e9a11a39e9ff415b73cbbfc88 prepare_geometry.py
+          882e40cda12ed042a3c2e4538c020661eb12d7cece5ee495999638a5a9190dab 2cf2a719097e07f5502e09957fe5593ef32044c8 protected-floor.patch
+          ad3d7b88b80b10e3783a4111671babeb5b77be8e15031983ce4807c7a6743916 2d27defeae556799b66445feee6d628fd6ee0175 road-compile.gradle
+          INPUTS
+
+      - name: Select the pinned combined source path and district delta
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PARENT }}
+          path: base
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+            /src/main/java/
+            /tools/alpha03-district/district.patch
+            /tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+      - name: Select the public Phase 1 observer inputs
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.SUITE }}
+          path: suite
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha1-open-day/OpenDay.java
+            /tools/alpha1-open-day/client.gradle
+            /tools/alpha1-open-day/observe.py
+            /tools/alpha1-daylight-live/SunQuery.java
+      - name: Select only the public Phase 3 originals
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PHASE3 }}
+          path: phase3
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/arrivalcity/java/dev/afreach/ResidentStreet.java
+            /src/arrivalroad/java/dev/afreach/RoadLand.java
+            /src/arrivalroad/java/dev/afreach/RoadShape.java
+
+      - name: Assemble the observer and verify every intermediate state
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_ROAD_HOLD $stage"; fi' EXIT
+          [[ "$(git -C base rev-parse HEAD)" == "$PARENT" && "$(git -C suite rev-parse HEAD)" == "$SUITE" ]]
+          [[ "$(git -C phase3 rev-parse HEAD)" == "$PHASE3" ]]
+          root="$RUNNER_TEMP/road-build"
+          trial="$GITHUB_WORKSPACE/qa/tools/alpha03-district-road"
+          work="$RUNNER_TEMP/district-input"
+          target=tools/alpha1-open-day
+          stage=combined
+          while read -r pin path; do
+            [[ "$(git -C base rev-parse "HEAD:$path")" == "$pin" ]]
+          done <<'CORE'
+          efc3d30fdf9a423076f180b521f7c9a79548c68c build.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          1a9ac4717b602e0915987b34621f31f48a5faefe src/main/java
+          e3efdb78610224970f4f3e53504f177df08be887 tools/alpha03-district/district.patch
+          c7ed189796e67dcca232ea26497a693c57073d92 tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+          CORE
+          sha256sum --check --strict --status <<'DONORS'
+          e619ec46eb7bcf10266aba49c6ebae2d44f1cfb541843cc140e1699eb570c9d1  base/tools/alpha03-district/district.patch
+          9ae5335cbdf71592e908deb5fc880f268836084e17d05bae71242dd35c3fb11f  base/tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+          DONORS
+          mkdir "$work" "$root/project" "$root/deps" "$root/controls"
+          git -C base archive HEAD -- build.gradle settings.gradle gradle.properties | tar -xf - -C "$root/project"
+          git -C base archive HEAD -- src/main/java | tar -xf - -C "$root/deps"
+          stage=daylight-source
+          (
+            cd "$root/deps"
+            git apply --whitespace=error -p1 --include=src/main/java/dev/afterfall/AfterfallConfig.java \
+              --include=src/daylight/java/dev/afterfall/DaylightCycle.java \
+              --include=src/daylight/java/dev/afterfall/DaylightAdmission.java \
+              --include=src/daylight/java/dev/afterfall/DaylightChoice.java \
+              "$GITHUB_WORKSPACE/base/tools/alpha1-daylight-wiring/daylight-a32dc7b.patch"
+            [[ "$(find src/daylight -type f | wc -l)" -eq 3 ]]
+            grep -Fq 'PREFER_REACHABLE_DAYLIGHT' src/main/java/dev/afterfall/AfterfallConfig.java
+            for kind in Cycle Admission Choice; do test -s "src/daylight/java/dev/afterfall/Daylight$kind.java"; done
+          )
+          stage=observer-base
+          git -C suite archive HEAD -- "$target/OpenDay.java" "$target/client.gradle" "$target/observe.py" tools/alpha1-daylight-live/SunQuery.java | tar -xf - -C "$work"
+          cd "$work"
+          check_observer() {
+            [[ "$(find tools -type f | wc -l)" -eq 4 && -z "$(find tools -type l -print -quit)" ]]
+            printf '%s  %s\n' "$1" "$target/OpenDay.java" "$2" "$target/observe.py" "$3" "$target/client.gradle" \
+              'b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f' 'tools/alpha1-daylight-live/SunQuery.java' | sha256sum --check --strict --status
+          }
+          check_observer 4ce9598c10ecfff7cf015e0833cce666422c242be8679cdc48333eb67d6df073 4c5971fca3012f43738b282d28c53ff2e82e0f3f158ed02f630bd1b0aa96f141 aaeb48cd0150e12c531b70410ac765c46629b846db4772c8626e61fb196f8d85
+          stage=district
+          git apply --whitespace=error -p1 "$GITHUB_WORKSPACE/base/tools/alpha03-district/district.patch"
+          check_observer 702e4e60bcd2a9267467dd509b092114b67af1b541913450330847cd18ecf8dc aaa981905dd1fda0c9be1040776a74993b1fff96198e6cc6594a19122b59a6e0 31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16
+          stage=birth-edge
+          git apply --whitespace=error -p1 "$trial/birth-edge.patch"
+          check_observer 106bb8005ae06387428307078bc55af9d5d9506dc9bd970efe51da5b790d6bec 7b1655cc864e5e794b59482d702efa62f2a83976319e414a1886d2f3ab08074e 31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16
+          mkdir -p "$root/controls/$target"
+          cp "$target/OpenDay.java" "$target/observe.py" "$root/controls/$target/"
+          stage=attachment
+          git apply --whitespace=error -p1 "$trial/attach.patch"
+          check_observer ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654 40530fc49b63c515d6dc026d6ea40edbf6c381919b8b049b6f79e8d746d8bcc7 29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9
+          stage=protected-floor
+          git apply --whitespace=error -p1 "$trial/protected-floor.patch"
+          check_observer ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654 8d98c74d8d045531c87e68ade058bf0be0f826d1988270c8bf7600fdfc73cb15 29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9
+          stage=geometry
+          git -C "$GITHUB_WORKSPACE/phase3" show HEAD:src/arrivalcity/java/dev/afreach/ResidentStreet.java > "$target/ResidentStreet.java"
+          git -C "$GITHUB_WORKSPACE/phase3" show HEAD:src/arrivalroad/java/dev/afreach/RoadLand.java > "$target/RoadLand.java"
+          cp "$trial/RoadRows.java" "$trial/RoadBirths.java" "$target/"
+          RUNNER_ENVIRONMENT="$HOST" python3 -I -B "$trial/prepare_geometry.py" > "$root/geometry"
+          cmp -s "$root/geometry" - <<'GEOMETRY'
+          AF_ROAD_GEOMETRY READY inputs=6 copies=2 shape=9 report=1 edges=5
+          GEOMETRY
+          [[ "$(find tools -type f | wc -l)" -eq 10 && -z "$(find tools -type l -print -quit)" ]]
+          cat > "$root/observer.sha256" <<'FINAL'
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  tools/alpha1-open-day/ResidentStreet.java
+          b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5  tools/alpha1-open-day/RoadBirths.java
+          7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb  tools/alpha1-open-day/RoadEdges.java
+          4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73  tools/alpha1-open-day/RoadLand.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea  tools/alpha1-open-day/RoadRows.java
+          13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6  tools/alpha1-open-day/RoadShape.java
+          ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654  tools/alpha1-open-day/OpenDay.java
+          8d98c74d8d045531c87e68ade058bf0be0f826d1988270c8bf7600fdfc73cb15  tools/alpha1-open-day/observe.py
+          29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9  tools/alpha1-open-day/client.gradle
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          FINAL
+          sha256sum --check --strict --status "$root/observer.sha256"
+          stage=qa-preimage
+          cd "$root/controls"
+          git apply --whitespace=error -p1 "$trial/protected-floor.patch"
+          sha256sum --check --strict --status <<'QA'
+          106bb8005ae06387428307078bc55af9d5d9506dc9bd970efe51da5b790d6bec  tools/alpha1-open-day/OpenDay.java
+          facaa57fd6431801eebe98a397bc3df1e230711356919b8d61130c59c95205e7  tools/alpha1-open-day/observe.py
+          QA
+          stage=qa-equivalence
+          python3 -I -B - "$work/$target" "$target" <<'PY'
+          import ast, sys
+          from pathlib import Path
+          def observed(folder, shift):
+              java = (folder / "OpenDay.java").read_bytes().splitlines(keepends=True)
+              spans = ((182, 183), (203, 290), (362 + shift, 496 + shift))
+              snippets = [java[a-1:b] for a, b in spans]
+              parser = (folder / "observe.py").read_text(encoding="utf-8")
+              wanted = ["require", "edge_summary", "assess"]
+              defs = [node for node in ast.parse(parser).body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+              if [node.name for node in defs] != wanted:
+                  sys.exit(1)
+              return snippets, [ast.get_source_segment(parser, node) for node in defs]
+          if observed(Path(sys.argv[1]), 4) != observed(Path(sys.argv[2]), 0):
+              sys.exit(1)
+          PY
+          echo 'AF_ROAD_ASSEMBLED observer=8 geometry=2 sections=3 functions=3'
+
+      - name: Verify approved Java and Gradle distributions
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          root="$RUNNER_TEMP/road-build"
+          stage=tools
+          trap 'if (( $? != 0 )); then echo "AF_ROAD_HOLD $stage"; fi' EXIT
+          mkdir "$root/home" "$root/jdk" "$root/gradle-home" "$root/tmp"
+          fetch_verified() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 -o "$root/$1" "$2"
+            echo "$3  $root/$1" | sha256sum --check --status
+          }
+          stage=jdk
+          fetch_verified jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          tar -xzf "$root/jdk.tgz" -C "$root/jdk" --strip-components=1
+          stage=gradle
+          fetch_verified gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          unzip -q "$root/gradle.zip" -d "$root"
+
+      - name: Compile only the eight real observer units
+        timeout-minutes: 20
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          root="$RUNNER_TEMP/road-build"
+          init="$GITHUB_WORKSPACE/qa/tools/alpha03-district-road/road-compile.gradle"
+          if [[ "$HOST" != github-hosted || "$AF_ROAD_VISIBILITY" != public || -L "$init" || ! -f "$init" ||
+                -e "$root/classes" || -e "$root/console" ]] ||
+             ! echo "ad3d7b88b80b10e3783a4111671babeb5b77be8e15031983ce4807c7a6743916  $init" | sha256sum --check --status; then
+            echo 'AF_ROAD_HOLD profile'
+            exit 1
+          fi
+          cd "$root/project"
+          status=0
+          env -i HOME="$root/home" TMPDIR="$root/tmp" LANG=C.UTF-8 PATH="$root/jdk/bin:$PATH" JAVA_HOME="$root/jdk" \
+            GRADLE_USER_HOME="$root/gradle-home" RUNNER_TEMP="$RUNNER_TEMP" RUNNER_ENVIRONMENT="$HOST" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" \
+            AF_ROAD_VISIBILITY="$AF_ROAD_VISIBILITY" \
+            timeout --kill-after=20s 18m "$root/gradle-9.2.1/bin/gradle" -I "$init" \
+            --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+            -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$root/jdk" -Pneo_version=21.1.262 \
+            compileDistrictRoadObserver > "$root/console" 2>&1 || status=$?
+
+          python3 -I -B - "$status" "$root" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          def hold(label):
+              raise SystemExit("AF_ROAD_HOLD " + label)
+
+          def verify():
+              status, directory = sys.argv[1:]
+              if status in ("124", "137"):
+                  hold("timeout" if status == "124" else "killed")
+              root = Path(directory)
+              unit = root.parent / "district-input"
+              output = (root / "console").read_text(encoding="utf-8", errors="replace")
+              if "AF_ROAD_HOLD" in output:
+                  for label in ("profile", "workspace", "source", "revision", "path", "pin",
+                                "scope-task", "scope-extra", "output"):
+                      if re.search(r"\bAF_ROAD_HOLD " + label + r"\b", output):
+                          hold(label)
+                  hold("profile")
+              task = "compileDistrictRoadObserver"
+              rows = re.findall(r"^> Task :(\S+)([^\n]*)", output, re.M)
+              forbidden = {"build", "jar", "assemble", "clean", "check", "compileJava", "classes",
+                           "compileTestJava", "processTestResources", "testClasses", "processResources",
+                           "downloadAssets", "extractNatives", "founderRawPortCheck"}
+              for name, _ in rows:
+                  leaf = name.split(":")[-1]
+                  if leaf in forbidden or re.match(r"run|publish|upload|test(?:[A-Z]|$)", leaf):
+                      hold("scope-task")
+              for base in (Path.cwd(), unit, root / "deps", root / "classes"):
+                  for pattern in ("eula.txt", "logs/latest.log", "level.dat", "crash-reports/*.txt",
+                                  "hs_err_pid*", "mods/*.jar", "build/libs/*.jar"):
+                      if any(base.rglob(pattern)):
+                          hold("scope-file")
+              if re.search(r"^> Task :compileDistrictRoadObserver FAILED|\.java:\d+: error:", output, re.M):
+                  hold("compile")
+              if status != "0" or output.count("BUILD SUCCESSFUL") != 1 or "BUILD FAILED" in output:
+                  hold("gradle")
+              if re.search(r"\bFATAL\b|OutOfMemoryError|AssertionError|Exception in thread|^> Task .* FAILED", output, re.M):
+                  hold("failure")
+              if [tail.strip() for name, tail in rows if name == task] != [""]:
+                  hold("task")
+              prefix = "AF_ROAD_" + "COMPILED"
+              marker = prefix + " observer=8 execution=none"
+              if output.count(prefix) != 1 or output.splitlines().count(marker) != 1:
+                  hold("evidence")
+              if not output.index("> Task :" + task) < output.index(marker) < output.index("BUILD SUCCESSFUL"):
+                  hold("order")
+
+              classes = root / "classes"
+              required = {"dev/afreach/" + name for name in
+                          ("OpenDay", "ResidentStreet", "RoadBirths", "RoadEdges", "RoadLand", "RoadRows", "RoadShape", "mixin/SunQuery")}
+              if classes.is_symlink() or not classes.is_dir():
+                  hold("output")
+              for name in required:
+                  path = classes / (name + ".class")
+                  if not path.is_file() or not path.stat().st_size:
+                      hold("output")
+              for path in classes.rglob("*"):
+                  if path.is_symlink():
+                      hold("output")
+                  if path.is_dir():
+                      continue
+                  if path.suffix != ".class" or path.relative_to(classes).with_suffix("").as_posix().split("$", 1)[0] not in required:
+                      hold("output")
+
+          try:
+              verify()
+          except Exception:
+              hold("evidence")
+          print("AF_ROAD_COMPILED observer=8 execution=none")
+          PY
+
+      - name: Require the corrected isolated Java and parser controls
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=qa-pin
+          trap 'if (( $? != 0 )); then echo "AF_ROAD_HOLD $stage"; fi' EXIT
+          root="$RUNNER_TEMP/road-build"
+          trial="$GITHUB_WORKSPACE/qa/tools/alpha03-district-road"
+          cd "$RUNNER_TEMP/district-input"
+          sha256sum --check --strict --status "$root/observer.sha256"
+          cd "$trial"
+          sha256sum --check --strict --status <<'CASES'
+          55498716b378ae7e87faa0a13a8cb7e5d8043f9ca9744e543d1356c4f109ccb3  BirthEdgeCases.java.in
+          1183ee974bf70649ac07ef18356483f6121d37d0f699fd25603031cc0f63d644  check_birth_edge.py
+          CASES
+          cd "$root/controls"
+          stage=synthetic
+          env -i HOME="$root/home" TMPDIR="$root/tmp" LANG=C.UTF-8 PATH="$root/jdk/bin:$PATH" JAVA_HOME="$root/jdk" \
+            RUNNER_TEMP="$root/tmp" RUNNER_ENVIRONMENT="$HOST" AF_EDGE_VISIBILITY="$AF_ROAD_VISIBILITY" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" \
+            timeout --kill-after=10s 180s python3 -I -B "$trial/check_birth_edge.py" > "$root/qa-output" 2>&1
+          stage=markers
+          cmp -s "$root/qa-output" - <<'EXPECTED'
+          EDGE_QA Java cases=62
+          EDGE_QA SYNTHETIC_OK java=62 parser=83
+          EXPECTED
+          stage=scope
+          [[ -z "$(find "$root/controls" "$RUNNER_TEMP/district-input" "$root/tmp" \
+            \( -name '*.jar' -o -name eula.txt -o -name level.dat -o -name latest.log -o -name crash-reports -o -name 'hs_err_pid*' \) -print -quit)" ]]
+          echo 'EDGE_QA Java cases=62'
+          echo 'EDGE_QA SYNTHETIC_OK java=62 parser=83'
+          echo 'AF_ROAD_VERIFIED observer=8 geometry=2 java=62 parser=83 launches=0'

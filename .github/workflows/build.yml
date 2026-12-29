@@ -63,6 +63,16 @@ jobs:
       github.event.after == github.sha && github.event.head_commit.id == github.sha &&
       github.event.head_commit.message == '[inlet-compile] Compile full Phase 2 inlet against native siblings'
     uses: ./.github/workflows/alpha03-inlet-compile.yml
+  district-road:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'd9ca5c155689c54f656890c9ee8f95658ec8a031' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[district-road] Compile the attached road observer and check synthetic birth evidence'
+    uses: ./.github/workflows/alpha03-district-road.yml
   core:
     if: >-
       github.event_name != 'push' ||
@@ -70,7 +80,8 @@ jobs:
        (github.event.before != 'c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128' || github.event.head_commit.message != '[founder-raw-port] Check nine typed pairs and 22 port orderings') &&
        (github.event.before != 'f0cefb56c3ed00c99a3a311249a4509e693fc72c' || github.event.head_commit.message != '[founder-raw-port] Verify isolated task graph and fixture logging') &&
        (github.event.before != 'e003f1d68c7849bc1c720c32dee45a00441c7c00' || github.event.head_commit.message != '[bd8] Verify founder revocation during native guard reload') &&
-       (github.event.before != 'b871f895149708a5dae2d3e631dd6e7e6b1db44e' || github.event.head_commit.message != '[inlet-compile] Compile full Phase 2 inlet against native siblings'))
+       (github.event.before != 'b871f895149708a5dae2d3e631dd6e7e6b1db44e' || github.event.head_commit.message != '[inlet-compile] Compile full Phase 2 inlet against native siblings') &&
+       (github.event.before != 'd9ca5c155689c54f656890c9ee8f95658ec8a031' || github.event.head_commit.message != '[district-road] Compile the attached road observer and check synthetic birth evidence'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

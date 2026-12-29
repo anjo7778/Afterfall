@@ -1,0 +1,247 @@
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index 65ab4d2..5ae5534 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -12,6 +12,7 @@ import java.util.UUID;
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.gui.screens.TitleScreen;
+ import net.minecraft.core.BlockPos;
++import net.minecraft.core.registries.BuiltInRegistries;
+ import net.minecraft.core.registries.Registries;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.server.level.ServerPlayer;
+@@ -29,6 +30,7 @@ import net.minecraft.world.level.LightLayer;
+ import net.minecraft.world.level.WorldDataConfiguration;
+ import net.minecraft.world.level.PathNavigationRegion;
+ import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.block.state.BlockState;
+ import net.minecraft.world.level.entity.EntityTypeTest;
+ import net.minecraft.world.level.levelgen.Heightmap;
+ import net.minecraft.world.level.levelgen.WorldOptions;
+@@ -196,9 +198,87 @@ public final class OpenDay {
+         return Set.copyOf(refs);
+     }
+
++    // Phase 3 supplies one resident, immutable row index for this world. No new event subscriber.
++    // Row order is RoadShape.WAYS. Cells include a one-column outside guard at each end.
++    enum Across {
++        X(1, 0), Z(0, 1), XZ(1, 1), X_NEG_Z(1, -1);
++        final int dx, dz;
++        Across(int dx, int dz) { this.dx = dx; this.dz = dz; }
++    }
++    record EdgeCell(int feet, String block) {}
++    record EdgeRow(BlockPos first, Across across, List<EdgeCell> cells) {
++        EdgeRow { first = first.immutable(); cells = List.copyOf(cells); }
++    }
++    @FunctionalInterface
++    interface EdgeIndex {
++        // Empty if the snapshot is unavailable or the exact column has no unambiguous complete row.
++        java.util.Optional<EdgeRow> row(BlockPos ownerFeet, BlockPos birthFeet);
++    }
++    private static EdgeIndex edges;
++
++    static void bindEdges(ServerLevel level, EdgeIndex index) {
++        check(phase == Phase.WATCH && level == world && level.getServer().isSameThread()
++                && edges == null && index != null && first < 0, "edge binding");
++        edges = index;
++    }
++
++    private record EdgeEvidence(String bucket, Set<Start> starts) {
++        EdgeEvidence(String reason) { this(reason, Set.of()); }
++    }
++
++    // Called only from the successful, post-insertion branch. No lookup on a later visit.
++    private static EdgeEvidence edgeAt(BlockPos birth, Set<Start> common) {
++        if (common.isEmpty()) return new EdgeEvidence("UNSHARED");
++        if (birth.getY() != home.getY()) return new EdgeEvidence("OTHER_Y");
++        long dx = (long) birth.getX() - home.getX(), dz = (long) birth.getZ() - home.getZ();
++        if (dx * dx + dz * dz < 28 * 28 || dx * dx + dz * dz > 45 * 45) return new EdgeEvidence("OFF_RING");
++        if (edges == null) return new EdgeEvidence("UNBOUND");
++        var result = edges.row(home, birth);
++        if (result.isEmpty()) return new EdgeEvidence("NO_ROW");
++        var row = result.get();
++        var way = row.across();
++        int width = row.cells().size() - 2;
++        boolean diagonal = way == Across.XZ || way == Across.X_NEG_Z;
++        if (way == null || width < (diagonal ? 4 : 5) || width > (diagonal ? 11 : 16)
++                || row.first().getY() != birth.getY())
++            return new EdgeEvidence("INVALID_ROW");
++        int offset = -1;
++        for (int i = 0; i < width; i++) {
++            if (row.first().offset(i * way.dx, 0, i * way.dz).equals(birth)) offset = i;
++        }
++        if (offset < 0) return new EdgeEvidence("INVALID_ROW");
++        var shared = new HashSet<>(common);
++        var names = new String[width];
++        for (int i = -1; i <= width; i++) {
++            var at = row.first().offset(i * way.dx, 0, i * way.dz);
++            var expected = row.cells().get(i + 1);
++            var chunk = world.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4);
++            if (chunk == null) return new EdgeEvidence("UNAVAILABLE");
++            int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, at.getX(), at.getZ());
++            var floor = chunk.getBlockState(new BlockPos(at.getX(), top, at.getZ()));
++            if (top + 1 != expected.feet()
++                    || !BuiltInRegistries.BLOCK.getKey(floor.getBlock()).toString().equals(expected.block()))
++                return new EdgeEvidence("CHANGED");
++            if (i < 0 || i == width) continue; // The guards describe the break, not the road.
++            if (top + 1 != birth.getY()
++                    || chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ()) != top)
++                return new EdgeEvidence("OTHER_Y");
++            shared.retainAll(references(at));
++            if (shared.isEmpty()) return new EdgeEvidence("SPLIT_START");
++            names[i] = material(floor);
++        }
++        // From the negative and positive ends inward. Never pool, sort or mirror the two sides.
++        String key = way.name() + " " + names[offset] + " " + names[0] + " " + names[1]
++                + " " + names[width - 1] + " " + names[width - 2];
++        return new EdgeEvidence(key, Set.copyOf(shared));
++    }
++
+     // Only label the block directly below the birth site. No material alone proves a street.
+     private static String material(BlockPos at) {
+-        var floor = world.getBlockState(at.below());
++        return material(world.getBlockState(at.below()));
++    }
++
++    private static String material(BlockState floor) {
+         if (floor.is(Blocks.GRAY_CONCRETE)) return "GRAY";
+         if (floor.is(Blocks.LIGHT_GRAY_CONCRETE)) return "LIGHT_GRAY";
+         if (floor.is(Blocks.POLISHED_ANDESITE)) return "ANDESITE";
+@@ -331,7 +411,8 @@ public final class OpenDay {
+         final String ground, reach;
+         final List<Start> common;
+         final int[] inDistrict;
+-        int districtBest;
++        final EdgeEvidence edge;
++        int districtBest, edgeBest;
+         boolean visitor;
+
+         Trace(Zombie mob, BlockPos at) {
+@@ -342,6 +423,7 @@ public final class OpenDay {
+             common = List.copyOf(intersection);
+             inDistrict = new int[common.size()];
+             shared = common.size();
++            edge = edgeAt(at, intersection);
+             ground = material(at);
+             reach = route(mob, at);
+             this.mob = mob;
+@@ -383,6 +465,7 @@ public final class OpenDay {
+                     for (int j = 0; j < common.size(); j++) {
+                         inDistrict[j] = here.contains(common.get(j)) ? inDistrict[j] + 1 : 0;
+                         districtBest = Math.max(districtBest, inDistrict[j]);
++                        if (edge.starts().contains(common.get(j))) edgeBest = Math.max(edgeBest, inDistrict[j]);
+                     }
+                     return;
+                 }
+@@ -400,6 +483,18 @@ public final class OpenDay {
+         }
+     }
+
++    private static void edgeCounts() {
++        var sums = new java.util.TreeMap<String, int[]>();
++        for (var trace : cohort) {
++            if (trace == null) continue;
++            var counts = sums.computeIfAbsent(trace.edge.bucket(), key -> new int[2]);
++            counts[0]++;
++            if (trace.edgeBest >= 210 && trace.adult && trace.bare && !trace.burned && !trace.sensitive
++                    && trace.reach.equals("DRY")) counts[1]++;
++        }
++        sums.forEach((key, counts) -> emit("EDGE " + key + " " + counts[0] + " " + counts[1]));
++    }
++
+     @SubscribeEvent(priority = EventPriority.LOWEST)
+     public static void end(ServerTickEvent.Post event) {
+         if (phase != Phase.WATCH || first < 0) return;
+@@ -411,6 +506,7 @@ public final class OpenDay {
+         if (++frames != END + 1) return;
+         check(slots == cohort.length && district.equals(references(home)), "samples");
+         for (int i = 0; i < slots; i++) if (cohort[i] != null) cohort[i].report(i);
++        edgeCounts();
+         emit("END " + frames + " " + seen.size());
+         phase = Phase.QUIT;
+     }
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index de0b462..57d6006 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -15,7 +15,7 @@ BASE = "1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a"
+ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+-    "OpenDay.java": "702e4e60bcd2a9267467dd509b092114b67af1b541913450330847cd18ecf8dc",
++    "OpenDay.java": "106bb8005ae06387428307078bc55af9d5d9506dc9bd970efe51da5b790d6bec",
+     "SunQuery.java": "b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f",
+     "client.gradle": "31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16",
+ }
+@@ -53,6 +53,34 @@ FATAL = (r"(?im)\bFATAL\b|failed (?:chunk|level|world|player data) save|crash re
+          r"|exception in server tick loop|OutOfMemoryError|failed to write (?:chunk|level|world|player)")
+
+
++def edge_summary(rows, live, shared, materials, qualified):
++    # Rows are aggregate diagnostics. A match never establishes street membership.
++    rejected = {"UNSHARED", "OTHER_Y", "OFF_RING", "UNBOUND", "NO_ROW", "INVALID_ROW",
++                "UNAVAILABLE", "CHANGED", "SPLIT_START"}
++    ground = r"(?:GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER)"
++    ordered = re.compile(r"(?:X|Z|XZ|X_NEG_Z)(?: " + ground + r"){5}")
++    groups, by_floor = {}, {}
++    total = context = protected = 0
++    for row in rows:
++        record = re.fullmatch(r"EDGE ([A-Z_]+(?: [A-Z_]+){0,5}) ([1-9]|1[0-2]) ([0-9]|1[0-2])", row)
++        require(record and record[1] not in groups, "Missing or repeated edge group")
++        key, count, sunny = record[1], int(record[2]), int(record[3])
++        if key in rejected:
++            require(sunny == 0, "Unavailable row used for exposure")
++        else:
++            require(ordered.fullmatch(key) and sunny <= count, "Unknown edge or count")
++            floor = key.split()[1]
++            by_floor[floor] = by_floor.get(floor, 0) + count
++            require(by_floor[floor] <= materials.get(floor, 0), "Edge floor disagrees with birth")
++            context += count
++            protected += sunny
++        groups[key] = [count, sunny]
++        total += count
++    require(total == live and groups.get("UNSHARED", [0])[0] == live - shared
++            and context <= shared and protected <= qualified, "Edge totals disagree with cohort")
++    return dict(context=context, dry_shared_sun=protected, groups=groups)
++
++
+ def assess(log):
+     save, prefix = "All dimensions are saved", "AF_OPEN "
+     rows = []
+@@ -61,7 +89,7 @@ def assess(log):
+         require(n <= 1, "Mixed markers")
+         if n:
+             rows.append(line.partition(prefix)[2].strip() if prefix in line else save)
+-    require(log.count(save) == 1 and 16 <= len(rows) <= 40
++    require(log.count(save) == 1 and 16 <= len(rows) <= 52
+             and rows[-2:] == [save, "CLOSED"], "Missing ordered observation, save or shutdown")
+     ready = re.fullmatch(r"READY (\d+)", rows[0])
+     require(ready and 0 <= int(ready[1]) <= 64, "Missing owner reference count")
+@@ -90,14 +118,16 @@ def assess(log):
+             live.append(i)
+         init_cancel += flags & 1
+         outcomes[state] += 1
+-    require(len(rows) == 16 + 2 * len(live) and rows[-3] == f"END 1111 {len(live)}", "Cohort mismatch")
++    edge_start = 13 + 2 * len(live)
++    require(0 <= len(rows) - edge_start - 3 <= len(live)
++            and rows[-3] == f"END 1111 {len(live)}", "Cohort mismatch")
+     stats = dict(witnesses=0, best=0, nonadult_or_mounted=0, head_item=0, fire=0, sensitive=0,
+                  lost_ticks=0, gap_ticks=0, unsuitable_ticks=0, shade_ticks=0)
+     births = dict.fromkeys(("shared", "noncity", "other_city", "city_without_owner_refs"), 0)
+     materials = {kind: {} for kind in births}
+     routes = {kind: dict.fromkeys(("DRY", "PARTIAL", "UNKNOWN"), 0) for kind in births}
+     visitors = shared_sun = qualified = best_shared = 0
+-    for i, entry, row in zip(live, rows[13:-3:2], rows[14:-3:2], strict=True):
++    for i, entry, row in zip(live, rows[13:edge_start:2], rows[14:edge_start:2], strict=True):
+         site = re.fullmatch(r"BIRTH (\d+) (\d+) (\d+) (GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER) "
+                             r"(DRY|PARTIAL|UNKNOWN) ([01]) (\d+)", entry)
+         require(site and int(site[1]) == i, "Unknown birth or wrong slot")
+@@ -132,6 +162,8 @@ def assess(log):
+         stats["gap_ticks"] += gaps
+         stats["unsuitable_ticks"] += poor
+         stats["shade_ticks"] += shade
++    edges = edge_summary(rows[edge_start:-3], len(live), births["shared"], materials["shared"], qualified)
++    print("AF_EDGE_COUNTS " + json.dumps(edges, separators=(",", ":"), sort_keys=True), flush=True)
+     outcome = ("unsafe" if stats["fire"] or stats["sensitive"] else
+                "outside_city" if not owner_refs else "no_admissions" if not live else
+                "no_shared_birth" if not births["shared"] else "no_shared_sun" if not shared_sun else

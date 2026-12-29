@@ -1,0 +1,79 @@
+import org.gradle.api.tasks.compile.JavaCompile
+
+// Explicit Java compilation only. The caller pins the source bytes and the toolchain.
+rootProject { p ->
+    p.afterEvaluate {
+        def stop = { String why -> throw new GradleException('AF_ROAD_HOLD ' + why) }
+        def taskName = 'compileDistrictRoadObserver'
+        def env = System.getenv()
+        def args = p.gradle.startParameter
+        if (env.GITHUB_ACTIONS != 'true' || env.RUNNER_ENVIRONMENT != 'github-hosted'
+                || env.RUNNER_OS != 'Linux' || env.RUNNER_ARCH != 'X64'
+                || env.GITHUB_REPOSITORY != 'anjo7778/Afterfall' || env.AF_ROAD_VISIBILITY != 'public'
+                || env.GITHUB_REF != 'refs/heads/codex/ci-alpha03-combined'
+                || env.GITHUB_EVENT_NAME != 'push' || env.GITHUB_RUN_ATTEMPT != '1'
+                || !env.RUNNER_TEMP || !env.GITHUB_WORKSPACE || args.taskNames != [taskName]
+                || args.projectProperties.keySet().any { it.startsWith('alpha') }
+                || p.gradle.gradleVersion != '9.2.1' || JavaVersion.current().majorVersion != '21'
+                || p.neo_version != '21.1.262') stop('profile')
+
+        def root = new File(env.RUNNER_TEMP, 'road-build')
+        def district = new File(env.RUNNER_TEMP, 'district-input/tools')
+        def observer = new File(district, 'alpha1-open-day')
+        def deps = new File(root, 'deps/src')
+        def classes = new File(root, 'classes')
+        if (p.rootDir != new File(root, 'project') || classes.exists()
+                || [root, observer, deps].any { it.canonicalFile != it || !it.isDirectory() })
+            stop('workspace')
+        def names = ['OpenDay', 'ResidentStreet', 'RoadBirths', 'RoadEdges', 'RoadLand', 'RoadRows', 'RoadShape', 'SunQuery']
+        def units = names.collect { name ->
+            new File(name == 'SunQuery' ? new File(district, 'alpha1-daylight-live') : observer, name + '.java')
+        }
+        def inputs = [new File(deps, 'main/java'), new File(deps, 'daylight/java')]
+        if (units.any { !it.isFile() || it.canonicalFile != it }
+                || inputs.any { !it.isDirectory() || it.canonicalFile != it }) stop('source')
+        def cp = p.configurations.getByName('compileClasspath')
+        def selected = p.tasks.register(taskName, JavaCompile) {
+            setSource(p.files(units))
+            classpath = cp
+            destinationDirectory.set(classes)
+            options.sourcepath = p.files(inputs)
+            options.compilerArgs.addAll(['-proc:none', '-implicit:none'])
+            options.incremental = false
+            options.encoding = 'UTF-8'
+            options.release.set(21)
+            doFirst {
+                if (source.files != units.toSet()) stop('source')
+            }
+            doLast {
+                def expected = names.collect { name ->
+                    new File(classes, (name == 'SunQuery' ? 'dev/afreach/mixin/' : 'dev/afreach/') + name)
+                }
+                if (expected.any { !new File(it.path + '.class').isFile() }
+                        || p.fileTree(classes).files.any { f ->
+                            !f.name.endsWith('.class') || !expected.any { e ->
+                                f.parentFile == e.parentFile && (f.name == e.name + '.class' || f.name.startsWith(e.name + '$'))
+                            }
+                        }) stop('output')
+                p.logger.lifecycle('AF_ROAD_COMPILED observer=8 execution=none')
+            }
+        }
+        // Permit only the compile classpath prerequisites and this explicit compiler.
+        p.gradle.taskGraph.whenReady { graph ->
+            def compiler = selected.get()
+            def plan = graph.allTasks as Set
+            def allowed = [compiler] as Set
+            def pending = new ArrayDeque(cp.buildDependencies.getDependencies(compiler))
+            while (!pending.isEmpty()) {
+                def task = pending.removeFirst()
+                if (!plan.contains(task) || !allowed.add(task)) continue
+                if (task.project != p || task.name in ['compileJava', 'processResources', 'classes',
+                        'compileTestJava', 'processTestResources', 'testClasses', 'test', 'check',
+                        'assemble', 'build', 'jar', 'clean', 'downloadAssets', 'extractNatives']
+                        || task.name.startsWith('run') || task.name.startsWith('publish') || task.name.startsWith('upload')) stop('scope-task')
+                pending.addAll(graph.getDependencies(task))
+            }
+            if (plan != allowed) stop('scope-extra')
+        }
+    }
+}

@@ -1,0 +1,61 @@
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 57d6006..c4a1de1 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -53,12 +53,17 @@ FATAL = (r"(?im)\bFATAL\b|failed (?:chunk|level|world|player data) save|crash re
+          r"|exception in server tick loop|OutOfMemoryError|failed to write (?:chunk|level|world|player)")
+
+
+-def edge_summary(rows, live, shared, materials, qualified):
++def edge_summary(rows, live, shared, materials, qualified, qualified_by_floor):
+     # Rows are aggregate diagnostics. A match never establishes street membership.
+     rejected = {"UNSHARED", "OTHER_Y", "OFF_RING", "UNBOUND", "NO_ROW", "INVALID_ROW",
+                 "UNAVAILABLE", "CHANGED", "SPLIT_START"}
+     ground = r"(?:GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER)"
+     ordered = re.compile(r"(?:X|Z|XZ|X_NEG_Z)(?: " + ground + r"){5}")
++    # Each qualifying dry birth can support at most one group on its own birth floor.
++    remaining = qualified_by_floor.copy()
++    require(sum(remaining.values()) == qualified
++            and all(0 <= count <= materials.get(floor, 0) for floor, count in remaining.items()),
++            "Inconsistent qualified birth floors")
+     groups, by_floor = {}, {}
+     total = context = protected = 0
+     for row in rows:
+@@ -72,6 +77,8 @@ def edge_summary(rows, live, shared, materials, qualified):
+             floor = key.split()[1]
+             by_floor[floor] = by_floor.get(floor, 0) + count
+             require(by_floor[floor] <= materials.get(floor, 0), "Edge floor disagrees with birth")
++            remaining[floor] = remaining.get(floor, 0) - sunny
++            require(remaining[floor] >= 0, "Protected edges exceed qualifying births on this floor")
+             context += count
+             protected += sunny
+         groups[key] = [count, sunny]
+@@ -126,6 +133,7 @@ def assess(log):
+     births = dict.fromkeys(("shared", "noncity", "other_city", "city_without_owner_refs"), 0)
+     materials = {kind: {} for kind in births}
+     routes = {kind: dict.fromkeys(("DRY", "PARTIAL", "UNKNOWN"), 0) for kind in births}
++    qualified_by_floor = {}
+     visitors = shared_sun = qualified = best_shared = 0
+     for i, entry, row in zip(live, rows[13:edge_start:2], rows[14:edge_start:2], strict=True):
+         site = re.fullmatch(r"BIRTH (\d+) (\d+) (\d+) (GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER) "
+@@ -151,7 +159,9 @@ def assess(log):
+         best_shared = max(best_shared, sunlight)
+         if common and adult and bare and sunlight >= 210 and not fire and not sensitive:
+             shared_sun += 1
+-            qualified += int(reach == "DRY")
++            if reach == "DRY":
++                qualified += 1
++                qualified_by_floor[ground] = qualified_by_floor.get(ground, 0) + 1
+         stats["witnesses"] += int(best >= 210 and adult and bare and not fire and not sensitive)
+         stats["best"] = max(stats["best"], best)
+         stats["nonadult_or_mounted"] += 1 - adult
+@@ -162,7 +172,8 @@ def assess(log):
+         stats["gap_ticks"] += gaps
+         stats["unsuitable_ticks"] += poor
+         stats["shade_ticks"] += shade
+-    edges = edge_summary(rows[edge_start:-3], len(live), births["shared"], materials["shared"], qualified)
++    edges = edge_summary(rows[edge_start:-3], len(live), births["shared"], materials["shared"],
++                         qualified, qualified_by_floor)
+     print("AF_EDGE_COUNTS " + json.dumps(edges, separators=(",", ":"), sort_keys=True), flush=True)
+     outcome = ("unsafe" if stats["fire"] or stats["sensitive"] else
+                "outside_city" if not owner_refs else "no_admissions" if not live else

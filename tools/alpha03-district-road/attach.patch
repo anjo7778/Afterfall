@@ -1,0 +1,76 @@
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index 5ae5534..c4a1dc7 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -353,7 +353,11 @@ public final class OpenDay {
+         last = now;
+         if (now % 100 != 0 || owner.tickCount < 20) return;
+         check(district.equals(references(home)), "changed district");
+-        if (first < 0) first = now;
++        if (first < 0) {
++            // One resident snapshot before the first eligible offer. A missing index stays unavailable.
++            RoadBirths.take(world, home).ifPresent(index -> bindEdges(world, index));
++            first = now;
++        }
+         check(slots < cohort.length && now == first + slots * 100L, "cadence");
+         before = counts(owner, null);
+         boundary = now;
+diff --git base/tools/alpha1-open-day/client.gradle review/tools/alpha1-open-day/client.gradle
+index 0f21a5a..fa2a676 100644
+--- base/tools/alpha1-open-day/client.gradle
++++ review/tools/alpha1-open-day/client.gradle
+@@ -14,9 +14,11 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+ }
+
+ def gameMain = sourceSets.main
++def observationFiles = ['OpenDay.java', 'ResidentStreet.java', 'RoadBirths.java', 'RoadEdges.java',
++                        'RoadLand.java', 'RoadRows.java', 'RoadShape.java', 'SunQuery.java']
+ def observer = sourceSets.create('openObserver') {
+     java.setSrcDirs([probe])
+-    java.include 'OpenDay.java', 'SunQuery.java'
++    java.include observationFiles
+     resources.setSrcDirs([new File(probe, 'resources')])
+     compileClasspath = gameMain.compileClasspath + gameMain.output
+ }
+@@ -24,7 +26,7 @@ tasks.named(observer.compileJavaTaskName, JavaCompile) {
+     javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+     options.compilerArgs.add('-proc:none')
+     doFirst {
+-        if (source.files.collect { it.name }.sort() != ['OpenDay.java', 'SunQuery.java'])
++        if (source.files.collect { it.name }.sort() != observationFiles)
+             throw new GradleException('Observer source set changed')
+     }
+ }
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 57d6006..fa5daee 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -15,9 +15,15 @@ BASE = "1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a"
+ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+-    "OpenDay.java": "106bb8005ae06387428307078bc55af9d5d9506dc9bd970efe51da5b790d6bec",
++    "OpenDay.java": "ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654",
++    "ResidentStreet.java": "40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0",
++    "RoadBirths.java": "b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5",
++    "RoadEdges.java": "7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb",
++    "RoadLand.java": "4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73",
++    "RoadRows.java": "e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea",
++    "RoadShape.java": "13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6",
+     "SunQuery.java": "b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f",
+-    "client.gradle": "31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16",
++    "client.gradle": "29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9",
+ }
+
+
+@@ -205,6 +211,10 @@ def evidence(profile, game, wiring):
+         require(not any(n.startswith("dev/afreach/") for n in z.namelist()), "Observer in gameplay jar")
+     with ZipFile(mods / "observer.jar") as z:
+         require(not any(n.startswith("dev/afterfall/") for n in z.namelist()), "Gameplay in observer jar")
++        for name in INPUTS:
++            if name.endswith(".java"):
++                package = "dev/afreach/mixin/" if name == "SunQuery.java" else "dev/afreach/"
++                require(z.namelist().count(package + name[:-5] + ".class") == 1, "Observer class missing or duplicated")
+     settings = tomllib.loads((profile / "config/afterfall-common.toml").read_text())
+     require(settings.get("alpha1Outbreak") is True and settings.get("preferReachableDaylight") is True,
+             "Common opt-ins missing")

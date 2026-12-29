@@ -1,0 +1,408 @@
+import java.util.*;
+
+// Synthetic dependencies only. The reviewed observer sections are inserted in hosted scratch space.
+public final class BirthEdgeCases {
+    private static String scenario = "startup";
+    private static int cases;
+    static void test(String name) { scenario = name; cases++; }
+    static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
+    static void check(boolean ok, String reason) { if (!ok) throw new IllegalStateException(reason); }
+    static void refuses(String reason, Runnable action) {
+        try { action.run(); }
+        catch (IllegalStateException e) { expect(reason.equals(e.getMessage())); return; }
+        throw new AssertionError();
+    }
+
+    enum Phase { WATCH, DONE }
+    enum MobSpawnType { NATURAL }
+    enum EquipmentSlot { HEAD }
+    enum LightLayer { SKY, BLOCK }
+    enum MobEffects { FIRE_RESISTANCE }
+    static class Heightmap { enum Types { MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES } }
+    static class Blocks {
+        static final String GRAY_CONCRETE = "minecraft:gray_concrete";
+        static final String LIGHT_GRAY_CONCRETE = "minecraft:light_gray_concrete";
+        static final String POLISHED_ANDESITE = "minecraft:polished_andesite";
+        static final String GRASS_BLOCK = "minecraft:grass_block";
+    }
+    enum BlockTags { PLANKS, DIRT, BASE_STONE_OVERWORLD }
+    record BlockState(String getBlock) {
+        boolean is(String id) { return getBlock.equals(id); }
+        boolean is(BlockTags tag) {
+            return switch (tag) {
+                case PLANKS -> getBlock.endsWith("_planks");
+                case DIRT -> getBlock.equals("minecraft:dirt");
+                case BASE_STONE_OVERWORLD -> getBlock.equals("minecraft:stone");
+            };
+        }
+    }
+    static class BuiltInRegistries {
+        static final BuiltInRegistries BLOCK = new BuiltInRegistries();
+        String getKey(String value) { return value; }
+    }
+    record BlockPos(int getX, int getY, int getZ) {
+        BlockPos immutable() { return this; }
+        BlockPos offset(int i, int j, int k) { return new BlockPos(getX+i, getY+j, getZ+k); }
+        BlockPos below() { return offset(0,-1,0); }
+        boolean closerToCenterThan(BlockPos pos, int limit) {
+            int dx = getX-pos.getX, dz = getZ-pos.getZ;
+            return dx*dx + dz*dz < limit*limit;
+        }
+    }
+    record Owner(BlockPos position) { int getY() { return position.getY(); } }
+    record Counts(int total, int sky) { boolean full() { return total >= 24 || sky >= 6; } }
+    record Head(boolean isEmpty) {}
+    interface SunQuery { boolean invokeIsSunSensitive(); }
+    static final class Zombie implements SunQuery {
+        int tickCount;
+        final int number;
+        final UUID uuid;
+        boolean added = true, fire, sensitive;
+        BlockPos pos;
+        Zombie(int n, BlockPos p) { number = n; uuid = new UUID(0, n); pos = p; }
+        UUID getUUID() { return uuid; }
+        int getId() { return number; }
+        BlockPos blockPosition() { return pos; }
+        MobSpawnType getSpawnType() { return MobSpawnType.NATURAL; }
+        boolean isAlive() { return true; }
+        boolean isAddedToLevel() { return added; }
+        boolean isBaby() { return false; }
+        boolean isPassenger() { return false; }
+        Head getItemBySlot(EquipmentSlot slot) { return new Head(true); }
+        boolean isOnFire() { return fire; }
+        int getRemainingFireTicks() { return 0; }
+        public boolean invokeIsSunSensitive() { return sensitive; }
+        boolean isNoAi() { return false; }
+        boolean isInvulnerable() { return false; }
+        boolean fireImmune() { return false; }
+        boolean hasEffect(MobEffects effect) { return false; }
+        boolean isInWaterRainOrBubble() { return false; }
+        boolean isInLava() { return false; }
+        int getHealth() { return 20; }
+        int getMaxHealth() { return 20; }
+    }
+
+    record Pair(int x, int z) {}
+    static Pair chunkOf(BlockPos p) { return new Pair(p.getX() >> 4, p.getZ() >> 4); }
+    static class ServerLevel {
+        final Map<Pair, EdgeCell> tops = new HashMap<>();
+        final Map<Pair, Set<Start>> refs = new HashMap<>();
+        final Map<Object, Zombie> bodies = new HashMap<>();
+        Pair missing, leaves;
+        boolean bright = true;
+        int reads;
+        ServerLevel getServer() { return this; }
+        boolean isSameThread() { return true; }
+        ServerLevel getChunkSource() { return this; }
+        ServerLevel getChunkNow(int i, int k) { return new Pair(i,k).equals(missing) ? null : this; }
+        int getHeight(Heightmap.Types which, int i, int k) {
+            Pair key = new Pair(i,k);
+            int top = tops.get(key).feet()-1;
+            if (which == Heightmap.Types.MOTION_BLOCKING) reads++;
+            return which == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES && key.equals(leaves) ? top-1 : top;
+        }
+        BlockState getBlockState(BlockPos p) {
+            EdgeCell cell = tops.get(column(p));
+            expect(cell.feet() == p.getY()+1);
+            return new BlockState(cell.block());
+        }
+        Zombie getEntity(Object id) { return bodies.get(id); }
+        boolean hasChunkAt(BlockPos p) { return !chunkOf(p).equals(missing); }
+        boolean isPositionEntityTicking(BlockPos p) { return true; }
+        boolean canSeeSky(BlockPos p) { return bright; }
+        int getBrightness(LightLayer layer, BlockPos p) { return layer == LightLayer.SKY ? 15 : 0; }
+        int getMaxLocalRawBrightness(BlockPos p) { return 15; }
+        boolean isVillage(BlockPos p) { return false; }
+        BlockPos getHeightmapPos(Heightmap.Types type, BlockPos p) {
+            return new BlockPos(p.getX(), getHeight(type, p.getX(), p.getZ())+1, p.getZ());
+        }
+    }
+    static Pair column(BlockPos p) { return new Pair(p.getX(), p.getZ()); }
+    static Set<Start> references(BlockPos p) {
+        expect(world.hasChunkAt(p));
+        return world.refs.getOrDefault(chunkOf(p), Set.of());
+    }
+    static void setRefs(BlockPos p, Start... starts) { world.refs.put(chunkOf(p), Set.of(starts)); }
+    static void emit(String row) { emitted.add(row); }
+    static String route(Zombie body, BlockPos pos) { return reachResult; }
+    static Counts counts(Owner player, Zombie body) { return body == null ? new Counts(0,0) : new Counts(1,1); }
+
+    static ServerLevel world;
+    static Phase phase;
+    static long first, boundary;
+    static BlockPos home, origin, candidate;
+    static double x, z;
+    static Owner owner;
+    static Counts before;
+    static Zombie pending;
+    static UUID identity;
+    static int flags, slots;
+    static Set<UUID> seen = new HashSet<>();
+    static Trace[] cohort = new Trace[12];
+    static List<String> emitted = new ArrayList<>();
+    static String reachResult;
+
+@@OBSERVER@@
+
+    static final Start A = new Start("zct_cities:synthetic", 40);
+    static final Start B = new Start("zct_cities:synthetic", 41);
+    static final Start C = new Start("zct_cities:alternate", 40);
+    static final String OAK = "minecraft:oak_planks";
+    static final String KEY = "X GRAY LIGHT_GRAY ANDESITE PLANKS STONE";
+    static int queries;
+    static BlockPos birth;
+    static EdgeRow row;
+    static EdgeRow offered;
+    static final EdgeIndex INDEX = (player, pos) -> {
+        expect(player.equals(home) && pos.equals(birth));
+        queries++;
+        return Optional.ofNullable(offered);
+    };
+    static BlockPos cell(int i) {
+        return row.first().offset(i*row.across().dx, 0, i*row.across().dz);
+    }
+    static void reset(Across way, int width, int distance) {
+        phase = Phase.WATCH;
+        first = -1; boundary = 100; slots = flags = queries = 0;
+        pending = null; edges = null;
+        seen.clear(); emitted.clear(); Arrays.fill(cohort, null);
+        reachResult = "DRY";
+        world = new ServerLevel();
+        home = new BlockPos(0,64,15);
+        x = home.getX()+0.5; z = home.getZ()+0.5;
+        owner = new Owner(home);
+        setRefs(home, A, B, C);
+        district = references(home);
+        birth = home.offset(distance,0,0);
+        // Independent signs. A direction error in the observer must not rotate the fixture too.
+        int sx = way == Across.Z ? 0 : 1;
+        int sz = switch (way) { case X -> 0; case X_NEG_Z -> -1; default -> 1; };
+        int mid = width/2;
+        var start = birth.offset(-mid*sx,0,-mid*sz);
+        List<EdgeCell> values = new ArrayList<>();
+        for (int i=-1; i<=width; i++) {
+            var p = start.offset(i*sx,0,i*sz);
+            String block = i < 0 || i == width ? "minecraft:dirt" :
+                i == 0 ? Blocks.LIGHT_GRAY_CONCRETE : i == 1 ? Blocks.POLISHED_ANDESITE :
+                i == width-1 ? OAK : i == width-2 ? "minecraft:stone" : Blocks.GRAY_CONCRETE;
+            int feet = i < 0 ? 61 : i == width ? 67 : 64;
+            var value = new EdgeCell(feet, block);
+            values.add(value); world.tops.put(column(p), value); setRefs(p,A,B);
+        }
+        row = new EdgeRow(start, way, values);
+        values.clear();
+        offered = row;
+        bindEdges(world, INDEX);
+    }
+    static void standard() { reset(Across.X,7,32); }
+    static EdgeEvidence read() { return edgeAt(birth, Set.of(A,B)); }
+    static void reject(String reason) {
+        var result = read();
+        expect(result.bucket().equals(reason) && result.starts().isEmpty() && queries == 1);
+    }
+    static void prepareBody() {
+        before = new Counts(0,0);
+        candidate = origin = birth;
+        pending = new Zombie(slots+1, birth);
+        identity = pending.getUUID();
+        world.bodies.put(identity, pending);
+        world.bodies.put(pending.number, pending);
+    }
+    static Trace admit() {
+        prepareBody();
+        resolve(boundary);
+        Trace t = cohort[slots-1];
+        expect(t != null);
+        return t;
+    }
+    static void sample(Trace t, int n) {
+        for (int i=0;i<n;i++) { t.mob.tickCount++; t.sample(); }
+    }
+    static void summary(String key, int count, int protectedCount) {
+        emitted.clear();
+        edgeCounts();
+        expect(emitted.equals(List.of("EDGE " + key + " " + count + " " + protectedCount)));
+    }
+    static void geometry() {
+        for (Across way : Across.values()) {
+            test("ordered-" + way.name());
+            reset(way,7,32);
+            EdgeEvidence good = read();
+            expect(good.bucket().equals(way.name()+" GRAY LIGHT_GRAY ANDESITE PLANKS STONE"));
+            expect(good.starts().equals(Set.of(A,B)) && queries == 1 && world.reads == 9);
+            boolean diagonal = way == Across.XZ || way == Across.X_NEG_Z;
+            int low = diagonal ? 4 : 5, high = diagonal ? 11 : 16;
+            for (int width : new int[]{low-1,low,high,high+1}) {
+                test("width-" + way.name() + "-" + width);
+                reset(way,width,32);
+                if (width < low || width > high) reject("INVALID_ROW");
+                else expect(read().bucket().startsWith(way.name()+" ") && world.reads == width+2);
+            }
+        }
+        for (int distance : new int[]{27,28,45,46}) {
+            test("ring-" + distance);
+            reset(Across.X,7,distance);
+            if (distance == 27 || distance == 46)
+                expect(read().bucket().equals("OFF_RING") && queries == 0);
+            else expect(read().bucket().equals(KEY) && queries == 1);
+        }
+        test("reversed-asymmetry");
+        standard();
+        List<EdgeCell> reversed = new ArrayList<>(row.cells());
+        Collections.reverse(reversed);
+        for (int i=-1;i<=7;i++) world.tops.put(column(cell(i)),reversed.get(i+1));
+        offered = new EdgeRow(row.first(), Across.X, reversed);
+        expect(read().bucket().equals("X GRAY PLANKS STONE LIGHT_GRAY ANDESITE"));
+
+        test("wrong-origin");
+        standard();
+        offered = new EdgeRow(row.first().offset(0,0,1), Across.X,row.cells());
+        reject("INVALID_ROW");
+        test("outside-guard-is-not-inside");
+        standard(); birth = cell(-1); reject("INVALID_ROW");
+        test("same-category-replacement");
+        standard();
+        expect(material(new BlockState(OAK)).equals(material(new BlockState("minecraft:birch_planks"))));
+        world.tops.put(column(cell(6)),new EdgeCell(64,"minecraft:birch_planks"));
+        reject("CHANGED");
+        for (int sign : new int[]{-1,1}) {
+            test("birth-height-" + sign);
+            standard(); birth = birth.offset(0,sign,0);
+            expect(read().bucket().equals("OTHER_Y") && queries == 0);
+            test("row-height-" + sign);
+            standard();
+            var values = new ArrayList<>(row.cells());
+            var wrong = new EdgeCell(64+sign,values.get(2).block());
+            values.set(2,wrong);
+            world.tops.put(column(cell(1)),wrong);
+            offered = new EdgeRow(row.first(),Across.X,values);
+            reject("OTHER_Y");
+            test("stale-height-" + sign);
+            standard(); world.tops.put(column(cell(1)),wrong);
+            reject("CHANGED");
+        }
+        test("different-heightmaps");
+        standard(); world.leaves = column(cell(5)); reject("OTHER_Y");
+        for (int outside : new int[]{-1,7}) {
+            test("changed-side-" + outside);
+            standard(); world.tops.put(column(cell(outside)),new EdgeCell(64,Blocks.GRAY_CONCRETE));
+            reject("CHANGED");
+            test("missing-side-" + outside);
+            reset(Across.X,7,outside == -1 ? 35 : 28);
+            world.missing = chunkOf(cell(outside));
+            expect(world.hasChunkAt(cell(0)) && world.hasChunkAt(cell(6)));
+            reject("UNAVAILABLE");
+        }
+        test("unbound");
+        standard(); edges = null;
+        expect(read().bucket().equals("UNBOUND") && queries == 0);
+        test("no-complete-row");
+        standard(); offered = null; reject("NO_ROW");
+        test("cannot-rebind");
+        standard(); refuses("edge binding", () -> bindEdges(world,INDEX));
+        test("wrong-world");
+        standard(); edges = null; refuses("edge binding", () -> bindEdges(new ServerLevel(),INDEX));
+        test("late-bind");
+        standard(); edges = null; first = 0; refuses("edge binding", () -> bindEdges(world,INDEX));
+    }
+
+    static void ownership() {
+        // A diagonal traverses three distinct chunks. Each side overlaps the center separately.
+        for (Start right : List.of(B,C)) {
+            test(right.equals(B) ? "same-key-disjoint-start" : "same-start-disjoint-key");
+            reset(Across.XZ,7,32);
+            expect(Set.of(chunkOf(cell(0)),chunkOf(birth),chunkOf(cell(6))).size() == 3);
+            setRefs(cell(0),A); setRefs(birth,A,right); setRefs(cell(6),right);
+            Trace t = admit(); sample(t,210);
+            expect(t.shared == 2 && t.districtBest == 210 && t.edgeBest == 0 && queries == 1);
+            summary("SPLIT_START",1,0);
+        }
+        test("single-spanning-start");
+        reset(Across.XZ,7,32);
+        setRefs(cell(0),C,A); setRefs(birth,A,B,C); setRefs(cell(6),B,C);
+        Trace t = admit(); sample(t,210);
+        expect(t.edge.starts().equals(Set.of(C)) && t.edgeBest == 210);
+        summary("XZ GRAY LIGHT_GRAY ANDESITE PLANKS STONE",1,1);
+        test("district-only-start");
+        reset(Across.XZ,7,32);
+        setRefs(cell(0),A); setRefs(cell(6),A);
+        t = admit(); t.mob.pos = birth.offset(16,0,0); setRefs(t.mob.pos,B);
+        sample(t,210);
+        expect(t.districtBest == 210 && t.edgeBest == 0 && queries == 1);
+        summary("XZ GRAY LIGHT_GRAY ANDESITE PLANKS STONE",1,0);
+    }
+
+    static void lifecycle() {
+        test("not-inserted");
+        standard(); prepareBody(); pending.added = false; world.bodies.clear();
+        resolve(boundary);
+        expect(queries == 0 && cohort[0] == null);
+        test("moved-before-insertion");
+        standard(); prepareBody(); pending.pos = cell(4);
+        refuses("identity", () -> resolve(boundary)); expect(queries == 0);
+        test("incoming-visitor");
+        standard(); setRefs(birth,new Start(A.key(),49));
+        Trace t = admit();
+        t.mob.pos = home; sample(t,210);
+        expect(t.visitor && t.best == 210 && t.districtBest == 0 && t.edgeBest == 0 && queries == 0);
+        summary("UNSHARED",1,0);
+        test("no-retry-on-later-row");
+        standard(); offered = null; t = admit(); offered = row;
+        sample(t,210);
+        expect(t.districtBest == 210 && t.edgeBest == 0 && queries == 1);
+        summary("NO_ROW",1,0);
+        test("one-start-boundary");
+        standard(); t = admit(); sample(t,209);
+        expect(t.edgeBest == 209 && queries == 1); summary(KEY,1,0);
+        sample(t,1); expect(t.edgeBest == 210 && queries == 1); summary(KEY,1,1);
+        test("split-start-exposure");
+        standard(); t = admit();
+        t.mob.pos = birth.offset(16,0,0); setRefs(t.mob.pos,A); sample(t,105);
+        t.mob.pos = birth.offset(32,0,0); setRefs(t.mob.pos,B); sample(t,105);
+        expect(t.best == 210 && t.edgeBest == 105 && t.districtBest == 105);
+        summary(KEY,1,0);
+        test("split-individuals");
+        standard(); t = admit(); sample(t,105);
+        boundary += 100;
+        Trace other = admit(); sample(other,105);
+        expect(queries == 2 && other.edgeBest == 105 && t.edgeBest == 105);
+        summary(KEY,2,0);
+        for (String interruption : List.of("gap","shade","replacement")) {
+            test("reset-" + interruption);
+            standard(); t = admit(); sample(t,105);
+            if (interruption.equals("gap")) {
+                t.sample(); expect(t.gaps == 1);
+            } else if (interruption.equals("shade")) {
+                world.bright = false; sample(t,1); world.bright = true; expect(t.shaded == 1);
+            } else {
+                world.bodies.put(t.number,new Zombie(t.number,birth));
+                t.sample(); world.bodies.put(t.number,t.mob); expect(t.lost == 1);
+            }
+            sample(t,105);
+            expect(t.edgeBest == 105 && t.districtBest == 105 && queries == 1);
+            summary(KEY,1,0);
+        }
+        for (String reason : List.of("PARTIAL","UNKNOWN","fire","sensitive")) {
+            test("veto-" + reason);
+            standard();
+            if (reason.equals("PARTIAL") || reason.equals("UNKNOWN")) reachResult = reason;
+            t = admit(); sample(t,210);
+            t.mob.fire = reason.equals("fire");
+            t.mob.sensitive = reason.equals("sensitive");
+            sample(t,1);
+            expect(t.edgeBest >= 210); summary(KEY,1,0);
+        }
+    }
+
+    public static void main(String[] args) {
+        if (args.length != 0 || !"true".equals(System.getenv("GITHUB_ACTIONS"))
+                || !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) System.exit(2);
+        try {
+            geometry(); ownership(); lifecycle();
+            System.out.println("EDGE_UNIT_OK cases=" + cases);
+        } catch (Throwable failure) {
+            System.out.println("EDGE_UNIT_HOLD " + scenario);
+            System.exit(1);
+        }
+    }
+}

@@ -34,8 +34,11 @@ jobs:
   bd6-founder:
     if: github.event_name == 'push' && github.event.before == '49a30d831c97383d43fa08ee414de330d86ee7b1' && github.event.head_commit.message == '[bd6] Verify TaCZ guard reload and patrol across three world openings' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd6-founder.yml
+  founder-release:
+    if: github.event_name == 'push' && github.event.before == '819903ff191821b9b7a1897320fe8a174005bfd3' && github.event.head_commit.message == '[founder-release] Verify both inlet claims through unavailable entity and reopen' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-founder-release.yml
   core:
-    if: github.event_name != 'push' || github.event.before != '49a30d831c97383d43fa08ee414de330d86ee7b1' || github.event.head_commit.message != '[bd6] Verify TaCZ guard reload and patrol across three world openings'
+    if: github.event_name != 'push' || github.event.before != '819903ff191821b9b7a1897320fe8a174005bfd3' || github.event.head_commit.message != '[founder-release] Verify both inlet claims through unavailable entity and reopen'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

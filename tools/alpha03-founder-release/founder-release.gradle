@@ -1,0 +1,137 @@
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.security.MessageDigest
+import java.time.Duration
+import org.gradle.api.tasks.JavaExec
+
+// Disposable profile only. It never invokes a task, fetches a mod or edits the checkout.
+rootProject { p ->
+    p.afterEvaluate {
+        def bootText = System.getenv('AF_RELEASE_BOOT')
+        def stop = { String why -> throw new GradleException("AF_RELEASE_FAIL " + why) }
+        if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+                || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted' || !(bootText ==~ /[12]/)
+                || p.gradle.startParameter.taskNames != ['runClient'] || p.neo_version != '21.1.262'
+                || p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') })
+            stop('profile')
+        int boot = bootText.toInteger()
+        def temp = new File(System.getenv('RUNNER_TEMP')).canonicalFile
+        def input = new File(temp, 'af-founder-inputs')
+        def root = new File(temp, 'af-founder-release')
+        def profile = new File(root, 'client')
+        def selected = new File(root, "src-${boot}")
+        def regular = { File f ->
+            if (f.absoluteFile != f.canonicalFile || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS))
+                stop('input')
+            f
+        }
+        def pin = { File f, String expected ->
+            if (MessageDigest.getInstance('SHA-256').digest(regular(f).bytes).encodeHex().toString() != expected)
+                stop('fingerprint')
+            f
+        }
+        def gitRead = { List args ->
+            def process = new ProcessBuilder(['git', '--no-optional-locks', '--no-pager'] + args)
+                    .directory(p.rootDir).start()
+            def output = process.inputStream.getText('UTF-8').trim()
+            if (process.waitFor() != 0) stop('base-read')
+            output
+        }
+        if (gitRead(['rev-parse','HEAD']) != 'd4c1766a42e702b3c72e9d02d1fc803371742bec'
+                || gitRead(['rev-parse','HEAD:src/main']) != '691a566bf2ac5b04b967c893bac97e6e4234996a'
+                || gitRead(['status','--porcelain','--ignored','--untracked-files=all','--',
+                            'src','build.gradle','settings.gradle','gradle.properties','gradle','gradlew']))
+            stop('base')
+        if (boot == 1 && !root.mkdir()) stop('reused-root')
+        if (root != root.canonicalFile || !root.isDirectory() || !selected.mkdir())
+            stop('reused-profile')
+        if (profile != profile.canonicalFile || (boot == 1 ? !profile.mkdir() : !profile.isDirectory()))
+            stop('reused-profile')
+        def world = new File(profile, 'saves/founder-release')
+        def ledger = 'data/afterfall_governor_inlets.dat'
+        def sites = 'data/afterfall_settlements.dat'
+        def provider = pin(new File(temp, 'providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar'),
+                'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
+        def adapter = pin(new File(input, 'adapter.patch'),
+                'f7e51fec20e0251ea12670c2dd1ab49e67406a946e8ad9ec266fac5316599be6')
+        def inlet = pin(new File(input, 'disposable-inlet.patch'),
+                '52c690791eba843242379529d86be5dd078f7143615e799a957cd812506657ed')
+        def proof = pin(new File(input, 'FounderReleaseProof.java'),
+                'f04e77a31f99d51fe3513447f259fa6e136e5206676549847aeb7b4cf86d930a')
+        // Extract only three pinned new-file hunks. Nothing from the Phase 2 tree is added wholesale.
+        def extract = { File patch, String path, int count, String digest ->
+            def lines = patch.readLines('UTF-8')
+            int first = lines.indexOf('+++ b/' + path)
+            if (first < 1 || lines[first - 1] != '--- /dev/null'
+                    || lines[first + 1] != "@@ -0,0 +1,${count} @@") stop('header')
+            def content = lines.subList(first + 2, first + 2 + count)
+            if (!content.every { it.startsWith('+') }) stop('hunk')
+            def dest = new File(selected, new File(path).name)
+            dest.setText(content.collect { it.substring(1) }.join('\n') + '\n', 'UTF-8')
+            pin(dest, digest)
+        }
+        extract(adapter, 'src/alpha2restore/governor/GovernorInlets.java', 246,
+                'd7f9a8ded7afcbf4aa2445fb505ced6d2d7ae8cb0897e22e2241c92148a8acc6')
+        extract(adapter, 'src/alpha2restore/governor/GovernorSupply.java', 86,
+                'f8c69b7ff4855ea832a37c5f9d8887b13a025c24d08b4a6a79882d05c89ac0f1')
+        extract(inlet, 'src/main/java/dev/afterfall/ShelterInlet.java', 169,
+                'f1c682f8fb866a8dd306868ef209d2cdee987ebd11ffaa8fd76c2b5dd208b421')
+        def original = pin(p.file('src/main/java/dev/afterfall/Afterfall.java'),
+                'c339b2ee265fa763a7b30cd56e8ef1a58f813a2bb3cc4970eb2411ba1081506a')
+        def entry = new File(selected, 'Afterfall.java')
+        def items = '        ITEMS.register(bus);'
+        entry.setText(original.getText('UTF-8').replace(items,
+                '        ShelterInlet.register(bus, ITEMS);\n' + items), 'UTF-8')
+        pin(entry, '027156810b0c0b0c2afcf43b732ce599a0ca5314640704716c41a806b29940a6')
+        Files.copy(proof.toPath(), new File(selected, proof.name).toPath())
+        p.sourceSets.main.java.exclude { details -> details.file.absoluteFile == original.absoluteFile }
+        p.sourceSets.main.java.srcDir(selected)
+        p.tasks.named('jar').configure { doFirst { stop('packaging') } }
+        def marks = ['held=1 live=625 restored=1000', 'restart=held claims=2 water=1000 fe=75']
+        def evidence = new File(root, "verified-${boot}")
+        def unchanged = {
+            def file = regular(new File(world, ledger)).toPath()
+            def saved = regular(new File(profile, 'original.dat')).toPath()
+            def meta = regular(new File(profile, 'original.identity')).getText('UTF-8')
+            def state = Files.readAttributes(file, 'unix:dev,ino,size,lastModifiedTime,ctime')
+            def current = ['dev','ino','size','lastModifiedTime','ctime'].collect { k -> state.get(k).toString() }.join('|')
+            if (Files.isSameFile(file, saved) || Files.mismatch(file, saved) != -1 || meta != current)
+                stop('ledger-rewritten')
+        }
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(6)
+            doFirst {
+                if (evidence.exists()) stop('prior-evidence')
+                def mods = new File(profile, 'mods')
+                def jar = new File(mods, provider.name)
+                if (boot == 1) {
+                    if (world.exists() || !mods.mkdir()) stop('mods')
+                    Files.copy(provider.toPath(), jar.toPath())
+                    new File(profile, 'options.txt').setText('onboardAccessibility:false\ntutorialStep:none\n' +
+                            'pauseOnLostFocus:false\nrenderDistance:8\nsimulationDistance:5\nenableVsync:false\nmaxFps:30\n', 'UTF-8')
+                } else {
+                    if (regular(new File(root, 'verified-1')).getText('UTF-8') != marks[0]) stop('prior-evidence')
+                    if (regular(new File(profile, 'logs/latest.log')).getText('UTF-8').count('AF_RELEASE_CLOSED boot=1') != 1)
+                        stop('prior-evidence')
+                    unchanged()
+                }
+                if (mods.listFiles().size() != 1 || Files.mismatch(regular(jar).toPath(), provider.toPath()) != -1)
+                    stop('mods')
+                workingDir profile
+            }
+            doLast {
+                def log = regular(new File(profile, 'logs/latest.log')).getText('UTF-8')
+                def mark = marks[boot - 1]
+                if (log.count("AF_RELEASE_OK boot=${boot} founder=connected ${mark}".toString()) != 1
+                        || log.count("AF_RELEASE_CLOSED boot=${boot}".toString()) != 1
+                        || log.contains('AF_RELEASE_FAIL')) stop('markers')
+                for (def file : ['level.dat', sites, ledger])
+                    if (!regular(new File(world, file)).length()) stop('missing-save')
+                unchanged()
+                evidence.setText(mark, 'UTF-8')
+                p.logger.lifecycle("AF_RELEASE_VERIFIED boot=${boot} ${mark}")
+            }
+        }
+    }
+}

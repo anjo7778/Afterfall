@@ -1,0 +1,31 @@
+diff --git a/tools/alpha03-founder-split/adapter.patch b/tools/alpha03-founder-split/adapter.patch
+index 22dab2356bd0d746ee1d09a3c2cabc5331356239..df19000a603ce97b73db9863e5db0be5cc927274 100644
+--- a/tools/alpha03-founder-split/adapter.patch
++++ b/tools/alpha03-founder-split/adapter.patch
+@@ -1,9 +1,9 @@
+ diff --git a/src/alpha2restore/governor/GovernorInlets.java b/src/alpha2restore/governor/GovernorInlets.java
+ new file mode 100644
+-index 0000000000000000000000000000000000000000..bc211c88c3152d545cc6f7002b878100ff5d0c69
++index 0000000000000000000000000000000000000000..b0c67f4527f8f0c609fef06192ef112df1ff597e
+ --- /dev/null
+ +++ b/src/alpha2restore/governor/GovernorInlets.java
+-@@ -0,0 +1,243 @@
++@@ -0,0 +1,246 @@
+ +package dev.afterfall;
+ +
+ +import java.io.IOException;
+@@ -194,9 +194,12 @@
+ +                inlet.setChanged();
+ +                ledger.links.put(pos.immutable(), new Claim(site, founder, id));
+ +            } else {
+-+                if (claim == null || !claim.belongsTo(this)
+-+                        || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return false;
+++                if (claim == null || !claim.belongsTo(this)) return false;
+++                var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+++                if (chunk == null) return false;
+ +                var inlet = present(level, pos);
+++                // An inlet with no usable block entity cannot prove that its marker is absent.
+++                if (inlet == null && chunk.getBlockState(pos).is(ShelterInlet.BLOCK.get())) return false;
+ +                if (inlet != null && inlet.getPersistentData().contains(MARK)) {
+ +                    if (!claim.matches(inlet)) return false;
+ +                    inlet.getPersistentData().remove(MARK);

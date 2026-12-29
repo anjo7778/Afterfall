@@ -60,9 +60,11 @@ class AccountTests(unittest.TestCase):
         # The original judges and scripts do not know the new verdict, so it cannot soften them.
         for path in tools.rglob("*"):
             if path.suffix in (".py", ".sh", ".gradle") and path.name not in (
-                    Path(__file__).name, "reconciled_check.py", "alpha3-reconciled.sh",
-                    "test_strict_reconcile.py", "test_fuel_ledger.py"):  # These two only list it as allowed.
-                self.assertNotIn("reconciled_check", path.read_text(encoding="utf8"), path.name)
+                    Path(__file__).name, "reconciled_check.py", "alpha3-reconciled.sh"):
+                text = path.read_text(encoding="utf8")
+                if path.name.startswith("test_"):  # Another test may list the two file names as allowed, but not use them.
+                    text = text.replace('"reconciled_check.py"', "").replace('"test_reconciled_check.py"', "")
+                self.assertNotIn("reconciled_check", text, path.name)
 
 
 @unittest.skipUnless(find_spec("nbtlib"), "nbtlib required to build synthetic saves")

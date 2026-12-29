@@ -114,7 +114,7 @@ final class PallbearerProbe {
         if (t==127) {
             first=corpse(26,32,Strain.WALKER);
             collector.setNoAi(false);
-            view(p,28.24,1.48,26.71,32.7,1.27,32);
+            view(p,30.43,1.41,28.69,32.7,1.32,33);
         }
         if (t<128) return;
         if (t%40==0 && finished<0) log("PALL route "+t+" state="+collector.state()+" pos="+collector.position()+" body="+first.position()+" grip="+first.grip());
@@ -135,7 +135,7 @@ final class PallbearerProbe {
             require(first.carriedBy(collector) && first.grip()==collector.getId() && first.getX()>27.5,"grip while moving");
             hauling=true; shot="37-haul"; side=t+5;
         }
-        if (t==side) view(p,33.12,1.88,37-1.01,32.29,1.23,32);
+        if (t==side) view(p,33.61,1.61,36.23,30.85,1.24,32.5);
         if (side>0 && t==side+14) shot="38-trail";
         if (first.deposited() && arrival<0) {
             arrival=t;
@@ -157,10 +157,11 @@ final class PallbearerProbe {
         if (n==24) shot="40-pile";
         if (n==38) {
             p.setGameMode(GameType.SURVIVAL);
-            p.connection.teleport(36.2,y,29.76,0,4);
+            p.connection.teleport(36.2,y,29.76,0,-9);
             p.gameEvent(GameEvent.PROJECTILE_SHOOT);
         }
         if (n==59) {
+            log("PALL warning pos="+collector.position()+" player="+p.position()+" state="+collector.state());
             require(collector.state()==Pallbearer.WARN && collector.getTarget()==null,"defense warning");
             shot="41-warning";
         }

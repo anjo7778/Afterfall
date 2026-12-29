@@ -160,6 +160,18 @@ final class Pallbearer extends Monster {
         if (LEFT_LUNG.destroyed(wounds()) || RIGHT_LUNG.destroyed(wounds()) || HEART.destroyed(wounds())) scale*=.72;
         return scale;
     }
+    // A wide mob can finish its path a whole node short. Steer the last few steps
+    // on clear ground without enlarging either the grip range or the nest radius.
+    private void approach(Vec3 target,double speed,int elapsed) {
+        if (distanceToSqr(target)<12.25 && Math.abs(getY()-target.y)<.65 && !horizontalCollision
+                && FieldOps.clear(level(),position().add(0,.48,0),target.add(0,.48,0),this)) {
+            getNavigation().stop();
+            getMoveControl().setWantedPosition(target.x,target.y,target.z,speed);
+        } else if (elapsed==1 || elapsed%10==0) {
+            getNavigation().moveTo(target.x,target.y,target.z,speed);
+        }
+    }
+
     @Override public void tick() {
         super.tick();
         if (level().isClientSide) return;
@@ -174,7 +186,11 @@ final class Pallbearer extends Monster {
         }
         Vec3 den=Vec3.atBottomCenterOf(home);
         if (focus==null) {
-            if (defend() || tickCount%12!=0) return;
+            if (defend()) return;
+            if (tickCount%12!=0) {
+                if (distanceToSqr(den)>2.25 && distanceToSqr(den)<12.25) approach(den,.72*pace(),tickCount);
+                return;
+            }
             var box=new AABB(home);
             if (level().getEntitiesOfClass(Remains.class,box.inflate(2.8),Remains::deposited).size()<3) {
                 focus=level().getEntitiesOfClass(Remains.class,box.inflate(15,3,15),
@@ -183,7 +199,7 @@ final class Pallbearer extends Monster {
                         .min(Comparator.comparingDouble(r->distanceToSqr(r))).orElse(null);
             }
             if (focus==null) {
-                if (distanceToSqr(den)>2.25 && distanceToSqr(den)<576) getNavigation().moveTo(den.x,den.y,den.z,.72*pace());
+                if (distanceToSqr(den)>2.25 && distanceToSqr(den)<576) approach(den,.72*pace(),1);
                 return;
             }
             entityData.set(STATE,SEEK);
@@ -194,8 +210,8 @@ final class Pallbearer extends Monster {
             } else if (distanceToSqr(den)<1.45 && focus.distanceToSqr(den)<7.84) {
                 release(true);
                 playSound(SoundEvents.ROOTED_DIRT_FALL,.8F,.68F);
-            } else if (heldTicks==1 || heldTicks%12==0) {
-                getNavigation().moveTo(den.x,den.y,den.z,.68*pace());
+            } else {
+                approach(den,.68*pace(),heldTicks);
             }
             return;
         }
@@ -211,10 +227,10 @@ final class Pallbearer extends Monster {
                 heldTicks=0;
                 playSound(SoundEvents.CHAIN_STEP,.8F,.62F);
             }
-        } else if (searchTicks==1 || searchTicks%10==0) {
+        } else {
             heldTicks=0;
             entityData.set(STATE,SEEK);
-            getNavigation().moveTo(focus.getX(),focus.getY(),focus.getZ(),.92*pace());
+            approach(focus.position(),.92*pace(),searchTicks);
         }
     }
 }

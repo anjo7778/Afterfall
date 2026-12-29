@@ -1,4 +1,13 @@
 {
+  "entity.afterfall.bloom": "Bloom",
+  "item.afterfall.gas_mask": "Gas Mask",
+  "message.afterfall.bloom.warn": "Bloom opening  •  Equip a gas mask or get behind cover",
+  "message.afterfall.bloom.safe": "Spores filtered  •  %s charges left",
+  "message.afterfall.bloom.empty": "Last charge used  •  Leave the spore cloud",
+  "message.afterfall.bloom.hit": "Spore exposure  •  Find cover or fit a working mask",
+  "message.afterfall.mask.charge": "Bloom filter  •  %s / %s charges",
+  "message.afterfall.mask.refill": "Hold mask and sneak-use with charcoal in the other hand to refill",
+  "message.afterfall.mask.fit": "Equip on head or use on a squad member with an empty head slot",
   "entity.afterfall.carrion_hound": "Carrion Hound",
   "entity.afterfall.pallbearer": "Pallbearer",
   "entity.afterfall.remains": "Remains",

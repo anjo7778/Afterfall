@@ -43,7 +43,7 @@ public final class AnatomyProbe {
   if(c.getOverlay()!=null)return;
   if(stage.equals("play") && c.player!=null && tick>=830){
     int t=tick;
-    c.options.hideGui=t>=1425;
+    c.options.hideGui=t>=1425 && !BloomProbe.hud;
     if (t>=2075) {
       int fov=PallbearerProbe.wide?72:48;
       if (c.options.fov().get()!=fov)c.options.fov().set(fov);
@@ -234,6 +234,7 @@ public final class AnatomyProbe {
      KnellbackProbe.reload();
      PallbearerProbe.reload();
      HoundProbe.reload();
+     BloomProbe.reload();
      log("reloaded walker "+reloaded.injuries()+" h="+reloaded.getBbHeight());
      stage="end";return;
    }

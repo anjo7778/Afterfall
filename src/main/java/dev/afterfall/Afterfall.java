@@ -28,6 +28,7 @@ public final class Afterfall {
     private static final DeferredRegister<MapCodec<? extends IGlobalLootModifier>> LOOT =
             DeferredRegister.create(NeoForgeRegistries.Keys.GLOBAL_LOOT_MODIFIER_SERIALIZERS, MOD_ID);
     static final Supplier<FieldTerminal> TERMINAL = ITEMS.register("field_terminal", FieldTerminal::new);
+    static final Supplier<GasMask> GAS_MASK = ITEMS.register("gas_mask", GasMask::new);
     static final Supplier<BandageItem> BANDAGE = ITEMS.register("bandage", BandageItem::new);
     static final Supplier<RecipeSerializer<?>> CLOTH_SALVAGE = RECIPES.register("cloth_salvage",
             () -> new SimpleCraftingRecipeSerializer<>(ClothSalvage::new));

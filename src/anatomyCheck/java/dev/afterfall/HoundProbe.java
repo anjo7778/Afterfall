@@ -99,6 +99,7 @@ final class HoundProbe {
         dog=dog(0,0,0,45,false);
     }
     static void frame(int absolute,ServerPlayer p) {
+        if (BloomProbe.active()) { BloomProbe.frame(absolute,p); return; }
         int t=absolute-origin;
         if (t==52) shot="44-hound";
         if (t==60) view(p,1.15,1.24,-2.76,0,1.05,-.86);
@@ -208,9 +209,7 @@ final class HoundProbe {
             shot="54-rest";
         }
         if (n==141) {
-            p.setGameMode(GameType.CREATIVE);
-            p.connection.teleport(12,y,13,0,0);
-            stage="leave";
+            BloomProbe.start(absolute,p);
         }
     }
 

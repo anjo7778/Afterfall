@@ -15,6 +15,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 /** Optional Overworld location assignments. Neither machine contents nor governor identity are saved here. */
 public final class GovernorInlets extends SavedData {
@@ -56,9 +58,31 @@ public final class GovernorInlets extends SavedData {
         if (office == null || !founder.canInteractWithBlock(pos, 0)
                 || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
                 || !level.getWorldBorder().isWithinBounds(pos) || !level.isPositionEntityTicking(pos)
-                || !level.mayInteract(founder, pos) || founder.serverLevel() != level
+                || !level.mayInteract(founder, pos) || (assign && !targets(founder, pos))
+                || founder.serverLevel() != level
                 || !office.equals(current(founder).orElse(null))) return false;
         return office.link(level, pos, assign);
+    }
+
+    // Target validation alone grants no access. Keep unlink available for a removed inlet.
+    static boolean targets(ServerPlayer player, BlockPos pos) {
+        var level = player.serverLevel();
+        if (!enabled(level) || !player.canInteractWithBlock(pos, 0)) return false;
+        double range = player.blockInteractionRange();
+        var start = player.getEyePosition();
+        var end = start.add(player.getViewVector(1).scale(range));
+        // Vanilla pick may consult blocks beyond the requested position. Refuse an unloaded
+        // ray envelope before tracing, including the tiny endpoint extension used by clipping.
+        int minX = (int) Math.floor(Math.min(start.x, end.x) - 0.001) >> 4;
+        int maxX = (int) Math.floor(Math.max(start.x, end.x) + 0.001) >> 4;
+        int minZ = (int) Math.floor(Math.min(start.z, end.z) - 0.001) >> 4;
+        int maxZ = (int) Math.floor(Math.max(start.z, end.z) + 0.001) >> 4;
+        for (int x = minX; x <= maxX; x++)
+            for (int z = minZ; z <= maxZ; z++)
+                if (level.getChunkSource().getChunkNow(x, z) == null) return false;
+        var hit = player.pick(range, 1, false);
+        return hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK
+                && block.getBlockPos().equals(pos);
     }
 
     private static boolean enabled(ServerLevel level) {

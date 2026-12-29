@@ -43,18 +43,18 @@ public final class AnatomyProbe {
   if(c.getOverlay()!=null)return;
   if(stage.equals("play") && c.player!=null && tick>=830){
     int t=tick;
-    c.options.hideGui=false;
+    c.options.hideGui=t>=1425;
     if(t<850)c.getToasts().clear();
     if(t==899 || t==990)log("crosshair t="+t+" target="+c.crosshairPickEntity+" eye="+c.player.getEyePosition());
-    c.options.keyShift.setDown(t>=890 && t<962 || t>=1240 && t<1318);
-    var view= t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 ?
+    c.options.keyShift.setDown(t>=890 && t<962 || t>=1240 && t<1318 || t>=1610 && t<1698);
+    var view= t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 || t>=1635 && t<1696 ?
         net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
     if(c.options.getCameraType()!=view){
       c.options.setCameraType(view);
       c.options.fov().set(view==net.minecraft.client.CameraType.FIRST_PERSON?70:49);
     }
-    c.options.keyDown.setDown(t>=912 && t<952 || t>=1262 && t<1309);
-    c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042 || t>=1250 && t<1257);
+    c.options.keyDown.setDown(t>=912 && t<952 || t>=1262 && t<1309 || t>=1635 && t<1688);
+    c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042 || t>=1250 && t<1257 || t>=1620 && t<1627);
   }
   if(stage.equals("title") && c.screen instanceof TitleScreen title){
     if ("1".equals(System.getenv("AF_HORROR")))
@@ -79,6 +79,7 @@ public final class AnatomyProbe {
     }
     if(name.equals("12-drag") || name.equals("15-medic") || name.equals("16-corpse")) verifyDrag(name);
     if(name.equals("09-rest") || name.equals("10-clear")) verifyBodies(name);
+    if(name.equals("22-rest") || name.equals("23-haul") || name.equals("24-blood")) KnellbackProbe.verify(name);
     Screenshot.grab(c.gameDirectory,name+".png",c.getMainRenderTarget(),m->log("shot "+m.getString()));
   }
  }
@@ -224,6 +225,7 @@ public final class AnatomyProbe {
      var reloaded=(Infected)level.getEntity(zId);
      require(reloaded!=null && reloaded.strain()==Strain.WALKER && reloaded.crawling()
           && reloaded.getBbHeight()<1 && InfectedAnatomy.Part.LEFT_LEG.destroyed(reloaded.injuries()),"save/rejoin");
+     KnellbackProbe.reload();
      log("reloaded walker "+reloaded.injuries()+" h="+reloaded.getBbHeight());
      stage="end";return;
    }
@@ -446,7 +448,7 @@ public final class AnatomyProbe {
    if(t==1425){
      require(dragged.isRemoved(),"body cleanup");
      log("DRAG PASS");
-     stage="leave";
    }
+   if(t>=1425) KnellbackProbe.frame(t,p);
  }
 }

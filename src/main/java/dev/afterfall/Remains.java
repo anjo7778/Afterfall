@@ -54,7 +54,7 @@ public final class Remains extends Entity {
         if (event.isCanceled() || !(actor.level() instanceof ServerLevel level) || !FieldRescue.enabled()
                 || AfterfallConfig.CORPSE_SECONDS.get()==0 || actor.isRemoved() || actor.isSpectator()
                 || actor.isInvisible() || actor.isBaby()
-                || !(actor instanceof Infected || actor instanceof Survivor || actor instanceof Player)) return;
+                || !(actor instanceof Infected || actor instanceof Knellback || actor instanceof Survivor || actor instanceof Player)) return;
         var nearby=level.getEntitiesOfClass(Remains.class,actor.getBoundingBox().inflate(32));
         // Player.die can forward to LivingEntity.die and publish the same death twice.
         if (nearby.stream().anyMatch(r->r.look().getInt("id")==actor.getId()
@@ -72,7 +72,9 @@ public final class Remains extends Entity {
         tag.putInt("id",actor.getId());
         tag.putLong("born",level.getGameTime());
         tag.putFloat("yaw",actor.yBodyRot);
-        if (actor instanceof Infected z) {
+        if (actor instanceof Knellback k) {
+            tag.putInt(KnellbackAnatomy.KEY,k.wounds());
+        } else if (actor instanceof Infected z) {
             tag.putString("strain",z.strain().key());
             tag.putInt("injuries",z.injuries());
             tag.putInt("shell",z.shell());
@@ -160,7 +162,8 @@ public final class Remains extends Entity {
         if (helper!=null) {
             helper.setSprinting(false);
             Vec3 gap=helper.position().subtract(position()).multiply(1,0,1);
-            if (gap.lengthSqr()>1.44) pull=gap.normalize().scale(Math.min(.18,(gap.length()-1.2)*.5));
+            double slack=look().contains(KnellbackAnatomy.KEY)?1.64:1.2;
+            if (gap.lengthSqr()>slack*slack) pull=gap.normalize().scale(Math.min(.18,(gap.length()-slack)*.5));
         }
         var before=position();
         double vy=Math.max(-2,(getDeltaMovement().y-.08)*.98);

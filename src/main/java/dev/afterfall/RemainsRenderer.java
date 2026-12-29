@@ -29,7 +29,11 @@ final class RemainsRenderer extends EntityRenderer<Remains> {
         var tag=body.look();
         var id=tag.getUUID("source");
         LivingEntity actor;
-        if (tag.contains("strain")) {
+        if (tag.contains(KnellbackAnatomy.KEY)) {
+            var k=new Knellback(Population.KNELLBACK.get(),level);
+            k.wounds(tag.getInt(KnellbackAnatomy.KEY));
+            actor=k;
+        } else if (tag.contains("strain")) {
             var z=new Infected(Population.ZOMBIE.get(),level);
             z.restoreAppearance(tag);
             actor=z;

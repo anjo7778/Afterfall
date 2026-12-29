@@ -1,6 +1,12 @@
 package dev.afterfall;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import static dev.afterfall.KnellbackAnatomy.*;
 import net.minecraft.network.syncher.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -20,6 +26,10 @@ final class Knellback extends Monster {
     static final byte REST = 0, WARN = 1, RUSH = 2, RECOVER = 3;
     static final int WINDUP = 30, BURST = 46, REST_TIME = 100;
     private static final EntityDataAccessor<Byte> STATE = SynchedEntityData.defineId(Knellback.class, EntityDataSerializers.BYTE);
+    private static final EntityDataAccessor<Integer> WOUNDS=SynchedEntityData.defineId(Knellback.class,EntityDataSerializers.INT);
+    private static final ResourceLocation TRAUMA=ResourceLocation.fromNamespaceAndPath("afterfall","knellback_trauma");
+    private int dormant;
+    int lastClientWounds=-1;
     private int remaining;
     private Vec3 mark;
 
@@ -32,9 +42,42 @@ final class Knellback extends Monster {
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(STATE, REST);
+        builder.define(WOUNDS,0);
     }
 
     byte state() { return entityData.get(STATE); }
+
+    int wounds() { return entityData.get(WOUNDS); }
+    boolean crippled() { return missing(wounds())>=4; }
+    double hearing() {
+        return 1-.25*((lost(wounds(),LEFT_FORK)?1:0)+(lost(wounds(),RIGHT_FORK)?1:0));
+    }
+
+    private static void apply(AttributeInstance attribute,double scale) {
+        attribute.removeModifier(TRAUMA);
+        if (scale!=1) attribute.addTransientModifier(new AttributeModifier(TRAUMA,scale-1,
+                AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+    }
+
+    void wounds(int bits) {
+        int mask=clean(bits);
+        entityData.set(WOUNDS,mask);
+        if (level().isClientSide) return;
+        apply(getAttribute(Attributes.MOVEMENT_SPEED),(1-.12*missing(mask))*(lost(mask,HEART)?.75:1));
+        apply(getAttribute(Attributes.ATTACK_DAMAGE),(lost(mask,JAW)?.4:1)*(lost(mask,GUT)?.7:1));
+        if (crippled() && (state()==WARN || state()==RUSH)) recover();
+    }
+
+    @Override public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putInt(KEY,dormant!=0?dormant:wounds());
+    }
+    @Override public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        int mask=clean(tag.getInt(KEY));
+        dormant=InfectedAnatomy.enabled()?0:mask;
+        wounds(dormant==0?mask:0);
+    }
 
     static boolean habitat(ServerLevel level, BlockPos pos) {
         if (!AfterfallConfig.ALPHA1_OUTBREAK.get() || !AfterfallConfig.KNELLBACK_ENCOUNTERS.get()
@@ -66,14 +109,15 @@ final class Knellback extends Monster {
         } else return;
         var point = event.getEventPosition();
         for (var hunter : level.getEntitiesOfClass(Knellback.class, new AABB(point, point).inflate(radius))) {
-            if (hunter.state() != REST || hunter.distanceToSqr(point) > radius * radius) continue;
+            double reach=radius*hunter.hearing();
+            if (hunter.state() != REST || hunter.distanceToSqr(point) > reach * reach) continue;
             if (FieldOps.clear(level, hunter.getEyePosition(), point.add(0, .15, 0), hunter))
                 hunter.warn(point);
         }
     }
 
     private void warn(Vec3 point) {
-        if (!isAlive() || isNoAi() || isPassenger() || state() != REST) return;
+        if (!isAlive() || crippled() || isNoAi() || isPassenger() || state() != REST) return;
         mark = point;
         entityData.set(STATE, WARN);
         remaining = WINDUP;

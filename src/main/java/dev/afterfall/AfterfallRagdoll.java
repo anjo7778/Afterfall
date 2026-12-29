@@ -38,6 +38,7 @@ public final class AfterfallRagdoll {
     private final LivingEntity mob;
     private Remains remains;
     private final boolean casualty;
+    private final KnellbackRig knell;
     private Vec3 anchor,left,back,trail;
     private float heading,lastHeading,lift;
     private final float sx,sy,floor,armSpan,legLength;
@@ -72,7 +73,7 @@ public final class AfterfallRagdoll {
             event.setCanceled(true);
             return;
         }
-        if (!(actor instanceof Infected || actor instanceof Survivor)
+        if (!(actor instanceof Infected || actor instanceof Survivor || actor instanceof Knellback)
                 || !InfectedAnatomy.enabled() || !AfterfallConfig.RAGDOLLS.get()) return;
         var old=bodies.get(actor);
         if (old==null || old.casualty) {
@@ -158,7 +159,7 @@ public final class AfterfallRagdoll {
         bodies.values().removeIf(body->body.expired(mc));
         for (var b:bodies.values()) {
             b.age++;
-            if (b.casualty || b.remains!=null && (b.pinned || b.age>=15 || b.remains.grip()!=0)) b.follow();
+            if (b.knell!=null || b.casualty || b.remains!=null && (b.pinned || b.age>=15 || b.remains.grip()!=0)) b.follow();
             else if (b.still<6) b.step();
         }
     }
@@ -184,7 +185,9 @@ public final class AfterfallRagdoll {
             pose.mulPose(Axis.YP.rotationDegrees(180-Mth.rotLerp(partial,b.lastHeading,b.heading)));
             pose.scale(-b.sx,-b.sy,b.sx);
             pose.translate(0,-b.floor/16,0);
-            if (renderer instanceof InfectedRenderer infected)
+            if (renderer instanceof KnellbackRenderer monster)
+                monster.corpse(b.knell,(Knellback)actor,pose,buffers,light,partial);
+            else if (renderer instanceof InfectedRenderer infected)
                 infected.corpse(b,(Infected)actor,pose,buffers,light,partial);
             else if (renderer instanceof SurvivorRenderer survivor)
                 survivor.corpse(b,(Survivor)actor,pose,buffers,light,partial);
@@ -218,6 +221,13 @@ public final class AfterfallRagdoll {
         floor=24+(npc?RoxyModel.LEG_EXTRA:0);
         armSpan=heavy?6.7F:5;
         legLength=floor-14;
+        if (actor instanceof Knellback beast) {
+            neck=pelvis=skull=null;
+            pinned=true;
+            knell=new KnellbackRig(this,beast.wounds());
+            return;
+        }
+        knell=null;
         double side=actor.getId()%2==0?1:-1;
         Vec3 velocity=local(actor.getDeltaMovement());
         if (velocity.length()>5) velocity=velocity.normalize().scale(5);
@@ -242,6 +252,7 @@ public final class AfterfallRagdoll {
 
     private void rest() {
         pinned=true;
+        if (knell!=null) { knell.rest(); return; }
         neck.place(new Vec3(0,floor-2.8,6));
         pelvis.place(new Vec3(0,floor-2.4,-6));
         skull.place(new Vec3(0,floor-skull.radius,9.7));
@@ -265,7 +276,7 @@ public final class AfterfallRagdoll {
     private Vec3 shift=Vec3.ZERO;
     private float turn;
 
-    private final class Point {
+    final class Point {
         Vec3 pos,prev,next;
         final double radius;
         Point(Vec3 p,Vec3 speed,double radius) {
@@ -320,29 +331,32 @@ public final class AfterfallRagdoll {
         if (helper!=null) {
             Vec3 v=helper.position().subtract(anchor);
             if (v.horizontalDistanceSqr()>.05)
-                axes(Mth.approachDegrees(heading,(float)Math.toDegrees(Math.atan2(v.x,-v.z)),14));
+                axes(Mth.approachDegrees(heading,(float)Math.toDegrees(Math.atan2(v.x,-v.z))+(knell==null?0:180),14));
         }
         turn=(heading-lastHeading)*Mth.DEG_TO_RAD;
         shift=local(delta);
-        if (!pooled && mob instanceof Infected infected && infected.injuries()!=0 && age>=23
+        boolean bleeding=mob instanceof Infected z && z.injuries()!=0 || mob instanceof Knellback k && k.wounds()!=0;
+        if (!pooled && bleeding && age>=23
                 && remains!=null && remains.level().getGameTime()-remains.look().getLong("born")<60) {
             pooled=true;
-            Vec3 point=BRAIN.destroyed(infected.injuries())?skull.pos:neck.pos.lerp(pelvis.pos,.48);
+            Vec3 point=mob instanceof Infected infected ?
+                    (BRAIN.destroyed(infected.injuries())?skull.pos:neck.pos.lerp(pelvis.pos,.48)) : Vec3.ZERO;
             var ground=anchor.add(world(new Vec3(point.x,0,point.z)));
             InfectedDebris.pool((net.minecraft.client.multiplayer.ClientLevel)mob.level(),ground);
         }
         if (helper==null && lift<.005 && shift.lengthSqr()<.0001 && still>=6) return;
         lift=Mth.lerp(.32F,lift,helper==null?0:1);
         if (helper!=null || shift.lengthSqr()>.0001) still=0;
-        if (remains!=null && mob instanceof Infected z && z.injuries()!=0 && helper!=null && (remains.onGround() || !remains.level().noCollision(remains,remains.getBoundingBox().move(0,-.06,0)))
+        if (remains!=null && bleeding && helper!=null && (remains.onGround() || !remains.level().noCollision(remains,remains.getBoundingBox().move(0,-.06,0)))
                 && (trail==null || trail.distanceToSqr(anchor)>.115)) {
             InfectedDebris.smear((net.minecraft.client.multiplayer.ClientLevel)mob.level(),anchor,heading);
             trail=anchor;
         }
-        step();
+        if (knell==null) step();
+        else still=knell.tick(lift)<.018?still+1:0;
     }
 
-    private static void link(Point a,Point b,Vec3 offset,double length,double weight) {
+    static void link(Point a,Point b,Vec3 offset,double length,double weight) {
         Vec3 delta=b.next.subtract(a.next).subtract(offset);
         double distance=delta.length();
         if (distance<1e-6) return;

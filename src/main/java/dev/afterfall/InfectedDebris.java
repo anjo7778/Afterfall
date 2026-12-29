@@ -35,6 +35,7 @@ public final class InfectedDebris extends Particle {
             ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png"));
     private static final ModelPart CUBE = cube();
     private final boolean arm;
+    private int knellPiece=-1;
     private InfectedAnatomy.Part fragment;
     private final float heading;
     private final int sleeve, skin;
@@ -92,11 +93,88 @@ public final class InfectedDebris extends Particle {
         }
     }
 
+    @SubscribeEvent public static void observeKnellback(EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof Knellback beast) || !(beast.level() instanceof ClientLevel level)) return;
+        int before=beast.lastClientWounds, mask=beast.wounds();
+        beast.lastClientWounds=mask;
+        if (before<0 || mask==before || mask==0 || beast.isInvisible() || !AfterfallConfig.GORE_DETAILS.get()) return;
+        var mc=Minecraft.getInstance();
+        if (mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(beast.position())>40*40) return;
+        Vec3 left=Vec3.directionFromRotation(0,beast.yBodyRot-90), front=Vec3.directionFromRotation(0,beast.yBodyRot);
+        for (int slot=0;slot<KnellbackAnatomy.COUNT;slot++) {
+            if (KnellbackAnatomy.stage(mask,slot)<=KnellbackAnatomy.stage(before,slot)) continue;
+            boolean severe=KnellbackAnatomy.lost(mask,slot), leg=slot<6, fork=slot==6 || slot==7;
+            int side=(leg?slot>=3:slot==7)?1:-1;
+            Vec3 out=leg||fork?left.scale(side):slot==KnellbackAnatomy.JAW?front:
+                    slot==KnellbackAnatomy.GUT?front.scale(-1):left.scale(level.random.nextBoolean()?1:-1);
+            Vec3 point=beast.position().add(0,fork?1.13:.68,0).add(out.scale(leg?.48:fork?.32:.45))
+                    .add(front.scale(leg?(1-slot%3)*.41:fork?.18:slot==KnellbackAnatomy.JAW?.53:0));
+            if (severe) {
+                var piece=new InfectedDebris(level,point,out,false,null);
+                piece.knellPiece=slot;
+                piece.yd=fork?.27:.18;
+                mc.particleEngine.add(piece);
+                for (int i=-1;i<=1;i++) {
+                    var direction=out.yRot(i*.75F);
+                    var chip=new InfectedDebris(level,point,direction,false,null);
+                    chip.fragment=i==0?SPINE:slot==KnellbackAnatomy.GUT?GUT:HEART;
+                    chip.yd=.18+i*.09;
+                    chip.setSize(.12F,.12F);
+                    mc.particleEngine.add(chip);
+                }
+            }
+            mc.particleEngine.add(new Stain(level,point,severe));
+            for (int i=0;i<(severe?18:6);i++) {
+                var v=out.scale(.08+level.random.nextDouble()*.25).add(level.random.nextGaussian()*.13,
+                        level.random.nextDouble()*.37-.08,level.random.nextGaussian()*.13);
+                mc.particleEngine.add(new Spray(level,point,v));
+            }
+        }
+    }
+
+    private void knellPiece(PoseStack pose,VertexConsumer buffer,int light) {
+        if (knellPiece<6) {
+            segment(pose,buffer,light,0x574454,-3.5F,3.6F,3.73F);
+            segment(pose,buffer,light,0x8f162e,-5.44F,2.85F,1.34F);
+            segment(pose,buffer,light,0xd8c8ad,-6.46F,.85F,1.74F);
+            pose.translate(0,-.2,0);
+            pose.mulPose(Axis.ZP.rotationDegrees(26));
+            segment(pose,buffer,light,0x211c2b,5,2.17F,10);
+            segment(pose,buffer,light,0x8d766d,10.4F,2.44F,1.72F);
+            pose.translate(.05,.68,0);
+            pose.mulPose(Axis.ZP.rotationDegrees(-81));
+            segment(pose,buffer,light,0xd8c8ad,1.62F,.84F,3.86F);
+        } else if (knellPiece<8) {
+            segment(pose,buffer,light,0x851634,-5.66F,2.61F,1.16F);
+            segment(pose,buffer,light,0x574454,-2.5F,2.42F,5.96F);
+            for (int i:new int[]{-1,1}) {
+                pose.pushPose();
+                pose.mulPose(Axis.ZP.rotationDegrees(i*29));
+                segment(pose,buffer,light,0x8d766d,2.41F,1.72F,5.55F);
+                segment(pose,buffer,light,0xd8c8ad,5.75F,.86F,3.26F);
+                pose.popPose();
+            }
+        } else if (knellPiece==KnellbackAnatomy.JAW) {
+            segment(pose,buffer,light,0x882035,0,5.5F,1.61F);
+            pose.translate(-.14,0,.13);
+            for (int i=0;i<6;i++) {
+                segment(pose,buffer,light,0xd8c8ad,-1.32F,.5F,i%2==0?2.39F:1.73F);
+                pose.translate(.056,0,0);
+            }
+        } else {
+            segment(pose,buffer,light,0x79132b,0,3.9F,3.41F);
+            pose.translate(.077,.09,0);
+            segment(pose,buffer,light,0xbd4253,0,2.2F,1.87F);
+            pose.translate(-.16,-.03,0);
+            segment(pose,buffer,light,0xa42740,.54F,1.63F,2.74F);
+        }
+    }
+
     private InfectedDebris(ClientLevel level, Vec3 pos, Vec3 out, boolean arm, Strain strain) {
         super(level, pos.x, pos.y, pos.z);
         this.arm = arm;
-        sleeve = InfectedModel.coat(strain);
-        skin = InfectedModel.skin(strain);
+        sleeve = strain==null?0:InfectedModel.coat(strain);
+        skin = strain==null?0:InfectedModel.skin(strain);
         heading = random.nextFloat()*360;
         gravity = 1;
         friction = .91F;
@@ -121,6 +199,11 @@ public final class InfectedDebris extends Particle {
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         var buffer = buffers.getBuffer(MAT);
         int light = getLightColor(partial);
+        if (knellPiece>=0) {
+            knellPiece(pose,buffer,light);
+            buffers.endBatch(MAT);
+            return;
+        }
         if (fragment!=null) {
             int color=switch(fragment) {
                 case BRAIN -> 0xd77879;

@@ -65,7 +65,7 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 484 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 543 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   prior-night-report:
@@ -89,10 +89,10 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run view 52505899685 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
-      - name: Review connections and nearby fluids
+        run: gh run view 52515643372 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
+      - name: Review mine ownership in the preserved street report
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
-        run: python -B tools/alpha3/structure_trace.py log "$RUNNER_TEMP/calvale.txt"
+        run: python -B tools/alpha3/tile_owner.py log "$RUNNER_TEMP/calvale.txt"
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')

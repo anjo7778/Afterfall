@@ -86,7 +86,7 @@ class LootLimitTest(unittest.TestCase):
                 ((GOOD[0], row(GRENADE, 6, others="false")), {}, "the count, the result or another slot is wrong"),
                 ((GOOD[0], row(0, 6)), {}, "does not show this item, count and limit"),
                 (GOOD, {"later": [row(PACK, 2, visit=2)]}, "must never touch a saved item"),
-                (GOOD, {"limits": ((2, 5),) * 3}, "limit 5, expected 6")):
+                (GOOD, {"limits": ((2, 5),) * 3}, "limit Int(5), expected 6")):
             with self.subTest(text):
                 self.build(rows, **options)
                 self.assert_result(1, text)

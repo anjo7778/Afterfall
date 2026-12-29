@@ -12,7 +12,7 @@ mkdir -p "$dir/config"
 printf '%s\n' 'alpha1Outbreak = true' 'infection = true' > "$dir/config/afterfall-common.toml"
 printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' > "$dir/options.txt"
 log="build/$AF_PROFILE.log"
-xvfb-run -a ./gradlew runClient -Palpha1ClientCheck "${opts[@]}" --no-daemon --no-configuration-cache | tee "$log"
+timeout --kill-after=20s 6m xvfb-run -a ./gradlew runClient -Palpha1ClientCheck "${opts[@]}" --no-daemon --no-configuration-cache | tee "$log"
 for marker in 'AF_CLIENT PASS saved and rejoined' 'AF_PROFILE seconds=' 'AF_OPS PASS' 'AF_ARMOR PASS' 'AF_WORN PASS' 'AF_SCREEN PASS' 'AF_AMMO PASS' 'AF_ROUTE PASS' "AF_PERF $AF_PROFILE verified"; do
   grep -Fq "$marker" "$log" || { echo "Missing check: $marker"; exit 1; }
 done

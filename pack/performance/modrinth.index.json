@@ -6,15 +6,15 @@
   "summary": "Client dependencies for Afterfall. Afterfall itself is built separately.",
   "files": [
     {
-      "path": "mods/sodium-neoforge-0.8.15+mc1.21.1.jar",
+      "path": "mods/sodium-neoforge-0.6.13+mc1.21.1.jar",
       "hashes": {
-        "sha1": "68c5a80d9b4d9a11ff585862cc2ad4b5d44f1d2e",
-        "sha512": "6908e26136de93527135ac8985e2db6908a44f4d6177caae384a435a9cc1ca5f8f9bea8caa074ccee683284c5ee3512d30129011ae990eebacdab7a5ef8715a4"
+        "sha1": "38af70fa4dc4b2aaac636e92fdba3bedd5a025e1",
+        "sha512": "ce58f34d05d96c0a109a5cea23c741f6bdb2e6be31fc087c5989274cefca5f10ba0c08c62083cf554a51f2c7667bf46e4164383f675c844e77633aef2659996b"
       },
       "downloads": [
-        "https://cdn.modrinth.com/data/AANobbMI/versions/npJ9iftz/sodium-neoforge-0.8.15%2Bmc1.21.1.jar"
+        "https://cdn.modrinth.com/data/AANobbMI/versions/Pb3OXVqC/sodium-neoforge-0.6.13%2Bmc1.21.1.jar"
       ],
-      "fileSize": 1298426,
+      "fileSize": 1162994,
       "env": {
         "client": "required",
         "server": "unsupported"

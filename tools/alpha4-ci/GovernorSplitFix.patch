@@ -1,0 +1,398 @@
+--- /dev/null
++++ b/src/main/java/dev/afterfall/ResidentLosses.java
+@@ -0,0 +1,93 @@
++package dev.afterfall;
++
++import com.mojang.logging.LogUtils;
++import java.io.IOException;
++import java.nio.ByteBuffer;
++import java.nio.channels.FileChannel;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.*;
++import java.util.*;
++import net.minecraft.nbt.*;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.entity.npc.AbstractVillager;
++import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
++
++/** Per-world confirmed removals only. No entity searches, death guesses, item grants or chunk tickets. */
++final class ResidentLosses {
++    private final Set<UUID> confirmed = new LinkedHashSet<>();
++    private Path root;
++    boolean contains(UUID id) { return confirmed.contains(id); }
++
++    static void joining(EntityJoinLevelEvent event) {
++        if (!(event.getLevel() instanceof ServerLevel level)
++                || !(event.getEntity() instanceof AbstractVillager resident)) return;
++        var server = level.getServer();
++        if (!server.isSingleplayer() || !server.isSameThread() || server.overworld()==null) return;
++        if (SettlementData.get(server).filter(d -> d.losses.contains(resident.getUUID())).isPresent())
++            event.setCanceled(true);
++    }
++
++    void load(CompoundTag tag) {
++        if (!tag.contains("ConfirmedResidentDeaths")) return;
++        if (!(tag.get("ConfirmedResidentDeaths") instanceof ListTag ids))
++            throw new IllegalArgumentException("Invalid resident death records");
++        for (var item : ids) confirmed.add(NbtUtils.loadUUID(item));
++    }
++
++    void save(CompoundTag tag) {
++        if (confirmed.isEmpty()) return;
++        var ids = new ListTag();
++        for (var id : confirmed) ids.add(NbtUtils.createUUID(id));
++        tag.put("ConfirmedResidentDeaths", ids);
++    }
++
++    private static String proof(UUID id) { return "afterfall-resident-killed-v1 " + id; }
++
++    void attach(Path directory, SettlementData data, ServerLevel level) {
++        if (root != null) return;
++        root = directory;
++        try {
++            if (!Files.notExists(root)) {
++                try (var records = Files.newDirectoryStream(root, "*.dead")) {
++                    for (var file : records) {
++                        String name = file.getFileName().toString();
++                        if (name.length()!=41 || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
++                            throw new IOException("Invalid death marker");
++                        var id = UUID.fromString(name.substring(0,36));
++                        if (!name.equals(id+".dead") || Files.size(file)!=proof(id).length()
++                                || !proof(id).equals(Files.readString(file)))
++                            throw new IOException("Invalid death proof");
++                        if (confirmed.add(id)) data.setDirty();
++                    }
++                }
++            }
++        } catch (IOException | RuntimeException error) {
++            data.holdForReview();
++            LogUtils.getLogger().error("Resident history unreadable. Settlement simulation held.", error);
++            return;
++        }
++        for (var id : confirmed) {
++            if (data.memberHome(id)!=null) data.residentKilled(id, level.getGameTime());
++            // Feature may have been enabled after the overworld loaded.
++            if (level.getEntity(id) instanceof AbstractVillager old && old.isAlive()) old.discard();
++        }
++    }
++
++    void record(UUID id) {
++        if (root==null || !confirmed.add(id)) return;
++        try {
++            Files.createDirectories(root);
++            var tmp = Files.createTempFile(root, "loss-", ".tmp");
++            try {
++                try (var out = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
++                    var bytes = ByteBuffer.wrap(proof(id).getBytes(StandardCharsets.US_ASCII));
++                    while (bytes.hasRemaining()) out.write(bytes);
++                    out.force(true);
++                }
++                Files.move(tmp, root.resolve(id+".dead"), StandardCopyOption.ATOMIC_MOVE);
++            } finally { Files.deleteIfExists(tmp); }
++        } catch (IOException | SecurityException error) {
++            LogUtils.getLogger().error("Death marker unavailable. Retaining the ledger record.",error);
++        }
++    }
++}
+--- a/src/main/java/dev/afterfall/Afterfall.java
++++ b/src/main/java/dev/afterfall/Afterfall.java
+@@ -53,1 +53,2 @@
+-        NeoForge.EVENT_BUS.addListener(CampLife::leave);
++        NeoForge.EVENT_BUS.addListener(CampLife::leave);
++        NeoForge.EVENT_BUS.addListener(ResidentLosses::joining);
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -125,1 +125,7 @@
+-    boolean disputed(Settlement site) { return receipts.held(site) || refunds.held(site); }
++    final ResidentLosses losses = new ResidentLosses();
++
++    void holdForReview() { readable = false; }
++
++    boolean disputed(Settlement site) {
++        return losses.contains(site.owner()) || receipts.held(site) || refunds.held(site);
++    }
+@@ -138,4 +144,10 @@
+-        return data;
+-    }
+-
+-    /** Resolve on demand by vanilla UUID. Never retain entity references or create a replacement on load. */
++        if (server.isSingleplayer() && data.isPresent()) {
++            var ledger = data.get();
++            ledger.losses.attach(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .resolve("data/afterfall_resident_deaths"), ledger, server.overworld());
++            if (!ledger.readable) return Optional.empty();
++        }
++        return data;
++    }
++
++    /** Resolve on demand by vanilla UUID. Never retain entity references or create a replacement on load. */
+@@ -168,1 +180,1 @@
+-        if (data == null) return Offer.UNAVAILABLE;
++        if (data == null || data.losses.contains(villager.getUUID())) return Offer.UNAVAILABLE;
+@@ -212,1 +224,1 @@
+-        return changed(readable && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
++        return changed(readable && !losses.contains(id) && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
+@@ -216,1 +228,1 @@
+-        return changed(readable && roster.recruit(id, home));
++        return changed(readable && !losses.contains(id) && roster.recruit(id, home));
+@@ -219,1 +231,2 @@
+-    boolean sponsor(UUID founder, int x, int z, long now) {
++    boolean sponsor(UUID founder, int x, int z, long now) {
++        if (losses.contains(founder)) return false;
+@@ -242,1 +255,1 @@
+-            if (roster.survivor(location.identity(seed, i)).isPresent()) return false;
++            if (losses.contains(location.identity(seed, i)) || roster.survivor(location.identity(seed, i)).isPresent()) return false;
+@@ -260,1 +273,2 @@
+-    boolean foundIndependent(UUID founder, int x, int z, long now) {
++    boolean foundIndependent(UUID founder, int x, int z, long now) {
++        if (losses.contains(founder)) return false;
+@@ -293,1 +307,2 @@
+-    boolean joinCamp(Settlement site, UUID id, long now, Role role) {
++    boolean joinCamp(Settlement site, UUID id, long now, Role role) {
++        if (losses.contains(id)) return false;
+@@ -315,2 +330,8 @@
+-        boolean player = site.kind() == Owner.PLAYER;
+-        if (placing) {
++        boolean player = site.kind() == Owner.PLAYER;
++        if (!losses.contains(id)) {
++            losses.record(id);
++            setDirty();
++        }
++        // Keep an independent camp's structural owner key until succession is defined.
++        if (losses.contains(id) && id.equals(site.owner())) return;
++        if (placing) {
+@@ -318,1 +339,1 @@
+-            if (player) deferredDeaths.putIfAbsent(id, now);
++            deferredDeaths.putIfAbsent(id, now);
+@@ -322,1 +343,1 @@
+-        if (!roster.removeResident(roster.survivor(id).orElseThrow())) return;
++        if (!roster.removeResident(roster.survivor(id).orElseThrow(), losses.contains(id))) return;
+@@ -368,1 +389,1 @@
+-        return rations.entrySet().stream().filter(e -> now - e.getValue().lastTick() >= Ration.INTERVAL)
++        return rations.entrySet().stream().filter(e -> !losses.contains(e.getKey()) && now - e.getValue().lastTick() >= Ration.INTERVAL)
+@@ -581,1 +602,1 @@
+-        return readable && !placing && roster.current(site);
++        return readable && !placing && roster.current(site) && !losses.contains(site.owner());
+@@ -640,2 +661,26 @@
+-    @Override
+-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
++    // Same NBT envelope as vanilla. Never expose a partially compressed file as the current ledger.
++    @Override
++    public void save(java.io.File file, HolderLookup.Provider registries) {
++        if (!isDirty() || !readable) return;
++        var target = file.toPath().toAbsolutePath();
++        try {
++            var envelope = new CompoundTag();
++            envelope.put("data", save(new CompoundTag(), registries));
++            net.minecraft.nbt.NbtUtils.addCurrentDataVersion(envelope);
++            var temp = java.nio.file.Files.createTempFile(target.getParent(), "afterfall-ledger-", ".tmp");
++            try {
++                net.minecraft.nbt.NbtIo.writeCompressed(envelope, temp);
++                try (var out = java.nio.channels.FileChannel.open(temp, java.nio.file.StandardOpenOption.WRITE)) {
++                    out.force(true);
++                }
++                java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
++                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
++                setDirty(false);
++            } finally { java.nio.file.Files.deleteIfExists(temp); }
++        } catch (java.io.IOException | SecurityException failure) {
++            LogUtils.getLogger().error("Keeping previous settlement checkpoint. Will retry on save.", failure);
++        }
++    }
++
++    @Override
++    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+@@ -648,1 +693,2 @@
+-        warehouse.save(tag);
++        warehouse.save(tag);
++        losses.save(tag);
+@@ -695,1 +741,2 @@
+-            data.warehouse.load(tag);
++            data.warehouse.load(tag);
++            data.losses.load(tag);
+--- a/src/main/java/dev/afterfall/SettlementRoster.java
++++ b/src/main/java/dev/afterfall/SettlementRoster.java
+@@ -153,1 +153,5 @@
+-    boolean removeResident(Survivor person) {
++    boolean removeResident(Survivor person) {
++        return removeResident(person, false);
++    }
++
++    boolean removeResident(Survivor person, boolean confirmed) {
+@@ -156,1 +160,1 @@
+-                && (home.kind() == Owner.FACTION || person.role() == Role.CIVILIAN)
++                && (confirmed || home.kind() == Owner.FACTION || person.role() == Role.CIVILIAN)
+--- a/src/main/java/dev/afterfall/CampRecovery.java
++++ b/src/main/java/dev/afterfall/CampRecovery.java
+@@ -233,1 +233,5 @@
+-            var home = data.memberHome(id);
++            if (data.losses.contains(id)) {
++                if (!known) return false;
++                continue;
++            }
++            var home = data.memberHome(id);
+--- a/src/main/java/dev/afterfall/DeliveryReceipts.java
++++ b/src/main/java/dev/afterfall/DeliveryReceipts.java
+@@ -152,8 +152,12 @@
+-                if (site.queue().isEmpty() || !order.equals(site.queue().getFirst())
+-                        || Construction.completed(site)!=i || depot==null
+-                        || depot.count(SettlementData.required(site))<1)
+-                    throw new IOException("Delivery gap or missing stock");
+-                byte[] expected=proof(site,depot);
+-                if (Files.size(paid)!=expected.length || !java.util.Arrays.equals(expected,Files.readAllBytes(paid)))
+-                    throw new IOException("Receipt does not match site, bill or stock");
+-                if (!apply.test(site,depot)) throw new IOException("Cannot advance paid work");
++                if (site.queue().isEmpty() || !order.equals(site.queue().getFirst())
++                        || Construction.completed(site)!=i || depot==null)
++                    throw new IOException("Delivery gap or missing stock");
++                byte[] expected=proof(site,depot);
++                if (Files.size(paid)>expected.length+1L) throw new IOException("Invalid receipt length");
++                byte[] actual=Files.readAllBytes(paid);
++                if (!java.util.Arrays.equals(expected,actual)) {
++                    // A paid cell can straddle the save of a single reserved courier transfer.
++                    if (!data.warehouse.reconcilePaid(site,depot,actual,apply))
++                        throw new IOException("Receipt does not match site, bill or stock");
++                } else if (depot.count(SettlementData.required(site))<1 || !apply.test(site,depot))
++                    throw new IOException("Cannot advance paid work");
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -106,1 +106,19 @@
+-    boolean recall(Settlement s,UUID owner,long now) {
++    boolean reconcilePaid(Settlement s, Depot depot, byte[] paid,
++                          java.util.function.BiPredicate<Settlement,Depot> apply) {
++        var w=get(s);
++        if (s.kind()!=SettlementRoster.Owner.PLAYER || !data.mutable(s) || data.assigned(s)
++                || w==null || w.trip==null || !w.trip.carrying() || s.queue().isEmpty()
++                || !s.queue().getFirst().id().equals(w.trip.order()) || data.civilianHome(w.trip.carrier())!=s
++                || !w.drop.equals(CivilianDelivery.position(depot))) return false;
++        var good=w.trip.good();
++        if (good.material==null || !needed(s,w,good)) return false;
++        var delivered=depot.change(good.material,1);
++        if (!Arrays.equals(paid,DeliveryReceipts.proof(s,delivered))
++                || delivered.count(SettlementData.required(s))==0 || !apply.test(s,delivered)) return false;
++        w.stock[good.ordinal()]--;
++        w.trip=null;
++        data.setDirty();
++        return true;
++    }
++
++    boolean recall(Settlement s,UUID owner,long now) {
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final int PASS=SESSION==32?3:SESSION;
++    private static final int PASS=SESSION>=32?3:SESSION;
+@@ -34,1 +34,1 @@
+-    private static final String WORLD="afterfall-carrierloss";
++    private static final String WORLD="afterfall-splitfix";
+@@ -76,1 +76,2 @@
+-    private static volatile boolean started,done;
++    private static volatile boolean started,done;
++    private static boolean closing;
+@@ -101,1 +102,4 @@
+-        } else if (done) {
++        } else if (done) {
++            if(closing) return;
++            closing=true;
++            require(mc.level!=null,"missing world before disconnect");
+@@ -180,1 +184,25 @@
+-    private static boolean delivered;
++    private static boolean delivered, armed;
++    @SubscribeEvent
++    public static void early(net.neoforged.neoforge.event.server.ServerStartedEvent event) {
++        if(SESSION==32 && event.getServer().isSingleplayer())
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
++    }
++    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
++        if(!armed) return;
++        var server=founder.serverLevel().getServer();
++        var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++        require(SESSION==1 && ledger==data && !done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                && !server.isPublished() && server.isSameThread() && server.getTickCount()<6000
++                && server.getPlayerList().getPlayer(connected)==founder && root.getFileName().toString().equals(WORLD)
++                && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                    .resolve("candidate/run/client/saves")) && target.toRealPath().equals(root.resolve("data/afterfall_settlements.dat"))
++                && temp.getParent().equals(target.getParent()),"wrong fixture");
++        var previous=net.minecraft.nbt.NbtIo.readCompressed(target,net.minecraft.nbt.NbtAccounter.create(8388608)).getCompound("data");
++        var staged=net.minecraft.nbt.NbtIo.readCompressed(temp,net.minecraft.nbt.NbtAccounter.create(8388608)).getCompound("data");
++        require(previous.getList("Survivors",10).size()==3 && staged.getList("Survivors",10).size()==2
++                && staged.getList("ConfirmedResidentDeaths",11).size()==1 && ledger.losses.contains(carrier),"wrong boundary");
++        java.nio.file.Files.writeString(IDS.resolveSibling("ledger-cut"),"previous=3 staged=2 dead=1 paid=3",
++                java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
+@@ -199,1 +227,2 @@
+-        java.nio.file.Files.write(IDS,rows);
++        java.nio.file.Files.write(IDS,rows);
++        if(SESSION==1) return;
+@@ -253,1 +282,2 @@
+-                delivered=PASS>=4;
++                if(SESSION>=32 || PASS>=3) require(data.losses.contains(carrier),"missing tombstone");
++                delivered=PASS>=4 || SESSION>=34;
+@@ -277,2 +307,8 @@
+-            LogUtils.getLogger().info("AF_LOSS confirmed KILLED paid=3 reserve=1");
+-            withdrawView(l);
++            check(l,ORDER,3,0,3);
++            check(l,NEXT,0,3,3);
++            save(3);
++            armed=true;
++            data.setDirty();
++            data.save(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .resolve("data/afterfall_settlements.dat").toFile(),l.registryAccess());
++            throw new IllegalStateException("interruption did not fire");
+@@ -289,1 +325,1 @@
+-        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,20}[PASS],"checkpoint");
++        if(lastPaid<0) require(total==(SESSION>=34?11:new int[]{0,0,3,3,11,11,20}[PASS]),"checkpoint");
+@@ -364,1 +400,12 @@
+-        if(PASS==3 && !resumed) {
++        if(SESSION>=34 && !resumed) {
++            require(o.mode()==Governor.Mode.PAUSED && total==11 && d.logs()==0 && d.planks()==9
++                    && reserve==0 && w.trip==null && !data.assigned(s) && d.prepared()==0,"one-unit replay");
++            if(now-start<240) return;
++            require(command("warehouse recall")==0,"duplicate recall");
++            LogUtils.getLogger().info("AF_SPLIT pass={} dead=1 survivors=2 paid=11 planks=9 reserve=0 paused",SESSION);
++            if(SESSION==34) { save(total); return; }
++            require(command("auto")==1,"founder resume");
++            resumed=true;
++            return;
++        }
++        if(PASS==3 && !resumed) {
+@@ -407,1 +454,2 @@
+-                        lost=(Villager)l.getEntity(carrier);
++                        require(server.saveEverything(false,true,true),"initial checkpoint");
++                        lost=(Villager)l.getEntity(carrier);
+@@ -424,1 +472,10 @@
+-            require(g.managed(s) && d.worker().orElseThrow().equals(builder),"automatic selection");
++            if(SESSION==3) {
++                check(l,ORDER,3,0,11);
++                check(l,NEXT,8,3,11);
++                require(d.prepared()==0 && d.planks()==9 && w.trip==null,"post-delivery snapshot");
++                LogUtils.getLogger().info("AF_SPLIT terrain saved paid=11 logs=0 planks=9");
++                save(total);
++                return;
++            }
++            if(!g.managed(s)) return;
++            require(g.managed(s) && d.worker().orElseThrow().equals(builder),"automatic selection");
+@@ -429,1 +486,20 @@
+-                require(PASS>=5,"premature completion");
++                require(PASS>=5,"premature completion");
++                if(PASS==6) {
++                    require(EXPECT.size()==31 && total==20 && s.queue().isEmpty() && s.project().isEmpty()
++                            && !data.assigned(s) && data.ration(officer)!=null && data.ration(builder)!=null,"final");
++                    var live=new java.util.HashSet<UUID>();
++                    for(var entity:l.getAllEntities()) {
++                        if(entity instanceof Villager v && v.getPersistentData().contains("AwayRole"))
++                            require(v.isAlive() && live.add(v.getUUID()),"duplicate or dead fixture resident");
++                    }
++                    require(live.equals(java.util.Set.of(officer,builder)) && live.contains(replacement)
++                            && !data.recruit(carrier,SITE),"survivor drift");
++                    check(l,ORDER,3,0,20);
++                    check(l,NEXT,17,3,20);
++                    var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                            .resolve("data/afterfall_deliveries").resolve(SITE.toString());
++                    try(var bills=java.nio.file.Files.walk(root)) {
++                        require(bills.filter(p->p.getFileName().toString().endsWith(".paid")).count()==20,"debits");
++                    }
++                    LogUtils.getLogger().info("AF_SPLIT final dead=1 citizens=2 paid=20 stock=0");
++                }

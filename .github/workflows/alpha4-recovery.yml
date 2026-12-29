@@ -81,6 +81,7 @@ jobs:
       courierhold: ${{ steps.diff.outputs.courierhold }}
       carrierloss: ${{ steps.diff.outputs.carrierloss }}
       dropcut: ${{ steps.diff.outputs.dropcut }}
+      splitfix: ${{ steps.diff.outputs.splitfix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -172,6 +173,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorCourierHold.patch' \
               ':(exclude)tools/alpha4-ci/GovernorCarrierLoss.patch' \
               ':(exclude)tools/alpha4-ci/GovernorDropCut.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorSplitFix.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -184,7 +186,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch|StockPair\.patch|Recall\.patch|RecallTest\.patch|AdvHold\.patch|AdvCut\.patch|ClockPair\.patch|ModeAck\.patch|ModeTest\.patch|TailCancel\.patch|TailTest\.patch|Promote\.patch|DirectCrew\.patch|Relief\.patch|Presence\.patch|StopClock\.patch|StaleCase\.patch|LiveProof\.patch|VetoTail\.patch|SharedStone\.patch|StockVeto\.patch|FreshId\.patch|Transit\.patch|CourierHold\.patch|CarrierLoss\.patch|DropCut\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch|StockPair\.patch|Recall\.patch|RecallTest\.patch|AdvHold\.patch|AdvCut\.patch|ClockPair\.patch|ModeAck\.patch|ModeTest\.patch|TailCancel\.patch|TailTest\.patch|Promote\.patch|DirectCrew\.patch|Relief\.patch|Presence\.patch|StopClock\.patch|StaleCase\.patch|LiveProof\.patch|VetoTail\.patch|SharedStone\.patch|StockVeto\.patch|FreshId\.patch|Transit\.patch|CourierHold\.patch|CarrierLoss\.patch|DropCut\.patch|SplitFix\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -567,6 +569,11 @@ jobs:
               echo "partial=true" >> "$GITHUB_OUTPUT"
               echo "dropcut=true" >> "$GITHUB_OUTPUT"
             fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorSplitFix.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+              echo "splitfix=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/SettlementUnloadProof.java' \
@@ -670,7 +677,7 @@ jobs:
         if: needs.scope.outputs.partial == 'true'
         with:
           persist-credentials: false
-          ref: ${{ (needs.scope.outputs.directcrew == 'true' || needs.scope.outputs.relief == 'true' || needs.scope.outputs.presence == 'true' || needs.scope.outputs.stopclock == 'true' || needs.scope.outputs.stalecase == 'true' || needs.scope.outputs.liveproof == 'true' || needs.scope.outputs.vetotail == 'true' || needs.scope.outputs.sharedstone == 'true' || needs.scope.outputs.stockveto == 'true' || needs.scope.outputs.freshid == 'true' || needs.scope.outputs.transit == 'true' || needs.scope.outputs.courierhold == 'true' || needs.scope.outputs.carrierloss == 'true' || needs.scope.outputs.dropcut == 'true') && '6e11bad8196eb456b525c7ca742fe76aec1b0e90' || (needs.scope.outputs.tailcancel == 'true' || needs.scope.outputs.tailtest == 'true' || needs.scope.outputs.promote == 'true') && 'b750563b19baec20f566e5dc1fa63b51bef01cfe' || needs.scope.outputs.modetest == 'true' && '11cb56b5a20adbb64d6d73c7c303f5e7aed2dbd9' || '1a350f2c71a8278e8d2d5780ba16cd202b84e61c' }}
+          ref: ${{ (needs.scope.outputs.directcrew == 'true' || needs.scope.outputs.relief == 'true' || needs.scope.outputs.presence == 'true' || needs.scope.outputs.stopclock == 'true' || needs.scope.outputs.stalecase == 'true' || needs.scope.outputs.liveproof == 'true' || needs.scope.outputs.vetotail == 'true' || needs.scope.outputs.sharedstone == 'true' || needs.scope.outputs.stockveto == 'true' || needs.scope.outputs.freshid == 'true' || needs.scope.outputs.transit == 'true' || needs.scope.outputs.courierhold == 'true' || needs.scope.outputs.carrierloss == 'true' || needs.scope.outputs.dropcut == 'true' || needs.scope.outputs.splitfix == 'true') && '6e11bad8196eb456b525c7ca742fe76aec1b0e90' || (needs.scope.outputs.tailcancel == 'true' || needs.scope.outputs.tailtest == 'true' || needs.scope.outputs.promote == 'true') && 'b750563b19baec20f566e5dc1fa63b51bef01cfe' || needs.scope.outputs.modetest == 'true' && '11cb56b5a20adbb64d6d73c7c303f5e7aed2dbd9' || '1a350f2c71a8278e8d2d5780ba16cd202b84e61c' }}
           path: candidate
       - name: Verify idle governor shell choices on the pre-intake source
         if: needs.scope.outputs.shell_choice == 'true'
@@ -2672,8 +2679,64 @@ jobs:
           for pass in 5 6; do
             grep -F "AF_RESUPPLY finished pass=$pass wall=3 shelter=17 stock=0" "$RUNNER_TEMP/dropcut-$pass.log"
           done
+      - name: Verify split settlement saves with dead courier and newer paid terrain
+        if: needs.scope.outputs.splitfix == 'true'
+        working-directory: candidate
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
+          test "$(git rev-parse HEAD:src/main)" = 579b2013ae94ee7dad5ac8bc27f9d5a5d521993b
+          test ! -e src/main/java/dev/afterfall/WarehouseBarrel.java
+          dir="$GITHUB_WORKSPACE/tools/alpha4-ci"
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorResupply.patch"
+          test "$(git hash-object "$dir/GovernorResupply.patch")" = d7f5f21f830b2c724565dec16446539030a1aa52
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorFarStock.patch"
+          test "$(git hash-object "$dir/GovernorFarStock.patch")" = f71784c2809e8537bbecb2507f39bca835e6a601
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorCarrierLoss.patch"
+          test "$(git hash-object "$dir/GovernorCarrierLoss.patch")" = 549826b561e50a7a90ee91f71c60e151025b295b
+          git apply --unidiff-zero "$dir/GovernorSplitFix.patch"
+          git diff --check -- src/main/java
+          ledger=src/main/java/dev/afterfall/SettlementData.java
+          test "$(grep -Fc 'java.nio.file.Files.move(temp, target,' "$ledger")" = 1
+          sed -i '/java.nio.file.Files.move(temp, target,/i\                GovernorDistanceProof.interruptSave(this, temp, target);' "$ledger"
+          mkdir -p run/client
+          world=run/client/saves/afterfall-splitfix
+          test ! -e "$world"
+          for pass in 1 32 3 34 35 4 5 6; do
+            export A4_PASS="$pass"
+            view=14
+            sim=13
+            if [ "$pass" = 4 ]; then view=3; sim=5; fi
+            printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' "renderDistance:$view" "simulationDistance:$sim" 'enableVsync:false' 'maxFps:30' > run/client/options.txt
+            log="$RUNNER_TEMP/splitfix-$pass.log"
+            if [ "$pass" = 1 ]; then
+              if xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 2>&1 | tee "$log"; then exit 1; fi
+              grep -F 'non-zero exit value 86' "$log"
+              grep -Fx 'previous=3 staged=2 dead=1 paid=3' "$RUNNER_TEMP/ledger-cut"
+              test "$(find "$world/data/afterfall_resident_deaths" -name '*.dead' | wc -l)" = 1
+              continue
+            fi
+            if [ "$pass" = 34 ]; then
+              cp "$world/data/afterfall_settlements.dat" "$RUNNER_TEMP/after-delivery.dat"
+              cp "$RUNNER_TEMP/before-delivery.dat" "$world/data/afterfall_settlements.dat"
+            fi
+            xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 | tee "$log"
+            test "$(grep -Fc "AF_HAUL closed pass=$pass" "$log")" = 1
+            if [ "$pass" = 32 ]; then cp "$world/data/afterfall_settlements.dat" "$RUNNER_TEMP/before-delivery.dat"; fi
+          done
+          grep -F 'AF_LOSS replacement carrying on unload paid=3 reserve=1' "$RUNNER_TEMP/splitfix-32.log"
+          grep -F 'AF_SPLIT terrain saved paid=11 logs=0 planks=9' "$RUNNER_TEMP/splitfix-3.log"
+          for pass in 34 35; do
+            grep -F "AF_SPLIT pass=$pass dead=1 survivors=2 paid=11 planks=9 reserve=0 paused" "$RUNNER_TEMP/splitfix-$pass.log"
+          done
+          grep -F 'AF_FAR end=4 paid=11 reserve=0 prepared=9' "$RUNNER_TEMP/splitfix-4.log"
+          grep -F 'AF_SPLIT final dead=1 citizens=2 paid=20 stock=0' "$RUNNER_TEMP/splitfix-6.log"
       - name: Verify interrupted partial progress on the pre-intake source
-        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true' && needs.scope.outputs.stockcut != 'true' && needs.scope.outputs.stockpair != 'true' && needs.scope.outputs.recall != 'true' && needs.scope.outputs.recalltest != 'true' && needs.scope.outputs.advhold != 'true' && needs.scope.outputs.advcut != 'true' && needs.scope.outputs.clockpair != 'true' && needs.scope.outputs.modeack != 'true' && needs.scope.outputs.modetest != 'true' && needs.scope.outputs.tailcancel != 'true' && needs.scope.outputs.tailtest != 'true' && needs.scope.outputs.promote != 'true' && needs.scope.outputs.directcrew != 'true' && needs.scope.outputs.relief != 'true' && needs.scope.outputs.presence != 'true' && needs.scope.outputs.stopclock != 'true' && needs.scope.outputs.stalecase != 'true' && needs.scope.outputs.liveproof != 'true' && needs.scope.outputs.vetotail != 'true' && needs.scope.outputs.sharedstone != 'true' && needs.scope.outputs.stockveto != 'true' && needs.scope.outputs.freshid != 'true' && needs.scope.outputs.transit != 'true' && needs.scope.outputs.courierhold != 'true' && needs.scope.outputs.carrierloss != 'true' && needs.scope.outputs.dropcut != 'true'
+        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true' && needs.scope.outputs.stockcut != 'true' && needs.scope.outputs.stockpair != 'true' && needs.scope.outputs.recall != 'true' && needs.scope.outputs.recalltest != 'true' && needs.scope.outputs.advhold != 'true' && needs.scope.outputs.advcut != 'true' && needs.scope.outputs.clockpair != 'true' && needs.scope.outputs.modeack != 'true' && needs.scope.outputs.modetest != 'true' && needs.scope.outputs.tailcancel != 'true' && needs.scope.outputs.tailtest != 'true' && needs.scope.outputs.promote != 'true' && needs.scope.outputs.directcrew != 'true' && needs.scope.outputs.relief != 'true' && needs.scope.outputs.presence != 'true' && needs.scope.outputs.stopclock != 'true' && needs.scope.outputs.stalecase != 'true' && needs.scope.outputs.liveproof != 'true' && needs.scope.outputs.vetotail != 'true' && needs.scope.outputs.sharedstone != 'true' && needs.scope.outputs.stockveto != 'true' && needs.scope.outputs.freshid != 'true' && needs.scope.outputs.transit != 'true' && needs.scope.outputs.courierhold != 'true' && needs.scope.outputs.carrierloss != 'true' && needs.scope.outputs.dropcut != 'true' && needs.scope.outputs.splitfix != 'true'
         working-directory: candidate
         env:
           A4_RUNNER: ${{ runner.environment }}

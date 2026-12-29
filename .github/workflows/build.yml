@@ -48,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +68,14 @@ jobs:
           if not result.wasSuccessful() or result.testsRun < 484 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
+      - name: Classify the existing Calvale report without a new game
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run view 52488346315 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
+      - name: Identify unexplained changes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
+        run: python -B tools/alpha3/explore_triage.py report "$RUNNER_TEMP/calvale.txt"
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')

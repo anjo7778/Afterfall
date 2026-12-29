@@ -34,7 +34,7 @@ public final class InfectedDebris extends Particle {
     private static final RenderType MAT = RenderType.entityCutoutNoCull(
             ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png"));
     private static final ModelPart CUBE = cube();
-    private final boolean arm;
+    private final boolean arm,large;
     private int knellPiece=-1, morsel;
     private InfectedAnatomy.Part fragment;
     private final float heading;
@@ -48,9 +48,17 @@ public final class InfectedDebris extends Particle {
     }
 
     @SubscribeEvent public static void observe(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof Infected mob) || !(mob.level() instanceof ClientLevel level)) return;
-        int before = mob.lastClientInjuries, state = mob.injuries();
-        mob.lastClientInjuries = state;
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity mob)
+                || !(mob.level() instanceof ClientLevel level)) return;
+        int before,state;
+        Strain strain;
+        if (mob instanceof Infected z) {
+            before=z.lastClientInjuries; state=z.injuries(); z.lastClientInjuries=state;
+            strain=z.strain();
+        } else if (mob instanceof Pallbearer p) {
+            before=p.lastClientWounds; state=p.wounds(); p.lastClientWounds=state;
+            strain=null;
+        } else return;
         if (before < 0 || before == state || state == 0 || mob.isInvisible()
                 || !AfterfallConfig.GORE_DETAILS.get() || Minecraft.getInstance().gameRenderer.getMainCamera()
                         .getPosition().distanceToSqr(mob.position()) > 40*40) return;
@@ -66,13 +74,15 @@ public final class InfectedDebris extends Particle {
                 default -> .64;
             };
             Vec3 point = mob.position().add(0, mob.getBbHeight()*y, 0)
-                    .add(left.scale(part.limb() ? sign*.24 : 0));
+                    .add(left.scale(part.limb() ? sign*(strain==null?.5:.24) : 0));
+            if (strain==null && (part==BRAIN || part==JAW))
+                point=point.add(Vec3.directionFromRotation(0,mob.yBodyRot).scale(.65));
             if (part.limb() && part.destroyed(state))
-                Minecraft.getInstance().particleEngine.add(new InfectedDebris(level, point, left.scale(sign), arm, mob.strain()));
+                Minecraft.getInstance().particleEngine.add(new InfectedDebris(level, point, left.scale(sign), arm, strain));
             if (part.destroyed(state) && !part.limb()) {
                 for (int i=0;i<3;i++) {
                     var dir=left.scale((i-1)*.82).add(Vec3.directionFromRotation(0,mob.yBodyRot).scale(.48+i*.2));
-                    var piece=new InfectedDebris(level,point,dir,false,mob.strain());
+                    var piece=new InfectedDebris(level,point,dir,false,strain);
                     piece.fragment=i==0 && part!=GUT && part!=HEART?SPINE:part;
                     piece.yd=.08+i*.064;
                     piece.setSize(.12F,.12F);
@@ -216,6 +226,7 @@ public final class InfectedDebris extends Particle {
     private InfectedDebris(ClientLevel level, Vec3 pos, Vec3 out, boolean arm, Strain strain) {
         super(level, pos.x, pos.y, pos.z);
         this.arm = arm;
+        large=strain==null;
         sleeve = strain==null?0:InfectedModel.coat(strain);
         skin = strain==null?0:InfectedModel.skin(strain);
         heading = random.nextFloat()*360;
@@ -259,6 +270,24 @@ public final class InfectedDebris extends Particle {
             segment(pose,buffer,light,color,-.34F,1.6F,1.54F);
             pose.translate(.024,.02,.018);
             segment(pose,buffer,light,0x651326,.59F,1.19F,1.37F);
+            buffers.endBatch(MAT);
+            return;
+        }
+        if (large) {
+            segment(pose,buffer,light,0x354748,-4,5.1F,8.6F);
+            segment(pose,buffer,light,0x812e27,-8,4.4F,1.52F);
+            segment(pose,buffer,light,0xc4b48e,-9.4F,1.1F,2.18F);
+            pose.mulPose(Axis.ZP.rotationDegrees(22));
+            segment(pose,buffer,light,0x83766a,3.88F,3.45F,8.32F);
+            segment(pose,buffer,light,0xb09a76,5.24F,3.96F,1.54F);
+            segment(pose,buffer,light,0x3d292a,8.31F,3.92F,2.1F);
+            if (arm) {
+                pose.translate(-.1,0,0);
+                for (int i=0;i<4;i++) {
+                    segment(pose,buffer,light,0xb9ab93,10.17F,.74F,3.78F-i*.32F);
+                    pose.translate(.07,0,0);
+                }
+            }
             buffers.endBatch(MAT);
             return;
         }

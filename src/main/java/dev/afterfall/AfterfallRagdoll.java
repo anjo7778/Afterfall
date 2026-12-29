@@ -73,7 +73,7 @@ public final class AfterfallRagdoll {
             event.setCanceled(true);
             return;
         }
-        if (!(actor instanceof Infected || actor instanceof Survivor || actor instanceof Knellback)
+        if (!(actor instanceof Infected || actor instanceof Survivor || actor instanceof Pallbearer || actor instanceof Knellback)
                 || !InfectedAnatomy.enabled() || !AfterfallConfig.RAGDOLLS.get()) return;
         var old=bodies.get(actor);
         if (old==null || old.casualty) {
@@ -185,7 +185,9 @@ public final class AfterfallRagdoll {
             pose.mulPose(Axis.YP.rotationDegrees(180-Mth.rotLerp(partial,b.lastHeading,b.heading)));
             pose.scale(-b.sx,-b.sy,b.sx);
             pose.translate(0,-b.floor/16,0);
-            if (renderer instanceof KnellbackRenderer monster)
+            if (renderer instanceof PallbearerRenderer bearer)
+                bearer.corpse(b,(Pallbearer)actor,pose,buffers,light,partial);
+            else if (renderer instanceof KnellbackRenderer monster)
                 monster.corpse(b.knell,(Knellback)actor,pose,buffers,light,partial);
             else if (renderer instanceof InfectedRenderer infected)
                 infected.corpse(b,(Infected)actor,pose,buffers,light,partial);
@@ -209,18 +211,18 @@ public final class AfterfallRagdoll {
     private AfterfallRagdoll(LivingEntity actor,boolean living) {
         mob=actor;
         casualty=living;
-        boolean npc=actor instanceof Survivor;
+        boolean npc=actor instanceof Survivor, pall=actor instanceof Pallbearer;
         boolean heavy=actor instanceof Infected z && z.strain().heavy();
         boolean prone=actor instanceof Infected z && z.crawling();
-        int wounds=actor instanceof Infected z ? z.injuries() : 0;
+        int wounds=actor instanceof Infected z ? z.injuries() : actor instanceof Pallbearer p?p.wounds():0;
         axes(actor.yBodyRot);
         lastHeading=heading;
         anchor=actor.position();
         sx=npc?RoxyModel.SCALE:heavy?1.32F:1;
         sy=npc?RoxyModel.SCALE:heavy?1.14F:1;
         floor=24+(npc?RoxyModel.LEG_EXTRA:0);
-        armSpan=heavy?6.7F:5;
-        legLength=floor-14;
+        armSpan=pall?9:heavy?6.7F:5;
+        legLength=pall?17:floor-14;
         if (actor instanceof Knellback beast) {
             neck=pelvis=skull=null;
             pinned=true;
@@ -247,20 +249,40 @@ public final class AfterfallRagdoll {
                 knees[i]=new Point(pelvis.pos.lerp(feet[i].pos,.55).add(sign,0,-1.5),force.scale(.3),1.9);
             }
         }
+        if (pall) {
+            neck.place(new Vec3(0,-11,-2));
+            neck.prev=neck.pos.subtract(force);
+            pelvis.place(new Vec3(0,4,1));
+            skull.place(new Vec3(0,-12,-10));
+            for (int i=0;i<2;i++) {
+                int s=i*2-1;
+                if (hands[i]!=null) {
+                    elbows[i].place(new Vec3(s*12,4,1));
+                    hands[i].place(new Vec3(s*11,16,-6));
+                }
+                if (knees[i]!=null) knees[i].place(new Vec3(s*4,12,-3));
+            }
+        }
         if (living) rest();
     }
 
     private void rest() {
         pinned=true;
         if (knell!=null) { knell.rest(); return; }
-        neck.place(new Vec3(0,floor-2.8,6));
-        pelvis.place(new Vec3(0,floor-2.4,-6));
-        skull.place(new Vec3(0,floor-skull.radius,9.7));
+        boolean pall=mob instanceof Pallbearer;
+        neck.place(pall?new Vec3(0,floor-6.3,8):new Vec3(0,floor-2.8,6));
+        pelvis.place(pall?new Vec3(0,floor-3.5,-7):new Vec3(0,floor-2.4,-6));
+        skull.place(pall?new Vec3(0,floor-5,14):new Vec3(0,floor-skull.radius,9.7));
         for (int i=0;i<2;i++) {
             int sign=2*i-1;
             if (hands[i]!=null) {
-                elbows[i].place(new Vec3(sign*(armSpan+2.6),floor-2,1));
-                hands[i].place(new Vec3(sign*(armSpan+3.5),floor-2,-3.7));
+                if (pall) {
+                    elbows[i].place(new Vec3(sign*16,floor-3,-4));
+                    hands[i].place(new Vec3(sign*12,floor-2,-16));
+                } else {
+                    elbows[i].place(new Vec3(sign*(armSpan+2.6),floor-2,1));
+                    hands[i].place(new Vec3(sign*(armSpan+3.5),floor-2,-3.7));
+                }
             }
             if (feet[i]!=null) {
                 knees[i].place(new Vec3(sign*3,floor-3,-6-legLength*.54));
@@ -335,7 +357,8 @@ public final class AfterfallRagdoll {
         }
         turn=(heading-lastHeading)*Mth.DEG_TO_RAD;
         shift=local(delta);
-        boolean bleeding=mob instanceof Infected z && z.injuries()!=0 || mob instanceof Knellback k && k.wounds()!=0;
+        boolean bleeding=mob instanceof Infected z && z.injuries()!=0 || mob instanceof Knellback k && k.wounds()!=0
+                || mob instanceof Pallbearer p && p.wounds()!=0;
         if (!pooled && bleeding && age>=23
                 && remains!=null && remains.level().getGameTime()-remains.look().getLong("born")<60) {
             pooled=true;
@@ -388,7 +411,23 @@ public final class AfterfallRagdoll {
     private void step() {
         neck.predict(); pelvis.predict(); skull.predict();
         for (var row:List.of(hands,feet,elbows,knees)) for (var p:row) if (p!=null) p.predict();
-        if (pinned) {
+        boolean pall=mob instanceof Pallbearer;
+        if (pinned && pall) {
+            neck.spring(new Vec3(0,floor-7-lift*4,8+lift),.79);
+            pelvis.spring(new Vec3(0,floor-3.6,-7+lift*2),.46);
+            skull.spring(new Vec3(0,floor-5.4-lift*4,14+lift),.58);
+            for (int i=0;i<2;i++) {
+                int s=i*2-1;
+                if (hands[i]!=null) {
+                    elbows[i].spring(new Vec3(s*17,floor-3-lift,-4),.28);
+                    hands[i].spring(new Vec3(s*13,floor-2,-16),.14);
+                }
+                if (feet[i]!=null) {
+                    knees[i].spring(new Vec3(s*5,floor-5,-15),.25);
+                    feet[i].spring(new Vec3(s*6,floor-2,-23),.14);
+                }
+            }
+        } else if (pinned) {
             double chest=floor-2.75-lift*5.6;
             neck.spring(new Vec3(0,chest,6+lift*1.35),.68);
             pelvis.spring(new Vec3(0,floor-2.45,-6+lift*2.55),.4);
@@ -407,15 +446,15 @@ public final class AfterfallRagdoll {
         }
         boolean npc=mob instanceof Survivor;
         for (int pass=0;pass<7;pass++) {
-            link(neck,pelvis,Vec3.ZERO,12,.5);
+            link(neck,pelvis,Vec3.ZERO,pall?15.5:12,.5);
             Vec3 down=pelvis.next.subtract(neck.next).normalize();
-            link(neck,skull,down.scale(-2.9),1.1,.19);
+            link(neck,skull,down.scale(pall?-4.5:-2.9),pall?2.4:1.1,.19);
             for (int i=0;i<2;i++) {
                 int side=i*2-1;
-                chain(neck,down.scale(2).add(side*armSpan,0,0),elbows[i],hands[i],npc?3.66:4,npc?4.8:5.4,true,side);
+                chain(neck,down.scale(2).add(side*armSpan,0,0),elbows[i],hands[i],pall?13:npc?3.66:4,pall?14:npc?4.8:5.4,true,side);
                 if (feet[i]==null) continue;
-                Vec3 hipOffset=new Vec3(side*2,0,0);
-                double upper=npc?8.43:6;
+                Vec3 hipOffset=new Vec3(side*(pall?3:2),0,0);
+                double upper=pall?8.5:npc?8.43:6;
                 chain(pelvis,hipOffset,knees[i],feet[i],upper,legLength-upper,false,side);
                 double minSqr=144+legLength*legLength+12*legLength;
                 if (feet[i].next.subtract(neck.next).subtract(hipOffset).lengthSqr()<minSqr)
@@ -425,6 +464,15 @@ public final class AfterfallRagdoll {
         double motion=neck.commit()+pelvis.commit()+skull.commit();
         for (var row:List.of(hands,feet,elbows,knees)) for (var p:row) if (p!=null) motion+=p.commit();
         still=motion<.018?still+1:0;
+    }
+
+    // The custom mesh reads the same constrained joints that collide with the world.
+    Vec3 pallNeck(float t) { return neck.sample(t); }
+    Vec3 pallHead(float t) { return skull.sample(t); }
+    Vec3 pallHips(float t) { return pelvis.sample(t); }
+    Vec3 pallJoint(int side,boolean arm,boolean distal,float t) {
+        Point joint=(arm?(distal?hands:elbows):(distal?feet:knees))[side>0?1:0];
+        return joint==null?null:joint.sample(t);
     }
 
     private static Quaternionf rotation(Vec3 axis) {

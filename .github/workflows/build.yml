@@ -79,6 +79,8 @@ jobs:
           grep -Fq 'KNELL ORGAN PASS' build/anatomy.log
           grep -Fq 'KNELL RESERVE PASS' build/anatomy.log
           grep -Fq 'KNELL RELOAD PASS' build/anatomy.log
+          for marker in HAUL COLLECT RETREAT RIG ANATOMY RELOAD; do grep -Fq "PALL $marker PASS" build/anatomy.log; done
+          for name in 32-pallbearer 33-mask 34-mantle 35-walk 36-reach 37-haul 38-trail 39-nest 40-pile 41-warning 42-injury 43-fallen; do test -s "$dir/screenshots/$name.png"; done
           for name in 18-knell 19-sever 20-heart 21-collapse 22-rest 23-haul 24-blood 25-gut 26-air 27-reserve 28-nerve 29-spine 30-spill 31-stomach; do test -s "$dir/screenshots/$name.png"; done
           for name in 03-rupture 16-corpse 17-trail 11-downed 12-drag 13-bandage 14-revived 15-medic; do test -s "$dir/screenshots/$name.png"; done
           for name in 01-before 02-after 03-organs 04-pair 05-blast 06-ground 07-squad 08-standing 08-falling 09-rest 10-clear; do test -s "$dir/screenshots/$name.png"; done

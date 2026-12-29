@@ -29,7 +29,11 @@ final class RemainsRenderer extends EntityRenderer<Remains> {
         var tag=body.look();
         var id=tag.getUUID("source");
         LivingEntity actor;
-        if (tag.contains(KnellbackAnatomy.KEY)) {
+        if (tag.contains(Pallbearer.WOUNDS_KEY)) {
+            var bearer=new Pallbearer(Population.PALLBEARER.get(),level);
+            bearer.wounds(tag.getInt(Pallbearer.WOUNDS_KEY));
+            actor=bearer;
+        } else if (tag.contains(KnellbackAnatomy.KEY)) {
             var k=new Knellback(Population.KNELLBACK.get(),level);
             k.wounds(KnellbackAnatomy.read(tag));
             actor=k;

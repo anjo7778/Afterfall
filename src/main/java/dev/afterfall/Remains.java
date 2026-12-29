@@ -29,6 +29,8 @@ public final class Remains extends Entity {
     private static final EntityDataAccessor<Integer> GRIP=SynchedEntityData.defineId(Remains.class,EntityDataSerializers.INT);
     private static final Map<Player,WeakReference<Remains>> links=new WeakHashMap<>();
     private Player helper;
+    private Pallbearer carrier;
+    private boolean deposited;
     private int life, steps;
     private Vec3 target;
 
@@ -48,20 +50,46 @@ public final class Remains extends Entity {
     CompoundTag look() { return entityData.get(LOOK); }
     int grip() { return entityData.get(GRIP); }
 
+    boolean availableTo(Pallbearer p) {
+        return !isRemoved() && !deposited && level()==p.level() && helper==null && carrier==null
+                && look().contains("strain") && tickCount>=16;
+    }
+
+    boolean collect(Pallbearer p) {
+        if (level().isClientSide || !availableTo(p) || !p.canCarry() || !p.hasLineOfSight(this)
+                || distanceToSqr(p)>2.25 || !FieldRescue.enabled()) return false;
+        carrier=p;
+        entityData.set(GRIP,p.getId());
+        return true;
+    }
+
+    boolean carriedBy(Pallbearer p) { return carrier==p && !isRemoved(); }
+    boolean deposited() { return deposited && helper==null && !isRemoved(); }
+
+    void putDown(Pallbearer p,boolean atNest) {
+        if (carrier!=p) return;
+        carrier=null;
+        entityData.set(GRIP,0);
+        if (atNest) {
+            deposited=true;
+            life=AfterfallConfig.CORPSE_SECONDS.get()*20;
+        }
+    }
+
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void death(LivingDeathEvent event) {
         var actor=event.getEntity();
         if (event.isCanceled() || !(actor.level() instanceof ServerLevel level) || !FieldRescue.enabled()
                 || AfterfallConfig.CORPSE_SECONDS.get()==0 || actor.isRemoved() || actor.isSpectator()
                 || actor.isInvisible() || actor.isBaby()
-                || !(actor instanceof Infected || actor instanceof Knellback || actor instanceof Survivor || actor instanceof Player)) return;
+                || !(actor instanceof Infected || actor instanceof Pallbearer || actor instanceof Knellback || actor instanceof Survivor || actor instanceof Player)) return;
         var nearby=level.getEntitiesOfClass(Remains.class,actor.getBoundingBox().inflate(32));
         // Player.die can forward to LivingEntity.die and publish the same death twice.
         if (nearby.stream().anyMatch(r->r.look().getInt("id")==actor.getId()
                 && r.look().getLong("born")==level.getGameTime()
                 && r.look().getUUID("source").equals(actor.getUUID()))) return;
         if (nearby.size()>=12) {
-            var oldest=nearby.stream().filter(r->r.helper==null)
+            var oldest=nearby.stream().filter(r->r.helper==null && r.carrier==null)
                     .max(java.util.Comparator.comparingInt(r->r.tickCount)).orElse(null);
             if (oldest==null) return;
             oldest.discard();
@@ -72,7 +100,10 @@ public final class Remains extends Entity {
         tag.putInt("id",actor.getId());
         tag.putLong("born",level.getGameTime());
         tag.putFloat("yaw",actor.yBodyRot);
-        if (actor instanceof Knellback k) {
+        if (actor instanceof Pallbearer p) {
+            p.release(false);
+            tag.putInt(Pallbearer.WOUNDS_KEY,p.wounds());
+        } else if (actor instanceof Knellback k) {
             KnellbackAnatomy.write(tag,k.wounds());
         } else if (actor instanceof Infected z) {
             tag.putString("strain",z.strain().key());
@@ -112,6 +143,8 @@ public final class Remains extends Entity {
         if (!level().isClientSide && helper!=p) {
             if (helper==null && FieldRescue.enabled() && !isRemoved() && valid(p)
                     && !holding(p) && !FieldRescue.occupied(p)) {
+                // A valid player grip always wins, including during the walk back.
+                if (carrier!=null) carrier.release(false);
                 helper=p;
                 links.put(p,new WeakReference<>(this));
                 entityData.set(GRIP,p.getId());
@@ -122,6 +155,7 @@ public final class Remains extends Entity {
     }
 
     private void release() {
+        if (carrier!=null) putDown(carrier,false);
         if (helper==null) return;
         links.remove(helper);
         helper=null;
@@ -139,6 +173,7 @@ public final class Remains extends Entity {
     @SubscribeEvent public static void leave(EntityLeaveLevelEvent e) {
         if (e.getLevel().isClientSide) return;
         if (e.getEntity() instanceof Remains r) r.release();
+        if (e.getEntity() instanceof Pallbearer p) p.release(false);
         if (e.getEntity() instanceof Player p) drop(p);
     }
 
@@ -152,18 +187,25 @@ public final class Remains extends Entity {
             if (steps>0) setPos(position().lerp(target,1.0/steps--));
             return;
         }
-        if (!FieldRescue.enabled() || AfterfallConfig.CORPSE_SECONDS.get()==0 || helper==null && --life<=0) {
+        if (!FieldRescue.enabled() || AfterfallConfig.CORPSE_SECONDS.get()==0 || helper==null && carrier==null && --life<=0) {
             release();
             discard();
             return;
         }
         if (helper!=null && !valid(helper)) release();
+        if (carrier!=null && (!carrier.canCarry() || !carrier.owns(this) || carrier.level()!=level()
+                || distanceToSqr(carrier)>7.84 || !carrier.hasLineOfSight(this))) release();
         Vec3 pull=Vec3.ZERO;
         if (helper!=null) {
             helper.setSprinting(false);
             Vec3 gap=helper.position().subtract(position()).multiply(1,0,1);
             double slack=look().contains(KnellbackAnatomy.KEY)?1.64:1.2;
             if (gap.lengthSqr()>slack*slack) pull=gap.normalize().scale(Math.min(.18,(gap.length()-slack)*.5));
+        }
+        if (carrier!=null) {
+            var gap=carrier.position().subtract(position()).multiply(1,0,1);
+            double len=gap.length();
+            if (len>1.42) pull=gap.scale(Math.min(.22,(len-1.42)*.64)/len);
         }
         var before=position();
         double vy=Math.max(-2,(getDeltaMovement().y-.08)*.98);

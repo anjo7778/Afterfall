@@ -106,7 +106,7 @@ final class InfectedAnatomy {
     }
 
     // Use the final explosion damage including falloff and armor. Some blasts have no source entity.
-    private static int blast(Infected mob, DamageSource source, float damage, int state) {
+    static int blast(net.minecraft.world.entity.LivingEntity mob, DamageSource source, float damage, int state) {
         if (damage < 8 || !Float.isFinite(damage)) return state;
         Vec3 origin = source.getSourcePosition();
         Vec3 left = Vec3.directionFromRotation(0, mob.yBodyRot-90);

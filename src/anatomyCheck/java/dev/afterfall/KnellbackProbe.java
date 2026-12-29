@@ -175,7 +175,7 @@ final class KnellbackProbe {
             p.setGameMode(GameType.CREATIVE);
             p.connection.teleport(0,y,4,0,0);
             log("KNELL ORGAN PASS");
-            stage="leave";
+            // Continue with the scavenger scenes before saving the world.
         }
     }
 

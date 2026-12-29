@@ -59,6 +59,7 @@ public final class Afterfall {
         NeoForge.EVENT_BUS.addListener(ArmorRig::damage);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, InfectedAnatomy::adjust);
         NeoForge.EVENT_BUS.addListener(InfectedAnatomy::recordHit);
+        NeoForge.EVENT_BUS.addListener(Pallbearer::hit);
         NeoForge.EVENT_BUS.addListener(KnellbackAnatomy::damage);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGH,KnellbackAnatomy::lastBeat);
         NeoForge.EVENT_BUS.addListener(ArmorRig::drops);

@@ -1,0 +1,14 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -230,1 +230,2 @@
+-            require(Infection.remaining(source)==1,"lost infection");
++            require(Infection.remaining(source)==1 && source.getHealth()>0 && l.getEntity(officer)==source,
++                    "timed infection requires a living source");
+@@ -236,1 +237,6 @@
+-            turned.setNoAi(true);
++            require(source.getHealth()>0 && Infection.remaining(source)==1 && l.getEntity(officer)==null
++                    && source.getRemovalReason()==Entity.RemovalReason.DISCARDED && turned.isAlive()
++                    && !turned.getUUID().equals(officer) && l.getEntity(turned.getUUID())==turned,
++                    "timed admission proof");
++            LogUtils.getLogger().info("AF_TIMED registered=1 positiveHealth=1 sourceAbsent=1");
++            turned.setNoAi(true);

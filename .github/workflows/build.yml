@@ -68,14 +68,31 @@ jobs:
           if not result.wasSuccessful() or result.testsRun < 484 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
+  prior-night-report:
+    needs: alpha3-offline
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
       - name: Classify the existing Calvale report without a new game
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run view 52498473265 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
+        run: gh run view 52505899685 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
       - name: Review connections and nearby fluids
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
-        run: python -B tools/alpha3/explore_interiors.py log "$RUNNER_TEMP/calvale.txt"
+        run: python -B tools/alpha3/structure_trace.py log "$RUNNER_TEMP/calvale.txt"
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')
@@ -94,9 +111,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check Calvale rooms and natural zombies over the first night
+      - name: Measure street spawning and track building changes in Calvale
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           chmod +x gradlew
-          bash tools/alpha3-city-night.sh
+          bash tools/alpha3-city-street.sh

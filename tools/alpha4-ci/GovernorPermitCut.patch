@@ -115,16 +115,38 @@
 -        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
 +        if(SESSION>=4) { conflict(l,now); return; }
 +        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
-@@ -133,1 +181,4 @@
+@@ -110,2 +158,19 @@
+-                require(office.mode()==Governor.Mode.PAUSED && d.planks()==9 && founder.blockPosition().equals(plot),
+-                        "restored permit");
++                require(office.mode()==Governor.Mode.PAUSED,"saved pause");
++                require(d.planks()==9 && d.stone()==0 && Construction.completed(s)==0,"saved stock and work");
++                var bills=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                        .resolve("data/afterfall_deliveries");
++                if(!java.nio.file.Files.notExists(bills)) {
++                    try(var entries=java.nio.file.Files.walk(bills)) {
++                        require(entries.allMatch(p->java.nio.file.Files.isDirectory(p)),"prior payment");
++                    }
++                }
++                // A mobile resident can nudge the founder off center during the paused checkpoint.
++                // Recreate the occupancy precondition only on the original nearby, loaded flat plot.
++                if(!founder.blockPosition().equals(plot)) {
++                    require(founder.blockPosition().getY()==plot.getY() && founder.blockPosition().distSqr(plot)<=16
++                            && l.isPositionEntityTicking(plot) && l.getBlockState(plot.below()).is(Blocks.GRASS_BLOCK)
++                            && l.isEmptyBlock(plot) && l.isEmptyBlock(plot.above()),"unsafe fixture center");
++                    founder.teleportTo(plot.getX()+0.5,plot.getY(),plot.getZ()+0.5);
++                    LogUtils.getLogger().info("AF_PERMIT restored fixture occupancy session={}",SESSION);
++                }
++                require(founder.blockPosition().equals(plot),"center before Auto");
+@@ -133,1 +198,4 @@
 -                stage=6;
 +                require(paid==0 && office.mode()==Governor.Mode.AUTO && !data.assigned(s),"already paid");
 +                proof=DeliveryReceipts.proof(s,d);
 +                if(SESSION==2) cut(l,0);
 +                stage=6;
-@@ -137,1 +188,2 @@
+@@ -137,1 +205,2 @@
 -            return;
 +            if(SESSION==3 && paid==1) cut(l,paid);
 +            return;
-@@ -219,1 +271,1 @@
+@@ -219,1 +288,1 @@
 -            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
 +            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);

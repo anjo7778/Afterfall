@@ -1,0 +1,158 @@
+--- a/src/main/java/dev/afterfall/GovernorSurvey.java
++++ b/src/main/java/dev/afterfall/GovernorSurvey.java
+@@ -67,1 +67,8 @@
+-    static List<Box> access(Settlement home, BlockPos depot, List<Order> orders) {
++    static BlockPos approach(int x,int z,Order o) {
++        int dx=x-o.x(), dz=z-o.z();
++        boolean eastWest = Math.abs(dx)>=Math.abs(dz);
++        return new BlockPos(o.x() + (eastWest ? Integer.signum(dx)*(o.plan().width/2+2) : 0),
++                o.y(), o.z() + (eastWest ? 0 : Integer.signum(dz)*(o.plan().depth/2+2)));
++    }
++
++    static List<Box> access(Settlement home, BlockPos depot, List<Order> orders) {
+@@ -72,5 +79,2 @@
+-            int dx=x-o.x(), dz=z-o.z();
+-            boolean eastWest = Math.abs(dx)>=Math.abs(dz);
+-            int endX = o.x() + (eastWest ? Integer.signum(dx)*(o.plan().width/2+2) : 0);
+-            int endZ = o.z() + (eastWest ? 0 : Integer.signum(dz)*(o.plan().depth/2+2));
+-            route(roads,x,z,endX,endZ,!eastWest);
++            var end=approach(x,z,o);
++            route(roads,x,z,end.getX(),end.getZ(),end.getX()==o.x());
+--- a/src/main/java/dev/afterfall/ConstructionCommands.java
++++ b/src/main/java/dev/afterfall/ConstructionCommands.java
+@@ -120,2 +120,8 @@
+-            var pos = before == null ? player.blockPosition() : CivilianDelivery.position(before);
+-            if (!pos.closerToCenterThan(player.position(), 3) || !level.mayInteract(player, pos)
++            var pos = before == null ? player.blockPosition() : CivilianDelivery.position(before);
++            var permit = operation == Action.SUPPLY && site.queue().isEmpty() ? data.governors.rainPlot(site) : null;
++            boolean atCenter = permit != null && player.blockPosition().equals(new BlockPos(permit.x(),permit.y(),permit.z()));
++            if (atCenter && before == null) pos = GovernorSurvey.approach(site.x(), site.z(), permit);
++            boolean atApproach = atCenter && pos.equals(GovernorSurvey.approach(site.x(), site.z(), permit));
++            boolean nearby = atApproach ? pos.closerToCenterThan(player.getEyePosition(), player.blockInteractionRange())
++                    : pos.closerToCenterThan(player.position(), 3);
++            if (!nearby || (atApproach && !level.hasChunkAt(pos)) || !level.mayInteract(player, pos)
+@@ -131,1 +137,1 @@
+-                var rain=site.queue().isEmpty()?data.governors.rainPlot(site):null;
++                var rain=permit;
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,45 @@
+-    private static final String WORLD="afterfall-rainshelter";
++    private static final String WORLD="afterfall-center";
++    private static void balance(int logs,int planks) {
++        var inv=founder.getInventory();
++        require(inv.countItem(net.minecraft.world.item.Items.OAK_LOG)==logs
++                && inv.countItem(net.minecraft.world.item.Items.OAK_PLANKS)==planks,"personal balance");
++    }
++    private static void fund(ServerLevel l,BlockPos plot) {
++        var s=site();
++        var g=data.governors;
++        var inv=founder.getInventory();
++        require(founder.blockPosition().equals(plot) && founder.getMainHandItem().isEmpty()
++                && inv.getItem(9).isEmpty() && data.depot(s)==null,"initial state");
++        balance(0,0);
++        founder.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
++                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_LOG,11));
++        inv.setItem(9,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.OAK_PLANKS,14));
++        require(command("rainplot")==1 && command("rainplot")==0,"direct mark");
++        var first=g.rainPlot(s);
++        require(first.x()==plot.getX() && first.y()==plot.getY() && first.z()==plot.getZ(),"center mismatch");
++        require(GovernorSurvey.check(l,data,s,founder,first,plot,false)==GovernorSurvey.Result.BLOCKED,
++                "depot inside shell must be unsafe");
++        var approach=plot.west(3);
++        require(l.setBlock(approach,Blocks.REDSTONE_WIRE.defaultBlockState(),3)
++                && command("supply")==0 && data.depot(s)==null,"blocked route debit");
++        balance(11,14);
++        l.removeBlock(approach,false);
++        require(command("supply")==1 && command("supply")==0 && data.depot(s).logs()==8
++                && CivilianDelivery.position(data.depot(s)).equals(approach),"log supply");
++        balance(3,14);
++        var rest=founder.getMainHandItem();
++        founder.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,inv.getItem(9));
++        inv.setItem(9,rest);
++        require(command("supply")==1 && command("supply")==0 && data.depot(s).planks()==9,
++                "plank supply");
++        balance(3,5);
++        var stock=data.depot(s);
++        require(command("unmark")==1 && command("unmark")==0 && command("supply")==0
++                && g.rainPlot(s)==null && data.depot(s)==stock && s.queue().isEmpty(),"revocation");
++        balance(3,5);
++        rain(l,true);
++        require(command("auto")==1 && site()==s && command("rainplot")==1
++                && !g.rainPlot(s).id().equals(first.id()) && command("auto")==1 && site()==s
++                && command("paused")==1 && data.depot(s)==stock,"fresh authorization");
++        LogUtils.getLogger().info("AF_CENTER marked revoked reauthorized logs=3 planks=5 depot=17");
++    }
+@@ -48,1 +92,6 @@
+-                && founder.blockPosition().distSqr(new BlockPos(s.x(),ORDER.y(),s.z()))>128*128,"ownership or timeout");
++                && (PASS==1 || PASS==2 && stage<5 || founder.blockPosition().distSqr(new BlockPos(s.x(),ORDER.y(),s.z()))>128*128),
++                "ownership or timeout");
++        balance(3,5);
++        require(founder.getMainHandItem().is(net.minecraft.world.item.Items.OAK_PLANKS)
++                && founder.getMainHandItem().getCount()==5 && founder.getInventory().getItem(9).getCount()==3,
++                "saved stacks");
+@@ -52,1 +101,1 @@
+-                    && !data.assigned(s) && d.logs()==8 && d.planks()==8,"unfunded or paused");
++                    && !data.assigned(s) && d.logs()==8 && d.planks()==9,"unfunded or paused");
+@@ -56,1 +105,1 @@
+-            LogUtils.getLogger().info("AF_RAIN paused=1 order=0 stock=16");
++            LogUtils.getLogger().info("AF_CENTER paused=1 order=0 stock=17");
+@@ -61,28 +110,14 @@
+-                require(office.mode()==Governor.Mode.PAUSED && d.planks()==8,"lost pause");
+-                rain(l,true);
+-                require(command("auto")==1 && site()==s,"short stock");
+-                rain(l,false);
+-                require(data.update(s,d,d.change(Construction.Material.OAK_PLANKS,1)),"top up");
+-                stage=2;
+-                return;
+-            }
+-            require(d.planks()==9,"stock drift");
+-            if(stage==2) {
+-                if(now-start<240) return;
+-                require(!l.isRaining() && command("advisory")==1,"dry");
+-                rain(l,true);
+-                stage=3;
+-                return;
+-            }
+-            if(stage==3) {
+-                if(now-start<480) return;
+-                require(office.mode()==Governor.Mode.ADVISORY && l.setBlock(plot,Blocks.REDSTONE_WIRE.defaultBlockState(),3)
+-                        && command("auto")==1 && site()==s,"obstruction");
+-                stage=4;
+-                return;
+-            }
+-            if(now-start<720) return;
+-            require(l.getBlockState(plot).is(Blocks.REDSTONE_WIRE) && l.isRaining(),"property");
+-            l.removeBlock(plot,false);
+-            stage=5;
+-            return;
++                require(office.mode()==Governor.Mode.PAUSED && d.planks()==9 && founder.blockPosition().equals(plot),
++                        "restored permit");
++                rain(l,true);
++                require(command("auto")==1 && site()==s,"center occupied");
++                stage=2;
++                return;
++            }
++            if(now-start<240) return;
++            // Single synthetic server relocation within the already loaded test area. No client input.
++            var away=plot.west(156);
++            require(l.isPositionEntityTicking(away) && l.getBlockState(away.below()).is(Blocks.GRASS_BLOCK),"away");
++            founder.teleportTo(away.getX()+0.5,away.getY(),away.getZ()+0.5);
++            stage=5;
++            return;
+@@ -109,1 +144,1 @@
+-            LogUtils.getLogger().info("AF_RAIN end={} paid=17 stock=0 citizens=2",PASS);
++            LogUtils.getLogger().info("AF_CENTER end={} paid=17 stock=0 citizens=2 logs=3 planks=5",PASS);
+@@ -216,1 +251,1 @@
+-                    (action.startsWith("cancel")?"afterfall build ":"afterfall governor ")+action,founder.createCommandSourceStack());
++                    (action.equals("supply") || action.startsWith("cancel")?"afterfall build ":"afterfall governor ")+action,founder.createCommandSourceStack());
+@@ -292,1 +327,1 @@
+-                var h=founder.blockPosition().east(160);
++                var h=founder.blockPosition().west(10);
+@@ -301,5 +336,1 @@
+-                require(command("decline shelter")==1 && !g.markRain(founder,home,plot)
+-                        && command("reconsider shelter")==1 && !g.markRain(founder,home,h.east(33))
+-                        && g.markRain(founder,home,plot) && command("unmark")==1 && g.rainPlot(home)==null,"veto");
+-                require(g.markRain(founder,home,plot) && !g.markRain(founder,home,plot)
+-                        && data.update(home,null,new Depot(h.getX(),h.getY(),h.getZ(),0,8,8,Optional.empty(),false)),"plot");
++                fund(l,plot);

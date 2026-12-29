@@ -100,6 +100,7 @@ jobs:
       idlecrew: ${{ steps.diff.outputs.idlecrew }}
       idleaway: ${{ steps.diff.outputs.idleaway }}
       rainshelter: ${{ steps.diff.outputs.rainshelter }}
+      raincenter: ${{ steps.diff.outputs.raincenter }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -210,6 +211,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorIdleCrew.patch' \
               ':(exclude)tools/alpha4-ci/GovernorIdleAway.patch' \
               ':(exclude)tools/alpha4-ci/GovernorRainShelter.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorRainCenter.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -222,7 +224,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch|StockPair\.patch|Recall\.patch|RecallTest\.patch|AdvHold\.patch|AdvCut\.patch|ClockPair\.patch|ModeAck\.patch|ModeTest\.patch|TailCancel\.patch|TailTest\.patch|Promote\.patch|DirectCrew\.patch|Relief\.patch|Presence\.patch|StopClock\.patch|StaleCase\.patch|LiveProof\.patch|VetoTail\.patch|SharedStone\.patch|StockVeto\.patch|FreshId\.patch|Transit\.patch|CourierHold\.patch|CarrierLoss\.patch|DropCut\.patch|SplitFix\.patch|SplitGuard\.patch|Chain\.patch|HistoryQa\.patch|Witness\.patch|ClockHold\.patch|DecodeHold\.patch|Conversion\.patch|TurnTrip\.patch|BuildTurn\.patch|RationReturn\.patch|AwayMeals\.patch|BreadTrip\.patch|MeleeRoster\.patch|TimedRoster\.patch|SoleResume\.patch|IdleCrew\.patch|IdleAway\.patch|RainShelter\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch|StockPair\.patch|Recall\.patch|RecallTest\.patch|AdvHold\.patch|AdvCut\.patch|ClockPair\.patch|ModeAck\.patch|ModeTest\.patch|TailCancel\.patch|TailTest\.patch|Promote\.patch|DirectCrew\.patch|Relief\.patch|Presence\.patch|StopClock\.patch|StaleCase\.patch|LiveProof\.patch|VetoTail\.patch|SharedStone\.patch|StockVeto\.patch|FreshId\.patch|Transit\.patch|CourierHold\.patch|CarrierLoss\.patch|DropCut\.patch|SplitFix\.patch|SplitGuard\.patch|Chain\.patch|HistoryQa\.patch|Witness\.patch|ClockHold\.patch|DecodeHold\.patch|Conversion\.patch|TurnTrip\.patch|BuildTurn\.patch|RationReturn\.patch|AwayMeals\.patch|BreadTrip\.patch|MeleeRoster\.patch|TimedRoster\.patch|SoleResume\.patch|IdleCrew\.patch|IdleAway\.patch|RainShelter\.patch|RainCenter\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -703,6 +705,11 @@ jobs:
               echo "partial=true" >> "$GITHUB_OUTPUT"
               echo "rainshelter=true" >> "$GITHUB_OUTPUT"
             fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorRainCenter.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+              echo "raincenter=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/SettlementUnloadProof.java' \
@@ -793,7 +800,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.distance_only == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (needs.scope.outputs.splitfix == 'true' || needs.scope.outputs.splitguard == 'true' || needs.scope.outputs.chain == 'true' || needs.scope.outputs.historyqa == 'true' || needs.scope.outputs.witness == 'true' || needs.scope.outputs.clockhold == 'true' || needs.scope.outputs.decodehold == 'true' || needs.scope.outputs.conversion == 'true' || needs.scope.outputs.turntrip == 'true' || needs.scope.outputs.buildturn == 'true' || needs.scope.outputs.rationreturn == 'true' || needs.scope.outputs.awaymeals == 'true' || needs.scope.outputs.breadtrip == 'true' || needs.scope.outputs.meleeroster == 'true' || needs.scope.outputs.idlecrew == 'true' || needs.scope.outputs.idleaway == 'true' || needs.scope.outputs.rainshelter == 'true') && 68 || 34 }}
+    timeout-minutes: ${{ (needs.scope.outputs.splitfix == 'true' || needs.scope.outputs.splitguard == 'true' || needs.scope.outputs.chain == 'true' || needs.scope.outputs.historyqa == 'true' || needs.scope.outputs.witness == 'true' || needs.scope.outputs.clockhold == 'true' || needs.scope.outputs.decodehold == 'true' || needs.scope.outputs.conversion == 'true' || needs.scope.outputs.turntrip == 'true' || needs.scope.outputs.buildturn == 'true' || needs.scope.outputs.rationreturn == 'true' || needs.scope.outputs.awaymeals == 'true' || needs.scope.outputs.breadtrip == 'true' || needs.scope.outputs.meleeroster == 'true' || needs.scope.outputs.idlecrew == 'true' || needs.scope.outputs.idleaway == 'true' || needs.scope.outputs.rainshelter == 'true' || needs.scope.outputs.raincenter == 'true') && 68 || 34 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -806,7 +813,7 @@ jobs:
         if: needs.scope.outputs.partial == 'true'
         with:
           persist-credentials: false
-          ref: ${{ (needs.scope.outputs.directcrew == 'true' || needs.scope.outputs.relief == 'true' || needs.scope.outputs.presence == 'true' || needs.scope.outputs.stopclock == 'true' || needs.scope.outputs.stalecase == 'true' || needs.scope.outputs.liveproof == 'true' || needs.scope.outputs.vetotail == 'true' || needs.scope.outputs.sharedstone == 'true' || needs.scope.outputs.stockveto == 'true' || needs.scope.outputs.freshid == 'true' || needs.scope.outputs.transit == 'true' || needs.scope.outputs.courierhold == 'true' || needs.scope.outputs.carrierloss == 'true' || needs.scope.outputs.dropcut == 'true' || needs.scope.outputs.splitfix == 'true' || needs.scope.outputs.splitguard == 'true' || needs.scope.outputs.chain == 'true' || needs.scope.outputs.historyqa == 'true' || needs.scope.outputs.witness == 'true' || needs.scope.outputs.clockhold == 'true' || needs.scope.outputs.decodehold == 'true' || needs.scope.outputs.conversion == 'true' || needs.scope.outputs.turntrip == 'true' || needs.scope.outputs.buildturn == 'true' || needs.scope.outputs.rationreturn == 'true' || needs.scope.outputs.awaymeals == 'true' || needs.scope.outputs.breadtrip == 'true' || needs.scope.outputs.meleeroster == 'true' || needs.scope.outputs.idlecrew == 'true' || needs.scope.outputs.idleaway == 'true' || needs.scope.outputs.rainshelter == 'true') && '6e11bad8196eb456b525c7ca742fe76aec1b0e90' || (needs.scope.outputs.tailcancel == 'true' || needs.scope.outputs.tailtest == 'true' || needs.scope.outputs.promote == 'true') && 'b750563b19baec20f566e5dc1fa63b51bef01cfe' || needs.scope.outputs.modetest == 'true' && '11cb56b5a20adbb64d6d73c7c303f5e7aed2dbd9' || '1a350f2c71a8278e8d2d5780ba16cd202b84e61c' }}
+          ref: ${{ (needs.scope.outputs.directcrew == 'true' || needs.scope.outputs.relief == 'true' || needs.scope.outputs.presence == 'true' || needs.scope.outputs.stopclock == 'true' || needs.scope.outputs.stalecase == 'true' || needs.scope.outputs.liveproof == 'true' || needs.scope.outputs.vetotail == 'true' || needs.scope.outputs.sharedstone == 'true' || needs.scope.outputs.stockveto == 'true' || needs.scope.outputs.freshid == 'true' || needs.scope.outputs.transit == 'true' || needs.scope.outputs.courierhold == 'true' || needs.scope.outputs.carrierloss == 'true' || needs.scope.outputs.dropcut == 'true' || needs.scope.outputs.splitfix == 'true' || needs.scope.outputs.splitguard == 'true' || needs.scope.outputs.chain == 'true' || needs.scope.outputs.historyqa == 'true' || needs.scope.outputs.witness == 'true' || needs.scope.outputs.clockhold == 'true' || needs.scope.outputs.decodehold == 'true' || needs.scope.outputs.conversion == 'true' || needs.scope.outputs.turntrip == 'true' || needs.scope.outputs.buildturn == 'true' || needs.scope.outputs.rationreturn == 'true' || needs.scope.outputs.awaymeals == 'true' || needs.scope.outputs.breadtrip == 'true' || needs.scope.outputs.meleeroster == 'true' || needs.scope.outputs.idlecrew == 'true' || needs.scope.outputs.idleaway == 'true' || needs.scope.outputs.rainshelter == 'true' || needs.scope.outputs.raincenter == 'true') && '6e11bad8196eb456b525c7ca742fe76aec1b0e90' || (needs.scope.outputs.tailcancel == 'true' || needs.scope.outputs.tailtest == 'true' || needs.scope.outputs.promote == 'true') && 'b750563b19baec20f566e5dc1fa63b51bef01cfe' || needs.scope.outputs.modetest == 'true' && '11cb56b5a20adbb64d6d73c7c303f5e7aed2dbd9' || '1a350f2c71a8278e8d2d5780ba16cd202b84e61c' }}
           path: candidate
       - name: Verify idle governor shell choices on the pre-intake source
         if: needs.scope.outputs.shell_choice == 'true'
@@ -3603,6 +3610,53 @@ jobs:
               fi
             fi
           done
+      - name: Verify founder marking, supply by hand, revocation and rejoin
+        if: needs.scope.outputs.raincenter == 'true'
+        working-directory: candidate
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -eo pipefail
+          test "$A4_RUNNER" = github-hosted
+          test "$(git rev-parse HEAD:src/main)" = 579b2013ae94ee7dad5ac8bc27f9d5a5d521993b
+          test ! -e src/main/java/dev/afterfall/WarehouseBarrel.java
+          dir="$GITHUB_WORKSPACE/tools/alpha4-ci"
+          test "$(git hash-object "$dir/GovernorCancelAway.patch")" = 27b66e372307941ff6e0a97c5c3b63f96416e3fe
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorCancelAway.patch"
+          git apply --unidiff-zero --include=src/main/java/dev/afterfall/GovernorDistanceProof.java "$dir/GovernorPromote.patch"
+          test "$(git hash-object "$dir/GovernorPromote.patch")" = 3eaa2d757a9a77e3ec1c6721dfadb701d9411d17
+          git apply --unidiff-zero "$dir/GovernorRainShelter.patch"
+          test "$(git hash-object "$dir/GovernorRainShelter.patch")" = d2b9d3c88c0493990ecc1b2d8f8089ab846bf949
+          git apply --unidiff-zero "$dir/GovernorRainCenter.patch"
+          git diff --check -- src/main/java
+          mkdir -p run/client
+          world=run/client/saves/afterfall-center
+          test ! -e "$world"
+          for pass in 1 2 3; do
+            export A4_PASS="$pass"
+            printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:14' 'simulationDistance:13' 'enableVsync:false' 'maxFps:30' > run/client/options.txt
+            log="$RUNNER_TEMP/raincenter-$pass.log"
+            xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 2>&1 | tee "$log"
+            test "$(grep -Fc "AF_HAUL closed pass=$pass" "$log")" = 1
+            receipts="$world/data/afterfall_deliveries"
+            if [ "$pass" = 1 ]; then
+              grep -F 'AF_CENTER marked revoked reauthorized logs=3 planks=5 depot=17' "$log"
+              grep -F 'AF_CENTER paused=1 order=0 stock=17' "$log"
+              test ! -e "$receipts" || test "$(find "$receipts" -type f | wc -l)" = 0
+            else
+              grep -F "AF_CENTER end=$pass paid=17 stock=0 citizens=2 logs=3 planks=5" "$log"
+              test "$(find "$receipts" -name '*.paid' | wc -l)" = 17
+              test "$(find "$receipts" -name '*.pending' | wc -l)" = 0
+              if [ "$pass" = 2 ]; then
+                grep -F 'AF_RAIN selected=1 funded=17' "$log"
+                cp -R "$receipts" "$RUNNER_TEMP/rain-paid"
+              else
+                diff -r "$RUNNER_TEMP/rain-paid" "$receipts"
+              fi
+            fi
+          done
       - name: Verify rain shelter delegation, veto, exposure and one funded construction
         if: needs.scope.outputs.rainshelter == 'true'
         working-directory: candidate
@@ -3780,7 +3834,7 @@ jobs:
             done
           fi
       - name: Verify interrupted partial progress on the pre-intake source
-        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true' && needs.scope.outputs.stockcut != 'true' && needs.scope.outputs.stockpair != 'true' && needs.scope.outputs.recall != 'true' && needs.scope.outputs.recalltest != 'true' && needs.scope.outputs.advhold != 'true' && needs.scope.outputs.advcut != 'true' && needs.scope.outputs.clockpair != 'true' && needs.scope.outputs.modeack != 'true' && needs.scope.outputs.modetest != 'true' && needs.scope.outputs.tailcancel != 'true' && needs.scope.outputs.tailtest != 'true' && needs.scope.outputs.promote != 'true' && needs.scope.outputs.directcrew != 'true' && needs.scope.outputs.relief != 'true' && needs.scope.outputs.presence != 'true' && needs.scope.outputs.stopclock != 'true' && needs.scope.outputs.stalecase != 'true' && needs.scope.outputs.liveproof != 'true' && needs.scope.outputs.vetotail != 'true' && needs.scope.outputs.sharedstone != 'true' && needs.scope.outputs.stockveto != 'true' && needs.scope.outputs.freshid != 'true' && needs.scope.outputs.transit != 'true' && needs.scope.outputs.courierhold != 'true' && needs.scope.outputs.carrierloss != 'true' && needs.scope.outputs.dropcut != 'true' && needs.scope.outputs.splitfix != 'true' && needs.scope.outputs.splitguard != 'true' && needs.scope.outputs.chain != 'true' && needs.scope.outputs.historyqa != 'true' && needs.scope.outputs.witness != 'true' && needs.scope.outputs.clockhold != 'true' && needs.scope.outputs.decodehold != 'true' && needs.scope.outputs.conversion != 'true' && needs.scope.outputs.turntrip != 'true' && needs.scope.outputs.buildturn != 'true' && needs.scope.outputs.rationreturn != 'true' && needs.scope.outputs.awaymeals != 'true' && needs.scope.outputs.breadtrip != 'true' && needs.scope.outputs.meleeroster != 'true' && needs.scope.outputs.idlecrew != 'true' && needs.scope.outputs.idleaway != 'true' && needs.scope.outputs.rainshelter != 'true'
+        if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true' && needs.scope.outputs.stockcut != 'true' && needs.scope.outputs.stockpair != 'true' && needs.scope.outputs.recall != 'true' && needs.scope.outputs.recalltest != 'true' && needs.scope.outputs.advhold != 'true' && needs.scope.outputs.advcut != 'true' && needs.scope.outputs.clockpair != 'true' && needs.scope.outputs.modeack != 'true' && needs.scope.outputs.modetest != 'true' && needs.scope.outputs.tailcancel != 'true' && needs.scope.outputs.tailtest != 'true' && needs.scope.outputs.promote != 'true' && needs.scope.outputs.directcrew != 'true' && needs.scope.outputs.relief != 'true' && needs.scope.outputs.presence != 'true' && needs.scope.outputs.stopclock != 'true' && needs.scope.outputs.stalecase != 'true' && needs.scope.outputs.liveproof != 'true' && needs.scope.outputs.vetotail != 'true' && needs.scope.outputs.sharedstone != 'true' && needs.scope.outputs.stockveto != 'true' && needs.scope.outputs.freshid != 'true' && needs.scope.outputs.transit != 'true' && needs.scope.outputs.courierhold != 'true' && needs.scope.outputs.carrierloss != 'true' && needs.scope.outputs.dropcut != 'true' && needs.scope.outputs.splitfix != 'true' && needs.scope.outputs.splitguard != 'true' && needs.scope.outputs.chain != 'true' && needs.scope.outputs.historyqa != 'true' && needs.scope.outputs.witness != 'true' && needs.scope.outputs.clockhold != 'true' && needs.scope.outputs.decodehold != 'true' && needs.scope.outputs.conversion != 'true' && needs.scope.outputs.turntrip != 'true' && needs.scope.outputs.buildturn != 'true' && needs.scope.outputs.rationreturn != 'true' && needs.scope.outputs.awaymeals != 'true' && needs.scope.outputs.breadtrip != 'true' && needs.scope.outputs.meleeroster != 'true' && needs.scope.outputs.idlecrew != 'true' && needs.scope.outputs.idleaway != 'true' && needs.scope.outputs.rainshelter != 'true' && needs.scope.outputs.raincenter != 'true'
         working-directory: candidate
         env:
           A4_RUNNER: ${{ runner.environment }}

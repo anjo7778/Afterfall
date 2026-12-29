@@ -94,7 +94,7 @@ jobs:
           hook="$GITHUB_WORKSPACE/hook/tools/alpha03-bd2/alpha4-bd2-founder-hook.patch"
           [[ -f "$hook" && ! -L "$hook" ]]
           echo "$HOOK_SHA256  $hook" | sha256sum --check --status
-          root=$(mktemp -d "$RUNNER_TEMP/bd2-founder-XXXXXXXX")
+          root=$(mktemp -d "$RUNNER_TEMP/resident-proof-XXXXXXXX")
           mkdir "$root/project" "$root/state" "$root/jdk"
           git -C core archive HEAD src/main build.gradle settings.gradle gradle.properties | tar -x -C "$root/project"
           cd "$root/project"
@@ -256,7 +256,10 @@ jobs:
               print("BD2 counts", log.count("AF5 resident bell live PASS"), log.count("AF5 resident bell revoked PASS"), log.count("AF4_BD2 founder=true"), log.count("All dimensions are saved"))
               raw = log+"\n"+console
               # A runner temp path contains the case name, including on routine library notices.
-              clean = raw.replace(str(root), "<temporary>")
+              paths = raw.replace(str(root), "<temporary>")
+              token = re.compile(r"(?i)(?<![a-z0-9])[0-9a-f]{16,}(?![a-z0-9])")
+              clean = token.sub("<hex>", paths)
+              print("BD2 inside long hex", sum("bd2" in m.lower() for m in token.findall(paths)))
               forbidden = re.compile(r"\bFATAL\b|Crash report saved|Encountered an unexpected exception|"
                                     r"Exception in server tick loop|Guard history unavailable|Death marker unavailable|"
                                     r"Resident history unreadable|Keeping previous settlement checkpoint|Settlement data unavailable|"
@@ -268,6 +271,9 @@ jobs:
               print("BD2 path-only matches",len(forbidden.findall(raw))-len(forbidden.findall(clean)))
               for number,line in enumerate(clean.splitlines()):
                   if forbidden.search(line):
+                      for hit in re.finditer("bd2",line,re.I):
+                          v = hit.start()
+                          print("BD2 context", " ".join(re.findall(r"(?i)AF4_BD2|BD2|founder|guard|bell|class|log|[./: _\-]",line[max(0,v-16):v+19])))
                       print("BD2 diagnostic",number,re.findall(r"(?i)FATAL|Exception|Error|failed|authority|ResidentBell|ResidentGuardProof|BD2|assertion|unavailable|checkpoint|unreadable|crash|save|load|chunk|level|world|player|entity|data",line)[:15])
               require(not forbidden.search(clean))
               stage = "crash-report"

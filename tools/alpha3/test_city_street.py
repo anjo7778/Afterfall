@@ -135,10 +135,10 @@ class TraceTest(unittest.TestCase):
         self.assertIn("owner unknown", out)
 
 
-def streets(*, missing=0, zombie="1f2e3d4c:10:0:5:true:true:NATURAL"):
+def streets(*, missing=0, zombie="1f2e3d4c:10:0:5:true:true:NATURAL", stops=city_street_check.STOPS, second=3250):
     """The night log of test_city_night.py on two streets, with the lines of StreetWatch."""
-    lines = []
-    for line in night(stops=city_street_check.STOPS).replace("pass=4", "pass=2").splitlines():
+    lines = [f"AF_ZCT_NIGHT select stops={len(stops)} places=9 farthest=70 kinds={{STREET=9, UNEVEN=20727}}"]
+    for line in night(stops=stops).replace("pass=4", "pass=2").replace("stop=street2 x=3186", f"stop=street2 x={second}").splitlines():
         lines.append(line)
         if "AF_ZCT_NIGHT stop=" in line:
             lines.append(f"AF_ZCT_STREET count x=3186 y=69 z=-1934 missing={missing} street=100,20,30,40,10 indoors=50,5,5,40,0 "
@@ -174,6 +174,18 @@ class StreetTest(unittest.TestCase):
         self.assertIn("on the street: mean 0.0, highest 0, 0 different ones", out)
         self.assertEqual((3, 4), (city_night_check.PART - 1, city_night_check.PART))  # The submitted check stays as it is.
 
+    def test_inadequate_selection_is_incomplete_and_explained(self):
+        for stops in ((), ("street1",)):
+            with self.subTest(stops):
+                code, out = self.judge(streets(stops=stops))
+                self.assertEqual(2, code, out)
+                self.assertIn(f"SELECTION select stops={len(stops)} places=9 farthest=70", out)
+                self.assertIn(f"found {stops}. The selection above says why", out)
+                self.assertNotIn("FAIL ", out)
+        code, out = self.judge(streets(second=3249))  # 63 blocks from the first one.
+        self.assertEqual(2, code, out)
+        self.assertIn("only 63 blocks apart, needs 64", out)
+
     def test_missing_evidence_and_failures(self):
         log = streets()
         for expected, text, log, options in (
@@ -192,9 +204,16 @@ class StreetFilesTest(unittest.TestCase):
 
     def test_derived_fixture_and_recorder_change_nothing(self):
         source, watch = city_street_check.derive(self.read(city_street_check.FROZEN)), self.read("src/citystreet/java/dev/afterfall/StreetWatch.java")
-        for text in ("PART = 2;", "copies/1/level.dat", "streets(level);", 'new Stop("street1"', 'new Stop("street2"'):
+        for text in ("PART = 2;", "copies/1/level.dat", "streets(level);", 'new Stop("street1", first)', 'new Stop("street2"'):
             self.assertEqual(1, source.count(text), text)
         self.assertNotIn("copies/3", source)
+        selection = city_street_check.METHODS
+        for text in ("require(", "throw", "level.getChunk(", "getHeightmapPos", "setBlock"):  # Neither a crash nor new land.
+            self.assertNotIn(text, selection)
+        self.assertLess(source.index("streets(level);"), source.index("if (STOPS.isEmpty()) {"))
+        self.assertLess(source.index("if (STOPS.isEmpty()) {"), source.index("go(player, level);"))
+        for text in (f"APART = {city_street_check.APART};", "LONG = 24;", "DEEP = 6;", "import java.util.TreeMap;", "end stops=0"):
+            self.assertEqual(1, source.count(text), text)
         for text in ("addFreshEntity", "setBlock", "discard(", "teleportTo", "level.getChunk(", "RegionTicket", "setDayTime"):
             self.assertNotIn(text, watch)
         self.assertIn("RANGE = 48", watch)

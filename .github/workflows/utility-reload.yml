@@ -1,4 +1,4 @@
-name: Check refill ownership across respawn
+name: Verify four refill patches across six suites
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
@@ -12,7 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 48
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,23 +31,35 @@ jobs:
             printf '%s\n' '{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/paper"}}' > "$root/afterfall/models/item/reserve_box_$n.json"
           done
           printf '%s\n' '{"trial.placeholder":"Synthetic test only"}' > "$root/afterfall_packmounts/lang/en_us.json"
-      - name: Compare prior and corrected refill ownership
+      - name: Check pack and carton regressions sequentially
         run: |
           set -euo pipefail
           chmod +x gradlew
           git apply tools/held-refill-identity.patch
           git apply tools/held-refill-menu.patch
           git apply tools/external-swap.patch
-          for mode in control candidate; do
-            if [ "$mode" = candidate ]; then
-              git apply --check tools/replaced-player.patch
-              git apply tools/replaced-player.patch
-            fi
-            status=0
-            log="$RUNNER_TEMP/$mode.log"
-            ./gradlew -I tools/replaced-player-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=$mode-$GITHUB_RUN_ID" -Palpha1GameTestCheck "-PreplacedPlayer=$mode" runGameTestServer > "$log" 2>&1 || status=$?
+          git apply tools/replaced-player.patch
+          f=src/alpha5/packmounts/java/dev/afterfall/PackActions.java
+          grep -qF 'private boolean replaced(ServerPlayer player)' "$f"
+          grep -qF 'player.inventoryMenu.slots.stream()' "$f"
+          grep -qF 'public static void beforeExternalSwap(ServerPlayer player, int hotbarSlot)' "$f"
+          grep -qF 'private static Job job(ServerPlayer player)' "$f"
+          sha256sum "$f" src/alpha5/utilityadoption/java/dev/afterfall/UtilityHost.java > "$RUNNER_TEMP/rg1.sha256"
+          check_row() {
+            local row=$1 script=$2 count=$3 status=0
+            shift 3
+            local log="$RUNNER_TEMP/$row.log"
+            echo "Checking $row"
+            timeout 20m ./gradlew -I "tools/$script.init.gradle" --no-daemon --max-workers=1 --no-configuration-cache --console=plain -Palpha1GameTestCheck "-Palpha5Run=rg-$row-$GITHUB_RUN_ID" "$@" runGameTestServer > "$log" 2>&1 || status=$?
             grep -A10 '^FAILURE' "$log" || true
             grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$log" | tail -60 || true
             test "$status" = 0
-            grep -F 'All 2 required tests passed' "$log"
-          done
+            grep -F "All $count required tests passed" "$log"
+          }
+          check_row pm1 pack-mounts 11 -PpackMode=fixture
+          check_row uh1 utility-host-check 4
+          check_row hr1 held-refill-check 2 -PheldRefill=candidate
+          check_row hr2 held-refill-menu-check 3 -PheldRefillMenu=followup
+          check_row es1 external-swap-check 4
+          check_row mc1 manual-carton-check 4
+          sha256sum -c "$RUNNER_TEMP/rg1.sha256"

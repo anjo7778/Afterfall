@@ -6,17 +6,20 @@ rootProject { p ->
         def root = new File(System.getenv('RUNNER_TEMP'), 'room-doors')
         def phase = p.findProperty('doorBoot')
         if (phase && !(phase in ['write', 'read'])) throw new GradleException('Invalid door phase')
-        def ports = p.findProperty('doorPorts') == 'true'
+        def mixed = p.findProperty('mixedPorts') == 'true'
+        def ports = mixed || p.findProperty('doorPorts') == 'true'
         if (ports && phase) throw new GradleException('Separate port check required')
-        def namespace = ports ? 'afterfall_door_ports' : phase ? 'afterfall_doors_restart' : 'afterfall_doors'
+        def namespace = mixed ? 'afterfall_mixed_ports' : ports ? 'afterfall_door_ports' : phase ? 'afterfall_doors_restart' : 'afterfall_doors'
         def selected = new File(root, phase ? "sources-${phase}" : 'sources')
         if (!selected.mkdirs()) throw new GradleException('Expected fresh source directory')
         p.copy {
             from('src/alpha2restore/food') {
+                if (mixed) include 'doors/MixedPortCheck.java', 'readout/FridgeBlock.java', 'java/dev/afterfall/FridgeAging.java'
                 if (ports) include 'doors/DoorController.java', 'doors/DoorPortCheck.java'
                 if (phase) include 'doors/DoorController.java', 'doors/DoorRestart.java'
                 include 'doors/DoorCheck.java', 'hydro/RoomClimate.java', 'java/dev/afterfall/FridgeEnergy.java'
             }
+            if (mixed) from('src/alpha2restore/split/preservation/StorageAging.java')
             into selected
         }
         p.sourceSets.main.java.srcDir('src/gametest/java')
@@ -36,7 +39,7 @@ rootProject { p ->
             }
             doLast {
                 def log = new File(target, 'logs/latest.log').getText('UTF-8')
-                def marker = ports ? 'AF_PORTS north=2 unsided=0 otherFaces=0 control=0 stale=0 limit=2048' : phase ? "AF_DOOR_BOOT ${phase} controllers=2" : 'AF_DOORS heat=159 cool=261 spentEach=20 openDebit=0'
+                def marker = mixed ? 'AF_MIXED devices=3 swaps=6 retired=9 barrels=3 reattached=3' : ports ? 'AF_PORTS north=2 unsided=0 otherFaces=0 control=0 stale=0 limit=2048' : phase ? "AF_DOOR_BOOT ${phase} controllers=2" : 'AF_DOORS heat=159 cool=261 spentEach=20 openDebit=0'
                 if ((phase && !metadata.isFile()) || !log.contains(marker)
                         || !log.contains('All 1 required tests passed'))
                     throw new GradleException('Missing door evidence')

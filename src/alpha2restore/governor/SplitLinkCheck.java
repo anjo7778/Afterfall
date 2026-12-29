@@ -29,13 +29,13 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** Mix intact files only in the second hosted profile before the world opens. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class SplitLinkCheck {
-    private static final BlockPos OLD = A.east(), NEW = B.east();
-    private static final String LEDGER = "world/data/afterfall_governor_inlets.dat";
-    private static final String REGION = "world/region/r.2.0.mca";
-    private static final String MARK = "afterfall:governor_inlet_link";
+    static final BlockPos OLD = A.east(), NEW = B.east();
+    static final String LEDGER = "world/data/afterfall_governor_inlets.dat";
+    static final String REGION = "world/region/r.2.0.mca";
+    static final String MARK = "afterfall:governor_inlet_link";
     private static volatile boolean mixed;
 
-    private static Path profile(String phase) throws IOException {
+    static Path profile(String phase) throws IOException {
         if (!"true".equals(System.getenv("GITHUB_ACTIONS")) || !"true".equals(System.getenv("GOV_CHECK"))
                 || !"true".equals(System.getenv("AF_NATIVE_OFFICE")))
             throw new IOException("Hosted governor fixture required");
@@ -58,6 +58,10 @@ public final class SplitLinkCheck {
         if (!"observeRead".equals(System.getProperty("afterfall.waterCheck"))) return;
         var copy = profile("observeRead");
         var original = copy.resolveSibling("observeWrite");
+        if (CutLinkCheck.enabled()) {
+            CutLinkCheck.beforeOpen(copy, original);
+            return;
+        }
         if (mixed || Files.exists(copy.resolve("world/session.lock"))
                 || Files.mismatch(original.resolve(LEDGER), copy.resolve(LEDGER)) != -1
                 || Files.mismatch(original.resolve(REGION), copy.resolve(REGION)) != -1)
@@ -68,7 +72,7 @@ public final class SplitLinkCheck {
         mixed = true;
     }
 
-    private static UUID stamp(Path file, BlockPos pos) throws IOException {
+    static UUID stamp(Path file, BlockPos pos) throws IOException {
         var tag = NbtIo.readCompressed(file, NbtAccounter.create(1048576L)).getCompound("data");
         if (tag.getInt("Version") != 1 || !(tag.get("Links") instanceof ListTag rows) || rows.size() != 4)
             throw new IOException("Expected four assignments");
@@ -79,7 +83,7 @@ public final class SplitLinkCheck {
         throw new IOException("Missing assignment");
     }
 
-    private static void seed(GameTestHelper h, BlockPos pos, int water, int energy) {
+    static void seed(GameTestHelper h, BlockPos pos, int water, int energy) {
         var level = h.getLevel();
         h.assertTrue(level.setBlockAndUpdate(pos, ShelterInlet.BLOCK.get().defaultBlockState()), "placement");
         var inlet = (ShelterInlet) level.getBlockEntity(pos);
@@ -101,7 +105,7 @@ public final class SplitLinkCheck {
         }
     }
 
-    private static void releaseRunner(GameTestHelper h) {
+    static void releaseRunner(GameTestHelper h) {
         var level = h.getLevel();
         var center = new ChunkPos(h.absolutePos(BlockPos.ZERO));
         var centers = Runner.centers;
@@ -128,7 +132,7 @@ public final class SplitLinkCheck {
         LogUtils.getLogger().info("AF_GOV runner centers={} cleared={} remaining=0", centers.length, expected.size());
     }
 
-    private static void flush(GameTestHelper h, String stage) throws IOException {
+    static void flush(GameTestHelper h, String stage) throws IOException {
         var level = h.getLevel();
         h.assertTrue(level.getForcedChunks().isEmpty(), "unexpected tickets before " + stage);
         h.assertTrue(level.getServer().saveEverything(true, true, true), "save failed at " + stage);
@@ -177,7 +181,7 @@ public final class SplitLinkCheck {
         LogUtils.getLogger().info("AF_GOV PASS observeWrite checkpoints=3 reassigned=275 replacement=425");
     }
 
-    private static void physical(GameTestHelper h, BlockPos pos, UUID id, int water, int energy) {
+    static void physical(GameTestHelper h, BlockPos pos, UUID id, int water, int energy) {
         var level = h.getLevel();
         var inlet = (ShelterInlet) level.getBlockEntity(pos);
         var tag = inlet.saveWithFullMetadata(level.registryAccess());
@@ -186,7 +190,7 @@ public final class SplitLinkCheck {
                 && inlet.getEnergyStored() == energy, "identity or balance changed");
     }
 
-    private static void partial(GameTestHelper h, GovernorInlets.Office office, BlockPos live, int mb, BlockPos stale) {
+    static void partial(GameTestHelper h, GovernorInlets.Office office, BlockPos live, int mb, BlockPos stale) {
         var result = office.report(h.getLevel()).orElseThrow();
         h.assertTrue(!result.complete() && result.stores().size() == 2 && result.observedMb() == mb
                 && new GovernorSupply.Reading(LIVE, mb).equals(result.stores().get(live))
@@ -232,7 +236,8 @@ public final class SplitLinkCheck {
         AfterfallConfig.ALPHA2_UTILITIES.set(true);
         AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
         try {
-            switch (System.getProperty("afterfall.waterCheck")) {
+            if (CutLinkCheck.enabled()) CutLinkCheck.run(h);
+            else switch (System.getProperty("afterfall.waterCheck")) {
                 case "observeWrite" -> write(h);
                 case "observeRead" -> read(h);
                 default -> throw new IllegalStateException("Unexpected profile");

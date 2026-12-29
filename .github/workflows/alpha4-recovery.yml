@@ -2657,8 +2657,9 @@ jobs:
               continue
             fi
             xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=1 | tee "$log"
-            grep -F "AF_HAUL closed pass=$pass" "$log"
+            test "$(grep -Fc "AF_HAUL closed pass=$pass" "$log")" = 1
           done
+          grep -F 'AF_DROP final reload citizens=2 paid=20 wall=3 shelter=17 stock=0' "$RUNNER_TEMP/dropcut-6.log"
           grep -F 'AF_RESUPPLY shortage logs=8 planks=8 carrying=1' "$RUNNER_TEMP/dropcut-1.log"
           for pass in 1 2; do
             grep -F "AF_FAR end=$pass paid=3 reserve=1 prepared=0" "$RUNNER_TEMP/dropcut-$pass.log"

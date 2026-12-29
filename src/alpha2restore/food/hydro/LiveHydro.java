@@ -10,7 +10,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -28,6 +31,8 @@ final class LiveHydro {
     private final int[] previous = new int[2];
     private final int[] delivered = new int[2];
     private final String phase;
+    private final Set<Long> tickets = new HashSet<>();
+    private boolean cutFlushed;
     private boolean resumed;
     private long cold;
     private long warm;
@@ -67,7 +72,7 @@ final class LiveHydro {
             h.assertTrue(!sink.source() && generated == credit + grid.rotor() + grid.wire(),
                     "Wired FE diverged from independent generator " + i);
             if (flowing) {
-                h.assertTrue(generated == previous[i] + 11 && credit == delivered[i] + 11
+                h.assertTrue(grid.wire() > 0 && generated == previous[i] + 11 && credit == delivered[i] + 11
                         && !h.getLevel().isEmptyBlock(gen(p).south()), "Inactive generation or delivery " + i);
             }
             previous[i] = generated;
@@ -120,14 +125,46 @@ final class LiveHydro {
         stock(split);
     }
 
+    // This namespace runs one empty structure. Capture its padded footprint before forcing either lane.
+    private void identifyTickets() {
+        var level = h.getLevel();
+        var center = new ChunkPos(h.absolutePos(BlockPos.ZERO));
+        var forced = level.getForcedChunks();
+        // A placement on a chunk boundary can have more than one runner center.
+        int centers = 0;
+        for (int x = center.x - 1; x <= center.x + 1; x++) {
+            for (int z = center.z - 1; z <= center.z + 1; z++) {
+                Set<Long> square = new HashSet<>();
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++) square.add(ChunkPos.asLong(x + dx, z + dz));
+                if (forced.containsAll(square)) {
+                    tickets.addAll(square);
+                    centers++;
+                } else if (x == center.x && z == center.z) {
+                    throw new IllegalStateException("Current GameTest center lacks its margin " + center);
+                }
+            }
+        }
+        h.assertTrue(forced.size() == tickets.size() && level.getChunkSource().getChunkNow(center.x, center.z) != null,
+                "Unexpected tickets outside current runner footprint");
+        LogUtils.getLogger().info("AF_LIVE center {} current={} centers={} padded={}", phase, center, centers, tickets.size());
+        for (var p : lanes)
+            h.assertTrue(tickets.add(new ChunkPos(p).toLong()), "Circuit overlaps runner or other lane");
+    }
+
     private void flush() {
         var level = h.getLevel();
-        for (var p : lanes) level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, false);
+        var forced = level.getForcedChunks();
+        h.assertTrue(level.getServer() instanceof GameTestServer && FridgeEnergy.LIVE
+                && forced.size() == tickets.size() && forced.containsAll(tickets), "Ticket ownership changed");
+        for (long ticket : tickets) level.setChunkForced(ChunkPos.getX(ticket), ChunkPos.getZ(ticket), false);
+        h.assertTrue(level.getForcedChunks().isEmpty(), "Temporary checkpoint tickets remained");
         h.assertTrue(level.getServer().saveEverything(true, true, true), "Live flush failed");
+        LogUtils.getLogger().info("AF_LIVE flush {} cleared={} remaining=0", phase, tickets.size());
     }
 
     private void crash() {
-        if (!(h.getLevel().getServer() instanceof GameTestServer) || !"cut".equals(phase)
+        if (!cutFlushed || !(h.getLevel().getServer() instanceof GameTestServer) || !"cut".equals(phase)
                 || !"true".equals(System.getenv("GITHUB_ACTIONS"))
                 || !"github-hosted".equals(System.getenv("AF_LIVE_RUNNER"))
                 || !Path.of("").toAbsolutePath().equals(Path.of(System.getenv("RUNNER_TEMP"), "food-restart")))
@@ -189,6 +226,7 @@ final class LiveHydro {
 
     void run() {
         var level = h.getLevel();
+        identifyTickets();
         for (var p : lanes) {
             level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);
             level.getChunkAt(p);
@@ -257,6 +295,8 @@ final class LiveHydro {
                     witness("cut", true);
                     saveTotals();
                     flush();
+                    cutFlushed = true;
+                    // Keep the two circuits ticking for the six unsaved observations only.
                     for (var p : lanes) level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);
                 }
                 if (tick == 36) {

@@ -1,0 +1,64 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-growth-cause.sh, together with alpha3-growth-single.init.gradle, which sets one background worker.
+// The settings of alpha3-growth-seam.init.gradle. Mode plain has no mod file and no data pack.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the growth cause check without -P${it}")
+            }
+        }
+        def part = project.providers.gradleProperty('alpha3GrowthPart').getOrElse('')
+        def mode = project.providers.gradleProperty('alpha3GrowthMode').getOrElse('')
+        if (!(part in ['1', '2', '3', '4'])) throw new GradleException('Use -Palpha3GrowthPart=1, =2, =3 or =4')
+        if (!(mode in ['site', 'plain'])) throw new GradleException('Use -Palpha3GrowthMode=site or =plain')
+        def derived = project.layout.buildDirectory.dir('alpha3-growth-cause/java').get().asFile
+        if (!new File(derived, 'dev/afterfall/GrowthCheck.java').isFile()) {
+            throw new GradleException('Run growth_cause.py prepare first')
+        }
+        project.sourceSets.main.java.srcDir derived
+        def growthDir = project.layout.buildDirectory.dir("alpha3GrowthCause-${mode}").get().asFile
+        def fixture = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/GrowthCheck.class').get().asFile
+        project.runs.client.workingDirectory growthDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(15)
+            systemProperty 'afterfall.growthPart', part
+            systemProperty 'afterfall.growthBorder', mode == 'site' ? '205' : '201'
+            systemProperty 'afterfall.growthSerial', 'true'
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!fixture.isFile()) throw new GradleException('GrowthCheck was not compiled')
+                def jars = (new File(growthDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+                def expected = mode == 'site' ? 1 : 0
+                if (jars.size() != expected) throw new GradleException("Expected ${expected} mod files, found ${jars.size()}")
+                def grown = new File(growthDir, 'saves/zct-grown')
+                def whole = new File(growthDir, 'saves/zct-whole')
+                def staged = new File(growthDir, 'saves/zct-staged')
+                def copied = new File(growthDir, 'copies/1/level.dat').isFile()
+                if (part == '1' ? new File(growthDir, 'saves').exists() || new File(growthDir, 'copies').exists()
+                        : !copied || staged.exists() || !new File(grown, 'level.dat').isFile()
+                        || new File(whole, 'level.dat').isFile() != (part == '4')) {
+                    throw new GradleException("Wrong worlds for part ${part}. Start from a new checkout.")
+                }
+                if (mode == 'site' && part != '2') {
+                    project.copy {
+                        from 'tools/alpha3/no-tacz'
+                        into new File(part == '1' ? grown : part == '3' ? whole : staged, 'datapacks/no-tacz')
+                    }
+                }
+                if (part == '1') new File(growthDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

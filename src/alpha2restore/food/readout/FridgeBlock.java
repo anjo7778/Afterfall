@@ -32,7 +32,7 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class FridgeBlock extends BarrelBlock {
     private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(Afterfall.MOD_ID, "fridge");
-    static final FridgeBlock INSTANCE = new FridgeBlock();
+    static FridgeBlock INSTANCE; // Assigned only during block registration.
 
     private FridgeBlock() {
         super(Properties.ofFullCopy(Blocks.BARREL));
@@ -40,7 +40,7 @@ public final class FridgeBlock extends BarrelBlock {
 
     @SubscribeEvent
     public static void register(RegisterEvent event) {
-        event.register(Registries.BLOCK, ID, () -> INSTANCE);
+        event.register(Registries.BLOCK, ID, () -> INSTANCE = new FridgeBlock());
         event.register(Registries.ITEM, ID, () -> new BlockItem(INSTANCE, new Item.Properties()));
     }
 

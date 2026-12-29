@@ -249,7 +249,30 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
             modes="SHARED_HEATING SHARED_COOLING SHARED_MIXED $modes"
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/LiveHydro.java && ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/TornRoom.java; then
+            export AF_LIVE_RUNNER="${{ runner.environment }}"
+            export AF_LIVE_SHARED=true AF_TORN_ROOM=true
+            root="$RUNNER_TEMP/food-restart"
+            boot_room() {
+              bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$1"
+            }
+            boot_room live
+            boot_room cut
+            test "$(<"$root/live-cut-marker")" = active-86
+            # Retain the interrupted native world and both synthetic orders on this runner only.
+            mv -T "$root/world" "$root/torn-N"
+            for order in A B N; do
+              export AF_TORN_ORDER="$order"
+              test ! -e "$root/world"
+              mv -T "$root/torn-$order" "$root/world"
+              boot_room recover
+              boot_room verify
+              grep -F 'AF_FOOD PASS verify live-room controllers=2 tickets=0' "$root/logs/latest.log"
+              mv -T "$root/world" "$root/verified-$order"
+            done
+            exit 0
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/LiveHydro.java && ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
             export AF_LIVE_RUNNER="${{ runner.environment }}"
             export AF_LIVE_SHARED=true
             phases="live cut recover verify"

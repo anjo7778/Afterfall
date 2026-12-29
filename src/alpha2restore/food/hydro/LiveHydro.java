@@ -368,13 +368,53 @@ final class LiveHydro {
         });
     }
 
+    private TornRoom fault;
+    private final boolean[] newer = new boolean[2];
+    private final String order = System.getenv("AF_TORN_ORDER");
+
+    private String checkpointName(String name) {
+        return TornRoom.ENABLED && (name.equals("recover") || name.equals("verify")) ? name + "-" + order : name;
+    }
+
+    // Read only. A newer chunk must contain its entire matching meter and thermostat, or neither.
+    private void tornProof(String name, boolean write) {
+        var value = room.image();
+        try {
+            for (int i = 0; i < 2; i++) {
+                String image = i == 0 ? value.a() + " " + value.feA() : value.b() + " " + value.feB();
+                Path file = Path.of("snapshot-" + name + "-" + i);
+                if (write) Files.writeString(file, image, StandardOpenOption.CREATE_NEW);
+                else {
+                    boolean old = Files.readString(file).equals(image);
+                    newer[i] = Files.readString(Path.of("snapshot-next-" + i)).equals(image);
+                    h.assertTrue(old != newer[i], "Mixed or missing lane state");
+                    h.assertTrue("N".equals(order) || (i == 0 ? "A" : "B").equals(order) == newer[i],
+                            "Unexpected chunk generation " + order);
+                }
+            }
+            if (!write) {
+                String mask = (newer[0] ? "1" : "0") + (newer[1] ? "1" : "0");
+                Files.writeString(Path.of("mask-" + order), mask, StandardOpenOption.CREATE_NEW);
+                LogUtils.getLogger().info("AF_TORN recovered order={} mask={}", order, mask);
+            }
+        } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+
+    private void loadMask() {
+        try {
+            var mask = Files.readString(Path.of("mask-" + order));
+            h.assertTrue(mask.matches("[01]{2}"), "Bad recovery mask");
+            for (int i = 0; i < 2; i++) newer[i] = mask.charAt(i) == '1';
+        } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+
     // Hold only thermostat state and spent FE fixed during normal shutdown. Generators may
     // continue to run until the last tick. A hard cut must also recover the exact buffers.
     private void roomProof(String name, boolean write) {
         var value = room.image();
         String proof = value.a() + " " + value.b() + " " + value.feA().spent() + " " + value.feB().spent();
         if (name.equals("cut")) proof = value.toString();
-        var path = Path.of("room-proof-" + name);
+        var path = Path.of("room-proof-" + checkpointName(name));
         try {
             if (write) Files.writeString(path, proof, StandardOpenOption.CREATE_NEW);
             else h.assertTrue(proof.equals(Files.readString(path)), "Changed room checkpoint " + name);
@@ -383,9 +423,10 @@ final class LiveHydro {
 
     private void roomState(int steps, boolean tentative) {
         var value = room.image();
-        int a = tentative ? 70 : 20 * steps;
-        int b = tentative ? 80 : 30 * steps;
-        h.assertTrue(value.a().temperature() == 160 + 2 * steps && value.b().temperature() == 260 - 2 * steps
+        int a = tentative ? 70 : 20 * steps + (newer[0] ? 30 : 0);
+        int b = tentative ? 80 : 30 * steps + (newer[1] ? 20 : 0);
+        h.assertTrue(value.a().temperature() == 160 + 2 * steps + (newer[0] ? 2 : 0)
+                && value.b().temperature() == 260 - 2 * steps - (newer[1] ? 2 : 0)
                 && value.feA().spent() == a && value.feB().spent() == b, "Replayed debit or temperature");
         LogUtils.getLogger().info("AF_LIVE_ROOM {} steps={} tentative={} {}", phase, steps, tentative, value);
     }
@@ -443,10 +484,14 @@ final class LiveHydro {
         h.assertTrue(cut || recover || phase.equals("verify"), "Unexpected live room phase");
         String prior = cut ? "live" : recover ? "cut" : "recover";
         int steps = cut ? 1 : recover ? 2 : 3;
-        roomProof(prior, false);
+        if (TornRoom.ENABLED && recover) tornProof("cut", false);
+        else {
+            if (TornRoom.ENABLED && !cut) loadMask();
+            roomProof(prior, false);
+        }
         roomState(steps, false);
         for (int i = 0; i < lanes.length; i++) {
-            int checkpoint = saved(prior, i);
+            int checkpoint = saved(prior, i) + (recover && newer[i] ? 66 : 0);
             int actual = reference(lanes[i]);
             LogUtils.getLogger().info("AF_LIVE_ROOM {} lane={} saved={} opened={}", phase, i, checkpoint, actual);
             h.assertTrue(recover ? actual == checkpoint : actual >= checkpoint && (actual - checkpoint) % 11 == 0,
@@ -482,17 +527,22 @@ final class LiveHydro {
                 audit(true, tick == 10 || tick >= 29);
                 if (cut && tick == 30) {
                     roomProof("cut", true);
+                    if (TornRoom.ENABLED) tornProof("cut", true);
                     saveTotals();
                     traceChunks("before");
                     flush();
                     traceChunks("after");
+                    if (TornRoom.ENABLED) fault = new TornRoom(level);
                     cutFlushed = true;
                 }
                 if (tick == 36) {
                     if (cut) {
                         roomState(3, true);
                         traceChunks("interrupt");
-                        crash();
+                        if (TornRoom.ENABLED) {
+                            tornProof("next", true);
+                            fault.duringSave(this::crash);
+                        } else crash();
                     } else finishRoom(steps + 1);
                 }
             });
@@ -501,13 +551,13 @@ final class LiveHydro {
 
     private void saveTotals() {
         try {
-            Files.writeString(Path.of("totals-" + phase), previous[0] + " " + previous[1], StandardOpenOption.CREATE_NEW);
+            Files.writeString(Path.of("totals-" + checkpointName(phase)), previous[0] + " " + previous[1], StandardOpenOption.CREATE_NEW);
         } catch (IOException ex) { throw new UncheckedIOException(ex); }
     }
 
     private int saved(String checkpoint, int i) {
         try {
-            return Integer.parseInt(Files.readString(Path.of("totals-" + checkpoint)).split(" ")[i]);
+            return Integer.parseInt(Files.readString(Path.of("totals-" + checkpointName(checkpoint))).split(" ")[i]);
         } catch (IOException ex) { throw new UncheckedIOException(ex); }
     }
 }

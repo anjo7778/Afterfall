@@ -179,6 +179,33 @@ jobs:
             exit 0
           fi
           export AF_NATIVE_OFFICE=true
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/PartialLinkCheck.java; then
+            test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
+            git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/PartialLinkCheck.java' ':!src/alpha2restore/governor/SplitLinkCheck.java' ':!src/alpha2restore/governor/GovernorInlets.java' ':!.github/workflows/alpha2-restore.yml'
+            export AF_PARTIAL_RUNNER="${{ runner.environment }}"
+            root=build/alpha2-water-check/water-check
+            for fault in control half trailer row marker pending; do
+              export AF_PARTIAL_LINK="$fault"
+              phase=observeRead
+              expected="AF_GOV PASS observeRead fault=$fault detached=2 intact=1825 fe=145 tickets=0"
+              if [[ "$fault" == control ]]; then
+                phase=observeWrite
+                expected='AF_GOV PASS observeWrite intact=4 spare=1 tickets=0'
+              fi
+              echo "Governor observation $fault"
+              trace="$RUNNER_TEMP/governor-$fault"
+              if ! bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase" >"$trace" 2>&1; then
+                grep -Eo 'observe failed at [^[:cntrl:]]+|error: [^[:cntrl:]]+|Execution failed for task [^ ]+|IOException: [A-Za-z ]+|IllegalStateException: [A-Za-z ]+' "$trace" | tail -8 || true
+                exit 1
+              fi
+              grep -Fo "$expected" "$root/$phase/logs/latest.log"
+              if [[ "$phase" == observeRead ]]; then
+                mv -T "$root/observeRead" "$root/checked-$fault"
+              fi
+            done
+            exit 0
+          fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/CutLinkCheck.java; then
             test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
             git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/CutLinkCheck.java' ':!src/alpha2restore/governor/SplitLinkCheck.java' ':!.github/workflows/alpha2-restore.yml'

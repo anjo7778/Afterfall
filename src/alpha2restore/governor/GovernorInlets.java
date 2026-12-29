@@ -1,9 +1,14 @@
 package dev.afterfall;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.zip.GZIPInputStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -14,12 +19,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /** Optional Overworld location assignments. Neither machine contents nor governor identity are saved here. */
 public final class GovernorInlets extends SavedData {
     private static final Factory<GovernorInlets> FACTORY = new Factory<>(GovernorInlets::new, GovernorInlets::load);
+    private static final String NAME = "afterfall_governor_inlets";
     private static final String MARK = "afterfall:governor_inlet_link";
     private record Claim(UUID site, UUID founder, UUID link) {
         boolean belongsTo(Office office) {
@@ -35,8 +42,32 @@ public final class GovernorInlets extends SavedData {
     }
     private final Map<BlockPos, Claim> links = new HashMap<>();
     private boolean valid = true;
+    private boolean checkTrailer;
 
     private GovernorInlets() {}
+
+    // Only the Overworld calls this. DimensionDataStorage may return null for both an
+    // absent file and a failed decode. Never create a writable ledger over the latter.
+    private static GovernorInlets assignments(ServerLevel level) {
+        var storage = level.getDataStorage();
+        var ledger = storage.get(FACTORY, NAME);
+        if (ledger != null && !ledger.checkTrailer) return ledger;
+        var file = level.getServer().getWorldPath(LevelResource.ROOT).resolve("data").resolve(NAME + ".dat");
+        if (ledger == null) {
+            ledger = new GovernorInlets();
+            ledger.valid = Files.notExists(file, LinkOption.NOFOLLOW_LINKS);
+            storage.set(NAME, ledger);
+        } else {
+            // The NBT reader can finish before consuming the gzip trailer. Validate it once per load.
+            ledger.checkTrailer = false;
+            try (var raw = Files.newInputStream(file); var gzip = new GZIPInputStream(raw)) {
+                gzip.transferTo(OutputStream.nullOutputStream());
+            } catch (IOException invalid) {
+                ledger.valid = false;
+            }
+        }
+        return ledger;
+    }
 
     // Match the native governor command's single private Survival founder and unambiguous player home.
     private static Optional<Office> current(ServerPlayer player) {
@@ -120,7 +151,7 @@ public final class GovernorInlets extends SavedData {
                     || !data.mutable(home) || data.disputed(home) || data.civilianHome(citizen) != home) return null;
             var current = data.governors.office(home);
             if (current == null || !current.citizen().equals(citizen)) return null;
-            var ledger = level.getDataStorage().computeIfAbsent(FACTORY, "afterfall_governor_inlets");
+            var ledger = assignments(level);
             if (!ledger.valid) return null;
             // A transferred home still carrying the former founder's links has unresolved ownership.
             // Do not report a complete empty home, disclose old locations or silently adopt them.
@@ -191,6 +222,7 @@ public final class GovernorInlets extends SavedData {
 
     private static GovernorInlets load(CompoundTag tag, HolderLookup.Provider registries) {
         var ledger = new GovernorInlets();
+        ledger.checkTrailer = true;
         if (tag.getInt("Version") != 1 || !(tag.get("Links") instanceof ListTag rows)) {
             ledger.valid = false;
             return ledger;

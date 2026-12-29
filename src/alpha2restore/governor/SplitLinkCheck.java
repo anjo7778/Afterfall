@@ -58,6 +58,10 @@ public final class SplitLinkCheck {
         if (!"observeRead".equals(System.getProperty("afterfall.waterCheck"))) return;
         var copy = profile("observeRead");
         var original = copy.resolveSibling("observeWrite");
+        if (PartialLinkCheck.enabled()) {
+            PartialLinkCheck.beforeOpen(copy, original);
+            return;
+        }
         if (CutLinkCheck.enabled()) {
             CutLinkCheck.beforeOpen(copy, original);
             return;
@@ -236,7 +240,8 @@ public final class SplitLinkCheck {
         AfterfallConfig.ALPHA2_UTILITIES.set(true);
         AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
         try {
-            if (CutLinkCheck.enabled()) CutLinkCheck.run(h);
+            if (PartialLinkCheck.enabled()) PartialLinkCheck.run(h);
+            else if (CutLinkCheck.enabled()) CutLinkCheck.run(h);
             else switch (System.getProperty("afterfall.waterCheck")) {
                 case "observeWrite" -> write(h);
                 case "observeRead" -> read(h);

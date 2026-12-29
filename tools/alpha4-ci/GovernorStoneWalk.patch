@@ -1,0 +1,90 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,48 @@
+-    private static final String WORLD="afterfall-stonemeals";
++    private static final String WORLD="afterfall-walkstone";
++    private static Villager courier;
++    private static long observedAt;
++    private static int observedAge, advancing;
++    private static net.minecraft.world.phys.Vec3 lastPoint;
++    private static double departure, closest;
++    private static boolean intermediate;
++
++    // Observe every tick from founder authorization until the warehouse posts the deposit.
++    private static void traceStone(ServerLevel l, SupplyWarehouse.Store w, long now) {
++        var v=(Villager)l.getEntity(carrier);
++        require(v!=null && v.isAlive() && !v.isRemoved() && !v.isNoAi() && !v.isPassenger()
++                && v==l.getEntity(v.getId()) && l.isPositionEntityTicking(v.blockPosition())
++                && l.hasChunkAt(w.pickup) && l.hasChunkAt(w.drop) && l.getEntity(connected)==founder
++                && GovernorCommands.founder(l,connected),"inactive courier or founder");
++        var target=net.minecraft.world.phys.Vec3.atBottomCenterOf(w.drop);
++        var here=v.position();
++        double distance=here.distanceTo(target);
++        if(courier==null) {
++            cargo(w);
++            require(!authorized && data.depot(site()).stone()==2 && distance>=6,"no route to measure "+distance);
++            courier=v;
++            departure=closest=distance;
++        } else {
++            require(authorized && courier==v && now==observedAt+1 && v.tickCount==observedAge+1
++                    && here.distanceToSqr(lastPoint)<=1,"discontinuous trip");
++            if(w.count(ROCK)==1) {
++                cargo(w);
++                var navigation=v.getNavigation();
++                var path=navigation.getPath();
++                if(path!=null && !navigation.isDone() && w.drop.equals(path.getTarget())
++                        && distance+0.01<lastPoint.distanceTo(target)) {
++                    advancing++;
++                    closest=Math.min(closest,distance);
++                    if(distance>2.5 && departure-distance>=1.5) intermediate=true;
++                }
++            } else {
++                require(w.count(ROCK)==0 && w.trip==null && data.depot(site()).stone()==3
++                        && distance<2.5 && advancing>=6 && intermediate && departure-closest>=3,
++                        "unproven walking deposit "+advancing+" start "+departure+" nearest "+closest);
++                LogUtils.getLogger().info("AF4_WALK advancingTicks={} start={} nearestOnPath={} drop={}",
++                        advancing,departure,closest,distance);
++            }
++        }
++        observedAt=now;
++        observedAge=v.tickCount;
++        lastPoint=here;
++    }
+@@ -95,1 +142,2 @@
+-                    "hosted client only");
++                    "hosted client only");
++            require(PASS>=1 && PASS<=4,"unexpected session");
+@@ -111,1 +159,2 @@
+-            mc.disconnect(new TitleScreen());
++            mc.disconnect(new TitleScreen());
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
+@@ -228,1 +277,2 @@
+-                    && command("paused")==1,"pause loaded stone");
++                    && !w.drop.closerToCenterThan(l.getEntity(carrier).position(),10)
++                    && command("paused")==1,"pause loaded stone");
+@@ -265,1 +315,2 @@
+-                require(stock==4 && pantry==0 && paid==0 && held+meals==4,"return balance");
++                require(stock==4 && pantry==0 && paid==0 && held+meals==4,"return balance");
++                if(authorized) traceStone(l,w,now);
+@@ -270,1 +321,2 @@
+-                        require(command("auto")==1,"resume fed carrier");
++                        traceStone(l,w,now);
++                        require(command("auto")==1,"resume fed carrier");
+@@ -338,1 +390,1 @@
+-        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++        require(AfterfallConfig.ALPHA4_SETTLEMENTS.get(),"settlement hooks disabled before shutdown");
+@@ -360,1 +412,2 @@
+-            original=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++            original=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++            require(!original,"unexpected initial opt-in");
+@@ -374,1 +427,1 @@
+-                        && data.warehouse.mark(site(),connected,h.north(6))
++                        && data.warehouse.mark(site(),connected,h.north(14))
+@@ -388,1 +441,6 @@
+-                carrier=UUID.fromString(EXPECT.get(7));
++                carrier=UUID.fromString(EXPECT.get(7));
++                require(!officer.equals(builder) && (builder.equals(carrier) || officer.equals(carrier))
++                        && EXPECT.size()==(PASS==4?14:11) && Integer.parseInt(EXPECT.get(8))==site().x()
++                        && Integer.parseInt(EXPECT.get(9))==site().z(),"settlement or carrier mismatch");
++                require(data.ration(builder).unloaded() && data.ration(officer).unloaded(),"missing absence evidence");
++                LogUtils.getLogger().info("AF4_REOPEN pass={} residentRecords=2 paid={}",PASS,EXPECT.size()-11);

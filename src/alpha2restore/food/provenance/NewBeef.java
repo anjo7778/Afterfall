@@ -6,6 +6,10 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryCodecs;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceKey;
+import java.util.Optional;
 import net.minecraft.resources.RegistryFixedCodec;
 import net.minecraft.tags.EnchantmentTags;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -128,12 +132,30 @@ public final class NewBeef extends LootPoolSingletonContainer {
         output.accept(beef);
     }
 
+    // Reload delegates can resolve pending tags but the parent owns the referenced holders.
+    // Keep the event getter and its lifecycle for both directions of the exact round trip.
+    private record LoadLookup(HolderLookup.Provider provider) implements RegistryOps.RegistryInfoLookup {
+        @Override
+        public <T> Optional<RegistryOps.RegistryInfo<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
+            return provider.<T>lookup(key).map(getter -> {
+                HolderLookup.RegistryLookup<T> owner = getter;
+                for (int depth = 0; depth < 8 && owner instanceof HolderLookup.RegistryLookup.Delegate<T> delegate; depth++) {
+                    var parent = delegate.parent();
+                    if (!key.equals(parent.key()) || parent == owner) break;
+                    owner = parent;
+                }
+                return new RegistryOps.RegistryInfo<>(owner, getter, getter.registryLifecycle());
+            });
+        }
+    }
+
     @SubscribeEvent
     public static void loaded(LootTableLoadEvent event) {
         if (!COW.equals(event.getName())) return;
         trace("cow load");
-        var ops = event.getRegistries().createSerializationContext(JsonOps.INSTANCE);
         var original = event.getTable();
+        if (original.isFrozen()) { trace("frozen"); return; }
+        var ops = RegistryOps.create(JsonOps.INSTANCE, new LoadLookup(event.getRegistries()));
         var encoded = LootTable.DIRECT_CODEC.encodeStart(ops, original);
         var json = encoded.result().orElse(null);
         if (json == null || !json.isJsonObject()) {

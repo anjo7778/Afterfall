@@ -1,0 +1,38 @@
+name: Check external swaps ES1
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/packmounts/java/**'
+      - 'src/alpha5/packmounts/trial/**'
+      - 'src/alpha5/externalswapcheck/**'
+      - 'tools/external-swap-check.init.gradle'
+      - 'tools/external-swap.patch'
+      - '.github/workflows/external-swap.yml'
+permissions:
+  contents: read
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run 4 external swap checks
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          git apply tools/held-refill-identity.patch
+          git apply tools/held-refill-menu.patch
+          git apply tools/external-swap.patch
+          status=0
+          ./gradlew -I tools/external-swap-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=es1-$GITHUB_RUN_ID" -Palpha1GameTestCheck runGameTestServer > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF4 external swaps|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -60 || true
+          test "$status" = 0
+          grep -F 'All 4 required tests passed' "$RUNNER_TEMP/trial.log"

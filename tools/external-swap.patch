@@ -1,0 +1,18 @@
+--- a/src/alpha5/packmounts/java/dev/afterfall/PackActions.java
++++ b/src/alpha5/packmounts/java/dev/afterfall/PackActions.java
+@@ -248,6 +248,15 @@
+         var job = JOBS.remove(player.getUUID());
+         if (job != null) tell(player, reason);
+     }
++
++    /**
++     * For a build, on the server thread: call it once a swap between a hotbar slot and a place of its own is accepted, right before the
++     * first write. Ends only the refill of the magazine in that slot. Not for a refused swap, and never from {@link PackHost#write}.
++     */
++    public static void beforeExternalSwap(ServerPlayer player, int hotbarSlot) {
++        var job = JOBS.get(player.getUUID());
++        if (job != null && job.action == Action.REFILL_HELD && job.selected == hotbarSlot) stop(player, "interrupted");
++    }
+
+     private static void tell(ServerPlayer player, String key, Object... values) {
+         player.displayClientMessage(Component.translatable("message.afterfall.pack." + key, values), true);

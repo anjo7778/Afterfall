@@ -6,6 +6,7 @@ import java.util.WeakHashMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -31,6 +32,8 @@ final class CivilianAlerts {
         var victim = event.getEntity();
         if (!Infection.civilian(victim) || event.getNewDamage() <= 0
                 || !(event.getSource().getDirectEntity() instanceof Zombie)
+                // Thorns credits the wearer directly but is not a zombie attacking the caller.
+                || event.getSource().is(DamageTypes.THORNS)
                 || !(victim.level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         warn(level, victim);
@@ -84,8 +87,19 @@ final class CivilianAlerts {
         if (!(entity instanceof Villager victim)) {
             return Component.translatable("message.afterfall.warning.responder", entity.getDisplayName());
         }
-        String key = victim.isBaby() ? "child"
-                : LocalResponders.provides(victim, true) ? "cleric" : "adult";
+        if (victim.isBaby()) return Component.translatable("message.afterfall.warning.child", victim.getDisplayName());
+        if (LocalResponders.provides(victim, true) && victim.level() instanceof ServerLevel level
+                && level.dimension() == Level.OVERWORLD) {
+            return clinicWarning(victim, RegionalOutbreak.get(level), level.getSeed());
+        }
+        return Component.translatable("message.afterfall.warning.adult", victim.getDisplayName());
+    }
+
+    static Component clinicWarning(Villager victim, RegionalOutbreak data, long seed) {
+        // A closed district still needs a distress call. Empty stock alone does not close the post.
+        var district = District.at(victim.getBlockX(), victim.getBlockZ());
+        String key = data.readable() && data.report(seed, district).stage() != District.Stage.OFFLINE
+                ? "cleric" : "adult";
         return Component.translatable("message.afterfall.warning." + key, victim.getDisplayName());
     }
 }

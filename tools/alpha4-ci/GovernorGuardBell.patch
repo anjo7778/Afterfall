@@ -1,0 +1,208 @@
+--- a/src/main/java/dev/afterfall/ResidentGuardDuty.java
++++ b/src/main/java/dev/afterfall/ResidentGuardDuty.java
+@@ -10,1 +10,5 @@
+-import net.minecraft.commands.CommandSourceStack;
++import net.minecraft.commands.CommandSourceStack;
++import net.minecraft.core.BlockPos;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.level.block.entity.BellBlockEntity;
++import net.minecraft.world.level.block.Blocks;
+@@ -24,1 +28,7 @@
+-    record Grant(UUID id, UUID home, UUID founder, UUID member, Role role) {}
++    private static final String MARK="afterfall_guard_bell_v1";
++    record Bell(BlockPos pos, UUID identity) {
++        Bell { pos=pos.immutable(); java.util.Objects.requireNonNull(identity); }
++    }
++    record Grant(UUID id, UUID home, UUID founder, UUID member, Role role, Bell bell) {
++        Grant(UUID id, UUID home, UUID founder, UUID member, Role role) { this(id,home,founder,member,role,null); }
++    }
+@@ -54,1 +64,63 @@
+-    ResidentGuardDuty(SettlementData data) { this.data=data; }
++    ResidentGuardDuty(SettlementData data) { this.data=data; }
++
++    // Overworld only. Avoid guessing between adjacent homes or a competing faction.
++    private boolean local(Grant grant,BlockPos pos) {
++        boolean found=false;
++        for(var site:data.settlements()) {
++            if(Math.hypot((double)site.x()-pos.getX(),(double)site.z()-pos.getZ())>16) continue;
++            if(!site.id().equals(grant.home())) return false;
++            found=true;
++        }
++        return found;
++    }
++
++    private static BellBlockEntity loadedBell(ServerLevel level,BlockPos pos) {
++        if(!level.hasChunkAt(pos) || !level.getBlockState(pos).is(Blocks.BELL)) return null;
++        return level.getBlockEntity(pos) instanceof BellBlockEntity be && !be.isRemoved() ? be : null;
++    }
++
++    // Read this for each bell-duty decision. Never grants equipment or combat permission.
++    static java.util.Optional<Grant> liveBell(ServerLevel level,UUID member) {
++        return live(level,member).filter(g->{
++            var link=g.bell();
++            if(link==null || !SettlementData.guardLedger(level).local(g,link.pos())
++                    || !link.pos().closerToCenterThan(level.getEntity(member).position(),16)) return false;
++            var bell=loadedBell(level,link.pos());
++            return bell!=null && bell.getPersistentData().hasUUID(MARK)
++                    && link.identity().equals(bell.getPersistentData().getUUID(MARK));
++        });
++    }
++
++    private int bind(ServerPlayer player,UUID key) {
++        var level=player.serverLevel();
++        var old=records.values().stream().filter(g->g.id().equals(key) && g.founder().equals(player.getUUID()))
++                .findFirst().orElse(null);
++        if(old==null || old.bell()!=null || live(level,old.member()).filter(old::equals).isEmpty()
++                || !data.mutable(data.memberHome(old.member())))
++            return say(player,0,"Select an unbound duty with its resident present. Check /afterfall guard status.");
++        var guard=(Responder)level.getEntity(old.member());
++        if(guard.alerted() || guard.getTarget()!=null || !guard.patrolIdle() || guard.isInWall())
++            return say(player,0,"This responder is busy.");
++        var center=player.blockPosition();
++        if(!level.hasChunkAt(center.offset(-5,0,-5)) || !level.hasChunkAt(center.offset(5,0,5))
++                || !level.hasChunkAt(center.offset(5,0,-5)) || !level.hasChunkAt(center.offset(-5,0,5)))
++            return say(player,0,"Wait for the nearby terrain to load.");
++        var pos=EmergencyDispatch.contact(player);
++        if(pos==null || !local(old,pos) || !pos.closerToCenterThan(guard.position(),16)
++                || !player.canInteractWithBlock(pos,0) || !level.mayInteract(player,pos) || !level.getWorldBorder().isWithinBounds(pos))
++            return say(player,0,"Aim at a bell within 16 blocks of this settlement and its guard.");
++        var bell=loadedBell(level,pos);
++        if(bell==null) return say(player,0,"Bell unavailable.");
++        var tag=bell.getPersistentData();
++        if(tag.contains(MARK) && !tag.hasUUID(MARK)) return say(player,0,"Cannot verify this bell.");
++        var identity=tag.hasUUID(MARK) ? tag.getUUID(MARK) : UUID.randomUUID();
++        var next=new Grant(UUID.randomUUID(),old.home(),old.founder(),old.member(),old.role(),new Bell(pos,identity));
++        if(!history.publish(next,false)) return say(player,0,"Could not record bell duty.");
++        if(!tag.hasUUID(MARK)) {
++            tag.putUUID(MARK,identity);
++            bell.setChanged();
++        }
++        records.put(next.member(),next);
++        data.setDirty();
++        return say(player,1,"Bell selected at "+pos.toShortString()+". Save and quit to keep it. /afterfall guard revoke "+next.id());
++    }
+@@ -107,1 +179,6 @@
+-            row.putString("Role",item.role().name());
++            row.putString("Role",item.role().name());
++            if(item.bell()!=null) {
++                row.putUUID("Bell",item.bell().identity());
++                row.putLong("BellPos",item.bell().pos().asLong());
++                row.putString("BellWorld",Level.OVERWORLD.location().toString());
++            }
+@@ -134,2 +211,9 @@
+-                var item=new Grant(row.getUUID("Duty"),row.getUUID("Home"),row.getUUID("Founder"),
+-                        row.getUUID("Member"),Role.valueOf(row.getString("Role")));
++                Bell bell=null;
++                if(row.contains("Bell") || row.contains("BellWorld") || row.contains("BellPos")) {
++                    if(!row.hasUUID("Bell") || !row.contains("BellPos",Tag.TAG_LONG)
++                            || !Level.OVERWORLD.location().toString().equals(row.getString("BellWorld")))
++                        throw new IllegalArgumentException();
++                    bell=new Bell(BlockPos.of(row.getLong("BellPos")),row.getUUID("Bell"));
++                }
++                var item=new Grant(row.getUUID("Duty"),row.getUUID("Home"),row.getUUID("Founder"),
++                        row.getUUID("Member"),Role.valueOf(row.getString("Role")),bell);
+@@ -149,1 +233,3 @@
+-        root.then(Commands.literal("revoke").then(Commands.argument("duty",StringArgumentType.word())
++        root.then(Commands.literal("bind").then(Commands.argument("duty",StringArgumentType.word())
++                .executes(c->run(c.getSource().getPlayerOrException(),"bind",StringArgumentType.getString(c,"duty")))));
++        root.then(Commands.literal("revoke").then(Commands.argument("duty",StringArgumentType.word())
+@@ -167,1 +253,1 @@
+-        if(action.equals("revoke")) {
++        if(action.equals("revoke") || action.equals("bind")) {
+@@ -171,1 +257,3 @@
+-            if(!key.toString().equalsIgnoreCase(id) || !book.revoke(owner,key))
++            if(!key.toString().equalsIgnoreCase(id)) return say(player,0,"Use the full duty ID.");
++            if(action.equals("bind")) return book.bind(player,key);
++            if(!book.revoke(owner,key))
+@@ -182,1 +270,4 @@
+-                say(player,1,record.role()+" "+record.member()+" ("+state+") /afterfall guard revoke "+record.id());
++                say(player,1,record.role()+" "+record.member()+" ("+state+") /afterfall guard revoke "+record.id());
++                if(record.bell()==null) say(player,1,"Aim at a settlement bell and use /afterfall guard bind "+record.id());
++                else say(player,1,"Bell "+record.bell().pos().toShortString()
++                        +(liveBell(level,record.member()).isPresent() ? " verified." : " unavailable. Revoke before changing bells."));
+--- a/src/main/java/dev/afterfall/GuardHistory.java
++++ b/src/main/java/dev/afterfall/GuardHistory.java
+@@ -28,1 +28,2 @@
+-        return g.id()+" "+g.member()+" "+g.home()+" "+g.founder()+" "+g.role()+" "+(revoked ? "closed":"open");
++        String base=g.id()+" "+g.member()+" "+g.home()+" "+g.founder()+" "+g.role()+" "+(revoked ? "closed":"open");
++        return g.bell()==null ? base : base+" "+g.bell().pos().asLong()+" "+g.bell().identity();
+@@ -54,1 +55,3 @@
+-                    if(v.length!=6) throw new IOException();
++                    if(v.length!=6 && v.length!=8) throw new IOException();
++                    var bell=v.length==6 ? null : new ResidentGuardDuty.Bell(
++                            net.minecraft.core.BlockPos.of(Long.parseLong(v[6])),UUID.fromString(v[7]));
+@@ -56,1 +59,1 @@
+-                            UUID.fromString(v[3]),member,SettlementRoster.Role.valueOf(v[4]));
++                            UUID.fromString(v[3]),member,SettlementRoster.Role.valueOf(v[4]),bell);
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -39,1 +39,3 @@
+-    private static BlockPos post;
++    private static BlockPos post,bell;
++    private static UUID marker;
++    private static boolean replaced;
+@@ -153,1 +155,3 @@
+-                post=BlockPos.of(Long.parseLong(lines.get(4)));
++                post=BlockPos.of(Long.parseLong(lines.get(4)));
++                bell=BlockPos.of(Long.parseLong(lines.get(5)));
++                marker=UUID.fromString(lines.get(6));
+@@ -192,2 +196,23 @@
+-            Files.write(IDS,List.of(connected.toString(),member.toString(),key.toString(),home.toString(),
+-                    Long.toString(post.asLong())));
++            var unbound=key;
++            require(ResidentGuardDuty.liveBell(l,member).isEmpty() && run(p,"guard bind "+unbound)==0,
++                    "implicit selection without bell");
++            bell=BlockPos.containing(p.position().add(direction.scale(3))).above();
++            require(l.setBlockAndUpdate(bell.below(),Blocks.STONE.defaultBlockState())
++                    && l.setBlockAndUpdate(bell,Blocks.BELL.defaultBlockState()),"bell setup");
++            require(bell.equals(EmergencyDispatch.contact(p)),"selection ray");
++            require(run(p,"guard bind "+old.id())==0 && run(p,"guard bind "+unbound)==1,"explicit bell");
++            var bound=ResidentGuardDuty.liveBell(l,member).orElseThrow();
++            key=bound.id();
++            marker=bound.bell().identity();
++            require(!key.equals(unbound) && bound.bell().pos().equals(bell) && bound.home().equals(home)
++                    && bound.founder().equals(connected) && bound.member().equals(member)
++                    && run(p,"guard bind "+key)==0 && run(p,"guard revoke "+unbound)==0
++                    && run(p,"guard status")==1 && ResidentGuardDuty.liveBell(l,UUID.randomUUID()).isEmpty(),
++                    "binding identity");
++            var saved=data.save(new CompoundTag(),l.registryAccess());
++            var row=saved.getList("ResidentGuardDutyV1",Tag.TAG_COMPOUND).getCompound(0);
++            row.putString("BellWorld","minecraft:the_nether");
++            require(SettlementData.load(saved,l.registryAccess()).guards.current(member)==null,"foreign dimension");
++            LogUtils.getLogger().info("AF_BELL selected=true rotated=true");
++            Files.write(IDS,List.of(connected.toString(),member.toString(),key.toString(),home.toString(),
++                    Long.toString(post.asLong()),Long.toString(bell.asLong()),marker.toString()));
+@@ -202,1 +227,16 @@
+-            if(PASS==2) require(ResidentGuardDuty.live(l,member).isEmpty() && !l.hasChunkAt(post),"no remote authority");
++            if(PASS==2 && !replaced) {
++                if(l.getEntity(member)==null || !l.hasChunkAt(bell)) return;
++                var bound=ResidentGuardDuty.liveBell(l,member).orElseThrow();
++                require(bound.id().equals(key) && bound.bell().identity().equals(marker)
++                        && bound.bell().pos().equals(bell) && bound.founder().equals(connected)
++                        && bound.home().equals(home),"binding changed on restart");
++                require(l.setBlockAndUpdate(bell,Blocks.AIR.defaultBlockState())
++                        && ResidentGuardDuty.liveBell(l,member).isEmpty(),"missing bell");
++                require(l.setBlockAndUpdate(bell,Blocks.BELL.defaultBlockState())
++                        && ResidentGuardDuty.liveBell(l,member).isEmpty()
++                        && data.guards.current(member).id().equals(key),"replacement inherited grant");
++                LogUtils.getLogger().info("AF_BELL restored=true missing=denied replacement=denied");
++                replaced=true;
++                shrink=true;
++                return;
++            }
+@@ -204,4 +244,3 @@
+-            if(l.hasChunkAt(post) || l.areEntitiesLoaded(chunk.toLong()) || l.getEntity(member)!=null) {
+-                require(PASS==1,"unexpected load");
+-                return;
+-            }
++            if(l.hasChunkAt(post) || l.hasChunkAt(bell) || l.areEntitiesLoaded(chunk.toLong()) || l.getEntity(member)!=null) return;
++            require(ResidentGuardDuty.liveBell(l,member).isEmpty() && !l.hasChunkAt(post)
++                    && !l.hasChunkAt(bell),"unloaded bell query");
+@@ -210,1 +249,2 @@
+-                    && data.guards.current(member)==null && !l.hasChunkAt(post) && l.getEntity(member)==null,"remote revocation");
++                    && data.guards.current(member)==null && !l.hasChunkAt(post) && !l.hasChunkAt(bell)
++                    && l.getEntity(member)==null,"remote revocation");
+@@ -214,1 +254,2 @@
+-            require(ResidentGuardDuty.live(l,member).isEmpty() && data.guards.current(member)==null
++            require(ResidentGuardDuty.liveBell(l,member).isEmpty() && ResidentGuardDuty.live(l,member).isEmpty()
++                    && data.guards.current(member)==null

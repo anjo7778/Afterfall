@@ -40,6 +40,9 @@ rootProject {
                 if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
                     throw new GradleException('Use a fresh alpha5Run')
                 project.copy { from jarFile; into new File(root, 'mods') }
+                // Afterfall's hunger rules are off by default. The same line as in tools/mobility-check.init.gradle.
+                new File(root, 'config').mkdirs()
+                new File(root, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
                 // The same as in the earlier client checks. No key and no setting of TaCZ is changed.
                 new File(root, 'options.txt').text = '''onboardAccessibility:false
 tutorialStep:none

@@ -3,6 +3,7 @@ on:
   push:
     branches: [codex/ci-alpha5-logistics]
     paths:
+      - 'tools/sprint-aim-check.init.gradle'
       - 'src/alpha5/sprintaimcheck/dev/afterfall/SprintAimCheck.java'
       - '.github/workflows/sprint-aim-check.yml'
 permissions:
@@ -32,7 +33,7 @@ jobs:
           chmod +x gradlew
           status=0
           export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
-          xvfb-run -a ./gradlew -I tools/sprint-aim-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=sa1-$GITHUB_RUN_ID"  "-PtaczJar=$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar" runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          xvfb-run -a ./gradlew -I tools/sprint-aim-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=sa2-$GITHUB_RUN_ID"  "-PtaczJar=$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar" runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
           grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
           grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 sprint aim|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -60 || true
           test "$status" = 0

@@ -1,0 +1,77 @@
+name: Alpha 1 combined guard hearing
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-guard-hearing.yml
+      - tools/alpha1-guard-hearing/GuardPaidHearing.java
+      - tools/alpha1-guard-hearing/stage.py
+      - tools/alpha1-guard-hearing/client.gradle
+      - tools/alpha1-guard-hearing/tacz-stage-only-ffcba55.patch
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Get only the guard fixture
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: suite
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: tools/alpha1-guard-hearing/
+      - name: Get the pinned public core
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ffcba550dd00ccc6fbb6271c71daa86fbe42cd16
+          path: core
+          persist-credentials: false
+      - name: Get the soldier firing boundary
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ab57a312be174541daf407e1e9bf06216be4f534
+          path: phase1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: tools/alpha1-guard-api/SoldierFire.java
+      - name: Get the four guard adapter files
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ff19bf357710a5dae41edd27e60d661f8f22bf5d
+          path: phase5
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            src/alpha5/guard/dev/afterfall/GuardWeapon.java
+            src/alpha5/guardprepared/dev/afterfall/PreparedGuns.java
+            src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java
+            src/alpha5/keptcheck/dev/afterfall/KeptReloadWeapon.java
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify TaCZ hotfix2 and stage only the pinned sources
+        working-directory: core
+        run: |
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar \
+            -o "$RUNNER_TEMP/tacz.jar"
+          python3 ../suite/tools/alpha1-guard-hearing/stage.py
+      - name: Require one paid AUG round and one native investigation
+        working-directory: core
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 \
+            --console=plain -Pneo_version=21.1.262 "-PtaczJar=$RUNNER_TEMP/tacz.jar" runClient \
+            > "$RUNNER_TEMP/guard-check.txt" 2>&1 || {
+              grep -E 'error:|symbol:|AF_GH |^Caused by:|^> |^FAILURE|^\* What went wrong|^Build file|^Script |^Execution failed|^Could not|^A problem|^An exception|OutOfMemoryError' "$RUNNER_TEMP/guard-check.txt" | tail -60
+              exit 1
+            }
+          grep -E 'AF_GH |All dimensions are saved|BUILD SUCCESSFUL' "$RUNNER_TEMP/guard-check.txt"

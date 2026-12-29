@@ -1,0 +1,131 @@
+name: Alpha 0.3 isolated away meals and stone
+on:
+  push:
+    branches: [codex/ci-alpha03-away-stone]
+    paths:
+      - .github/workflows/alpha4-away-stone.yml
+      - src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-away-stone
+  cancel-in-progress: false
+
+jobs:
+  single-player:
+    if: github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-away-stone'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: 3e3cb7c5ca9ed18d1011e082a626ac16848a4fd9
+      FIXTURE: src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+      WORKFLOW: .github/workflows/alpha4-away-stone.yml
+    steps:
+      - name: Require an ephemeral hosted Linux x64 runner
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          for tool in git curl sha256sum tar unzip python3 Xvfb xvfb-run xauth; do
+            command -v "$tool" >/dev/null || exit 1
+          done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Require only the two reviewed additions on the exact combined parent
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-list --parents -n 1 HEAD)" == "$GITHUB_SHA $BASE" ]]
+          git diff --exit-code --quiet "$BASE" HEAD -- . ":(exclude)$FIXTURE" ":(exclude)$WORKFLOW"
+          for file in "$FIXTURE" "$WORKFLOW"; do
+            [[ "$(git diff --no-renames --name-status "$BASE" HEAD -- "$file")" == $'A\t'"$file" ]]
+            [[ "$(git ls-tree HEAD -- "$file")" == "100644 blob "* && -f "$file" && ! -L "$file" ]]
+          done
+          echo "de8b14abb28ac952cc36ffb1884e1d0ba2c12bf30d1c1ce869ca6ed6934f8e7e  $FIXTURE" | sha256sum --check --status
+          [[ "$(git rev-parse HEAD:src/main)" == 1882ffbf728c08aebdf44a123471c83382bd88d9 ]]
+          [[ "$(git rev-parse HEAD:tools/alpha4-client.gradle)" == 7c2f94a88518fe27df8a9d1e14cfadb9af408e11 ]]
+          [[ ! -e build && ! -e .gradle ]]
+
+      - name: Verify pinned Temurin 21 and Gradle 9.2.1 before extraction
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -o gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip'
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum --check --status
+          mkdir jdk away-gradle-home
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/away-gradle-home" >> "$GITHUB_ENV"
+
+      - name: Run only the disposable integrated Survival client
+        env:
+          AF_RUNNER: ${{ runner.environment }}
+          AF_AWAY_MEAL_CHECK: 'true'
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -euo pipefail
+          [[ "$AF_RUNNER" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          xvfb-run -a -s '-screen 0 1280x720x24' "$RUNNER_TEMP/gradle-9.2.1/bin/gradle" \
+            --no-daemon --no-configuration-cache --no-build-cache --no-scan --max-workers=2 --console=plain \
+            -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$JAVA_HOME" -Palpha4ClientCheck runClient \
+            > "$RUNNER_TEMP/away-console.txt" 2>&1
+
+      - name: Require five checkpoints, unique ordered markers and a clean exit
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def one(paths):
+              entries = list(paths)
+              require(len(entries) == 1 and entries[0].is_dir(), "Missing or ambiguous disposable directory")
+              return entries[0]
+
+          client = one(Path("build").glob("alpha4-client-*"))
+          checkpoint = one(client.glob("away-meal-*"))
+          files = list(checkpoint.iterdir())
+          require({p.name for p in files} == {f"{i}.dat" for i in range(1, 6)}
+                  and all(p.is_file() and p.stat().st_size > 0 for p in files), "Invalid checkpoint evidence")
+          console = (Path(os.environ["RUNNER_TEMP"]) / "away-console.txt").read_text(encoding="utf-8", errors="replace")
+          log = (client / "logs/latest.log").read_text(encoding="utf-8", errors="replace")
+          require(console.count("BUILD SUCCESSFUL") == 1, "Incomplete Gradle evidence")
+          fatal = r"BUILD FAILED|/FATAL\b|Crash report saved|Encountered an unexpected exception|Settlement data unavailable|(?:failed|unable) to save|Exception in server tick loop"
+          require(not re.search(fatal, console + "\n" + log, re.I)
+                  and not any(Path(".").rglob("crash-*.txt")) and not any(Path(".").rglob("hs_err_pid*.log")),
+                  "Crash, save failure or unreadable data")
+          expected = [
+              "AF_AWAY_BREAD PASS phases=2 initial=2 surplus=1 reserved=1 unreserved=1",
+              "AF_AWAY_STONE PASS reopens=5 residents=2 eaten=2 drops=1 stone=3 replay=0",
+              "AF4 CLIENT PASS uses=2 hires=1 settlements=1 emeralds=2",
+          ]
+          observed = re.findall(r"AF_AWAY_BREAD\b.*|AF_AWAY_STONE\b.*|AF4 CLIENT PASS\b.*", log)
+          require(observed == expected, "Missing, duplicate, incorrect or out-of-order client evidence")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
+              print("Verified combined parent", os.environ["BASE"], "with fixture revision", os.environ["GITHUB_SHA"], file=out)
+              for marker in expected:
+                  print(marker)
+                  print(f"- `{marker}`", file=out)
+          PY

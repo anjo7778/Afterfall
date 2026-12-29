@@ -17,7 +17,7 @@ root = Path(os.environ["RUNNER_TEMP"]) / "food-restart"
 order = os.environ["AF_TORN_ORDER"]
 require(os.environ.get("AF_LIVE_RUNNER") == "github-hosted" and
         os.environ.get("AF_ROOM_GUARD") == "true" and os.environ.get("GITHUB_ACTIONS") == "true"
-        and order in ("A", "B", "C", "D", "E") and not root.is_symlink(), "Wrong trial")
+        and order in ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J") and not root.is_symlink(), "Wrong trial")
 require((root / "live-cut-marker").read_text() == "active-86", "Missing active interruption")
 base = root / "committed"
 region = Path("region/r.0.0.mca")
@@ -67,36 +67,7 @@ def recover(source, target):
     return changed
 
 
-require(not scan(base) and region in expected, "Invalid checkpoint")
-old = (base / region).read_bytes()
-source = root / ("fault-" + order)
-if order in ("A", "B"):
-    lane = int(order == "B")
-    shutil.copytree(root / ("torn-" + order), source)
-    data = (source / region).read_bytes()
-    require(read_chunk(data, lane) != read_chunk(old, lane) and
-            read_chunk(data, 1 - lane) == read_chunk(old, 1 - lane), "Expected opposite versions")
-    tail = (record(data, lane)[1] + 4095) // 4096 * 4096
-    size, codec = struct.unpack_from(">IB", data, tail)
-    require(codec == 2 and len(data) - tail - 5 == (size - 1) // 2, "Missing half write")
-    damaged = region
-elif order in ("C", "D"):
-    lane = int(order == "D")
-    shutil.copytree(base, source)
-    data = bytearray(old)
-    start, end = record(data, lane)
-    data[end - 1] ^= 1  # Damage the checksum of the indexed payload without changing its header.
-    (source / region).write_bytes(data)
-    require(read_chunk(data, 1 - lane) == read_chunk(old, 1 - lane), "Other lane changed")
-    try:
-        read_chunk(data, lane)
-    except zlib.error:
-        pass
-    else:
-        raise RuntimeError("Published record still readable")
-    damaged = region
-else:
-    shutil.copytree(base, source)
+def graph_key():
     graphs = []
     for key in expected:
         if key.suffix == ".dat" and "data" in key.parts:
@@ -104,19 +75,81 @@ else:
             if blob.startswith(b"\x1f\x8b") and b"\x09\x00\x07Buffers" in gzip.decompress(blob):
                 graphs.append(key)
     require(len(graphs) == 1, "Expected a unique saved copper graph")
-    damaged = graphs[0]
-    data = bytearray((source / damaged).read_bytes())
-    data[-8] ^= 1
-    (source / damaged).write_bytes(data)
-    try:
-        gzip.decompress(data)
-    except gzip.BadGzipFile:
-        pass
-    else:
-        raise RuntimeError("Published graph still readable")
+    return graphs[0]
 
-require(scan(source) == {damaged}, "Unexpected damage scope")
+
+def damage_graph(path):
+    data = bytearray(path.read_bytes())
+    data[-8] ^= 1
+    path.write_bytes(data)
+    try:
+        gzip.decompress(path.read_bytes())
+    except gzip.BadGzipFile:
+        return
+    raise RuntimeError("Published graph still readable")
+
+
+def damage_records(path, lanes):
+    original = path.read_bytes()
+    data = bytearray(original)
+    for lane in lanes:
+        read_chunk(original, lane)
+        _, end = record(original, lane)
+        data[end - 1] ^= 1
+    path.write_bytes(data)
+    published = path.read_bytes()
+    for lane in range(2):
+        if lane not in lanes:
+            require(read_chunk(published, lane) == read_chunk(original, lane), "Other lane changed")
+            continue
+        try:
+            read_chunk(published, lane)
+        except zlib.error:
+            continue
+        raise RuntimeError("Published record still readable")
+
+
+require(not scan(base) and region in expected, "Invalid checkpoint")
+old = (base / region).read_bytes()
+source = root / ("fault-" + order)
+damaged = set()
+if order in ("A", "B", "G", "H"):
+    lane = int(order in ("B", "H"))
+    shutil.copytree(root / ("torn-B" if lane else "torn-A"), source)
+    data = (source / region).read_bytes()
+    require(read_chunk(data, lane) != read_chunk(old, lane) and
+            read_chunk(data, 1 - lane) == read_chunk(old, 1 - lane), "Expected opposite versions")
+    tail = (record(data, lane)[1] + 4095) // 4096 * 4096
+    size, codec = struct.unpack_from(">IB", data, tail)
+    require(codec == 2 and len(data) - tail - 5 == (size - 1) // 2, "Missing half write")
+    damaged.add(region)
+else:
+    shutil.copytree(base, source)
+    require((source / region).read_bytes() == old, "Expected both old records")
+
+if order in ("C", "D", "I", "J"):
+    lanes = (0, 1) if order in ("I", "J") else (int(order == "D"),)
+    damage_records(source / region, lanes)
+    damaged.add(region)
+    print("AF_DAMAGE", order, "indexed_records_unreadable=", len(lanes))
+
+if order in ("E", "I"):
+    graph = graph_key()
+    damage_graph(source / graph)
+    damaged.add(graph)
+    print("AF_DAMAGE", order, "graph_unreadable=true")
+elif order in ("F", "G", "H", "J"):
+    graph = graph_key()
+    later = root / "later-graph.dat"
+    shutil.copyfile(later, source / graph)
+    require((source / graph).read_bytes() == later.read_bytes() and
+            gzip.decompress(later.read_bytes()) != gzip.decompress((base / graph).read_bytes()),
+            "Expected verified newer graph")
+    damaged.add(graph)
+    print("AF_DAMAGE", order, "newer_graph=true")
+
+require(damaged and scan(source) == damaged, "Unexpected damage scope")
 ready = root / ("ready-" + order)
-require(recover(source, ready) == {damaged}, "Incorrect fallback")
+require(recover(source, ready) == damaged, "Incorrect fallback")
 require(not recover(ready, root / "world"), "Repeated recovery changed state")
-print("AF_GUARD", order, "replaced=1 repeat=0 verified=true")
+print("AF_GUARD", order, f"replaced={len(damaged)} repeat=0 verified=true")

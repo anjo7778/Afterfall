@@ -75,6 +75,7 @@ final class TornRoom {
 
     void duringSave(Runnable interrupt) {
         this.interrupt = interrupt;
+        if (GUARD) GuardedGraph.capture(level, copies[2]);
         for (var chunk : chunks) level.getChunk(chunk.x, chunk.z).setUnsaved(true);
         NeoForge.EVENT_BUS.addListener(this::saving);
         level.getServer().saveEverything(true, true, true);

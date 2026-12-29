@@ -77,7 +77,7 @@ def report_containers(old, new, left, right, rows):
                 print(f"  {name}: {block_at(old, place)}")
             for uuid, (_, entity) in left.items():
                 if str(entity["id"]) == entity_life.ITEM and close(pos, entity["Pos"]):
-                    print(f"  item nearby {uuid}: {entity['Item']['count']}x {entity['Item']['id']}, "
+                    print(f"  item nearby {uuid}: {int(entity['Item']['count'])}x {entity['Item']['id']}, "
                           f"{'still there' if uuid in right else 'gone'} in the later copy")
             taken = moved_by_hopper(pos, left, rows)
             found[pos] = bool(taken) and not lost and gained == taken and block.partition("[")[0] == HOPPER

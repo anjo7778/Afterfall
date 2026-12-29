@@ -238,6 +238,7 @@ final class CampLife {
                     CampExpansion.plan(level, data, site, v);
                 }
             } else if (entity == null) {
+                if (independent) data.warehouse.feedAway(level, site, id, now);
                 boolean distant = assigned && (!data.governors.managed(site) || GovernorCommands.permitted(level, data, site))
                         && (activity(level, site, depot, null) == Activity.PREPARE
                         || (!level.hasChunkAt(CivilianDelivery.position(depot))

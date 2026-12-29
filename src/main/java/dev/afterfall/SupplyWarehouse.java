@@ -88,7 +88,13 @@ final class SupplyWarehouse {
     }
 
     private boolean transfer(Settlement s,Store w,Good g,long now) {
-        if (w.count(g)<1) return false;
+        return transfer(s,w,g,now,true);
+    }
+
+    private boolean transfer(Settlement s,Store w,Good g,long now,boolean finishTrip) {
+        // One unit stays in stock until the assigned courier reaches the drop.
+        int reserved=!finishTrip && w.trip!=null && w.trip.good()==g ? 1 : 0;
+        if (w.count(g)<=reserved) return false;
         if (g==Good.BREAD) {
             if (!data.deposit(s,s.owner(),now)) return false;
         } else {
@@ -98,7 +104,7 @@ final class SupplyWarehouse {
             if (base.count(g.material)>=32 || !data.update(s,d,base.change(g.material,1))) return false;
         }
         w.stock[g.ordinal()]--;
-        w.trip=null;
+        if (finishTrip && w.trip!=null && w.trip.good()==g) w.trip=null;
         data.setDirty();
         return true;
     }
@@ -136,6 +142,22 @@ final class SupplyWarehouse {
         return data.civilianHome(id)==s && (d==null || !d.worker().filter(id::equals).isPresent())
                 && (g==Good.BREAD || data.canWorkAway(id))
                 && l.getEntity(id) instanceof Villager && GovernorCommands.available(l,data,s,id);
+    }
+
+    // Called immediately before the resident's due ration step. Never take over a live haul.
+    void feedAway(ServerLevel level, Settlement s, UUID id, long now) {
+        var w = get(s);
+        if (w == null || w.count(Good.BREAD) == 0 || !data.mutable(s)
+                || data.disputed(s) || data.camps.bread(s) != 0 || data.memberHome(id) != s) return;
+        var food = data.ration(id);
+        if (food == null || !food.unloaded() || food.bread() != 0 || data.canWorkAway(id)
+                || now - food.lastTick() < Ration.INTERVAL || level.getEntity(id) != null) return;
+        var office = data.governors.office(s);
+        if (office == null || office.mode() != Governor.Mode.AUTO || data.civilianHome(office.citizen()) != s
+                || !GovernorCommands.founder(level, s.owner()) || level.getEntity(office.citizen()) != null
+                || !GovernorCommands.available(level, data, s, office.citizen())
+                || level.hasChunkAt(w.pickup) || level.hasChunkAt(w.drop)) return;
+        transfer(s, w, Good.BREAD, now, false);
     }
 
     void tick(ServerLevel l) {

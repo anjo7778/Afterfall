@@ -36,6 +36,11 @@ jobs:
               print(sorted(names))
               raise SystemExit("Incomplete governor payment evidence")
           print("Governor payment cases passed: 14")
+          food = ET.parse("build/test-results/test/TEST-dev.afterfall.GovernorSpareBreadTest.xml").findall("testcase")
+          required = {"carryingCourierKeepsOneLoafThroughMealsAndOneDrop", "collectingCourierAlreadyOwnsTheLastLoaf", "noCourierLeavesTheLastLoafAvailable", "refusedDepositPreservesBothStockAndTrip"}
+          if len(food) != 4 or {c.get("name").removesuffix("()") for c in food} != required or any(c.find(tag) is not None for c in food for tag in ("failure","error","skipped")):
+              raise SystemExit("Incomplete courier reservation evidence")
+          print("Bread reservation cases passed: 4")
           PY
       - name: Require the public GameTest baseline
         shell: bash

@@ -224,6 +224,10 @@ public final class AnatomyProbe {
    }
    if(!stage.equals("play"))return;
    int t=++tick;
+   if ("1".equals(System.getenv("AF_HORROR"))) {
+     HorrorProbe.frame(t,p,s);
+     return;
+   }
    if(t==1){
      require(InfectedAnatomy.enabled(),"config");
      level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,s);

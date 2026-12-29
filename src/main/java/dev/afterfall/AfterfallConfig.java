@@ -5,6 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class AfterfallConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue ALPHA1_OUTBREAK;
+    public static final ModConfigSpec.BooleanValue KNELLBACK_ENCOUNTERS;
     public static final ModConfigSpec.IntValue FATIGUE_MINUTES;
     public static final ModConfigSpec.BooleanValue INFECTION;
     public static final ModConfigSpec.BooleanValue INFECTED_ANATOMY;
@@ -22,6 +23,8 @@ public final class AfterfallConfig {
         builder.comment("Unfinished alphas stay off. Save data uses SaveVersion.CURRENT and is not a config toggle.");
         ALPHA1_OUTBREAK = builder.comment("Fresh worlds only. Removes other mobs including saved pets and replaces village residents. Back up first. Restart after changing.")
                 .define("alpha1Outbreak", false);
+        KNELLBACK_ENCOUNTERS = builder.comment("Rare solitary Knellbacks at night from outbreak day 35. Leave off for outdoor settlements. Summons still work.")
+                .define("knellbackEncounters", false);
         INFECTION = builder.comment("Enable infection and field suppressants with alpha1Outbreak. Disabled with Contagion.")
                 .define("infection", false);
         INFECTED_ANATOMY = builder.comment("Enables localized infected injuries with alpha1Outbreak. Restart when changing. Exclude afterfall:zombie and afterfall:survivor from external ragdoll mods.")

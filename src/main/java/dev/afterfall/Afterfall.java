@@ -63,6 +63,7 @@ public final class Afterfall {
         RECIPES.register(bus);
         NeoForge.EVENT_BUS.addListener(Wounds::onDamage);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ZombieHearing::onNoise);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Knellback::onNoise);
         NeoForge.EVENT_BUS.addListener(Infection::onDamage);
         NeoForge.EVENT_BUS.addListener(Infection::releaseBrokenGrabs);
         NeoForge.EVENT_BUS.addListener(Infection::tickVillager);

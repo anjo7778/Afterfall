@@ -20,6 +20,27 @@ jobs:
       - name: In-game tests
         timeout-minutes: 15
         run: ./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon
+      - name: Single-player monster and infected gallery
+        if: "!cancelled() && steps.compile.outcome == 'success' && github.ref == 'refs/heads/codex/infected-horror-29'"
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null AF_HORROR=1
+          dir=build/anatomyLab
+          mkdir -p "$dir/config"
+          printf '%s\n' 'alpha1Outbreak = true' 'infectedAnatomy = true' > "$dir/config/afterfall-common.toml"
+          printf '%s\n' 'overrideWidth:800' 'overrideHeight:1000' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' 'soundCategory_master:0.0' > "$dir/options.txt"
+          timeout --kill-after=20s 8m xvfb-run -a -s "-screen 0 1280x1200x24" ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/horror.log
+          grep -Fq 'ANATOMY DONE' build/horror.log
+          for name in walker screamer stalker hunter warning pair; do test -s "$dir/screenshots/$name.png"; done
+      - name: Save hosted preview
+        if: "!cancelled() && steps.compile.outcome == 'success' && github.ref == 'refs/heads/codex/infected-horror-29'"
+        uses: actions/upload-artifact@v4
+        with:
+          name: afterfall-horror
+          path: |
+            build/anatomyLab/screenshots/*.png
+            build/libs/*.jar
       - name: Compare Afterfall single-player clients with and without six performance mods
         if: >-
           !cancelled() && steps.compile.outcome == 'success' &&

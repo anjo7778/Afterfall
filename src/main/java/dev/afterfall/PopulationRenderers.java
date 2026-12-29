@@ -21,6 +21,7 @@ public final class PopulationRenderers {
         event.registerEntityRenderer(Population.REMAINS.get(),RemainsRenderer::new);
         event.registerEntityRenderer(Population.ROVER.get(),RoverRenderer::new);
         event.registerEntityRenderer(Population.ZOMBIE.get(), InfectedRenderer::new);
+        event.registerEntityRenderer(Population.KNELLBACK.get(), KnellbackRenderer::new);
         event.registerEntityRenderer(Population.HUMAN.get(), SurvivorRenderer::new);
     }
 }

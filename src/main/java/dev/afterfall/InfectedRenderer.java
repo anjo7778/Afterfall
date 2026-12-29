@@ -18,7 +18,7 @@ import net.minecraft.world.entity.monster.Zombie;
 
 final class InfectedRenderer extends AbstractZombieRenderer<Zombie, ZombieModel<Zombie>> {
     private static final ResourceLocation CLOTH =
-            ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
+            ResourceLocation.withDefaultNamespace("textures/block/calcite.png");
 
     InfectedRenderer(EntityRendererProvider.Context context) {
         super(context, new InfectedModel(context.bakeLayer(ModelLayers.ZOMBIE)),

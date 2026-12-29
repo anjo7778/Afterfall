@@ -15,7 +15,7 @@ import net.minecraft.util.Mth;
 import org.joml.Quaternionf;
 
 final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.Model> {
-    private static final ResourceLocation MAT = ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
+    private static final ResourceLocation MAT = ResourceLocation.withDefaultNamespace("textures/block/calcite.png");
 
     KnellbackRenderer(EntityRendererProvider.Context context) { super(context, new Model(), .86F); }
 
@@ -23,8 +23,9 @@ final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.M
 
     /** Six stilt legs in alternating tripods, a porcelain rostrum and paired resonating forks. */
     static final class Model extends EntityModel<Knellback> {
-        private static final int DARK = 0x181723, HIDE = 0x293642, RIDGE = 0x476163,
-                IVORY = 0xe7d2a0, HORN = 0x9b866c, COPPER = 0xb35136, FLAME = 0xffb440;
+        private static final int DARK = 0x16141f, HIDE = 0x322736, RIDGE = 0x574454,
+                IVORY = 0xd8c8ad, HORN = 0x8d766d, COPPER = 0x872436, FLAME = 0xff6a38;
+        private boolean gore;
         private final ModelPart cube;
         private float phase, travel, breath, flare, dip, turn, tremor;
 
@@ -36,6 +37,7 @@ final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.M
         }
 
         @Override public void setupAnim(Knellback mob, float swing, float amount, float age, float yaw, float pitch) {
+            gore = AfterfallConfig.GORE_DETAILS.get();
             phase = swing * .94F;
             travel = Math.min(1, amount * 1.8F);
             breath = Mth.sin(age * .13F);
@@ -52,24 +54,29 @@ final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.M
 
         @Override public void renderToBuffer(PoseStack pose, VertexConsumer out, int light, int overlay, int color) {
             var d = new Draw(pose, out, light, overlay, color);
-            float y = 11 + dip + .34F * breath + travel * .68F * Mth.cos(2 * phase);
+            float y = 12.5F + dip + .53F * breath + travel * .68F * Mth.cos(2 * phase);
             for (int s = -1; s <= 1; s += 2) {
                 for (int i = -1; i <= 1; i++) {
                     float sign = i == 0 ? -s : s;
                     float lift = Math.max(0, sign * Mth.sin(phase)) * travel;
                     float step = sign * Mth.cos(phase) * travel;
-                    float hipZ = i * 6, kneeX = s * (i == 0 ? 12 : 10);
-                    float kneeY = y - 3 - 2 * lift, kneeZ = i * 9 + step * 2;
-                    float footX = kneeX + s * 1.9F, footY = 23 - 4 * lift, footZ = i * 11 + step * 5;
+                    float hipZ = i * 6, kneeX = s * (i == 0 ? 14 : 10);
+                    float kneeY = y - (i<0 ? 8 : 4) - 2 * lift, kneeZ = i * 9 + step * 2;
+                    float footX = kneeX + s * (i<0 ? 2.7F : -1.3F), footY = 23 - 4 * lift, footZ = i * 13 + step * 5;
                     d.link(HIDE, s*4, y, hipZ, kneeX, kneeY, kneeZ, 3.4F);
                     d.box(RIDGE, kneeX,kneeY,kneeZ, 3.8F,4.3F,4);
-                    d.link(DARK, kneeX,kneeY,kneeZ, footX,footY,footZ, 1.85F);
-                    d.link(HORN, kneeX+s*.56F,kneeY,kneeZ, footX+s*.6F,footY-5,footZ, 1.25F);
+                    float ankleX = footX-s*2, ankleY=footY-4, ankleZ=footZ+2.4F;
+                    d.link(DARK, kneeX,kneeY,kneeZ, ankleX,ankleY,ankleZ, 2.16F);
+                    d.link(RIDGE, kneeX+s*.85F,kneeY,kneeZ, ankleX+s*.67F,ankleY-1,ankleZ, 1.53F);
+                    d.link(HIDE,ankleX,ankleY,ankleZ,footX,footY,footZ,1.64F);
+                    d.link(HORN,kneeX-s*.85F,kneeY,kneeZ-1,ankleX-s*.76F,ankleY,ankleZ-.65F,.52F);
                     d.box(HORN, footX,footY,footZ-.9F, 1.7F,1.8F,3.6F);
                     d.link(IVORY, footX,footY-.3F,footZ-2,footX-s*.9F,footY+.47F,footZ-3.7F,.79F);
                     if (i<0) {
-                        d.link(HORN,kneeX,kneeY,kneeZ,kneeX+s*1.7F,kneeY-2,kneeZ-3,2.2F);
-                        d.link(IVORY,kneeX+s*1.7F,kneeY-2,kneeZ-3,kneeX+s*2,kneeY-1,kneeZ-6,1.1F);
+                        d.link(RIDGE,kneeX,kneeY,kneeZ,kneeX+s*2.4F,kneeY-3,kneeZ-3,2.1F);
+                        d.link(HORN,kneeX+s*2.4F,kneeY-3,kneeZ-3,kneeX+s*4,kneeY-6,kneeZ-5,.97F);
+                        d.link(IVORY,footX,footY-1,footZ-1,footX-s*2.86F,footY,footZ-3,.63F);
+                        d.link(COPPER,kneeX,kneeY+2,kneeZ-1,ankleX+.4F,ankleY,ankleZ-1.5F,.72F);
                     }
                 }
             }
@@ -91,37 +98,56 @@ final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.M
                 // The hollow fork opens sideways during the audible warning.
                 pose.pushPose();
                 pose.translate(s*.25F,-.22F,-.19F);
-                pose.mulPose(Axis.ZP.rotation(s*(.31F+.49F*flare+.044F*tremor)));
-                d.box(HORN,0,-3,0, 3.5F,8,3.5F);
-                d.box(IVORY,0,-7,0, 5.5F,2,2.7F);
-                for (int j=-1;j<=1;j+=2) {
-                    float len = j==s ? 5 : 7;
-                    d.box(IVORY,j*2,-7-len/2,0, 1.42F,len,2);
-                    d.box(RIDGE,j*2,-7-len,0, 1.55F,1.6F,2.1F);
+                pose.mulPose(Axis.ZP.rotation(s*(.16F+.68F*flare+.044F*tremor)));
+                d.link(RIDGE,0,0,0,s*1.6F,-6,1,3);
+                d.link(HIDE,s*1.6F,-6,1,s*4,-11,2,2.18F);
+                d.link(HORN,s*4,-11,2,s*3,-16,4,.92F);
+                d.link(HORN,s*1.4F,-6,1,-s*1.7F,-11,-1,1.27F);
+                d.link(IVORY,-s*1.7F,-11,-1,-s*1.42F,s<0?-15:-13,0,.59F);
+                d.link(RIDGE,s*3,-9,2,s*7,-12,3,1.23F);
+                d.link(HORN,s*7,-12,3,s*8.3F,-15,5,.52F);
+                for (int k=0;k<3;k++) {
+                    float n = 7+k*1.33F;
+                    d.link(flare>0 ? FLAME : COPPER,s*(1-k*.69F),-n,-.65F,s*(2+k*.8F),-n-.8F,1,.44F);
                 }
-                d.box(flare>0 ? FLAME : COPPER,0,-9,0, 1.3F,4,1.3F);
                 pose.popPose();
+            }
+            for (int i=0;i<4;i++) {
+                float z=i*3.22F-3;
+                d.link(RIDGE,0,-4,z,0,-9+i,2+z,2);
+                d.link(HORN,0,-9+i,2+z,0,-13+i*1.44F,5+z,.83F);
             }
             pose.translate(0,0,-.45F);
             pose.mulPose(Axis.YP.rotation(turn));
-            pose.mulPose(Axis.XP.rotation(.19F-.45F*flare+.04F*breath));
+            pose.mulPose(Axis.ZP.rotation(.14F*breath+.07F*tremor));
+            pose.mulPose(Axis.XP.rotation(.11F-.32F*flare+.054F*breath));
             d.box(HIDE,0,0,-2, 10,9,7);
-            d.box(HORN,0,-2,-5, 9,6,5);
-            d.box(IVORY,0,-2,-7, 6,6,4);
-            d.box(IVORY,0,-.6F,-9, 3.5F,5,2);
-            d.box(DARK,0,2,-5.9F, 7,4,5);
-            d.box(0x53172b,0,3+flare,-8.15F,6,4+flare*2,1);
-            for (int i=-2;i<=2;i++) {
-                float h = 3.6F-Math.abs(i)*.65F+flare*2+.25F*breath;
-                d.box(flare>0 ? FLAME : COPPER,i*1.14F,1+h/2,-8.84F, .55F,h,.72F);
-                d.link(IVORY,i*1.08F,1,-9.3F,i*.87F,2.36F+Math.abs(i)*.57F,-9.8F,.67F);
+            d.box(DARK,0,-2,-6, 9,6,6);
+            d.box(RIDGE,0,-3.8F,-5, 7,4,6.7F);
+            float jaw = 4.4F+flare*3.3F+.33F*breath;
+            d.box(0x0d080e,0,jaw/2,-7.85F,8,jaw+1,4.54F);
+            d.box(HIDE,0,jaw+.38F,-7.1F,8,1.42F,6.5F);
+            d.box(gore ? 0x7c1e32 : RIDGE,0,jaw,-9.86F,7,.91F,1.23F);
+            d.box(gore ? 0x54132a : HIDE,0,-.52F,-9.77F,8,1.36F,1.51F);
+            for (int i=-5;i<=5;i++) {
+                float x=i*.67F;
+                float len = 1.15F+Math.abs(i)*.25F+(i%2==0?.52F:0);
+                d.link(IVORY,x,-.53F,-10.52F,x*.78F,len-.54F,-10.93F,.38F);
+                d.link(HORN,x,jaw,-10.57F,x*.89F,jaw-len*.68F,-10.83F,.36F);
             }
-            d.box(HIDE,0,5+flare*2,-7.1F,6.7F,1.18F,4);
             for (int s=-1;s<=1;s+=2) {
-                d.link(IVORY,s*4,-2,-5,s*4.3F,4,-7,1.65F);
-                d.link(HORN,s*4.3F,4,-7,s*3,5+flare*2,-10,1.1F);
-                d.link(IVORY,s*3,5+flare*2,-10,s*2.3F,3.23F+flare*2,-11,1);
-                d.link(HORN,s*3.75F,-3,-5,s*1.6F,-1.66F,-9.3F,.86F);
+                for (int i=0;i<4;i++) {
+                    d.link(i%2==0 ? HIDE : RIDGE,s*(1+i*1.26F),-5.44F+i*.46F,-5,
+                            s*(.53F+i*1.08F),-1.2F,-10.62F+i*.18F,1.29F);
+                    d.link(HORN,s*(.53F+i*1.08F),-1.26F,-10.71F+i*.18F,
+                            s*(.38F+i*1.01F),-.47F,-10.94F,.39F);
+                }
+                d.link(RIDGE,s*4,-2,-5,s*5.21F,1,-9,2.22F);
+                d.link(HORN,s*5,0,-8,s*5.5F,jaw-.3F,-10,1.18F);
+                d.link(IVORY,s*5.5F,jaw-.3F,-10,s*3.7F,jaw+1.25F,-12,.71F);
+                d.link(gore ? COPPER : RIDGE,s*3.8F,-1,-10.4F,s*4.16F,jaw,-10.45F,.77F);
+                d.link(flare>0 ? FLAME : COPPER,s*4.48F,.53F,-10.09F,s*4.89F,jaw-.26F,-10.13F,.35F);
+                if (gore) d.link(0x69192c,s*2.39F,jaw,-10.66F,s*2.2F,jaw+1.97F+s*.61F,-10.67F,.28F);
             }
             pose.popPose();
         }

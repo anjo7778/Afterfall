@@ -18,18 +18,25 @@ final class HorrorProbe {
             level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,server);
             level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,server);
             level.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false,server);
-            level.setDayTime(6000);
+            level.setDayTime(15000);
             y=-59;
             for (int x=-10;x<=10;x++) for (int z=-7;z<=10;z++) {
                 level.setBlockAndUpdate(new BlockPos(x,y-1,z), (Math.floorMod(3*x+z,7)==0 ?
                         Blocks.CRACKED_STONE_BRICKS : Blocks.STONE_BRICKS).defaultBlockState());
                 if (z!=9 && Math.abs(x)!=7) continue;
                 for (int h=0;h<10;h++) {
-                    var wall = h==2 ? Blocks.RED_TERRACOTTA : Math.floorMod(x+z,5)==0 ?
+                    var wall = h==2 ? Blocks.NETHER_BRICKS : Math.floorMod(x+z,5)==0 ?
                             Blocks.POLISHED_DEEPSLATE : Blocks.DEEPSLATE_TILES;
                     level.setBlockAndUpdate(new BlockPos(x,y+h,z),wall.defaultBlockState());
                 }
             }
+            // Raking light in a dark passage, with a clear path for the charge.
+            for (int x : new int[]{-2,1}) {
+                level.setBlockAndUpdate(new BlockPos(x,y+2,0),Blocks.LIGHT.defaultBlockState());
+                level.setBlockAndUpdate(new BlockPos(x,y,7),Blocks.REDSTONE_TORCH.defaultBlockState());
+            }
+            level.setBlockAndUpdate(new BlockPos(-1,y,2),Blocks.LIGHT.defaultBlockState());
+            level.setBlockAndUpdate(new BlockPos(2,y+3,4),Blocks.LIGHT.defaultBlockState());
             p.connection.teleport(0,y,0,0,14);
         }
         if (t==25) zombie(Strain.WALKER,0,2.2,false);

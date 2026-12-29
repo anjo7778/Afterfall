@@ -23,7 +23,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
     private Strain type = WALKER;
     private int skull, torso, helmet;
     private float pulse, gape;
-    private boolean close, gore;
+    private boolean close, near, gore;
     private int decay;
     private int injuries;
     private boolean details;
@@ -54,6 +54,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
         details = injuries != 0 && gore;
         var viewer = net.minecraft.client.Minecraft.getInstance().getCameraEntity();
         close = viewer == null || viewer.distanceToSqr(entity) < 18*18;
+        near = viewer == null || viewer.distanceToSqr(entity) < 9*9;
         decay = entity.getUUID().hashCode() & 3;
         leftArm.visible = !LEFT_ARM.destroyed(injuries);
         rightArm.visible = !RIGHT_ARM.destroyed(injuries);
@@ -116,12 +117,18 @@ final class InfectedModel extends ZombieModel<Zombie> {
         }
         if (entity.isAlive() && !mob.crawling()) {
             float side = (decay & 1) == 0 ? 1 : -1;
-            head.zRot += side * (.085F + .047F*pulse + twitch);
+            head.zRot += side * (.11F + .05F*pulse + 1.8F*twitch);
+            if (type==STALKER || type==SCREAMER) head.zRot += side*.29F;
             head.xRot += .06F*Mth.cos(clock*.11F) - .74F*twitch;
             if (!entity.isAggressive()) {
                 leftArm.zRot -= .14F + .055F*pulse;
                 rightArm.zRot += .11F - .065F*pulse;
-                leftArm.y += .5F + .23F*pulse;
+                leftArm.y += .66F + .23F*pulse;
+                if (type==STALKER) {
+                    leftArm.xRot = -.94F + .32F*step;
+                    leftArm.zRot -= .39F;
+                    rightArm.zRot += .43F;
+                }
                 rightArm.xRot -= twitch*1.9F;
             }
         }
@@ -136,7 +143,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
             case SPORE_CARRIER, OVERGROWN -> 0x939849;
             case BRUTE, CRUSTBORN -> 0x996053;
             case ELDER -> 0x536964;
-            default -> 0x909581;
+            default -> 0xa3a090;
         };
     }
 
@@ -284,11 +291,31 @@ final class InfectedModel extends ZombieModel<Zombie> {
                 for (int i=-1;i<=1;i++) d.box(coat,i*3,9,-3,2.6F,3,2);
             }
             case RIOT_INFECTED -> { if (!chest) d.box(STEEL,0,5,-3,9,8,2); }
-            case SCREAMER -> { if (!chest) d.box(WOUND,0,1,-2,6,4+.7F*pulse,4); }
+            case SCREAMER -> {
+                if (!chest) {
+                    d.box(gore ? 0x54172a : INK,0,1,-2,6,4+.7F*pulse,4);
+                    if (close && !brokenJaw) for (int i=-2;i<=2;i++)
+                        d.tilt(gore ? (i%2==0 ? 0x8b2033 : 0x3f1726) : INK,
+                                i*1.1F,2.74F,-3.48F,.65F,5.8F-Math.abs(i)+pulse*.46F,1.12F,i*.14F);
+                }
+            }
             case STALKER -> d.box(coat,0,2,2,10,6,4);
             case CRAWLER -> d.box(0xe8ae55,0,6,0,8.2F,1.6F,4.3F);
             case WALKER -> { if (!chest && !gut) d.tilt(0x746450,1,6,-2.3F,1,11,.6F,.38F); }
             default -> {}
+        }
+        if (near && !chest && !gut && torso==0 && type!=RIOT_INFECTED && type!=FALLEN_SOLDIER) {
+            int stain = gore ? 0x4c1c26 : INK;
+            d.tilt(stain,-.52F,6.28F,-2.28F,1.82F,4.85F,.43F,-.27F);
+            for (int i=0;i<4;i++) {
+                float length=2.6F+(i+decay)%3;
+                d.tilt(i==1 && gore ? 0x92252b : stain,-1.28F+i*.65F,5.52F+length/2,
+                        -2.61F,.25F,length,.24F,i*.035F-.07F);
+            }
+            for (int i=0;i<3;i++)
+                d.tilt(INK,2.5F,4.2F+i*.81F,-2.23F,2.37F-i*.24F,.29F,.36F,-.51F);
+            d.tilt(coat,-3.17F,11.73F,-2.16F,1.21F,3.98F,.77F,.17F);
+            d.tilt(coat,2.79F,11.9F,-2.11F,1.69F,2.6F,.72F,-.23F);
         }
         d.end();
         for (int side : new int[]{-1,1}) {
@@ -323,20 +350,36 @@ final class InfectedModel extends ZombieModel<Zombie> {
         if (type == LISTENER) return;
         for (int s=-1;s<=1;s+=2) {
             if (s>0 && split) continue;
-            boolean hollow = type!=NIGHT_HUNTER && decay==1 && s>0;
-            float x=s*1.86F, y=-4.12F+(s>0?.16F:0);
-            d.tilt(0x372737,x,y,-3.79F,2.78F,2.12F,.48F,-s*.11F);
-            d.box(0x120f1a,x,y,-4.07F,2.26F,1.46F,.28F);
-            if (!hollow) d.box(type==NIGHT_HUNTER ? GOLD : 0xe1eed7,x-s*.16F,y,-4.27F,
-                    type==FRESH ? 1.16F : .74F,.69F,.24F);
+            boolean hollow = type!=NIGHT_HUNTER && type!=STALKER && s==((decay&1)==0 ? -1 : 1);
+            float x=s*1.83F, y=-4.35F+(s>0?.29F:0);
+            d.tilt(0x342337,x,y,-3.79F,2.87F,2.36F,.48F,s*.22F);
+            d.tilt(0x090812,x,y,-4.07F,2.46F,hollow?1.97F:1.72F,.28F,s*.09F);
+            if (!hollow) d.eye(type==NIGHT_HUNTER ? GOLD : 0xe6ecda,x-s*.16F,y+.08F,
+                    type==FRESH ? .84F : type==STALKER ? .28F : .44F);
             if (!close) continue;
-            d.tilt(flesh,x,-5.17F,-4.09F,3.14F,.71F,.83F,-s*.19F);
-            d.tilt(0x514049,x+s*.43F,-2.99F,-3.95F,1.5F,.46F,.4F,s*.16F);
+            d.tilt(0x685956,x,y-1.14F,-4.09F,2.57F,.47F,.62F,s*.11F);
+            d.tilt(0x514049,x+s*.47F,-3.05F,-3.95F,1.52F,.52F,.4F,-s*.41F);
+            if (near && !split && !BRAIN.hurt(injuries)) {
+                int hair=type==STALKER ? 0x241d29 : 0x372d30;
+                float len=hollow ? 3.46F : 1.89F;
+                if (helmet==0 && skull==0 && type!=FRESH) {
+                    d.tilt(hair,s*2.48F,-7.58F,-.15F,2.93F,1.48F,7.79F,s*.11F);
+                    d.box(hair,s*3.78F,-6.27F,.54F,.81F,3.92F,6.71F);
+                    d.tilt(hair,s*3.29F,-7.35F+len*.5F,-4.29F,.71F,len+.42F,.48F,s*.08F);
+                    d.tilt(0x51413c,s*2.62F,-6.85F,-4.13F,.41F,2.47F,.46F,-s*.16F);
+                }
+                d.tilt(0x635555,s*1.13F,-6.42F,-3.89F,.18F,2.78F,.29F,s*.38F);
+                d.tilt(0x49353f,s*1.55F,-6.78F,-3.86F,.87F,.26F,.33F,-s*.47F);
+                if (!brokenJaw) {
+                    d.tilt(gore ? 0x431124 : INK,x+s*.31F,-2.93F,-4.43F,.35F,2.38F,.26F,-s*.14F);
+                    d.tilt(gore ? 0x78202b : INK,x+s*.89F,-2.09F,-4.31F,.24F,len,.26F,-s*.18F);
+                }
+            }
             if (!brokenJaw && (s>0 || decay==2))
                 d.tilt(gore ? 0x592030 : INK,x+s*.78F,-2.07F,-3.98F,.49F,2.23F,.39F,-s*.18F);
             if (!split && !BRAIN.hurt(injuries) && s==((decay&2)==0 ? -1 : 1)) {
-                d.tilt(0x584c50,x,-6.32F,-3.78F,1.51F,1.43F,.42F,.32F);
-                d.box(gore ? 0x662939 : INK,x+.54F,-5.95F,-4,.83F,1.03F,.33F);
+                d.tilt(0x584c50,x,-6.32F,-3.78F,1.03F,1.81F,.42F,.62F);
+                d.tilt(gore ? 0x662939 : INK,x+.27F,-5.95F,-4,.45F,1.87F,.33F,.54F);
                 d.box(0x504349,s*3.78F,-5.4F,-1.47F,.4F,2.8F,1.56F);
             }
         }
@@ -348,25 +391,38 @@ final class InfectedModel extends ZombieModel<Zombie> {
 
     private void maw(Draw d, int flesh) {
         boolean scream = type==SCREAMER;
-        float width = type==BRUTE ? 6.45F : scream ? 5.1F : 4.54F;
-        float opening = scream ? 3.87F+gape : 1.59F+gape;
+        float width = type==BRUTE ? 6.45F : scream ? 5.35F : type==STALKER ? 5.88F : 4.14F;
+        float opening = scream ? 4.86F+gape : type==STALKER ? 1.35F+gape : 2.28F+gape;
         float jaw = -2.58F+opening;
         d.box(gore ? 0x602134 : INK,0,jaw-opening/2,-3.86F,width+.56F,opening+.42F,.68F);
         d.box(0x180f1a,0,jaw-opening/2,-4.25F,width,opening,.48F);
-        d.tilt(flesh,.16F,jaw+.21F,-3.54F,width+.81F,.88F,2.06F,.057F);
+        d.tilt(flesh,.16F,jaw+.21F,-3.54F,width+.81F,.88F,2.06F,.17F);
         if (!close) {
             d.box(BONE,-.37F,-2.32F,-4.58F,width*.69F,.48F,.25F);
             return;
         }
-        if (gore) d.box(0x942e42,0,jaw-.47F,-4.56F,width*.6F,.71F,.27F);
-        for (int i=-2;i<=2;i++) {
-            float x = i*width*.189F;
-            if (i!=decay-2) d.tilt(BONE,x,-2.36F,-4.66F,width*.152F,
-                    i%2==0?.57F:.86F,.51F,i*.06F);
-            if (i!=0 && i!=1-decay) d.tilt(0xc5ad86,x,jaw-.22F,-4.74F,width*.139F,
-                    i==2?.82F:.51F,.48F,-i*.07F);
+        if (gore) d.tilt(0x942e42,0,jaw-.47F,-4.56F,width*.75F,.87F,.27F,.17F);
+        for (int i=-4;i<=4;i++) {
+            float x = i*width*.106F;
+            float len = (i%2==0 ? .65F : 1.02F) + (scream ? .54F : 0);
+            if (i!=decay-2) d.tilt(BONE,x,-2.74F+len/2,-4.66F,width*.076F,
+                    len,.51F,i*.068F);
+            if (i!=0 && i!=1-decay) d.tilt(0xc5ad86,x,jaw-.26F+x*.16F,-4.74F,width*.071F,
+                    i==2?1.22F:.71F,.48F,-i*.07F);
         }
-        if (gore && (decay==0 || scream)) d.tilt(0x752436,-1.41F,jaw+.53F,-4.71F,.46F,1.93F,.33F,.09F);
+        if (near && gore) {
+            for (int s=-1;s<=1;s+=2) {
+                d.tilt(0x791f31,s*width*.46F,jaw-opening/2,-4.78F,.34F,opening+.74F,.33F,-s*.14F);
+                d.tilt(0xb84445,s*width*.39F,jaw-opening/2,-4.89F,.14F,opening,.18F,s*.11F);
+            }
+            d.tilt(0x752436,-1.41F,jaw+.53F,-4.71F,.46F,2.63F,.33F,.09F);
+            d.tilt(0x55121e,.6F,jaw+.81F,-4.72F,.28F,2.16F,.36F,-.08F);
+            if (scream) {
+                d.tilt(0x591927,.15F,jaw-1.27F,-4.66F,1.65F,2.18F,.73F,-.24F);
+                d.tilt(0x972c38,-.49F,jaw+.25F,-5.22F,1.28F,2.56F,.66F,.46F);
+                d.tilt(0x772533,-1.22F,jaw+2,-5.39F,.87F,1.65F,.58F,.16F);
+            }
+        }
     }
 
     private void arm(Draw d, int coat, int flesh, int shell, float width, InfectedAnatomy.Part arm) {
@@ -376,7 +432,10 @@ final class InfectedModel extends ZombieModel<Zombie> {
         d.box(flesh,0,7,0,width-.3F,6,width-.3F);
         if (type == BRUTE) d.box(flesh,0,8,0,6.6F,6,6.5F);
         if (type == NIGHT_HUNTER || type == STALKER)
-            for (int i=-1;i<=1;i++) d.box(BONE,i*1.1F,11,-1,.6F,3,.75F);
+            for (int i=-1;i<=1;i++) {
+                d.tilt(BONE,i*1.1F,11,-1,.53F,3.24F,.75F,-i*.15F);
+                d.tilt(INK,i*1.39F,13.11F,-1.12F,.36F,1.41F,.54F,i*.19F);
+            }
         else if (close) {
             for (int i=-1;i<=1;i++) d.tilt(flesh,i*width*.257F,10.55F,-.68F,
                     width*.201F,i==0?2.26F:1.72F,1.36F,-i*.14F);
@@ -384,6 +443,12 @@ final class InfectedModel extends ZombieModel<Zombie> {
         if (close) {
             d.tilt(coat,.09F,4.19F,0,width+.13F,1.33F,width+.12F,arm==RIGHT_ARM?.19F:-.23F);
             d.box(0x514349,0,8.85F,0,width-.17F,.66F,width-.17F);
+            if (near) {
+                d.tilt(0x58474c,-.49F,7,-width*.47F,.49F,4.24F,.42F,-.38F);
+                d.tilt(coat,width*.26F,4.67F,-width*.49F,.94F,3.7F,.63F,.18F);
+                d.tilt(gore ? 0x612231 : INK,-.42F,6.02F,-width*.52F,2.45F,.58F,.4F,-.45F);
+                d.tilt(gore ? 0x782333 : INK,-.22F,6.89F,-width*.52F,2.25F,.38F,.4F,-.48F);
+            }
         }
         if (type == FRESH && gore) d.box(WOUND,0,5,0,4,1.3F,4);
         if (details && arm.hurt(injuries)) d.tilt(WOUND,0,4,-width/2,3,1,.55F,-.32F);
@@ -492,6 +557,13 @@ final class InfectedModel extends ZombieModel<Zombie> {
         }
         void start(ModelPart joint) { pose.pushPose(); joint.translateAndRotate(pose); }
         void end() { pose.popPose(); }
+        void eye(int rgb,float x,float y,float size) {
+            pose.pushPose();
+            pose.translate(x/16,y/16,-4.33F/16);
+            pose.scale(size,size*1.26F,.24F);
+            cube.render(pose,buffer,0xf000f0,overlay,FastColor.ARGB32.multiply(color,0xff000000 | rgb));
+            pose.popPose();
+        }
         void box(int rgb, float x, float y, float z, float w, float h, float depth) {
             tilt(rgb,x,y,z,w,h,depth,0);
         }

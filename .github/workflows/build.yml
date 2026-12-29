@@ -27,8 +27,9 @@ jobs:
           report="$RUNNER_TEMP/afterfall-gametest.txt"
           ./gradlew --no-daemon --max-workers=2 --no-configuration-cache -Palpha1GameTestCheck runGameTestServer | tee "$report"
           count=$(sed -nE 's/.*GameTestServer.*All ([0-9]+) required tests passed.*/\1/p' "$report")
-          if [[ ! "$count" =~ ^[0-9]+$ ]] || (( count < 39 )); then
-            echo "::error::Missing or reduced required GameTest count (minimum 39)"
+          if [[ ! "$count" =~ ^[0-9]+$ ]] || (( count < 40 )); then
+            echo "::error::Missing or reduced required GameTest count (minimum 40)"
             exit 1
           fi
+          test "$(grep -Fc 'AF_BREAD PASS reopens=6 deposited=65 returned=1 eaten=1 pantry=63 personal=1 reserved=0 replay=0' "$report")" = 1
           echo "Public core $GITHUB_SHA passed $count required tests. Full client and save verification remain separate." >> "$GITHUB_STEP_SUMMARY"

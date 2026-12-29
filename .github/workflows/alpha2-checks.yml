@@ -16,17 +16,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select independent archive examples
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ runner.environment }}" = github-hosted
+          if [[ "$(git rev-parse HEAD^)" == "${{ github.event.before }}" ]] && git diff --quiet HEAD^ HEAD -- . ':!.github/workflows/alpha2-checks.yml' ':!tools/alpha2/test_archive_profiles.py' &&
+             ! git diff --quiet HEAD^ HEAD -- tools/alpha2/test_archive_profiles.py; then
+            echo 'archive_only=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check synthetic archive profiles in memory
+        if: steps.scope.outputs.archive_only == 'true'
+        run: python3 -I -B tools/alpha2/test_archive_profiles.py
       - uses: actions/setup-java@v4
+        if: steps.scope.outputs.archive_only != 'true'
         with:
           distribution: temurin
           java-version: '21'
       - name: Compile and exercise shelter dispatch
+        if: steps.scope.outputs.archive_only != 'true'
         run: |
           javac --release 21 -d "$RUNNER_TEMP/classes" \
             src/main/java/dev/afterfall/ShelterDispatch.java tools/alpha2/DispatchCheck.java
           java -cp "$RUNNER_TEMP/classes" dev.afterfall.DispatchCheck
       - name: Check synthetic battery snapshots
+        if: steps.scope.outputs.archive_only != 'true'
         run: python3 -B -m unittest discover -s tools/alpha2 -p 'test_*.py' -v

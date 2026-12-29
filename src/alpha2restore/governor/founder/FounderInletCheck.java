@@ -3,12 +3,19 @@ package dev.afterfall;
 import static dev.afterfall.SettlementRoster.*;
 
 import com.mojang.logging.LogUtils;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
@@ -27,12 +34,16 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** Hosted development client only. Reuses the no-input lifecycle from GovernorDistanceProof. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class FounderInletCheck {
-    private static final String WORLD = "inlet-" + UUID.randomUUID();
+    private static final int BOOT = Integer.parseInt(System.getenv("AF_FOUNDER_BOOT"));
+    private static final String WORLD = "inlet-restart";
+    private static final UUID HOME = new UUID(62, 1);
+    private static final UUID RESIDENT = new UUID(62, 2);
+    private static final Path POSITION = Path.of("inlet-position.txt");
     private static volatile UUID connected;
     private static volatile boolean started, done;
     private static boolean closing;
     private static int ticks;
-    private static long linkedAt;
+    private static long observedAt;
     private static BlockPos pos;
     private static ShelterInlet machine;
     private static ServerPlayer founder;
@@ -48,7 +59,14 @@ public final class FounderInletCheck {
         if (!started && mc.screen instanceof TitleScreen title) {
             require("github-hosted".equals(System.getenv("AF_FOUNDER_RUNNER"))
                     && "true".equals(System.getenv("GITHUB_ACTIONS")), "runner");
+            require(BOOT >= 1 && BOOT <= 3, "phase");
             started = true;
+            if (BOOT > 1) {
+                mc.createWorldOpenFlows().openWorld(WORLD, () -> {
+                    throw new IllegalStateException("AF_FOUNDER_FAIL reopen");
+                });
+                return;
+            }
             var rules = new GameRules();
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
             var settings = new LevelSettings(WORLD, GameType.SURVIVAL, false, Difficulty.PEACEFUL,
@@ -61,7 +79,12 @@ public final class FounderInletCheck {
             require(mc.level != null && mc.getSingleplayerServer() != null, "disconnect");
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
-            LogUtils.getLogger().info("AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25");
+            if (BOOT == 3) {
+                LogUtils.getLogger().info("AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25"
+                        + " boots=3 persisted=375 restoredAfterUnlink=0");
+            } else {
+                LogUtils.getLogger().info("AF_FOUNDER_CLOSED boot={} water=375 fe=25", BOOT);
+            }
             mc.stop();
         } else if (started) {
             connected = mc.player != null && mc.getSingleplayerServer() != null && mc.getConnection() != null
@@ -69,18 +92,15 @@ public final class FounderInletCheck {
         }
     }
 
-    private static void setup(ServerLevel level) {
-        require(AfterfallConfig.ALPHA2_UTILITIES.get() && AfterfallConfig.ALPHA4_SETTLEMENTS.get(), "flags");
+    private static void setup(ServerLevel level) throws IOException {
         var data = SettlementData.fromStorage(level.getDataStorage()).orElseThrow();
-        var home = UUID.randomUUID();
-        var resident = UUID.randomUUID();
         require(data.settlements().isEmpty()
-                && data.found(home, Owner.PLAYER, founder.getUUID(), founder.getBlockX(), founder.getBlockZ(),
+                && data.found(HOME, Owner.PLAYER, founder.getUUID(), founder.getBlockX(), founder.getBlockZ(),
                         Optional.empty())
-                && data.register(resident, Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
+                && data.register(RESIDENT, Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
                         Personality.PRACTICAL)
-                && data.recruit(resident, home)
-                && data.governors.appoint(data.settlement(home), founder.getUUID(), resident, level.getGameTime()),
+                && data.recruit(RESIDENT, HOME)
+                && data.governors.appoint(data.settlement(HOME), founder.getUUID(), RESIDENT, level.getGameTime()),
                 "appointment");
 
         // Put the fixture in the existing sight line. Never move, turn or issue input to the player.
@@ -93,6 +113,35 @@ public final class FounderInletCheck {
         machine = (ShelterInlet) level.getBlockEntity(pos);
         require(machine != null && machine.receiveEnergy(400, false) == 400 && machine.importPure(375) == 375,
                 "seed");
+        conserved(level);
+        // Retain only the location for independent checks after the assignment has been deleted.
+        Files.writeString(POSITION, Long.toString(pos.asLong()), StandardOpenOption.CREATE_NEW);
+    }
+
+    private static void reopen(ServerLevel level) throws IOException {
+        pos = BlockPos.of(Long.parseLong(Files.readString(POSITION)));
+        var data = SettlementData.fromStorage(level.getDataStorage()).orElseThrow();
+        var site = data.settlement(HOME);
+        require(data.settlements().size() == 1 && site != null && site.owner().equals(founder.getUUID())
+                && data.civilianHome(RESIDENT) == site && data.governors.office(site) != null
+                && data.governors.office(site).citizen().equals(RESIDENT), "restored-office");
+
+        // A missing or malformed file must never count as a successful unassignment.
+        var file = Path.of("saves", WORLD, "data", "afterfall_governor_inlets.dat");
+        require(Files.isRegularFile(file), "missing-ledger");
+        var ledger = NbtIo.readCompressed(file, NbtAccounter.create(1048576L)).getCompound("data");
+        require(ledger.getInt("Version") == 1 && ledger.get("Links") instanceof ListTag, "ledger-format");
+        var rows = (ListTag) ledger.get("Links");
+        require(rows.size() == (BOOT == 2 ? 1 : 0), "saved-link-count");
+        if (BOOT == 2) {
+            var row = rows.getCompound(0);
+            require(row.getLong("Pos") == pos.asLong() && row.getUUID("Home").equals(HOME)
+                    && row.getUUID("Founder").equals(founder.getUUID()), "saved-owner");
+        }
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        require(chunk != null && level.isPositionEntityTicking(pos)
+                && chunk.getBlockEntity(pos) instanceof ShelterInlet, "restored-inlet");
+        machine = (ShelterInlet) chunk.getBlockEntity(pos);
         conserved(level);
     }
 
@@ -120,7 +169,7 @@ public final class FounderInletCheck {
     }
 
     @SubscribeEvent
-    public static void server(ServerTickEvent.Post event) {
+    public static void server(ServerTickEvent.Post event) throws IOException {
         if (!started || done) return;
         var server = event.getServer();
         require(!server.isDedicatedServer() && ++ticks <= 1200, "deadline");
@@ -132,23 +181,30 @@ public final class FounderInletCheck {
                 && server.getPlayerList().getPlayers().size() == 1 && GovernorCommands.founder(level, id), "owner");
         if (founder == null) {
             founder = player;
-            setup(level);
-            report(level, false);
-            require(GovernorInlets.link(founder, pos, true), "link");
-            conserved(level);
-            report(level, true);
-            linkedAt = level.getGameTime();
+            require(AfterfallConfig.ALPHA2_UTILITIES.get() && AfterfallConfig.ALPHA4_SETTLEMENTS.get(), "flags");
+            if (BOOT == 1) {
+                setup(level);
+                report(level, false);
+                require(GovernorInlets.link(founder, pos, true), "link");
+                conserved(level);
+            } else {
+                reopen(level);
+            }
+            report(level, BOOT != 3);
+            observedAt = level.getGameTime();
             return;
         }
-        require(player == founder && level.getGameTime() > linkedAt, "continuity");
-        if (level.getGameTime() == linkedAt + 1) {
-            report(level, true);
-            require(GovernorInlets.link(founder, pos, false), "unlink");
-            conserved(level);
-            report(level, false);
+        require(player == founder && level.getGameTime() > observedAt, "continuity");
+        if (level.getGameTime() == observedAt + 1) {
+            report(level, BOOT != 3);
+            if (BOOT == 2) {
+                require(GovernorInlets.link(founder, pos, false), "unlink");
+                conserved(level);
+                report(level, false);
+            }
         } else {
-            require(level.getGameTime() == linkedAt + 2, "tick-gap");
-            report(level, false);
+            require(level.getGameTime() == observedAt + 2, "tick-gap");
+            report(level, BOOT == 1);
             done = true;
         }
     }

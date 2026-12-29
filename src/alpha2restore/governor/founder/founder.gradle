@@ -1,6 +1,7 @@
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 // Independent opt-in profile. No GameTest, acceptance, recruitment or interaction drivers.
 rootProject { p ->
@@ -22,7 +23,8 @@ rootProject { p ->
         p.sourceSets.main.java.srcDir(selected)
         p.tasks.withType(JavaExec).configureEach {
             if (name != 'runClient') return
-            timeout = Duration.ofMinutes(8)
+            timeout = Duration.ofMinutes(12)
+            environment 'AF_FOUNDER_BOOT', '1'
             doFirst {
                 def jar = new File(temp, 'providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar')
                 if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() !=
@@ -44,11 +46,49 @@ soundCategory_master:0.0
 '''
                 workingDir profile
             }
-            doLast {
-                def log = new File(profile, 'logs/latest.log').getText('UTF-8')
-                def mark = 'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25'
-                if (log.count(mark) != 1 || log.contains('AF_FOUNDER_FAIL'))
-                    throw new GradleException('Missing or invalid founder evidence')
+            doLast { spec ->
+                // Reuse the resolved NeoForge client launch for two clean JVM restarts.
+                // Only this independent profile runs them. Each prior exit and save must pass first.
+                def world = new File(profile, 'saves/inlet-restart')
+                def latest = new File(profile, 'logs/latest.log')
+                def verifyBoot = { int boot ->
+                    def log = latest.getText('UTF-8')
+                    def mark = boot == 3 ?
+                            'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25 boots=3 persisted=375 restoredAfterUnlink=0' :
+                            "AF_FOUNDER_CLOSED boot=${boot} water=375 fe=25"
+                    if (log.count(mark.toString()) != 1 || log.contains('AF_FOUNDER_FAIL')
+                            || !new File(profile, 'inlet-position.txt').isFile()
+                            || !['level.dat', 'data/afterfall_settlements.dat', 'data/afterfall_governor_inlets.dat']
+                                    .every { new File(world, it).length() > 0 })
+                        throw new GradleException("AF_FOUNDER_FAIL evidence-boot-${boot}")
+                }
+                verifyBoot(1)
+                def launch = ['-Xmx2G']
+                launch.addAll(spec.jvmArguments.get())
+                spec.systemProperties.each { k, v -> launch.add("-D${k}=${v}") }
+                launch.addAll(['-cp', spec.classpath.asPath, spec.mainClass.get()])
+                launch.addAll(spec.args)
+                def argFile = new File(profile, 'restart.args')
+                argFile.setText(launch.collect {
+                    '"' + it.toString().replace('\\', '\\\\').replace('"', '\\"') + '"'
+                }.join('\n'), 'UTF-8')
+                for (int boot = 2; boot <= 3; boot++) {
+                    def trace = new File(temp, "founder-restart-${boot}.log")
+                    def builder = new ProcessBuilder(spec.javaLauncher.get().executablePath.asFile.absolutePath,
+                            '@restart.args').directory(profile).redirectErrorStream(true).redirectOutput(trace)
+                    spec.environment.each { k, v -> builder.environment().put(k, v.toString()) }
+                    builder.environment().put('AF_FOUNDER_BOOT', boot.toString())
+                    def child = builder.start()
+                    try {
+                        if (!child.waitFor(240, TimeUnit.SECONDS) || child.exitValue() != 0) {
+                            def error = trace.getText('UTF-8') =~ /AF_FOUNDER_FAIL [a-z-]+/
+                            throw new GradleException(error.find() ? error.group() : "AF_FOUNDER_FAIL restart-${boot}")
+                        }
+                        verifyBoot(boot)
+                    } finally {
+                        if (child.isAlive()) child.destroyForcibly()
+                    }
+                }
             }
         }
     }

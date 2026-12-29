@@ -149,6 +149,11 @@ elif order in ("F", "G", "H", "J"):
     print("AF_DAMAGE", order, "newer_graph=true")
 
 require(damaged and scan(source) == damaged, "Unexpected damage scope")
+if os.environ.get("AF_RECOVERY_TRIAL") == "true":
+    from restart_guard import exercise
+    exercise(graph_key(), region, scan, damage_graph, damage_records)
+    raise SystemExit(0)
+
 ready = root / ("ready-" + order)
 require(recover(source, ready) == damaged, "Incorrect fallback")
 require(not recover(ready, root / "world"), "Repeated recovery changed state")

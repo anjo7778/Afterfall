@@ -26,7 +26,10 @@ final class TornRoom {
     private final ServerLevel level;
     private final byte[][] payloads = new byte[2][];
     private final ChunkPos[] chunks = {new ChunkPos(A), new ChunkPos(B)};
-    private final Path[] copies = GUARD
+    private static final boolean RESTART = GUARD && "true".equals(System.getenv("AF_RECOVERY_TRIAL"));
+    private final Path[] copies = RESTART
+            ? new Path[]{Path.of("torn-A"), Path.of("torn-B"), Path.of("committed"), Path.of("mirror")}
+            : GUARD
             ? new Path[]{Path.of("torn-A"), Path.of("torn-B"), Path.of("committed")}
             : new Path[]{Path.of("torn-A"), Path.of("torn-B")};
     private Runnable interrupt;
@@ -70,7 +73,16 @@ final class TornRoom {
                 } catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
             }
         }
-        Files.writeString(Path.of("committed.sha256"), manifest, java.nio.file.StandardOpenOption.CREATE_NEW);
+        var file = Path.of("committed.sha256");
+        Files.writeString(file, manifest, java.nio.file.StandardOpenOption.CREATE_NEW);
+        if (RESTART) {
+            Files.copy(file, Path.of("mirror.sha256"));
+            try {
+                var hash = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+                Files.writeString(Path.of("generation.sha256"), java.util.HexFormat.of().formatHex(hash),
+                        java.nio.file.StandardOpenOption.CREATE_NEW);
+            } catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+        }
     }
 
     void duringSave(Runnable interrupt) {

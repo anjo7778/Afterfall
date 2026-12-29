@@ -249,9 +249,12 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
             modes="SHARED_HEATING SHARED_COOLING SHARED_MIXED $modes"
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/TornRoom.java src/alpha2restore/food/guard.py src/alpha2restore/food/hydro/GuardedGraph.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/TornRoom.java src/alpha2restore/food/guard.py src/alpha2restore/food/hydro/GuardedGraph.java src/alpha2restore/food/restart_guard.py; then
             orders="A B N"
-            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/GuardedGraph.java; then
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/restart_guard.py; then
+              export AF_ROOM_GUARD=true AF_GRAPH_TRIAL=true AF_RECOVERY_TRIAL=true
+              orders="F G H I J"
+            elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/GuardedGraph.java; then
               export AF_ROOM_GUARD=true AF_GRAPH_TRIAL=true
               orders="F G H I J"
             elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/guard.py; then

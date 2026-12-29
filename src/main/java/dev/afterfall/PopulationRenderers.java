@@ -1,9 +1,5 @@
 package dev.afterfall;
 
-import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
-import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -24,18 +20,6 @@ public final class PopulationRenderers {
     public static void register(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(Population.ROVER.get(),RoverRenderer::new);
         event.registerEntityRenderer(Population.ZOMBIE.get(), InfectedRenderer::new);
-        event.registerEntityRenderer(Population.HUMAN.get(), context ->
-                new HumanoidMobRenderer<Survivor, HumanoidModel<Survivor>>(context,
-                        new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER)), 0.5F) {
-                    { addLayer(new PlateLayer<>(this)); }
-                    @Override public ResourceLocation getTextureLocation(Survivor npc) {
-                        String skin = switch (npc.role()) {
-                            case Survivor.MEDIC -> "sunny";
-                            case Survivor.GUARD -> "kai";
-                            default -> "steve";
-                        };
-                        return ResourceLocation.withDefaultNamespace("textures/entity/player/wide/" + skin + ".png");
-                    }
-                });
+        event.registerEntityRenderer(Population.HUMAN.get(), SurvivorRenderer::new);
     }
 }

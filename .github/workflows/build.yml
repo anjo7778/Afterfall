@@ -50,7 +50,7 @@ jobs:
           printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' 'soundCategory_master:0.0' > "$dir/options.txt"
           timeout --kill-after=20s 8m xvfb-run -a ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/anatomy.log
           grep -Fq 'ANATOMY DONE' build/anatomy.log
-          test -s "$dir/screenshots/06-ground.png"
+          for name in 01-before 02-after 03-organs 04-pair 05-blast 06-ground 07-squad 08-standing 08-falling 09-rest 10-clear; do test -s "$dir/screenshots/$name.png"; done
       - name: Save screenshots and test results
         if: always() && github.ref == 'refs/heads/codex/afterfall-anatomy-29'
         uses: actions/upload-artifact@v4

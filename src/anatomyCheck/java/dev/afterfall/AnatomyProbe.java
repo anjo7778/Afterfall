@@ -54,8 +54,38 @@ public final class AnatomyProbe {
     stage="load"; c.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen");});
   } else if(!shot.isEmpty() && c.level!=null){
     String name=shot;shot="";
+    if(name.equals("09-rest") || name.equals("10-clear")) verifyBodies(name);
     Screenshot.grab(c.gameDirectory,name+".png",c.getMainRenderTarget(),m->log("shot "+m.getString()));
   }
+ }
+ static Object read(Object target,String field) throws ReflectiveOperationException {
+    var f=(target==null?AfterfallRagdoll.class:target.getClass()).getDeclaredField(field);
+    f.setAccessible(true);
+    return f.get(target);
+ }
+ static void verifyBodies(String name) {
+    try {
+      var bodies=(Map<?,?>)read(null,"bodies");
+      if(name.equals("10-clear")){
+        require(bodies.isEmpty(),"expired ragdolls");
+        log("cleanup OK");
+        return;
+      }
+      boolean human=false, infected=false;
+      for(var entry:bodies.entrySet()){
+        var mob=(LivingEntity)entry.getKey();
+        var body=entry.getValue();
+        var neck=(net.minecraft.world.phys.Vec3)read(read(body,"neck"),"pos");
+        var hip=(net.minecraft.world.phys.Vec3)read(read(body,"pelvis"),"pos");
+        float floor=(float)read(body,"floor");
+        log("ragdoll "+mob.getType()+" removed="+mob.isRemoved()+" neck="+neck+" hip="+hip+" floor="+floor);
+        require(mob.isRemoved() && neck.y>floor-8 && neck.y<floor && hip.y>floor-8 && hip.y<floor
+             && Math.abs(neck.distanceTo(hip)-12)<1.0,"ragdoll ground or torso constraint");
+        human|=mob instanceof Survivor;
+        infected|=mob instanceof Infected;
+      }
+      require(human && infected,"missing death body");
+    } catch(ReflectiveOperationException ex){throw new IllegalStateException(ex);}
  }
  static <T extends Mob> T spawn(T m,double x,double z,boolean ai){
   m.setNoAi(!ai);m.setPersistenceRequired();m.moveTo(x,y,z,180,0);m.setYHeadRot(180);m.setYBodyRot(180);
@@ -183,7 +213,8 @@ public final class AnatomyProbe {
      hit((Infected)mobs.get(2),0,1.5,3.5F);
    }
    if(t==211)shot="03-organs";
-   if(t==233){clear();a=zombie(Strain.WALKER,0,4,false);medic=npc(1,-1.6,4,false);}
+   if(t==233){clear();a=zombie(Strain.WALKER,0,4,false);medic=npc(1,-1.6,4,false);
+     medic.setCustomName(net.minecraft.network.chat.Component.literal("Mara"));}
    if(t==282){inspect(a);inspect(medic);shoot(p,medic,1.19,0);}
    if(t==290)inspect(medic);
    if(t==307){shoot(p,a,.36,-.18);zId=a.getUUID();log("carbine "+a.injuries()+" height="+a.getBbHeight());}
@@ -209,6 +240,32 @@ public final class AnatomyProbe {
      shot="05-blast";
    }
    if(t==515)shot="06-ground";
-   if(t==530)stage="leave";
+   if(t==530){
+     for(var mob:mobs) if(mob!=a && !mob.isRemoved())mob.discard();
+     mobs.clear();
+     p.connection.teleport(0,y,10,0,8);
+     String[] names={"Ezra","Nico","Roxy","Mara","Jules"};
+     for(int i=0;i<names.length;i++){
+       var npc=npc(i%3,2.6-i*1.3,14,false);
+       npc.setCustomName(net.minecraft.network.chat.Component.literal(names[i]));
+     }
+   }
+   if(t==575)shot="07-squad";
+   if(t==598){
+     clear(); p.connection.teleport(0,y,10,0,15);
+     medic=npc(1,-.95,13.4,false);
+     medic.setCustomName(net.minecraft.network.chat.Component.literal("Roxy"));
+     b=zombie(Strain.WALKER,.95,13.4,false);
+   }
+   if(t==625){hit(b,-.23,1.31,10);shot="08-standing";}
+   if(t==650){
+     hit(b,0,1.76,22);
+     medic.hurt(level.damageSources().generic(),40);
+     require(medic.isDeadOrDying() && b.isDeadOrDying(),"lethal hits");
+   }
+   if(t==658)shot="08-falling";
+   if(t==707)shot="09-rest";
+   if(t==800)shot="10-clear";
+   if(t==825)stage="leave";
  }
 }

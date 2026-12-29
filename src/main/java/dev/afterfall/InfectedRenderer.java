@@ -48,6 +48,10 @@ final class InfectedRenderer extends AbstractZombieRenderer<Zombie, ZombieModel<
 
     @Override public ResourceLocation getTextureLocation(Zombie entity) { return CLOTH; }
 
+    void corpse(AfterfallRagdoll body, Infected mob, PoseStack pose, MultiBufferSource buffers, int light, float partial) {
+        body.draw(mob, model, CLOTH, layers, pose, buffers, light, partial);
+    }
+
     @Override protected void scale(Zombie entity, PoseStack pose, float partial) {
         if (((Infected) entity).strain().heavy()) pose.scale(1.32F, 1.14F, 1.32F);
     }

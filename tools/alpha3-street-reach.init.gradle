@@ -1,0 +1,13 @@
+// Used only by tools/alpha3-street-reach.sh, after the unchanged tools/alpha3-city-street.init.gradle. It adds one watcher, which only reads.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/streetreach/java'
+        def watcher = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/StreetReach.class').get().asFile
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            doFirst {
+                if (!watcher.isFile()) throw new GradleException('The watcher of the reach check was not compiled')
+            }
+        }
+    }
+}

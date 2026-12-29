@@ -260,6 +260,12 @@ public final class CityHearing {
                 require(level.getBlockEntity(SHOP) instanceof RandomizableContainerBlockEntity box
                         && box.getLootTable() != null && box.getLootTable().location().toString().equals("zct:tier/common/shop"),
                         "missing original ZCT shop");
+                if (Boolean.getBoolean("afterfall.streetSurvey")) {
+                    StreetSurvey.record(level, CENTER, STREET.getY() - 1);
+                    step = Step.EXIT;
+                    level.getChunkSource().removeRegionTicket(TICKET, cell, 4, cell);
+                    return;
+                }
                 require(lane(level), "no clear lane");
                 step = Step.SETTLE;
             }

@@ -21,6 +21,7 @@ def gameplay = tasks.named('jar', Jar) {
 }
 def compileObserver = tasks.register('compileCityObserver', JavaCompile) {
     source new File(toolsDir, 'CityHearing.java')
+    source new File(toolsDir, 'StreetSurvey.java')
     classpath = sourceSets.main.compileClasspath + sourceSets.main.output
     javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
     destinationDirectory = layout.buildDirectory.dir('city-observer/classes')
@@ -35,6 +36,8 @@ runs.client.workingDirectory profile
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     dependsOn gameplay, observer
+    def survey = providers.gradleProperty('streetSurvey').isPresent()
+    systemProperty 'afterfall.streetSurvey', survey.toString()
     maxHeapSize = '5G'
     timeout = Duration.ofMinutes(23)
     doFirst {
@@ -75,7 +78,11 @@ autoJump:false
         def proof = log.readLines().findAll { it.contains('AF_URBAN ') }.collect {
             it.substring(it.indexOf('AF_URBAN ') + 9).split(' ')[0]
         }
-        if (proof != ['CITY', 'RETURN', 'COOLDOWN', 'EXPIRE', 'PASS'] || log.count('All dimensions are saved') != 1 ||
+        def expected = survey ? [] : ['CITY', 'RETURN', 'COOLDOWN', 'EXPIRE', 'PASS']
+        if (survey && (log.count('AF_ROAD SURVEY ') != 1 || log.count('AF_ROAD SECTION ') != 56)) {
+            throw new GradleException('Missing read-only surface evidence')
+        }
+        if (proof != expected || log.count('All dimensions are saved') != 1 ||
                 log.contains('AF_HIDDEN ') || log.contains('AF_NATIVE ') || log.contains('AF_BREAK ') ||
                 !log.readLines().any { it.contains('afterfall-city.jar') && it.contains('mods folder locator') }) {
             throw new GradleException('Incomplete city or package evidence')

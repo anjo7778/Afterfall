@@ -20,6 +20,15 @@ public final class RescueGameTest {
     private static final InteractionHand MAIN=InteractionHand.MAIN_HAND;
     private static void preview(GameTestHelper h, Runnable test) {
         h.assertTrue(h.getLevel().getServer() instanceof GameTestServer,"disposable fixture only");
+        // The patient can be in the next chunk beyond the test structure's own origin.
+        // Do not run a death and a same-tick entity query before that section is tracking.
+        var location=h.absolutePos(new net.minecraft.core.BlockPos(3,1,3));
+        var chunk=net.minecraft.world.level.ChunkPos.asLong(location);
+        if (!h.getLevel().areEntitiesLoaded(chunk)) {
+            h.startSequence().thenWaitUntil(()->h.assertTrue(h.getLevel().areEntitiesLoaded(chunk),
+                    "patient chunk still loading")).thenExecute(()->preview(h,test));
+            return;
+        }
         var outbreak=AfterfallConfig.ALPHA1_OUTBREAK;
         var rescue=AfterfallConfig.FIELD_RESCUE;
         var infection=AfterfallConfig.INFECTION;
@@ -178,6 +187,7 @@ public final class RescueGameTest {
         preview(h,()->{
             var npc=victim(h);
             var level=h.getLevel();
+            h.assertTrue(level.getEntity(npc.getUUID())==npc,"patient not tracked at "+npc.blockPosition());
             var area=npc.getBoundingBox().inflate(2);
             java.util.function.Predicate<Remains> match=r->r.look().getUUID("source").equals(npc.getUUID());
             h.assertTrue(level.getEntitiesOfClass(Remains.class,area,match).isEmpty(),"body before death");
@@ -186,7 +196,7 @@ public final class RescueGameTest {
             npc.invulnerableTime=0;
             npc.hurt(npc.damageSources().genericKill(),50);
             var found=level.getEntitiesOfClass(Remains.class,area,match);
-            h.assertTrue(found.size()==1,"one body per death");
+            h.assertTrue(found.size()==1,"bodies="+found.size()+" hp="+npc.getHealth()+" removed="+npc.isRemoved()+" at "+npc.blockPosition());
             var body=found.getFirst();
             for (var p:java.util.List.of(one,two)) {
                 p.setItemInHand(MAIN,ItemStack.EMPTY);

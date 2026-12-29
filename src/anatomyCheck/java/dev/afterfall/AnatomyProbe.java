@@ -51,7 +51,7 @@ public final class AnatomyProbe {
         net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
     if(c.options.getCameraType()!=view){
       c.options.setCameraType(view);
-      c.options.fov().set(view==net.minecraft.client.CameraType.FIRST_PERSON?70:49);
+      c.options.fov().set(view==net.minecraft.client.CameraType.FIRST_PERSON?70:t>=1635?58:49);
     }
     c.options.keyDown.setDown(t>=912 && t<952 || t>=1262 && t<1309 || t>=1635 && t<1688);
     c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042 || t>=1250 && t<1257 || t>=1620 && t<1627);

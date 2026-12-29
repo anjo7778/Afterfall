@@ -52,11 +52,11 @@ final class KnellbackProbe {
             require(body.look().getInt(KEY)==beast.wounds(),"death snapshot dropped injury");
         }
         if (t==1559) shot="21-collapse";
-        if (t==1596) {
+        if (t==1607) {
             require(beast.isRemoved() && !body.isRemoved(),"remains not independent of source");
             shot="22-rest";
         }
-        if (t==1600) p.connection.teleport(-3,y,3,0,33);
+        if (t==1609) p.connection.teleport(-3,y,3,0,33);
         if (t==1614) p.connection.teleport(-3,y,3,0,26);
         if (t==1633) {
             log("KNELL grip="+body.grip()+" helper="+p.getId()+" body="+body.position());
@@ -127,6 +127,11 @@ final class KnellbackProbe {
                 if (!(entry.getKey() instanceof Knellback k)) continue;
                 var b=entry.getValue();
                 var rig=(KnellbackRig)read(b,"knell");
+                if (name.equals("22-rest")) {
+                    var mirror=RemainsRenderer.mirror((Remains)read(b,"remains"));
+                    require(mirror instanceof Knellback late && late.wounds()==k.wounds()
+                            && late.getUUID().equals(k.getUUID()) && !late.isAddedToLevel(),"late observer appearance");
+                }
                 require(rig!=null && rig.legs[leg(1,-1)]==null && lost(k.wounds(),LEFT_FORK)
                         && lost(k.wounds(),JAW) && lost(k.wounds(),HEART),"restored amputated joint");
                 float lift=(float)read(b,"lift");

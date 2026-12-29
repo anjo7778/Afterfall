@@ -203,7 +203,7 @@ jobs:
               latest = client / "logs/latest.log"
               env = {k: os.environ[k] for k in ("HOME", "GITHUB_ACTIONS", "GITHUB_REPOSITORY", "A4_RUNNER",
                                                 "AF_FOUNDER_RUNNER", "A4_PASS", "A4_BD2")}
-              env.update(JAVA_HOME=str(root/"jdk"), PATH=str(root/"jdk/bin")+":"+os.environ["PATH"],
+              env.update(RUNNER_ENVIRONMENT=os.environ["AF_FOUNDER_RUNNER"], JAVA_HOME=str(root/"jdk"), PATH=str(root/"jdk/bin")+":"+os.environ["PATH"],
                          GRADLE_USER_HOME=str(root/"gradle-home"), RUNNER_TEMP=str(state),
                          LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null", LANG="C.UTF-8")
               command = ["timeout", "--kill-after=30s", "20m", "xvfb-run", "-a", "-s",
@@ -223,7 +223,7 @@ jobs:
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
               if result.returncode:
                   print("BD2 exit",result.returncode)
-                  for detail in re.findall(r"OutOfMemoryError|(?:[A-Za-z]+\.java:\d+: error: [^\r\n]{1,90})|AF5 resident bell: [A-Za-z ]{1,70}|BD2 (?:fixture|live mutation|loaded founder revoke|revoked mutation)|cannot find symbol|Could not compile initialization script", result.stdout.decode(errors="replace"))[:8]:
+                  for detail in re.findall(r"OutOfMemoryError|This check runs on a GitHub-hosted runner only|Needs Phase 4|Execution failed for task|Could not get unknown property|Could not find method|The run ended without|Could not resolve|(?:[A-Za-z]+\.java:\d+: error: [^\r\n]{1,90})|AF5 resident bell: [A-Za-z ]{1,70}|BD2 (?:fixture|live mutation|loaded founder revoke|revoked mutation)|cannot find symbol|Could not compile initialization script", result.stdout.decode(errors="replace"))[:8]:
                       print(detail)
                   raise ValueError()
               stage = "client-evidence"

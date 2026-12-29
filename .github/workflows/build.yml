@@ -11,10 +11,10 @@ jobs:
     if: github.event_name == 'push' && github.event.before == 'd4c1766a42e702b3c72e9d02d1fc803371742bec' && github.event.head_commit.message == '[guard-loss] Verify resident death across four combined sessions' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-guard-death.yml
   bd2-founder:
-    if: github.event_name == 'push' && github.event.before == '7bb7a1253992d03846542ab2e28c982fd3a0aabb' && github.event.head_commit.message == '[bd2] Verify live founder grant and same-tick revocation' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    if: github.event_name == 'push' && github.event.before == 'e1504ca3b70557c527ceafe9b03a04e3c185fa1b' && github.event.head_commit.message == '[bd2-host] Forward verified runner environment into founder check' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd2-founder.yml
   core:
-    if: github.event_name != 'push' || github.event.before != '7bb7a1253992d03846542ab2e28c982fd3a0aabb' || github.event.head_commit.message != '[bd2] Verify live founder grant and same-tick revocation'
+    if: github.event_name != 'push' || github.event.before != 'e1504ca3b70557c527ceafe9b03a04e3c185fa1b' || github.event.head_commit.message != '[bd2-host] Forward verified runner environment into founder check'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

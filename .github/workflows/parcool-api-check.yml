@@ -1,0 +1,33 @@
+name: ParCool crawl API compatibility
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/parcool-api-check.yml']
+permissions:
+  contents: read
+jobs:
+  mappings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 'https://cdn.modrinth.com/data/Fsvx2bdR/versions/EGZXUNjA/ParCool-1.21.1-4.0.1.6.jar' -o parcool.jar
+          echo '297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501  parcool.jar' | sha512sum -c -
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          import subprocess
+          with ZipFile('parcool.jar') as jar:
+              classes=[n[:-6].replace('/','.') for n in jar.namelist() if n.endswith('.class') and any(k in jar.read(n) for k in [b'InputEvent$Key',b'glfwGetKey',b'key.parcool.crawl',b'keyCrawl',b'KeyMapping',b'InputConstants',b'consumeClick'])]
+          assert classes
+          out=subprocess.check_output(['javap','-classpath','parcool.jar','-c','-p',*classes],text=True)
+          for line in out.splitlines():
+              if line.startswith('Compiled from'): name=line
+              if any(k in line for k in ['InputEvent$Key','glfwGetKey','key.parcool.crawl','keyCrawl','KeyMapping.isDown','InputConstants.isKeyDown','KeyMapping.consumeClick','KeyBindings.Crawl','KeyBindings.CRAWL']):
+                  print("PC API",name,line.split('//')[-1].strip()[:170])
+          PY

@@ -6,6 +6,8 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
     throw new GradleException('Only the dedicated hosted client trial is supported')
 }
 def footOnly = providers.gradleProperty('footOnly').isPresent()
+def breakOnly = providers.gradleProperty('breakOnly').isPresent()
+if (footOnly && breakOnly) throw new GradleException('Select one proof')
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def profile = new File(runner, 'native-awareness')
 if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
@@ -20,6 +22,7 @@ tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     timeout = Duration.ofMinutes(10)
     systemProperty 'afterfall.footOnly', footOnly.toString()
+    systemProperty 'afterfall.breakOnly', breakOnly.toString()
     maxHeapSize = '4G'
     doFirst {
         new File(profile, 'config').mkdirs()
@@ -38,6 +41,14 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (breakOnly) {
+            if (log.count('AF_BREAK CASE ') != 11 || log.count('AF_BREAK PASS shots=0 routes=4 expired=4') != 1 ||
+                    log.contains('AF_STEP ') || log.contains('AF_NATIVE CASE ') || log.contains('AF_BREAK ERROR') ||
+                    log.count('All dimensions are saved') != 1) {
+                throw new GradleException('Incomplete block hearing proof')
+            }
+            return
+        }
         if (footOnly) {
             if (log.count('AF_STEP ') != 9 || log.count('AF_ROUTE ') != 3 ||
                     log.count('AF_FOOT PASS modes=3 shots=0 ') != 1 || log.contains('AF_NATIVE CASE ') ||

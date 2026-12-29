@@ -18,14 +18,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Select only the changed motion fixture
+      - name: Select the changed hearing fixture
         env:
           BEFORE: ${{ github.event.before }}
         run: |
           if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-            git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-native/NativeHearing.java tools/alpha1-native/Paid*.java &&
-            ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/FootProof.java; then
-            echo 'MODE=-PfootOnly' >> "$GITHUB_ENV"
+            git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-native/NativeHearing.java tools/alpha1-native/Paid*.java; then
+            if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/BreakProof.java; then
+              echo 'MODE=-PbreakOnly' >> "$GITHUB_ENV"
+            elif ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/FootProof.java; then
+              echo 'MODE=-PfootOnly' >> "$GITHUB_ENV"
+            fi
           fi
       - name: Verify public source pins and Gradle checksums
         run: |

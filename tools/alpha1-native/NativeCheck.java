@@ -61,7 +61,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class NativeCheck {
     private static final String WORLD = "NativeCheck";
     private static final long START = System.nanoTime();
-    private enum Stage { TITLE, START, DRAW, WAIT, GLASS, FOOT, QUIT, CLOSED }
+    private enum Stage { TITLE, START, DRAW, WAIT, GLASS, BREAK, FOOT, QUIT, CLOSED }
     private enum Case {
         PLAYER_BURST(true, "m16a4", 3, 3), GUARD_PELLETS(false, "aa12", 1, 10),
         PLAYER_QUIET(true, "glock_17", 1, 1), GUARD_QUIET(false, "glock_17", 1, 1),
@@ -81,6 +81,7 @@ public final class NativeCheck {
         boolean dry() { return this == PLAYER_EMPTY || this == GUARD_EMPTY; }
     }
 
+    private static final boolean BREAK_ONLY = Boolean.getBoolean("afterfall.breakOnly");
     private static final boolean FOOT_ONLY = Boolean.getBoolean("afterfall.footOnly");
     private static volatile Stage stage = Stage.TITLE;
     private static final EnumMap<NativeHearing.Cue, Integer> totals = new EnumMap<>(NativeHearing.Cue.class);
@@ -98,6 +99,8 @@ public final class NativeCheck {
 
     static void report(NativeHearing.Cue cue) { totals.merge(cue, 1, Integer::sum); }
     static int count(NativeHearing.Cue cue) { return totals.getOrDefault(cue, 0); }
+    static int routeCount() { return routes; }
+    static int expiryCount() { return expired; }
     static void routed(Zombie mob) { if (mob == listener) routes++; }
     static void expired(Zombie mob) { if (mob == listener) expired++; }
 
@@ -124,6 +127,12 @@ public final class NativeCheck {
             stage = Stage.CLOSED;
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
+            if (BREAK_ONLY) {
+                check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0, "unexpected gunfire");
+                LogUtils.getLogger().info("AF_BREAK PASS shots=0 routes={} expired={}", routes, expired);
+                mc.stop();
+                return;
+            }
             if (FOOT_ONLY) {
                 check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0, "unexpected gunfire");
                 LogUtils.getLogger().info("AF_FOOT PASS modes=3 shots=0 routes={} expired={}", routes, expired);
@@ -164,6 +173,11 @@ public final class NativeCheck {
         listener = witness(level, 0);
         busy = witness(level, -2);
         busy.setTarget(player);
+        if (BREAK_ONLY) {
+            age = 0;
+            stage = Stage.BREAK;
+            return;
+        }
         if (FOOT_ONLY) {
             // Same armed soldier as the final phase of the full trial, with no trigger or reload.
             var aug = ResourceLocation.fromNamespaceAndPath("tacz", "aug");
@@ -375,6 +389,7 @@ public final class NativeCheck {
             case DRAW -> { if (age >= 90) fire(); }
             case WAIT -> settle(player);
             case GLASS -> glass(level, player);
+            case BREAK -> { if (BreakProof.tick(age, level, player, guard, listener, base)) stage = Stage.QUIT; }
             case FOOT -> foot();
             default -> { }
         }

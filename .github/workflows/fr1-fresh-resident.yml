@@ -1,0 +1,272 @@
+name: FR1 fresh resident GameTest
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/fr1-fresh-resident.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha5-fr1
+  cancel-in-progress: false
+
+jobs:
+  fresh:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha5-logistics' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '91b0c6bed8b514eb327519c840e7418d803802cd' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[FR1] Check three fresh resident orders with native TaCZ'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: 91b0c6bed8b514eb327519c840e7418d803802cd
+      JAVA_SHA256: 502d221feed9838ff072a2432d68e239fad7e86ff9acf1fc54829466274f8151
+      INIT_SHA256: 3f86783ffc8ef108c87393955acbe08a94a2df101c7e00f248c5facd7bd35fb2
+      TACZ_SHA256: b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1
+    steps:
+      - name: Require a public hosted push
+        env:
+          HOST: ${{ runner.environment }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF5_FR1 HOLD stage=host"' ERR
+          [[ "$HOST" == github-hosted && "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && "$GITHUB_RUN_ID" =~ ^[0-9]{1,28}$ ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha5-logistics ]]
+          [[ "$MESSAGE" == '[FR1] Check three fresh resident orders with native TaCZ' ]]
+          for tool in git curl tar timeout python3 sha256sum sha512sum cmp; do command -v "$tool" >/dev/null; done
+          trap 'echo "AF5_FR1 HOLD stage=visibility"' ERR
+          curl --fail --silent --proto '=https' --retry 2 --retry-max-time 45 --max-time 15 \
+            https://api.github.com/repos/anjo7778/Afterfall | python3 -I -B -c '
+          import json, sys
+          repo = json.load(sys.stdin)
+          sys.exit(0 if repo.get("full_name") == "anjo7778/Afterfall" and repo.get("private") is False and repo.get("visibility") == "public" else 1)'
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/fr1-fresh-resident.yml
+            /LICENSE
+            /build.gradle
+            /gradle.properties
+            /gradle/wrapper/
+            /gradlew
+            /settings.gradle
+            /src/alpha5/bellduty/dev/afterfall/BellDuty.java
+            /src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+            /src/alpha5/guard/
+            /src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+            /src/alpha5/guardtacz/dev/afterfall/TaczGuard.java
+            /src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java
+            /src/alpha5/gunid/dev/afterfall/GunId.java
+            /src/alpha5/orders/dev/afterfall/SupplyOrders.java
+            /src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+            /src/alpha5/taczpace/dev/afterfall/GameTestPace.java
+            /src/gametest/java/dev/afterfall/guard/TestBatchChunks.java
+            /src/main/
+            /tools/guard-tacz.init.gradle
+            /tools/guard-trial.init.gradle
+            /tools/tacz-pace-check.init.gradle
+            /src/alpha5/freshresidentcheck/dev/afterfall/FreshResidentCheck.java
+            /tools/fresh-resident-check.init.gradle
+
+      - name: Verify the three additions and isolate the Phase 5 inputs
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF5_FR1 HOLD stage=delta"' ERR
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$BASE" ]]
+          [[ "$(git rev-parse "$BASE:.github/workflows")" == 71f6d3a1fae2e7937b70f5426b59a9d6203ac029 ]]
+          [[ "$(git show -s --format=%B HEAD)" == '[FR1] Check three fresh resident orders with native TaCZ' ]]
+          stage=$(mktemp -d "$RUNNER_TEMP/fr1-XXXXXXXX")
+          git diff --no-renames --name-status "$BASE" HEAD | tr '\t' ' ' > "$stage/delta"
+          cmp -s - "$stage/delta" <<'DELTA'
+          A .github/workflows/fr1-fresh-resident.yml
+          A src/alpha5/freshresidentcheck/dev/afterfall/FreshResidentCheck.java
+          A tools/fresh-resident-check.init.gradle
+          DELTA
+          while read -r status file; do
+            [[ "$status" == A && -f "$file" && ! -L "$file" && "$(git ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$stage/delta"
+          trap 'echo "AF5_FR1 HOLD stage=source"' ERR
+          inputs=()
+          while read -r blob file; do
+            [[ "$(git rev-parse "$BASE:$file")" == "$blob" && -e "$file" && ! -L "$file" ]]
+            inputs+=("$file")
+          done <<'PUBLIC'
+          f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 LICENSE
+          c964e167df104df1db93893c7a2d665aa26a5f09 build.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          d962e47886ba8a741c8e4cbac5c898e3f3f707ec gradle/wrapper
+          23d15a9367071145e9c79bb4ddf879d1fbe78b5d gradlew
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          6227272d1c87a524c84ad0c79ccd236392d302db src/alpha5/bellduty/dev/afterfall/BellDuty.java
+          7ce11ae8e5afd73987e8e9c13c866150e07869e8 src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+          1e9b791cc6d62585dde04ae51f70067b32216adb src/alpha5/guard
+          a96c3774c9ea5540b31fa186cee0be83b9044785 src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+          cb95cebe8596f3689c78fc9d484233e5b6f7341d src/alpha5/guardtacz/dev/afterfall/TaczGuard.java
+          7e6026325001f8f85cf0a538f294e793ec97e083 src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java
+          f9d7633147d702cd2b26564d72b6fa7980c1f367 src/alpha5/gunid/dev/afterfall/GunId.java
+          1efe573853d805640cc7be699e235d0e35b26270 src/alpha5/orders/dev/afterfall/SupplyOrders.java
+          cf9102888b5ecbdb7ec3574982747cd61b53fc23 src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+          b8465c99c4f38025e42d8b53dc065f44f6cff189 src/alpha5/taczpace/dev/afterfall/GameTestPace.java
+          766f55b62dbb54ccc239a5974020e577bdc3a20f src/gametest/java/dev/afterfall/guard/TestBatchChunks.java
+          8b3b4e3f007bc45ecec2fd40232f4677c49a8014 src/main
+          3944420bd7016e96b504204479a2afbff78ac67b tools/guard-tacz.init.gradle
+          f742fe3b81c43248e894a57155ff33c6a0c34005 tools/guard-trial.init.gradle
+          9cf255a264c217578a46f3b29148ba67a7a8b06f tools/tacz-pace-check.init.gradle
+          PUBLIC
+          [[ "$(git rev-parse "$BASE:src/main/resources/data/afterfall/structure/dispatch.nbt")" == ff386dd6d438b5b8f9b3fb92058a572a61608d3f ]]
+          mkdir "$stage/game" "$stage/home" "$stage/jdk"
+          git archive "$BASE" -- "${inputs[@]}" | tar -xf - -C "$stage/game"
+          java=src/alpha5/freshresidentcheck/dev/afterfall/FreshResidentCheck.java
+          init=tools/fresh-resident-check.init.gradle
+          git archive HEAD -- "$java" "$init" | tar -xf - -C "$stage/game"
+          cd "$stage/game"
+          echo "$JAVA_SHA256  $java" | sha256sum --check --status
+          echo "$INIT_SHA256  $init" | sha256sum --check --status
+          trap 'echo "AF5_FR1 HOLD stage=toolchain"' ERR
+          echo "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  $stage/game/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
+          printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
+            'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  $stage/jdk.tgz" | sha256sum --check --status
+          tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
+          echo "STAGE=$stage" >> "$GITHUB_ENV"
+
+      - name: Verify native TaCZ outside the project
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF5_FR1 HOLD stage=tacz"' ERR
+          cd "$STAGE"
+          jar=tacz-neoforge-1.21.1-1.2.0-hotfix2.jar
+          test ! -e "$jar"
+          curl --fail --silent --proto '=https' --max-time 180 --max-filesize 536870912 \
+            "https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/$jar" -o "$jar"
+          echo "f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40  $jar" | sha512sum --check --status
+          echo "$TACZ_SHA256  $jar" | sha256sum --check --status
+          chmod 0444 "$jar"
+
+      - name: Require three ordered readings in a single fresh GameTest
+        timeout-minutes: 20
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF5_FR1 HOLD stage=fresh"' ERR
+          cd "$STAGE/game"
+          [[ "$HOST" == github-hosted && ! -e build && ! -e run && ! -e .gradle && ! -e mods && ! -e eula.txt ]]
+          id="fr1-$GITHUB_RUN_ID"
+          jar="$STAGE/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          echo "$TACZ_SHA256  $jar" | sha256sum --check --status
+          status=0
+          env -i HOME="$STAGE/home" LANG=C.UTF-8 PATH="$STAGE/jdk/bin:/usr/bin:/bin" \
+            JAVA_HOME="$STAGE/jdk" GRADLE_USER_HOME="$STAGE/gradle" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" \
+            timeout --kill-after=20s 18m bash ./gradlew \
+            -I tools/guard-trial.init.gradle -I tools/guard-tacz.init.gradle \
+            -I tools/tacz-pace-check.init.gradle -I tools/fresh-resident-check.init.gradle \
+            --no-daemon --max-workers=1 --no-parallel --no-configuration-cache --no-build-cache --no-scan \
+            --console=plain -Porg.gradle.java.installations.auto-download=false \
+            -Palpha1GameTestCheck "-Palpha5Run=$id" "-PtaczJar=$jar" runGameTestServer > "$STAGE/console" 2>&1 || status=$?
+          trap - ERR
+          python3 -I -B - "$status" "$STAGE/console" "build/alpha5/guard-tacz-$id" <<'PY'
+          import hashlib
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          def require(ok, stage):
+              if not ok:
+                  print("AF5_FR1 FAIL stage=" + stage)
+                  raise SystemExit(1)
+
+          def verify():
+              status, output, root = sys.argv[1:]
+              root = Path(root)
+              console = Path(output).read_text(encoding="utf-8", errors="replace")
+              path = root / "logs/latest.log"
+              log = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
+              both = console + "\n" + log
+              require(status not in ("124", "137"), "timeout")
+              for stage, pattern in (
+                  ("compile", r"^> Task :compileJava FAILED|\.java:\d+: error:"),
+                  ("crash", r"\bFATAL\b|crash report (?:saved|written)|OutOfMemoryError|exception in server tick loop|encountered an unexpected exception|mixin apply failed"),
+                  ("save", r"(?:failed to|could not|couldn.t) (?:save|write (?:chunk|level|world|player))|(?:error|exception) (?:when |while )?saving"),
+                  ("authority", r"AF5 (?:supply permit|bell duty):"),
+                  ("fixture", r"AF5 fresh resident FAILED fixture|AF_TEST_CHUNKS still incomplete|Unexpected test region size"),
+              ):
+                  require(not re.search(pattern, both, re.I | re.M), stage)
+              orders = ("PUBLISHED", "OBSERVER_FIRST", "LEFT_ALONE")
+              if "AF5 fresh resident FAILED" in both:
+                  # Emit only finite labels from the first-party fixture. Never copy a log line.
+                  fields = "mainhand offhand feet legs chest head body assignment own rounds logistics duty permit allowed guards running bellguard post reload alive threw".split()
+                  pattern = re.compile(r"AF5 fresh resident FAILED order=(PUBLISHED|OBSERVER_FIRST|LEFT_ALONE) by=(facts|published|between) moment=([0-9]|10) \[([a-z, ]{1,256})\]$")
+                  seen = set()
+                  for line in log.splitlines():
+                      match = pattern.search(line)
+                      if not match:
+                          continue
+                      order, by, tick, names = match.groups()
+                      key = (order, by, tick)
+                      parts = names.split(", ")
+                      if key in seen or not set(parts).issubset(fields):
+                          continue
+                      seen.add(key)
+                      labels = ",".join(field for field in fields if field in parts)
+                      print(f"AF5_FR1 DIFFERENCE order={order} by={by} tick={int(tick)} fields={labels}")
+                  require(False, "reading")
+              require(not re.search(r"AssertionError|GameTestAssert|GameTestTimeout|[1-9]\d* (?:required|optional) tests? failed|^> Task .* FAILED", both, re.I | re.M), "test")
+              require(status == "0" and console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console, "exit")
+              tasks = re.findall(r"^> Task :(\S+)([^\n]*)", console, re.M)
+              for name in ("compileJava", "processResources", "runGameTestServer"):
+                  require([tail.strip() for task, tail in tasks if task == name] == [""], "task")
+              require(not any((t.startswith("run") and t != "runGameTestServer") or t in {"test", "build", "check"}
+                              or t.startswith("publish") or (t == "jar" and tail.strip() != "SKIPPED")
+                              for t, tail in tasks), "extra-task")
+              require(log and not root.is_symlink() and list(Path(".").rglob("logs/latest.log")) == [path], "fresh-log")
+              require(not any(p for pat in ("eula.txt", "hs_err_pid*", "crash-reports/*.txt", "build/libs/*.jar")
+                              for p in Path(".").rglob(pat)), "output")
+              classes = Path("build/classes/java/main/dev/afterfall")
+              jar = root / "mods/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+              require(not jar.is_symlink() and not jar.parent.is_symlink() and list(Path(".").rglob("mods/*.jar")) == [jar], "mods")
+              with jar.open("rb") as source:
+                  require(hashlib.file_digest(source, "sha256").hexdigest() == os.environ["TACZ_SHA256"], "tacz-copy")
+              names = ("FreshResidentCheck", "GuardTrial", "GuardGoal", "BellDuty", "BellGuardGoal", "SupplyPermit",
+                       "GunId", "TaczGuard", "TaczGuardWeapon", "GameTestPace", "guard/TestBatchChunks")
+              require(all((classes / (name + ".class")).is_file() for name in names), "classes")
+              require(not any(classes.rglob("*GameTest.class")), "isolation")
+              holders = [p for p in classes.rglob("*.class") if b"Lnet/minecraft/gametest/framework/GameTest;" in p.read_bytes()]
+              require(holders == [classes / "FreshResidentCheck.class"], "registrations")
+              expected = ["order=" + order + " clear" for order in orders] + ["PASS orders=3"]
+              for text in (log, console):
+                  rows = re.findall(r"AF5 fresh resident ([^\n]*)", text)
+                  require(text.count("AF5 fresh resident") == 4 and rows == expected, "orders")
+                  require(re.findall(r"\b(\d+) GAME TESTS? COMPLETE\b", text) == ["1"], "suite-size")
+                  require(re.findall(r"\bAll (\d+) required tests passed\b", text) == ["1"], "summary")
+                  complete = re.search(r"\b1 GAME TESTS? COMPLETE\b", text)
+                  require(text.index("AF5 fresh resident PASS orders=3") < complete.start() < text.index("All 1 required tests passed"), "completion")
+              print("AF5_FR1 PASS orders=3 required=1 total=1")
+
+          try:
+              verify()
+          except Exception:
+              require(False, "screen")
+          PY

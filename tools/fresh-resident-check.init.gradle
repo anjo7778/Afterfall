@@ -1,0 +1,35 @@
+// GitHub-hosted only, passed with another -I after guard-trial, guard-tacz and tacz-pace-check. runGameTestServer with the real TaCZ:
+// a saved resident with a full gun joins again and is asked BD9's questions before its first own tick. No client and no Phase 4 code.
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (!providers.gradleProperty('taczJar').isPresent() || !providers.gradleProperty('alpha1GameTestCheck').isPresent())
+        throw new GradleException('Use this script together with guard-tacz.init.gradle, -PtaczJar and -Palpha1GameTestCheck')
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/bellduty'
+            // Only to look for its goal. Nothing begins one.
+            srcDir 'src/alpha5/bellguard'
+            srcDir 'src/alpha5/supplypermit'
+            srcDir 'src/alpha5/gunid'
+            srcDir 'src/alpha5/freshresidentcheck'
+            exclude 'dev/afterfall/GunIdCheck.java'
+            // This check leaves the settings on.
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { run ->
+        run.timeout = Duration.ofMinutes(15)
+        run.doLast {
+            def log = new File(run.workingDir, 'logs/latest.log').getText('UTF-8')
+            if (log.contains('AF5 fresh resident FAILED')) throw new GradleException('A reading was wrong, see the lines AF5 fresh resident FAILED')
+            ['AF5 fresh resident PASS orders=3', 'All 1 required tests passed'].each {
+                if (!log.contains(it)) throw new GradleException("The run ended without: ${it}")
+            }
+        }
+    }
+}

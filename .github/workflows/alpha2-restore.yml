@@ -238,11 +238,18 @@ jobs:
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
             printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
           fi
-          for phase in outage return verify; do
+          phases="outage return verify"
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/LiveHydro.java; then
+            export AF_LIVE_RUNNER="${{ runner.environment }}"
+            phases="live cut recover verify"
+          fi
+          for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
-          if [[ "${AF_HYDRO_FOOD:-}" == true ]]; then
+          if [[ "${AF_LIVE_RUNNER:-}" == github-hosted ]]; then
+            grep -F 'AF_FOOD PASS verify live stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
+          elif [[ "${AF_HYDRO_FOOD:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify hydro stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
           elif [[ "${AF_FOOD_FRIDGE:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify fridge stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"

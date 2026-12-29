@@ -5,7 +5,13 @@ import java.security.MessageDigest
 rootProject { p ->
     p.afterEvaluate {
         def phase = p.findProperty('foodBoot')
-        if (!(phase in ['outage', 'return', 'verify']) || p.gradle.startParameter.taskNames != ['runGameTestServer']
+        def live = System.getenv('AF_LIVE_RUNNER') == 'github-hosted'
+        if (live && (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('AF_HYDRO_FOOD') != 'true'))
+            throw new GradleException('Hosted disposable hydro only')
+        def phases = live ? ['live', 'cut', 'recover', 'verify'] : ['outage', 'return', 'verify']
+        def cut = live && phase == 'cut'
+        def fresh = phase == phases.first()
+        if (!(phase in phases) || p.gradle.startParameter.taskNames != ['runGameTestServer']
                 || !System.getenv('RUNNER_TEMP') || p.neo_version != '21.1.262')
             throw new GradleException('Expected isolated food restart check')
         def hydro = System.getenv('AF_HYDRO_FOOD') == 'true'
@@ -34,17 +40,20 @@ rootProject { p ->
         }
         def target = new File(System.getenv('RUNNER_TEMP'), 'food-restart')
         def metadata = new File(target, 'world/level.dat')
-        p.tasks.withType(JavaExec).configureEach {
+        def marker = new File(target, 'live-cut-marker')
+        p.tasks.withType(JavaExec).configureEach { task ->
             if (name != 'runGameTestServer') return
+            task.ignoreExitValue = cut
             doFirst {
-                if (phase == 'outage' ? !target.mkdirs() : !metadata.isFile())
+                if (cut && marker.exists()) throw new GradleException('Stale crash marker')
+                if (fresh ? !target.mkdirs() : !metadata.isFile())
                     throw new GradleException('Expected fresh profile followed by saved world')
                 if (hydro) {
                     def mods = new File(target, 'mods')
                     mods.mkdirs()
                     jars.each { jar ->
                         def installed = new File(mods, jar.name)
-                        if (phase == 'outage') Files.copy(jar.toPath(), installed.toPath())
+                        if (fresh) Files.copy(jar.toPath(), installed.toPath())
                         if (Files.mismatch(jar.toPath(), installed.toPath()) != -1L)
                             throw new GradleException("Provider changed on restart")
                     }
@@ -54,6 +63,13 @@ rootProject { p ->
                 systemProperty 'afterfall.foodBoot', phase
             }
             doLast {
+                if (cut) {
+                    if (task.executionResult.get().exitValue != 86 || !metadata.isFile()
+                            || !marker.isFile() || marker.getText('UTF-8') != 'active-86')
+                        throw new GradleException('Missing deliberate live interruption evidence')
+                    println 'AF_LIVE verified cut exit=86'
+                    return
+                }
                 def log = new File(target, 'logs/latest.log').getText('UTF-8')
                 if (!metadata.isFile() || !log.contains("AF_FOOD PASS ${phase}") ||
                         !log.contains('All 1 required tests passed'))

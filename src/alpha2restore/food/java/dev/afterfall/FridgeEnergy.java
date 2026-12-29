@@ -15,7 +15,8 @@ import net.neoforged.neoforge.energy.IEnergyStorage;
 public final class FridgeEnergy implements IEnergyStorage {
     static final int COST = 10;
     static final boolean HYDRO = "true".equals(System.getenv("AF_HYDRO_FOOD"));
-    private static final int BUFFER = HYDRO ? 2048 : COST;
+    static final boolean LIVE = HYDRO && "github-hosted".equals(System.getenv("AF_LIVE_RUNNER"));
+    private static final int BUFFER = LIVE ? 16384 : HYDRO ? 2048 : COST;
     static final int INITIAL = 1600;
     private static final String KEY = "afterfall:fridge_fe_v1";
     private final BarrelBlockEntity owner;
@@ -32,7 +33,9 @@ public final class FridgeEnergy implements IEnergyStorage {
         event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, BlockEntityType.BARREL, (barrel, side) -> {
             if (!(barrel.getLevel() instanceof ServerLevel) || !barrel.getPersistentData().contains(KEY)) return null;
             var state = read(barrel);
-            return side == (state.source ? Direction.SOUTH : Direction.NORTH)
+            boolean direct = LIVE && !state.source && side == Direction.EAST
+                    && barrel.getPersistentData().getBoolean("afterfall:direct_reference");
+            return direct || side == (state.source ? Direction.SOUTH : Direction.NORTH)
                     ? new FridgeEnergy(barrel, state.source) : null;
         });
     }

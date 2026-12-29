@@ -38,7 +38,7 @@ public final class HydroFood {
     }
 
     private final GameTestHelper h;
-    private final FridgeGameCheck food;
+    final FridgeGameCheck food;
     private final BlockPos[] stores = {A, B};
 
     private HydroFood(GameTestHelper helper) {
@@ -52,13 +52,25 @@ public final class HydroFood {
         return block.defaultBlockState();
     }
 
-    private static BlockPos gen(BlockPos p) { return p.north().west(5); }
+    static BlockPos gen(BlockPos p) { return p.north().west(5); }
 
-    private void install(BlockPos p) {
+    void install(BlockPos p) {
         var level = h.getLevel();
         var g = gen(p);
         for (var site : new BlockPos[]{p, p.north(), g, g.east(), g.south()})
             h.assertTrue(level.isEmptyBlock(site), "Dirty hydro fixture");
+        rotor(g);
+        level.setBlockAndUpdate(p, Blocks.BARREL.defaultBlockState());
+        FridgeEnergy.install(food.store(p), false);
+        var connector = state("createaddition:connector");
+        level.setBlockAndUpdate(g.east(), connector.setValue(AbstractConnectorBlock.FACING, Direction.WEST)
+                .setValue(AbstractConnectorBlock.MODE, ConnectorMode.Pull));
+        level.setBlockAndUpdate(p.north(), connector.setValue(AbstractConnectorBlock.FACING, Direction.SOUTH)
+                .setValue(AbstractConnectorBlock.MODE, ConnectorMode.Push));
+    }
+
+    void rotor(BlockPos g) {
+        var level = h.getLevel();
         // Same three-wheel trough and rotor orientation as the hydro restart control.
         var wheel = state("create:water_wheel").setValue(BlockStateProperties.FACING, Direction.SOUTH);
         var wall = Blocks.GLASS.defaultBlockState();
@@ -72,16 +84,9 @@ public final class HydroFood {
         for (int z = 2; z <= 4; z++) level.setBlockAndUpdate(g.offset(-1, 1, z), Blocks.WATER.defaultBlockState());
         level.setBlockAndUpdate(g, state("createaddition:alternator")
                 .setValue(BlockStateProperties.FACING, Direction.SOUTH));
-        level.setBlockAndUpdate(p, Blocks.BARREL.defaultBlockState());
-        FridgeEnergy.install(food.store(p), false);
-        var connector = state("createaddition:connector");
-        level.setBlockAndUpdate(g.east(), connector.setValue(AbstractConnectorBlock.FACING, Direction.WEST)
-                .setValue(AbstractConnectorBlock.MODE, ConnectorMode.Pull));
-        level.setBlockAndUpdate(p.north(), connector.setValue(AbstractConnectorBlock.FACING, Direction.SOUTH)
-                .setValue(AbstractConnectorBlock.MODE, ConnectorMode.Push));
     }
 
-    private void wire(BlockPos p, boolean create) {
+    void wire(BlockPos p, boolean create) {
         var level = h.getLevel();
         var out = gen(p).east();
         var in = p.north();
@@ -92,7 +97,7 @@ public final class HydroFood {
         h.assertTrue(a.hasConnectionTo(in) && b.hasConnectionTo(out), "Broken copper route");
     }
 
-    private void shaft(BlockPos p, boolean on) {
+    void shaft(BlockPos p, boolean on) {
         var at = gen(p).south();
         var level = h.getLevel();
         h.assertTrue(level.isEmptyBlock(at) == on, "Unexpected shaft state");
@@ -101,7 +106,9 @@ public final class HydroFood {
     }
 
     // Count each network buffer record once, separately from generator and receiver.
-    private void audit(BlockPos p, int generated, int consumed) {
+    record Reading(int rotor, int wire) {}
+
+    Reading measure(BlockPos p) {
         var level = h.getLevel();
         wire(p, false);
         var g = gen(p);
@@ -122,15 +129,21 @@ public final class HydroFood {
                 h.assertTrue(pos.equals(gen(other).east()) || pos.equals(other.north()), "Unattributed FE");
             }
         }
+        return new Reading(source.getEnergyStored(), wire);
+    }
+
+    void audit(BlockPos p, int generated, int consumed) {
+        var reading = measure(p);
+        int wire = reading.wire();
         var sink = FridgeEnergy.read(food.store(p));
         LogUtils.getLogger().info("AF_HYDRO_FOOD {} expected={} rotor={} wire={} sink={}",
-                p.equals(A) ? "A" : "B", generated, source.getEnergyStored(), wire, sink);
-        h.assertTrue(level.isEmptyBlock(g.south()) && source.getEnergyStored() == 0 && wire == 0
+                p.equals(A) ? "A" : "B", generated, reading.rotor(), wire, sink);
+        h.assertTrue(h.getLevel().isEmptyBlock(gen(p).south()) && reading.rotor() == 0 && wire == 0
                 && !sink.source() && sink.spent() == consumed && sink.charge() == generated - consumed,
                 "Unsettled or unbalanced hydro circuit " + p);
     }
 
-    private void sample(boolean restored) {
+    void sample(boolean restored) {
         for (var p : stores) {
             var store = food.store(p);
             var before = FridgeEnergy.read(store);
@@ -170,6 +183,10 @@ public final class HydroFood {
     }
 
     private void run(String phase) {
+        if (FridgeEnergy.LIVE) {
+            new LiveHydro(h, this, phase).run();
+            return;
+        }
         var level = h.getLevel();
         for (var p : stores) {
             level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);

@@ -1,0 +1,49 @@
+// GitHub-hosted only, as the last -I, on a source that already contains Phase 4's ResidentGuardDuty, with whatever Phase 4's own test needs.
+// Adds ResidentBellDuty and its check, and never brings a replacement for Phase 4's class.
+//  runGameTestServer            nobody is on duty without a grant
+//  -PresidentBellLive=<task>    the run task of Phase 4's single-player fixture that calls ResidentBellCheck.live and revoked. Needs
+//                               A4_BD2=true and AF_FOUNDER_RUNNER=github-hosted in the environment
+// Leaves Phase 4's run folder, tests and conditions as they are. Starts nothing by itself and writes no EULA file.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (providers.gradleProperty('taczJar').isPresent()) throw new GradleException('This check needs no weapon mod. Leave out -PtaczJar')
+    def live = providers.gradleProperty('residentBellLive').getOrNull()
+    if (live != null) {
+        if (!(live ==~ /run[A-Za-z0-9]+/) || live == 'runGameTestServer')
+            throw new GradleException('-PresidentBellLive has to name the run task of the single-player fixture')
+        if (System.getenv('A4_BD2') != 'true' || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted')
+            throw new GradleException('Set A4_BD2=true and AF_FOUNDER_RUNNER=github-hosted')
+    }
+
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/bellduty'
+            srcDir 'src/alpha5/residentbell'
+            srcDir 'src/alpha5/residentbellcheck'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def found = sourceSets.main.java.files.findAll { it.name == 'ResidentGuardDuty.java' }
+        if (found.size() != 1) throw new GradleException("Needs Phase 4's ResidentGuardDuty exactly once, found ${found.size()}")
+        if (live != null && !tasks.names.contains(live)) throw new GradleException("There is no task ${live}")
+        def expected = [runGameTestServer: ['AF5 resident bell none PASS residents=4']]
+        if (live != null) expected[live] = ['AF5 resident bell live PASS role=', 'AF5 resident bell revoked PASS']
+        expected.each { name, lines ->
+            tasks.matching { it.name == name }.configureEach {
+                doFirst {
+                    // An older log could show an older pass.
+                    if (new File(workingDir, 'logs/latest.log').exists()) throw new GradleException('Use a fresh run folder')
+                }
+                doLast {
+                    def log = new File(workingDir, 'logs/latest.log').getText('UTF-8')
+                    lines.each { if (!log.contains(it)) throw new GradleException("The run ended without: ${it}") }
+                    if (log.contains('AF5 bell duty: the authority failed'))
+                        throw new GradleException('ResidentGuardDuty failed or gave an unusable grant')
+                }
+            }
+        }
+    }
+}

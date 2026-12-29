@@ -1,0 +1,55 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-same-save.sh. One world, three parts, the settings of alpha3-growth.init.gradle, normal worker threads.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the same save check without -P${it}")
+            }
+        }
+        def part = project.providers.gradleProperty('alpha3GrowthPart').getOrElse('')
+        if (!(part in ['1', '2', '3'])) throw new GradleException('Use -Palpha3GrowthPart=1, =2 or =3')
+        def derived = project.layout.buildDirectory.dir('alpha3-same-save/java').get().asFile
+        if (!new File(derived, 'dev/afterfall/GrowthCheck.java').isFile()) {
+            throw new GradleException('Run same_save_check.py prepare first')
+        }
+        project.sourceSets.main.java.srcDir derived
+        def gameDir = project.layout.buildDirectory.dir('alpha3SameSave').get().asFile
+        def fixture = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/GrowthCheck.class').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(15)
+            systemProperty 'afterfall.growthPart', part
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!fixture.isFile()) throw new GradleException('GrowthCheck was not compiled')
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+                if (jars.size() != 1) throw new GradleException("Expected ZCT Cities alone, found ${jars.size()} mods")
+                def world = new File(gameDir, 'saves/zct-same')
+                def copies = [1, 2].collect { new File(gameDir, "copies/${it}/level.dat").isFile() }
+                if (part == '1' ? new File(gameDir, 'saves').exists() || new File(gameDir, 'copies').exists()
+                        : !new File(world, 'level.dat').isFile() || copies != [true, part == '3']) {
+                    throw new GradleException("Wrong worlds for part ${part}. Start from a new checkout.")
+                }
+                if (part == '1') {
+                    project.copy {
+                        from 'tools/alpha3/no-tacz'
+                        into new File(world, 'datapacks/no-tacz')
+                    }
+                    new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+                }
+            }
+        }
+    }
+}

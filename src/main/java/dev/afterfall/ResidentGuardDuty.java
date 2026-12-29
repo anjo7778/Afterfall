@@ -150,7 +150,15 @@ final class ResidentGuardDuty {
         return SettlementData.guardLedger((net.minecraft.server.level.ServerLevel)guard.level()).history.revision(guard.getUUID());
     }
 
-    void removed(UUID member) {
+    void confirmedDeath(UUID member) {
+        var record=records.get(member);
+        // Only retire a proven matching grant. A failed write holds this member in
+        // GuardHistory, and ResidentLosses independently denies stale admission.
+        if(record!=null && history.confirms(record)) history.publish(record,true);
+        removed(member);
+    }
+
+    private void removed(UUID member) {
         if(records.remove(member)!=null) data.setDirty();
     }
 

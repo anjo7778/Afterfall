@@ -129,6 +129,7 @@ final class DeliveryReceipts {
         if (root!=null) return;
         root=directory;
         for (var site:data.settlements()) {
+            if (data.losses.contains(site.owner())) continue;
             if(site.queue().isEmpty()) checkPermit(site,data);
             if(site.queue().isEmpty() || permitHolds.containsKey(site.id())) continue;
             try {

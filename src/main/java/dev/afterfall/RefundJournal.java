@@ -58,7 +58,7 @@ final class RefundJournal {
         if (root != null) return;
         root = directory.resolve("refunds");
         for (var home : data.settlements()) {
-            if (home.kind() != SettlementRoster.Owner.FACTION) continue;
+            if (data.losses.contains(home.owner()) || home.kind() != SettlementRoster.Owner.FACTION) continue;
             Path folder = root.resolve(home.id().toString());
             if (Files.notExists(folder)) continue;
             try (var files = Files.newDirectoryStream(folder, "*.credit")) {

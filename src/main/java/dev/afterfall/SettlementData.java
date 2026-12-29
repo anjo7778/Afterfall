@@ -102,14 +102,14 @@ final class SettlementData extends SavedData {
     final ResidentGuardDuty guards=new ResidentGuardDuty(this);
 
     boolean guardMember(UUID owner, UUID member, Role role) {
-        return readable && roster.canCommand(owner,member,role);
+        return readable && !losses.contains(member) && roster.canCommand(owner,member,role);
     }
     private boolean readable = true;
     private boolean placing;
     private final CampSalvage salvage = new CampSalvage();
 
     private void recoverIndependent(Settlement site) {
-        if (placing || refunds.held(site) || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
+        if (losses.contains(site.owner()) || placing || refunds.held(site) || !disputed(site) || site.kind()!=Owner.FACTION || site.queue().size()!=1
                 || !roster.current(site)) return;
         var depot=depot(site);
         if (depot==null || !valid(site,depot)) return;
@@ -127,7 +127,13 @@ final class SettlementData extends SavedData {
 
     final RefundJournal refunds = new RefundJournal();
 
-    boolean disputed(Settlement site) { return receipts.held(site) || refunds.held(site); }
+    final ResidentLosses losses = new ResidentLosses();
+
+    void holdForReview() { readable = false; }
+
+    boolean disputed(Settlement site) {
+        return losses.contains(site.owner()) || receipts.held(site) || refunds.held(site);
+    }
 
     static ResidentGuardDuty guardLedger(ServerLevel level) {
         var data=level.getDataStorage().get(FACTORY,FILE_NAME);
@@ -144,9 +150,35 @@ final class SettlementData extends SavedData {
     static Optional<SettlementData> get(MinecraftServer server) {
         if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return Optional.empty();
         var data = fromStorage(server.overworld().getDataStorage());
-        data.ifPresent(value -> value.openReceipts(server.getWorldPath(
-                net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data/afterfall_deliveries")));
-        return data;
+        if (data.isEmpty()) return data;
+        var directory = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data");
+        var ledger = data.get();
+        if (server.isSingleplayer()) ledger.activate(server.overworld(),directory,
+                server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("afterfall_resident_history"));
+        else ledger.openReceipts(directory.resolve("afterfall_deliveries"));
+        return ledger.readable ? data : Optional.empty();
+    }
+
+    static boolean confirmedDead(MinecraftServer server, UUID id) {
+        if (!AfterfallConfig.ALPHA4_SETTLEMENTS.get()) return false;
+        var active = get(server);
+        // A held ledger cannot run, but its independently validated tombstones remain authoritative.
+        var ledger = active.orElseGet(() -> server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_NAME));
+        if (!ledger.readable && server.isSingleplayer())
+            ledger.losses.readHeld(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+        return ledger.losses.contains(id);
+    }
+
+    private boolean activated;
+    private void activate(net.minecraft.server.level.ServerLevel level, java.nio.file.Path directory,
+                          java.nio.file.Path witness) {
+        if (!readable || activated) return;
+        losses.validate(directory.resolve("afterfall_resident_deaths"), witness, this);
+        if (!readable) return;
+        activated = true;
+        // Paid transport is proven against the saved assignment before removing the deceased worker.
+        openReceipts(directory.resolve("afterfall_deliveries"));
+        losses.cleanup(this,level);
     }
 
     /** Resolve on demand by vanilla UUID. Never retain entity references or create a replacement on load. */
@@ -176,7 +208,7 @@ final class SettlementData extends SavedData {
 
     static Offer offer(AbstractVillager villager, UUID player) {
         var data = liveData(villager).orElse(null);
-        if (data == null) return Offer.UNAVAILABLE;
+        if (data == null || data.losses.contains(villager.getUUID())) return Offer.UNAVAILABLE;
         Role role = Role.CIVILIAN;
         if (villager instanceof Responder staff) {
             if (data.roster.survivor(staff.getUUID()).flatMap(Survivor::settlement).isPresent()) return Offer.MEMBER;
@@ -220,14 +252,15 @@ final class SettlementData extends SavedData {
     }
 
     boolean register(UUID id, Role role, Skills skills, Needs needs, Personality personality) {
-        return changed(readable && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
+        return changed(readable && !losses.contains(id) && roster.register(new Survivor(id, role, skills, needs, personality, Optional.empty())));
     }
 
     boolean recruit(UUID id, UUID home) {
-        return changed(readable && roster.recruit(id, home));
+        return changed(readable && !losses.contains(id) && roster.recruit(id, home));
     }
 
     boolean sponsor(UUID founder, int x, int z, long now) {
+        if (losses.contains(founder)) return false;
         if (!readable || placing || now < 0 || !roster.foundCamp(UUID.randomUUID(), founder, x, z)) return false;
         rations.put(founder, new Ration(1, now, false));
         return changed(true);
@@ -250,7 +283,7 @@ final class SettlementData extends SavedData {
         if (past.stock().building() || !completed.equals(past.stock().growth().counts())) return false;
         if (past.residents() == 0) return changed(origins.record(id, x, z, past));
         for (int i = 1; i <= past.residents(); i++) {
-            if (roster.survivor(location.identity(seed, i)).isPresent()) return false;
+            if (losses.contains(location.identity(seed, i)) || roster.survivor(location.identity(seed, i)).isPresent()) return false;
         }
         if (!roster.foundCamp(id, location.identity(seed, 1), x, z)) return false;
         var site = settlement(id);
@@ -269,6 +302,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean foundIndependent(UUID founder, int x, int z, long now) {
+        if (losses.contains(founder)) return false;
         if (!readable || placing || now < 0 || !roster.foundCamp(UUID.randomUUID(), founder, x, z)) return false;
         rations.put(founder, new Ration(0, now, false));
         return changed(true);
@@ -302,6 +336,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean joinCamp(Settlement site, UUID id, long now, Role role) {
+        if (losses.contains(id)) return false;
         if (!readable || placing || !roster.current(site) || site.kind() != Owner.FACTION || now < 0) return false;
         var stock = camps.get(site);
         int residents = roster.population(site.id());
@@ -324,14 +359,21 @@ final class SettlementData extends SavedData {
         var site = memberHome(id);
         if (!readable || site == null) return;
         boolean player = site.kind() == Owner.PLAYER;
+        if (!losses.contains(id)) {
+            losses.record(id);
+            setDirty();
+        }
+        // Death is confirmed here, even if construction must defer roster cleanup.
+        if (losses.contains(id)) guards.confirmedDeath(id);
+        // Keep an independent camp's structural owner key until succession is defined.
+        if (losses.contains(id) && id.equals(site.owner())) return;
         if (placing) {
             // Finish or reject the current cell before releasing its reservation.
-            if (player) deferredDeaths.putIfAbsent(id, now);
+            deferredDeaths.putIfAbsent(id, now);
             return;
         }
         if (!player && !camps.contains(site)) return;
-        guards.removed(id);
-        if (!roster.removeResident(roster.survivor(id).orElseThrow())) return;
+        if (!roster.removeResident(roster.survivor(id).orElseThrow(), losses.contains(id))) return;
         rations.remove(id);
         if (player) {
             boolean delegated = governors.removeOfficeOf(site, id);
@@ -377,7 +419,7 @@ final class SettlementData extends SavedData {
     }
 
     List<UUID> due(long now) {
-        return rations.entrySet().stream().filter(e -> now - e.getValue().lastTick() >= Ration.INTERVAL)
+        return rations.entrySet().stream().filter(e -> !losses.contains(e.getKey()) && now - e.getValue().lastTick() >= Ration.INTERVAL)
                 .map(Map.Entry::getKey).toList();
     }
 
@@ -591,7 +633,7 @@ final class SettlementData extends SavedData {
     }
 
     boolean mutable(Settlement site) {
-        return readable && !placing && roster.current(site);
+        return readable && !placing && roster.current(site) && !losses.contains(site.owner());
     }
 
     boolean update(Settlement site, Depot before, Depot after) {
@@ -650,6 +692,31 @@ final class SettlementData extends SavedData {
         return accepted;
     }
 
+    // Same NBT envelope as vanilla. Never expose a partially compressed file as the current ledger.
+    @Override
+    public void save(java.io.File file, HolderLookup.Provider registries) {
+        if (!isDirty() || !readable) return;
+        boolean marked = losses.flushPending();
+        var target = file.toPath().toAbsolutePath();
+        try {
+            var envelope = new CompoundTag();
+            envelope.put("data", save(new CompoundTag(), registries));
+            net.minecraft.nbt.NbtUtils.addCurrentDataVersion(envelope);
+            var temp = java.nio.file.Files.createTempFile(target.getParent(), "afterfall-ledger-", ".tmp");
+            try {
+                net.minecraft.nbt.NbtIo.writeCompressed(envelope, temp);
+                try (var out = java.nio.channels.FileChannel.open(temp, java.nio.file.StandardOpenOption.WRITE)) {
+                    out.force(true);
+                }
+                java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                setDirty(!marked);
+            } finally { java.nio.file.Files.deleteIfExists(temp); }
+        } catch (java.io.IOException | SecurityException failure) {
+            LogUtils.getLogger().error("Keeping previous settlement checkpoint. Will retry on save.", failure);
+        }
+    }
+
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (!readable) throw new IllegalStateException("Cannot overwrite unreadable settlement data");
@@ -661,6 +728,7 @@ final class SettlementData extends SavedData {
         guards.save(tag);
         receipts.savePermitHolds(tag);
         warehouse.save(tag);
+        losses.save(tag);
         lots.save(tag);
         reports.save(tag);
         tag.put("Settlements", SITE.listOf().encodeStart(NbtOps.INSTANCE, settlements()).getOrThrow());
@@ -710,6 +778,7 @@ final class SettlementData extends SavedData {
             data.guards.load(tag);
             data.receipts.loadPermitHolds(tag,data);
             data.warehouse.load(tag);
+            data.losses.load(tag);
             data.lots.load(tag);
             data.reports.load(tag);
             data.salvage.load(tag,data);

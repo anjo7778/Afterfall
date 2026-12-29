@@ -51,6 +51,7 @@ public final class Afterfall {
         NeoForge.EVENT_BUS.addListener(FriendEscort::tick);
         NeoForge.EVENT_BUS.addListener(CampLife::tick);
         NeoForge.EVENT_BUS.addListener(CampLife::leave);
+        NeoForge.EVENT_BUS.addListener(ResidentLosses::joining);
         NeoForge.EVENT_BUS.addListener(CampLife::stopping);
         NeoForge.EVENT_BUS.addListener(CivilianDelivery::tick);
         NeoForge.EVENT_BUS.addListener(ResponseTeam::discover);

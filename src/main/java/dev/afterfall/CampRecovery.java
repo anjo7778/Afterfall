@@ -230,6 +230,10 @@ final class CampRecovery {
         var missing = new ArrayList<Villager>();
         for (int i = 0; i < receipt.past().residents(); i++) {
             var id = site.identity(receipt.seed(), i + 1);
+            if (data.losses.contains(id)) {
+                if (!known) return false;
+                continue;
+            }
             var home = data.memberHome(id);
             if (known && (home == null || !receipt.id().equals(home.id()))) continue;
             if (!known && home != null) return false;

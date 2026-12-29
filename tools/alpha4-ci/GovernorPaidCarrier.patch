@@ -1,0 +1,143 @@
+--- a/src/main/java/dev/afterfall/PaidSuccessionProof.java
++++ b/src/main/java/dev/afterfall/PaidSuccessionProof.java
+@@ -34,1 +34,5 @@
+-    private static final Construction.Material STONE=Construction.Material.COBBLESTONE;
++    // CHIEF is the high-skill carrier in the original fixture. OFFICE alone governs this variant.
++    private static final UUID OFFICE=new UUID(32,5);
++    private static net.minecraft.world.entity.npc.Villager lost;
++    private static boolean original;
++    private static final Construction.Material STONE=Construction.Material.COBBLESTONE;
+@@ -52,1 +56,2 @@
+-            var rules=new GameRules();
++            var rules=new GameRules();
++            rules.getRule(GameRules.RULE_MOBGRIEFING).set(false,null);
+@@ -85,6 +90,1 @@
+-            if(cell==1) {
+-                // Deterministic confirmation at the callback boundary, before the pending receipt is renamed.
+-                data.residentKilled(CHIEF,level.getGameTime());
+-                require(data.losses.contains(CHIEF) && data.memberHome(CHIEF)==s
+-                        && data.depot(s)==trip && data.governors.office(s).citizen().equals(CHIEF),"premature cleanup");
+-            }
++            require(!data.losses.contains(OFFICE),"office changed during placement");
+@@ -104,1 +104,3 @@
+-            require(l.hasChunkAt(pos) && (cell<paid ? l.getBlockState(pos).is(Blocks.COBBLESTONE) : l.isEmptyBlock(pos))
++            boolean away=PASS==3 || PASS==4;
++            require((away ? !l.hasChunkAt(pos) : l.hasChunkAt(pos)
++                    && (cell<paid ? l.getBlockState(pos).is(Blocks.COBBLESTONE) : l.isEmptyBlock(pos)))
+@@ -112,2 +114,4 @@
+-        if(paid==1) {
+-            require(data.survivors().size()==2 && data.memberHome(CHIEF)==s && data.depot(s).carrying()
++        require(data.memberHome(OFFICE)==s && !data.losses.contains(OFFICE)
++                && data.governors.office(s).citizen().equals(OFFICE),"governor changed");
++        if(PASS<=2 || (PASS==3 && !data.losses.contains(CHIEF))) {
++            require(data.survivors().size()==3 && data.memberHome(CHIEF)==s && data.depot(s).carrying()
+@@ -115,1 +119,1 @@
+-                    && data.governors.office(s).citizen().equals(CHIEF) && !data.losses.contains(CHIEF),"living governor");
++                    && data.governors.office(s).mode()==Governor.Mode.AUTO && !data.losses.contains(CHIEF),"active carrier");
+@@ -117,1 +121,1 @@
+-            require(data.survivors().size()==1 && data.memberHome(CHIEF)==null && data.ration(CHIEF)==null
++            require(data.survivors().size()==2 && data.memberHome(CHIEF)==null && data.ration(CHIEF)==null
+@@ -133,3 +137,9 @@
+-        var center=PASS==1?p.blockPosition().east(7):BlockPos.of(Long.parseLong(Files.readString(IDS)));
+-        if(!l.isPositionEntityTicking(center) || !l.hasChunkAt(center.west()) || !l.hasChunkAt(center.east())) return;
+-        boolean before=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++        var center=PASS==1?p.blockPosition().east(156):BlockPos.of(Long.parseLong(Files.readString(IDS)));
++        boolean away=PASS==3 || PASS==4;
++        if(away) require(!l.hasChunkAt(center) && !l.hasChunkAt(center.west(5))
++                && l.getEntity(OFFICE)==null && l.getEntity(NEXT)==null,"unexpected remote load");
++        else if(!l.isPositionEntityTicking(center) || !l.hasChunkAt(center.west(5)) || !l.hasChunkAt(center.east())) return;
++        if(PASS!=1 && !away && (l.getEntity(OFFICE)==null || l.getEntity(NEXT)==null)) return;
++        if(PASS==2 && l.getEntity(CHIEF)==null) return;
++        if(PASS==3 && lost==null && l.getEntity(CHIEF)==null) return;
++        if(lost==null) original=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
+@@ -144,2 +154,7 @@
+-                for(var id:new UUID[]{CHIEF,NEXT}) {
+-                    require(data.register(id,Role.CIVILIAN,new Skills(id.equals(CHIEF)?8:4,1,1),
++                for(var id:new UUID[]{CHIEF,NEXT,OFFICE}) {
++                    var resident=net.minecraft.world.entity.EntityType.VILLAGER.create(l);
++                    resident.setUUID(id);
++                    resident.setPersistenceRequired();
++                    resident.setPos(center.getX()-4.5,center.getY(),center.getZ()+(id.equals(CHIEF)?0.5:id.equals(NEXT)?2.5:-1.5));
++                    require(l.addFreshEntity(resident),"villager");
++                    require(data.register(id,Role.CIVILIAN,new Skills(id.equals(CHIEF)?8:id.equals(NEXT)?4:1,1,1),
+@@ -153,1 +168,1 @@
+-                require(data.update(s,null,d.supply(s,STONE,3)) && g.appoint(s,connected,CHIEF,now)
++                require(data.update(s,null,d.supply(s,STONE,3)) && g.appoint(s,connected,OFFICE,now)
+@@ -159,28 +174,46 @@
+-            } else if(PASS==2) {
+-                check(data,l,center,1);
+-                put(data,l,center,1);
+-                check(data,l,center,2);
+-                require(g.office(data.settlement(HOME))==null,"vacancy");
+-            } else if(PASS==3) {
+-                check(data,l,center,2);
+-                var s=data.settlement(HOME);
+-                require(g.office(s)==null && !g.dispatch(s,id->true) && !g.appoint(s,NEXT,NEXT,now)
+-                        && g.appoint(s,connected,NEXT,now) && g.office(s).mode()==Governor.Mode.ADVISORY
+-                        && !g.dispatch(s,id->true) && g.setMode(s,connected,Governor.Mode.PAUSED),"succession");
+-            } else if(PASS==4) {
+-                check(data,l,center,2);
+-                var s=data.settlement(HOME);
+-                require(g.office(s).citizen().equals(NEXT) && g.office(s).mode()==Governor.Mode.PAUSED
+-                        && !g.setMode(s,NEXT,Governor.Mode.AUTO) && !g.dispatch(s,id->true)
+-                        && g.setMode(s,connected,Governor.Mode.AUTO) && g.dispatch(s,id->true),"founder resume");
+-                pickup(data,s,NEXT);
+-                put(data,l,center,2);
+-                check(data,l,center,3);
+-            } else {
+-                check(data,l,center,3);
+-                var s=data.settlement(HOME);
+-                require(g.office(s).citizen().equals(NEXT) && g.office(s).mode()==Governor.Mode.AUTO
+-                        && !g.dispatch(s,id->true),"work replay");
+-            }
+-            LogUtils.getLogger().info("AF_PAID_SUCCESSION pass={} paid={} residents={} stone={}",PASS,
+-                    PASS==1?1:PASS<=3?2:3,data.survivors().size(),PASS==1?2:PASS<=3?1:0);
++            } else if(PASS==2) {
++                check(data,l,center,1);
++                put(data,l,center,1);
++                pickup(data,data.settlement(HOME),CHIEF);
++                check(data,l,center,2);
++                // Stage the loaded carrier away from the destination before shrinking the next session's view.
++                var carrier=(net.minecraft.world.entity.npc.Villager)l.getEntity(CHIEF);
++                carrier.teleportTo(p.getX()+3,p.getY(),p.getZ());
++                require(carrier.distanceToSqr(p)<25 && carrier.isAlive(),"stage carrier");
++            } else if(PASS==3) {
++                if(lost==null) {
++                    check(data,l,center,2);
++                    lost=(net.minecraft.world.entity.npc.Villager)l.getEntity(CHIEF);
++                    require(lost.isAlive() && l.isPositionEntityTicking(lost.blockPosition())
++                            && lost.hurt(l.damageSources().genericKill(),Float.MAX_VALUE) && lost.isDeadOrDying(),"damage");
++                    return;
++                }
++                if(lost.getRemovalReason()!=net.minecraft.world.entity.Entity.RemovalReason.KILLED) return;
++                check(data,l,center,2);
++                require(g.office(data.settlement(HOME)).mode()==Governor.Mode.PAUSED && l.getEntity(CHIEF)==null,"death");
++            } else if(PASS==4) {
++                check(data,l,center,2);
++                var s=data.settlement(HOME);
++                require(g.office(s).mode()==Governor.Mode.PAUSED && !g.dispatch(s,id->true)
++                        && !g.setMode(s,NEXT,Governor.Mode.AUTO) && !l.hasChunkAt(center.west(5)),"remote replay");
++            } else if(PASS==5) {
++                check(data,l,center,2);
++                var s=data.settlement(HOME);
++                require(g.office(s).mode()==Governor.Mode.PAUSED && !g.dispatch(s,id->true)
++                        && g.setMode(s,connected,Governor.Mode.AUTO)
++                        && g.dispatch(s,id->l.getEntity(id) instanceof net.minecraft.world.entity.npc.Villager v && v.isAlive()),
++                        "founder resume");
++                pickup(data,s,NEXT);
++                put(data,l,center,2);
++                check(data,l,center,3);
++            } else {
++                check(data,l,center,3);
++                var s=data.settlement(HOME);
++                require(g.office(s).mode()==Governor.Mode.AUTO && !g.dispatch(s,id->true),"work replay");
++            }
++            if(away) require(!l.hasChunkAt(center) && !l.hasChunkAt(center.west(5))
++                    && !l.areEntitiesLoaded(new net.minecraft.world.level.ChunkPos(center).toLong()),"destination forced");
++            else require(l.getEntity(NEXT).isAlive() && l.getEntity(OFFICE).isAlive(),"survivors");
++            if(PASS>=3) require(l.getEntity(CHIEF)==null,"stale carrier");
++            LogUtils.getLogger().info("AF_CARRIER pass={} paid={} residents={} stone={} unloaded={}",PASS,
++                    PASS==1?1:PASS<=4?2:3,data.survivors().size(),PASS==1?2:PASS<=4?1:0,away);
+@@ -188,1 +221,1 @@
+-        } finally { AfterfallConfig.ALPHA4_SETTLEMENTS.set(before); }
++        } finally { if(done || lost==null) AfterfallConfig.ALPHA4_SETTLEMENTS.set(original); }

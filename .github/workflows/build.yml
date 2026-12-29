@@ -188,6 +188,17 @@ jobs:
       github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
       github.event.head_commit.message == '[district-sources] Compile the corrected ten-file 1016 observer without a client'
     uses: ./.github/workflows/alpha03-district-sources.yml
+  district-1016-corrected:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '0be1326f06a6fc9695d09aa1105257fdeb94b9fa' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[district-1016-corrected] Observe 1016 with the verified ten-file source selection'
+    uses: ./.github/workflows/alpha03-district-1016-corrected.yml
   core:
     if: >-
       github.event_name != 'push' ||
@@ -205,7 +216,8 @@ jobs:
        (github.event.before != '97dc15330856f9769c1aecd90f1f29645ed13c42' || github.event.head_commit.message != '[road-window] Compile ten district observer units with one readiness window') &&
        (github.event.before != '9f5d2baa4c777a7a1447107b126288b30c28cc7d' || github.event.head_commit.message != '[bd9-retained] Diagnose retained founder delivery across two openings') &&
        (github.event.before != 'dee4b845aabf6efc30f29fea38d6804f3a8dd7fd' || github.event.head_commit.message != '[district-1016] Observe one fresh district with a single road readiness window') &&
-       (github.event.before != '98b77fb6f7b92f0bfb297543981e439b377bae8e' || github.event.head_commit.message != '[district-sources] Compile the corrected ten-file 1016 observer without a client'))
+       (github.event.before != '98b77fb6f7b92f0bfb297543981e439b377bae8e' || github.event.head_commit.message != '[district-sources] Compile the corrected ten-file 1016 observer without a client') &&
+       (github.event.before != '0be1326f06a6fc9695d09aa1105257fdeb94b9fa' || github.event.head_commit.message != '[district-1016-corrected] Observe 1016 with the verified ten-file source selection'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

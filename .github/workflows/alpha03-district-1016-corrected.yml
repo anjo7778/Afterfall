@@ -1,0 +1,627 @@
+name: District 1016 with corrected observer sources
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-client
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '0be1326f06a6fc9695d09aa1105257fdeb94b9fa' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[district-1016-corrected] Observe 1016 with the verified ten-file source selection'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      PARENT: 0be1326f06a6fc9695d09aa1105257fdeb94b9fa
+      CORE: 1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a
+      SUITE: ac47b899373e123b8a605548ada5e9524090d8b4
+      PHASE3: c44c5746d77f77fd73a45c0641b35172613d7671
+      AF_ROAD_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Require a fresh public combined push on hosted Linux
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=identity
+          trap 'if (( $? != 0 )); then echo "AF_1016_HOLD $stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$AF_ROAD_VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$BEFORE" == "$PARENT" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$PARENT" && "$GITHUB_SHA" != "$SUITE" && "$GITHUB_SHA" != "$PHASE3" ]]
+          [[ "$SUBJECT" == '[district-1016-corrected] Observe 1016 with the verified ten-file source selection' ]]
+          stage=tools
+          for tool in git cmp curl sha256sum tar unzip timeout env patch Xvfb xvfb-run xauth; do command -v "$tool" >/dev/null; done
+          stage=python
+          command -v python3 >/dev/null
+          env -i PATH="$PATH" LANG=C.UTF-8 python3 -I -B -c 'import json,subprocess,sys,time; sys.exit(sys.version_info < (3,11))'
+          stage=workspace
+          [[ -d "$RUNNER_TEMP" && -w "$RUNNER_TEMP" && -d "$GITHUB_WORKSPACE" && -w "$GITHUB_WORKSPACE" ]]
+          for name in road-build district-input alpha03-district; do
+            [[ ! -e "$RUNNER_TEMP/$name" && ! -L "$RUNNER_TEMP/$name" ]]
+          done
+
+          # Only this anonymous GET may retry. Keep the body and HTTP details in memory.
+          stage=api-transport
+          result=0
+          env -i PATH="$PATH" LANG=C.UTF-8 timeout --kill-after=3s 75s python3 -I -B - <<'PY' || result=$?
+          import json, subprocess, sys, time
+
+          def invalid(*args):
+              raise ValueError()
+
+          def unique(pairs):
+              data = dict(pairs)
+              if len(data) != len(pairs):
+                  invalid()
+              return data
+
+          request = [
+              "curl", "-q", "--silent", "--proto", "=https", "--connect-timeout", "6",
+              "--max-time", "15", "--max-filesize", "1048576", "--write-out", r"\n%{http_code}",
+              "--header", "Accept: application/vnd.github+json", "--user-agent", "Afterfall-public-road-check",
+              "https://api.github.com/repos/anjo7778/Afterfall",
+          ]
+          for delay in (0, 2, 4):
+              time.sleep(delay)
+              try:
+                  response = subprocess.run(request, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=19, check=False)
+              except subprocess.TimeoutExpired:
+                  failure = 20
+                  continue
+              except OSError:
+                  sys.exit(20)
+              if response.returncode:
+                  if response.returncode not in (6, 7, 16, 18, 28, 52, 55, 56, 92):
+                      sys.exit(20)
+                  failure = 20
+                  continue
+              body, sep, code = response.stdout.rpartition(b"\n")
+              if not sep or code == b"000":
+                  sys.exit(20)
+              if code in (b"408", b"500", b"502", b"503", b"504"):
+                  failure = 21
+                  continue
+              if code != b"200":
+                  sys.exit({b"403": 24, b"404": 25, b"429": 26}.get(code, 21))
+              try:
+                  repo = json.loads(body.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+              except (ValueError, RecursionError):
+                  sys.exit(22)
+              if not isinstance(repo, dict):
+                  sys.exit(22)
+              if not (type(repo.get("id")) is int and repo["id"] == 1510759976
+                      and repo.get("full_name") == "anjo7778/Afterfall"
+                      and repo.get("visibility") == "public" and repo.get("private") is False):
+                  sys.exit(23)
+              sys.exit(0)
+          sys.exit(failure)
+          PY
+          case "$result" in
+            0) : ;;
+            20|124|137) stage=api-transport; exit 1 ;;
+            21) stage=api-status; exit 1 ;;
+            22) stage=api-json; exit 1 ;;
+            23) stage=api-visibility; exit 1 ;;
+            24) stage=api-status-403; exit 1 ;;
+            25) stage=api-status-404; exit 1 ;;
+            26) stage=api-status-429; exit 1 ;;
+            *) stage=python; exit 1 ;;
+          esac
+
+      - name: Select the exact combined controls
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-district/district.patch
+            /tools/alpha03-district-1015/road-client.gradle
+            /tools/alpha03-district-1015/runtime-1015.patch
+            /tools/alpha03-district-road/BirthEdgeCases.java.in
+            /tools/alpha03-district-road/RoadBirths.java
+            /tools/alpha03-district-road/RoadEdges.java
+            /tools/alpha03-district-road/RoadRows.java
+            /tools/alpha03-district-road/attach.patch
+            /tools/alpha03-district-road/birth-edge.patch
+            /tools/alpha03-district-road/check_birth_edge.py
+            /tools/alpha03-district-road/prepare_geometry.py
+            /tools/alpha03-district-road/protected-floor.patch
+            /tools/alpha03-district-road/road-compile.gradle
+            /tools/alpha03-road-window/OnceReady.java
+            /tools/alpha03-road-window/RoadReady.java
+            /tools/alpha03-road-window/observer-window.patch
+            /tools/alpha03-road-window/take-ready.patch
+            /tools/alpha03-district-1016/road-client.gradle
+            /tools/alpha03-district-1016/runtime-1016.patch
+            /tools/alpha03-district-1016-sources/sources.patch
+      - name: Require one direct child and only reviewed paths
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_1016_HOLD $stage"; fi' EXIT
+          [[ "$(git -C qa rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C qa show -s --format=%P HEAD)" == "$PARENT" ]]
+          [[ "$(git -C qa rev-parse "$PARENT:.github/workflows")" == 8e1f1646960ca11b3c326985e573d4508bee4238 ]]
+          [[ "$(git -C qa rev-parse HEAD:.github/workflows/build.yml)" == e2fe021293c32a4d5521dcdf3cf8c817d0088faf ]]
+          [[ "$(git -C qa rev-parse "$PARENT:.github/workflows/build.yml")" == b6c1fb21e9d74867dbb72c815db857ebe4e6aa74 ]]
+          stage=controls-tree
+          for revision in "$PARENT" HEAD; do
+            [[ "$(git -C qa rev-parse "$revision:tools/alpha03-district-road")" == ddb56eee456577946a1873db9618a569aaf6fd65 ]]
+            [[ "$(git -C qa rev-parse "$revision:tools/alpha03-district-1015")" == a9f62d099b98181f1b6f1c735a510089c5c99837 ]]
+            [[ "$(git -C qa rev-parse "$revision:tools/alpha03-road-window")" == 31bfefca9dbe461deccfb1bf4b05f44722189118 ]]
+            [[ "$(git -C qa rev-parse "$revision:.github/workflows/alpha03-bd9-retained.yml")" == 183265641f17375072eff3c6c54dcfa481ff62fa ]]
+            [[ "$(git -C qa rev-parse "$revision:tools/alpha03-district-1016")" == 613222c34e129eb9a1d0ec3aedcc5699bd1f6a19 ]]
+            [[ "$(git -C qa rev-parse "$revision:tools/alpha03-district-1016-sources")" == 2c3ab87e9eab6f25bb55be5a0b434b017e010ad2 ]]
+            [[ "$(git -C qa rev-parse "$revision:.github/workflows/alpha03-district-1016.yml")" == 251e4f579de467ba8d17088074fdb2897d051c3a ]]
+            [[ "$(git -C qa rev-parse "$revision:.github/workflows/alpha03-district-sources.yml")" == d82fc75e91223b0a891c3f83d289c90dcfae381e ]]
+          done
+          stage=delta
+          root="$RUNNER_TEMP/road-build"
+          mkdir "$root"
+          git -C qa diff --no-renames --name-status "$PARENT" HEAD | tr '\t' ' ' | LC_ALL=C sort -k2 > "$root/delta"
+          cmp -s - "$root/delta" <<'DELTA'
+          A .github/workflows/alpha03-district-1016-corrected.yml
+          M .github/workflows/build.yml
+          DELTA
+          while read -r change file; do
+            [[ "$(git -C qa ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$root/delta"
+          stage=inputs
+          while read -r pin blob name; do
+            rel="tools/alpha03-district-road/$name"
+            [[ -f "qa/$rel" && ! -L "qa/$rel" && "$(git -C qa rev-parse "HEAD:$rel")" == "$blob" ]]
+            printf '%s  %s\n' "$pin" "qa/$rel" | sha256sum --check --strict --status
+          done <<'INPUTS'
+          55498716b378ae7e87faa0a13a8cb7e5d8043f9ca9744e543d1356c4f109ccb3 c34237c10c86ab8b312ee1c1df9bc9ed2be6f19f BirthEdgeCases.java.in
+          b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5 51dedadba95a38ce970899f06201acc6600c8617 RoadBirths.java
+          c279b0e24a527c44d7950a33780f04b92cc6492c42e84b874f313b5265a3af48 b08ba7afa63105f5330b02c80c0e54bb93854d5b RoadEdges.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea 2db2cf05d5e50943b79b22698c7cb1493712be1d RoadRows.java
+          bcd1f592d73bd9d36d07840e169321ffcfb0fc25e9651895ac0b733bd9ca025b fe28fe83c08c331811def960459cd28d9677385e attach.patch
+          cc658ff9b8cbf61d5468a0f489e706d6aab554c2456465e7af186ae242379cf5 f10475ed2e61252bdcbd6abb272d6a4d9a418b69 birth-edge.patch
+          1183ee974bf70649ac07ef18356483f6121d37d0f699fd25603031cc0f63d644 c587f14ad42326e9cb412ce9f69f27d9d7c219a5 check_birth_edge.py
+          786ba2700be6d2cb2d1b5fb184baf5697dbfcdc782f9768e84f81827442a5a5b fd7374013e1cd19e9a11a39e9ff415b73cbbfc88 prepare_geometry.py
+          882e40cda12ed042a3c2e4538c020661eb12d7cece5ee495999638a5a9190dab 2cf2a719097e07f5502e09957fe5593ef32044c8 protected-floor.patch
+          ad3d7b88b80b10e3783a4111671babeb5b77be8e15031983ce4807c7a6743916 2d27defeae556799b66445feee6d628fd6ee0175 road-compile.gradle
+          INPUTS
+          stage=runtime-inputs
+          while read -r pin blob name; do
+            rel="tools/alpha03-district-1015/$name"
+            [[ -f "qa/$rel" && ! -L "qa/$rel" && "$(git -C qa rev-parse "HEAD:$rel")" == "$blob" ]]
+            printf '%s  %s\n' "$pin" "qa/$rel" | sha256sum --check --strict --status
+          done <<'RUNTIME'
+          7aea968b2d00f84b6742e73384cb0908491780ece624a42bd3fedb00d5f6904c 25bc5a4b0b1d350b5bf5cf9273e0c62b1f0aff2a road-client.gradle
+          96af24b4edf146c17fa6d5f82ee77105cab12fc9dd5b69fbe53df4adad2df389 19c55b8dc911868ba1c9c920a2f42ae6d97fbb52 runtime-1015.patch
+          RUNTIME
+
+          stage=window-inputs
+          cat > "$root/inputs.sha256" <<'WINDOW'
+          c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0  tools/alpha03-road-window/OnceReady.java
+          a985112b4b1d27671f437a74b84ba45c9aa289d3d88e594a2747d4dd2cba8a21  tools/alpha03-road-window/RoadReady.java
+          2f9c09262a48397bb47f72cd9f357c41ace7b1245baa24da05b93c725f853ce2  tools/alpha03-road-window/observer-window.patch
+          b9a23347baf429e8a143f72e8fdc3948066211967672683c62a828b6a625e5c5  tools/alpha03-road-window/take-ready.patch
+          WINDOW
+          echo "1df92aeab88cc9a17c1bcbb564d28336529ec2c1cd69149efa5cd306f6825289  $root/inputs.sha256" | sha256sum --check --strict --status
+          (cd qa && sha256sum --check --strict --status "$root/inputs.sha256")
+          while read -r blob rel; do
+            [[ -f "qa/$rel" && ! -L "qa/$rel" && "$(git -C qa rev-parse "HEAD:$rel")" == "$blob" ]]
+            [[ "$(git hash-object --no-filters -- "qa/$rel")" == "$blob" ]]
+          done <<'BLOBS'
+          943233ebfcb1dc728fb4d1bc428d7c01c5aec735 tools/alpha03-road-window/OnceReady.java
+          453f01d89eb51dd4b528c49a945094865f3de789 tools/alpha03-road-window/RoadReady.java
+          3136fc27e6dfc8f22f307f7971eac78a1e3625b8 tools/alpha03-road-window/observer-window.patch
+          72f69dfecb02bc42e5d675b40a5fa44bb5de1043 tools/alpha03-road-window/take-ready.patch
+          04f2d8486f65ad2479018644eaeffa5060673ccc tools/alpha03-district-1016/road-client.gradle
+          a366cb72ad6631307594a3b5fc184eed39d4c5db tools/alpha03-district-1016/runtime-1016.patch
+          BLOBS
+          stage=runtime-1016-inputs
+          cat > "$root/inputs-1016.sha256" <<'INPUTS16'
+          15619faaeb4aa69bbe0920560bb4e209bba23b520c5f0dd44477c60d61151023  tools/alpha03-district-1016/road-client.gradle
+          2926d02e8ec2af5bf6f7214375a48d51863b98c7d1da1fdb0767fb013506f3a8  tools/alpha03-district-1016/runtime-1016.patch
+          INPUTS16
+          echo "d6cc73344dcc0166e2071896d04e1a7fb1c56c44b99e89f8403d57e102aa1d32  $root/inputs-1016.sha256" | sha256sum --check --strict --status
+          (cd qa && sha256sum --check --strict --status "$root/inputs-1016.sha256")
+          stage=correction-pin
+          rel=tools/alpha03-district-1016-sources/sources.patch
+          [[ -f "qa/$rel" && ! -L "qa/$rel" && "$(git -C qa rev-parse "HEAD:$rel")" == b3d8b6b9357f7719cbbbedb36331099bb4c6e583 ]]
+          echo "d40d607422cf0bbf296aa90184781eb459e819c2930dbd9177b970e77dd61da0  $rel" > "$root/correction.sha256"
+          echo "21357763b86985ef7ad708a894d18339d97740fc56027243c8da857be38b61b5  $root/correction.sha256" | sha256sum --check --strict --status
+          (cd qa && sha256sum --check --strict --status "$root/correction.sha256")
+
+      - name: Select the exact district 1012 gameplay revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /LICENSE
+            /gradle/wrapper/
+            /gradlew
+            /gradle.properties
+            /build.gradle
+            /settings.gradle
+            /tools/alpha1-daylight-wiring/verify.py
+            /tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+      - name: Select the public Phase 1 observer inputs
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.SUITE }}
+          path: suite
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha1-open-day/OpenDay.java
+            /tools/alpha1-open-day/client.gradle
+            /tools/alpha1-open-day/observe.py
+            /tools/alpha1-daylight-live/SunQuery.java
+      - name: Select only the public Phase 3 originals
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PHASE3 }}
+          path: phase3
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/arrivalcity/java/dev/afreach/ResidentStreet.java
+            /src/arrivalroad/java/dev/afreach/RoadLand.java
+            /src/arrivalroad/java/dev/afreach/RoadShape.java
+
+      - name: Assemble the observer and verify every intermediate state
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_1016_HOLD $stage"; fi' EXIT
+          [[ "$(git -C core rev-parse HEAD)" == "$CORE" && "$(git -C suite rev-parse HEAD)" == "$SUITE" ]]
+          [[ "$(git -C phase3 rev-parse HEAD)" == "$PHASE3" ]]
+          root="$RUNNER_TEMP/road-build"
+          trial="$GITHUB_WORKSPACE/qa/tools/alpha03-district-road"
+          work="$RUNNER_TEMP/district-input"
+          target=tools/alpha1-open-day
+          stage=gameplay
+          while read -r pin path; do
+            [[ "$(git -C core rev-parse "HEAD:$path")" == "$pin" ]]
+          done <<'CORE'
+          f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 LICENSE
+          efc3d30fdf9a423076f180b521f7c9a79548c68c build.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          d962e47886ba8a741c8e4cbac5c898e3f3f707ec gradle/wrapper
+          23d15a9367071145e9c79bb4ddf879d1fbe78b5d gradlew
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          1882ffbf728c08aebdf44a123471c83382bd88d9 src/main
+          c7ed189796e67dcca232ea26497a693c57073d92 tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+          970e095dee66b1b7d23b8046887b5a0a3b32b939 tools/alpha1-daylight-wiring/verify.py
+          CORE
+          [[ "$(git -C qa rev-parse HEAD:tools/alpha03-district/district.patch)" == e3efdb78610224970f4f3e53504f177df08be887 ]]
+          sha256sum --check --strict --status <<'DONORS'
+          e619ec46eb7bcf10266aba49c6ebae2d44f1cfb541843cc140e1699eb570c9d1  qa/tools/alpha03-district/district.patch
+          9ae5335cbdf71592e908deb5fc880f268836084e17d05bae71242dd35c3fb11f  core/tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+          cd221350c26db892a64eff72f0018a35ed42e881d96aadae5a655fadc1f59c62  core/tools/alpha1-daylight-wiring/verify.py
+          7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  core/gradle/wrapper/gradle-wrapper.jar
+          DONORS
+          mkdir "$work"
+          stage=observer-base
+          git -C suite archive HEAD -- "$target/OpenDay.java" "$target/client.gradle" "$target/observe.py" tools/alpha1-daylight-live/SunQuery.java | tar -xf - -C "$work"
+          cd "$work"
+          check_observer() {
+            [[ "$(find tools -type f | wc -l)" -eq 4 && -z "$(find tools -type l -print -quit)" ]]
+            printf '%s  %s\n' "$1" "$target/OpenDay.java" "$2" "$target/observe.py" "$3" "$target/client.gradle" \
+              'b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f' 'tools/alpha1-daylight-live/SunQuery.java' | sha256sum --check --strict --status
+          }
+          check_observer 4ce9598c10ecfff7cf015e0833cce666422c242be8679cdc48333eb67d6df073 4c5971fca3012f43738b282d28c53ff2e82e0f3f158ed02f630bd1b0aa96f141 aaeb48cd0150e12c531b70410ac765c46629b846db4772c8626e61fb196f8d85
+          stage=district
+          git apply --whitespace=error -p1 "$GITHUB_WORKSPACE/qa/tools/alpha03-district/district.patch"
+          check_observer 702e4e60bcd2a9267467dd509b092114b67af1b541913450330847cd18ecf8dc aaa981905dd1fda0c9be1040776a74993b1fff96198e6cc6594a19122b59a6e0 31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16
+          stage=birth-edge
+          git apply --whitespace=error -p1 "$trial/birth-edge.patch"
+          check_observer 106bb8005ae06387428307078bc55af9d5d9506dc9bd970efe51da5b790d6bec 7b1655cc864e5e794b59482d702efa62f2a83976319e414a1886d2f3ab08074e 31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16
+          stage=attachment
+          git apply --whitespace=error -p1 "$trial/attach.patch"
+          check_observer ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654 40530fc49b63c515d6dc026d6ea40edbf6c381919b8b049b6f79e8d746d8bcc7 29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9
+          stage=protected-floor
+          git apply --whitespace=error -p1 "$trial/protected-floor.patch"
+          check_observer ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654 8d98c74d8d045531c87e68ade058bf0be0f826d1988270c8bf7600fdfc73cb15 29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9
+          stage=geometry
+          git -C "$GITHUB_WORKSPACE/phase3" show HEAD:src/arrivalcity/java/dev/afreach/ResidentStreet.java > "$target/ResidentStreet.java"
+          git -C "$GITHUB_WORKSPACE/phase3" show HEAD:src/arrivalroad/java/dev/afreach/RoadLand.java > "$target/RoadLand.java"
+          cp "$trial/RoadRows.java" "$trial/RoadBirths.java" "$target/"
+          RUNNER_ENVIRONMENT="$HOST" python3 -I -B "$trial/prepare_geometry.py" > "$root/geometry"
+          cmp -s "$root/geometry" - <<'GEOMETRY'
+          AF_ROAD_GEOMETRY READY inputs=6 copies=2 shape=9 report=1 edges=5
+          GEOMETRY
+          [[ "$(find tools -type f | wc -l)" -eq 10 && -z "$(find tools -type l -print -quit)" ]]
+          cat > "$root/observer.sha256" <<'FINAL'
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  tools/alpha1-open-day/ResidentStreet.java
+          b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5  tools/alpha1-open-day/RoadBirths.java
+          7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb  tools/alpha1-open-day/RoadEdges.java
+          4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73  tools/alpha1-open-day/RoadLand.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea  tools/alpha1-open-day/RoadRows.java
+          13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6  tools/alpha1-open-day/RoadShape.java
+          ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654  tools/alpha1-open-day/OpenDay.java
+          8d98c74d8d045531c87e68ade058bf0be0f826d1988270c8bf7600fdfc73cb15  tools/alpha1-open-day/observe.py
+          29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9  tools/alpha1-open-day/client.gradle
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          FINAL
+          sha256sum --check --strict --status "$root/observer.sha256"
+          stage=runtime-delta
+          runtime="$GITHUB_WORKSPACE/qa/tools/alpha03-district-1015"
+          printf '%s  %s\n' '96af24b4edf146c17fa6d5f82ee77105cab12fc9dd5b69fbe53df4adad2df389' "$runtime/runtime-1015.patch" '7aea968b2d00f84b6742e73384cb0908491780ece624a42bd3fedb00d5f6904c' "$runtime/road-client.gradle" | sha256sum --check --strict --status
+          git apply --whitespace=error -p1 "$runtime/runtime-1015.patch"
+          [[ "$(find . -type f | wc -l)" -eq 10 && -z "$(find . -type l -print -quit)" ]]
+          cat > "$root/runtime-1015.sha256" <<'RUNTIME'
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  tools/alpha1-open-day/ResidentStreet.java
+          b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5  tools/alpha1-open-day/RoadBirths.java
+          7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb  tools/alpha1-open-day/RoadEdges.java
+          4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73  tools/alpha1-open-day/RoadLand.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea  tools/alpha1-open-day/RoadRows.java
+          13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6  tools/alpha1-open-day/RoadShape.java
+          8e8e97b24fd93298fd4e9d14dde9cd1306869781ccac3f964b651ed3b73c174b  tools/alpha1-open-day/OpenDay.java
+          867cb6ca9379fc423bf512fc084d411682b14c3347d6ca82580631f00b54fb0f  tools/alpha1-open-day/observe.py
+          29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9  tools/alpha1-open-day/client.gradle
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          RUNTIME
+          sha256sum --check --strict --status "$root/runtime-1015.sha256"
+          grep -Fq 'private static final long SEED = 1015L;' "$target/OpenDay.java"
+          stage=ready-pair
+          window="$GITHUB_WORKSPACE/qa/tools/alpha03-road-window"
+          pair="$root/once/dev/afreach"
+          mkdir "$root/once" "$root/once/dev" "$pair"
+          cp "$target/RoadBirths.java" "$window/RoadReady.java" "$pair/"
+          (
+            cd "$root/once"
+            sha256sum --check --strict --status <<'BEFORE'
+          b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5  dev/afreach/RoadBirths.java
+          a985112b4b1d27671f437a74b84ba45c9aa289d3d88e594a2747d4dd2cba8a21  dev/afreach/RoadReady.java
+          BEFORE
+            LC_ALL=C patch --batch --forward --fuzz=0 -p1 < "$window/take-ready.patch" > "$root/patch-result" 2>&1
+            cmp -s - "$root/patch-result" <<'EXACT'
+          patching file dev/afreach/RoadBirths.java
+          patching file dev/afreach/RoadReady.java
+          EXACT
+            [[ "$(find . ! -type d | wc -l)" -eq 2 && -z "$(find . ! -type f ! -type d -print -quit)" ]]
+            sha256sum --check --strict --status <<'AFTER'
+          37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98  dev/afreach/RoadBirths.java
+          502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939  dev/afreach/RoadReady.java
+          AFTER
+          )
+          cp "$pair/RoadBirths.java" "$pair/RoadReady.java" "$window/OnceReady.java" "$target/"
+          stage=observer-window
+          git apply --whitespace=error -p1 --include="$target/OpenDay.java" "$window/observer-window.patch"
+          cat > "$root/window.sha256" <<'WINDOW16'
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0  tools/alpha1-open-day/OnceReady.java
+          aebe914ba75406789ad3a9a738c0f09a840672d3bfd06544cf32f058f365e540  tools/alpha1-open-day/OpenDay.java
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  tools/alpha1-open-day/ResidentStreet.java
+          37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98  tools/alpha1-open-day/RoadBirths.java
+          7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb  tools/alpha1-open-day/RoadEdges.java
+          4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73  tools/alpha1-open-day/RoadLand.java
+          502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939  tools/alpha1-open-day/RoadReady.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea  tools/alpha1-open-day/RoadRows.java
+          13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6  tools/alpha1-open-day/RoadShape.java
+          29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9  tools/alpha1-open-day/client.gradle
+          867cb6ca9379fc423bf512fc084d411682b14c3347d6ca82580631f00b54fb0f  tools/alpha1-open-day/observe.py
+          WINDOW16
+          echo "99196b82502eb3e291d64d09f8752ec38043370766818dfae6d8b4281f9890c2  $root/window.sha256" | sha256sum --check --strict --status
+          [[ "$(find . ! -type d | wc -l)" -eq 12 && -z "$(find . ! -type d ! -type f -print -quit)" ]]
+          sha256sum --check --strict --status "$root/window.sha256"
+          stage=runtime-1016
+          (cd "$GITHUB_WORKSPACE/qa" && sha256sum --check --strict --status "$root/inputs-1016.sha256")
+          git apply --whitespace=error -p1 "$GITHUB_WORKSPACE/qa/tools/alpha03-district-1016/runtime-1016.patch"
+          cat > "$root/runtime.sha256" <<'RUNTIME16'
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0  tools/alpha1-open-day/OnceReady.java
+          e96d3805f7144ed7665d62dc57b2abbdf900f24d631bb63d7fb803ec505ff212  tools/alpha1-open-day/OpenDay.java
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  tools/alpha1-open-day/ResidentStreet.java
+          37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98  tools/alpha1-open-day/RoadBirths.java
+          7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb  tools/alpha1-open-day/RoadEdges.java
+          4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73  tools/alpha1-open-day/RoadLand.java
+          502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939  tools/alpha1-open-day/RoadReady.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea  tools/alpha1-open-day/RoadRows.java
+          13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6  tools/alpha1-open-day/RoadShape.java
+          29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9  tools/alpha1-open-day/client.gradle
+          3d4872c7af791c83ce49422f86551e4cdf29a59ce08f6e71c24a31e2d8c4c65d  tools/alpha1-open-day/observe.py
+          RUNTIME16
+          echo "2fc6974e3b784f47ca36b28ba1082012a19feb8d4ad79555b6ab05fa97fcf746  $root/runtime.sha256" | sha256sum --check --strict --status
+          [[ "$(find . ! -type d | wc -l)" -eq 12 && -z "$(find . ! -type d ! -type f -print -quit)" ]]
+          sha256sum --check --strict --status "$root/runtime.sha256"
+          [[ "$(grep -Fc 'private static final long SEED =' "$target/OpenDay.java")" == 1 ]]
+          grep -Fxq '    private static final long SEED = 1016L;' "$target/OpenDay.java"
+          [[ -z "$(git -C "$GITHUB_WORKSPACE/qa" status --porcelain)" ]]
+          stage=source-selection
+          correction="$GITHUB_WORKSPACE/qa/tools/alpha03-district-1016-sources/sources.patch"
+          echo "d40d607422cf0bbf296aa90184781eb459e819c2930dbd9177b970e77dd61da0  $correction" | sha256sum --check --strict --status
+          git apply --whitespace=error -p1 "$correction"
+          cat > "$root/corrected.sha256" <<'CORRECTED'
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0  tools/alpha1-open-day/OnceReady.java
+          e96d3805f7144ed7665d62dc57b2abbdf900f24d631bb63d7fb803ec505ff212  tools/alpha1-open-day/OpenDay.java
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  tools/alpha1-open-day/ResidentStreet.java
+          37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98  tools/alpha1-open-day/RoadBirths.java
+          7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb  tools/alpha1-open-day/RoadEdges.java
+          4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73  tools/alpha1-open-day/RoadLand.java
+          502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939  tools/alpha1-open-day/RoadReady.java
+          e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea  tools/alpha1-open-day/RoadRows.java
+          13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6  tools/alpha1-open-day/RoadShape.java
+          cde3ea97678555f54f5b33c2a47924f2020aa605166bfa2c2282cfffa44918de  tools/alpha1-open-day/client.gradle
+          60a548879dfbf7ed3ac9c7aa72e9501238fc6000cf55e4f8286d3eafb457478e  tools/alpha1-open-day/observe.py
+          CORRECTED
+          echo "d7fc62b8386bf91e5a8924ddb845eeff889821baef00ebf873094d8a91d34b48  $root/corrected.sha256" | sha256sum --check --strict --status
+          [[ "$(find . ! -type d | wc -l)" -eq 12 && -z "$(find . ! -type d ! -type f -print -quit)" ]]
+          sha256sum --check --strict --status "$root/corrected.sha256"
+
+      - name: Observe a single fresh district at eight chunks
+        working-directory: core
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=runtime-pins
+          trap 'if (( $? != 0 )); then echo "AF_1016_HOLD $stage"; fi' EXIT
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$AF_ROAD_VISIBILITY" == public && ! -e "$RUNNER_TEMP/alpha03-district" && ! -L "$RUNNER_TEMP/alpha03-district" ]]
+          root="$RUNNER_TEMP/road-build"
+          work="$RUNNER_TEMP/district-input"
+          runner="$work/tools/alpha1-open-day/observe.py"
+          init="$GITHUB_WORKSPACE/qa/tools/alpha03-district-1016/road-client.gradle"
+          [[ -f "$init" && ! -L "$init" && -f "$runner" && ! -L "$runner" ]]
+          printf '%s  %s\n' '15619faaeb4aa69bbe0920560bb4e209bba23b520c5f0dd44477c60d61151023' "$init" '60a548879dfbf7ed3ac9c7aa72e9501238fc6000cf55e4f8286d3eafb457478e' "$runner" | sha256sum --check --strict --status
+          echo "d7fc62b8386bf91e5a8924ddb845eeff889821baef00ebf873094d8a91d34b48  $root/corrected.sha256" | sha256sum --check --strict --status
+          [[ -d "$work" && ! -L "$work" && "$(find "$work" ! -type d | wc -l)" -eq 12 && -z "$(find "$work" ! -type d ! -type f -print -quit)" ]]
+          (cd "$work" && sha256sum --check --strict --status "$root/corrected.sha256")
+          stage=jdk
+          kit="$(mktemp -d "$RUNNER_TEMP/district-XXXXXX")"
+          mkdir "$kit/jdk" "$kit/home"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$kit/jdk.tgz" \
+            'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  $kit/jdk.tgz" | sha256sum --check --status
+          tar -xzf "$kit/jdk.tgz" -C "$kit/jdk" --strip-components=1
+          stage=client
+          code=0
+          env -i HOME="$kit/home" JAVA_HOME="$kit/jdk" PATH="$kit/jdk/bin:$PATH" LANG=C.UTF-8 \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" RUNNER_OS="$RUNNER_OS" RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            RUNNER_ARCH="$RUNNER_ARCH" AF_ROAD_VISIBILITY="$AF_ROAD_VISIBILITY" \
+            python3 -I -B "$runner" > "$root/observer-result" 2>&1 || code=$?
+          stage=postflight
+          echo "d7fc62b8386bf91e5a8924ddb845eeff889821baef00ebf873094d8a91d34b48  $root/corrected.sha256" | sha256sum --check --strict --status
+          [[ -d "$work" && ! -L "$work" && "$(find "$work" ! -type d | wc -l)" -eq 12 && -z "$(find "$work" ! -type d ! -type f -print -quit)" ]]
+          (cd "$work" && sha256sum --check --strict --status "$root/corrected.sha256")
+          printf '%s  %s\n' '15619faaeb4aa69bbe0920560bb4e209bba23b520c5f0dd44477c60d61151023' "$init" | sha256sum --check --strict --status
+          stage=evidence
+          python3 -I -B - "$root/observer-result" "$code" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def aggregate(line, prefix):
+              require(line.startswith(prefix))
+              data = json.loads(line[len(prefix):])
+              require(isinstance(data, dict) and prefix + json.dumps(data, sort_keys=True, separators=(",", ":")) == line)
+              return data
+
+          def counts(values, keys, limit=12):
+              require(type(values) is dict and set(values) == set(keys.split()))
+              require(all(type(n) is int and 0 <= n <= limit for n in values.values()))
+
+          def screen(edge, data):
+              require(set(edge) == {"context", "dry_shared_sun", "groups", "window"})
+              require(set(data) == set(("status owner_refs births incoming_visitors ground routes best_shared "
+                                        "shared_sun dry_shared_sun outcomes peak_on_admission sky_on_admission "
+                                        "cancelled_init exposure saved clean_exit").split()))
+              for key in ("owner_refs", "incoming_visitors", "best_shared", "shared_sun", "dry_shared_sun",
+                          "peak_on_admission", "sky_on_admission", "cancelled_init", "saved", "clean_exit"):
+                  require(type(data[key]) is int and 0 <= data[key] <= 1110)
+              require(type(edge["context"]) is int and type(edge["dry_shared_sun"]) is int)
+              counts(data["exposure"], "witnesses best nonadult_or_mounted head_item fire sensitive "
+                     "lost_ticks gap_ticks unsuitable_ticks shade_ticks", 12 * 1110)
+              counts(data["outcomes"], "TOTAL_CAP SKY_CAP NO_FINALIST SPAWN_VETO JOIN_VETO NO_JOIN NOT_ADDED LIVE")
+              counts(data["births"], "shared noncity other_city city_without_owner_refs")
+              live = data["outcomes"]["LIVE"]
+              require(sum(data["births"].values()) == live)
+              require(set(data["ground"]) == set(data["routes"]) == set(data["births"]))
+              floors = "GRAY LIGHT_GRAY ANDESITE PLANKS GRASS DIRT STONE OTHER"
+              for kind, total in data["births"].items():
+                  ground, route = data["ground"][kind], data["routes"][kind]
+                  counts(route, "DRY PARTIAL UNKNOWN")
+                  require(type(ground) is dict and set(ground) <= set(floors.split()))
+                  require(all(type(n) is int and 1 <= n <= 12 for n in ground.values()))
+                  require(sum(ground.values()) == sum(route.values()) == total)
+              w = edge["window"]
+              counts(w, "waiting_offers ready_offers failed_offers pre_capture_births ready_births "
+                     "same_y_shared same_y_ready same_y_road_matches protected_matches")
+              require(w["waiting_offers"] + w["ready_offers"] + w["failed_offers"] == 12)
+              require(not (w["ready_offers"] and w["failed_offers"]))
+              require(w["pre_capture_births"] + w["ready_births"] == live)
+              require(w["pre_capture_births"] <= 12 - w["ready_offers"])
+              require(w["same_y_ready"] <= w["ready_births"] <= w["ready_offers"])
+              require(w["protected_matches"] <= w["same_y_road_matches"] <= w["same_y_ready"]
+                      <= w["same_y_shared"] <= data["births"]["shared"])
+              require(w["same_y_road_matches"] == edge["context"] and w["protected_matches"] == edge["dry_shared_sun"])
+              rejected = {"UNSHARED", "OTHER_Y", "OFF_RING", "UNBOUND", "NO_ROW", "INVALID_ROW",
+                          "UNAVAILABLE", "CHANGED", "SPLIT_START"}
+              groups = edge["groups"]
+              require(type(groups) is dict and len(groups) <= 12)
+              total = matches = protected = 0
+              for name, pair in groups.items():
+                  require(type(pair) is list and len(pair) == 2 and all(type(n) is int for n in pair))
+                  n, qualified = pair
+                  require(1 <= n <= 12 and 0 <= qualified <= n)
+                  total += n
+                  if name in rejected:
+                      require(qualified == 0)
+                  else:
+                      parts = name.split(" ")
+                      require(len(parts) == 6 and parts[0] in ("X", "Z", "XZ", "X_NEG_Z"))
+                      require(all(f in floors.split() for f in parts[1:]))
+                      matches += n
+                      protected += qualified
+              require(total == live and matches == edge["context"] and protected == edge["dry_shared_sun"])
+
+          def main():
+              path = Path(sys.argv[1])
+              require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 32768)
+              lines = path.read_text(encoding="utf-8").splitlines()
+              if len(lines) != 3 or not lines[0].startswith("AF_EDGE_COUNTS "):
+                  for category, pattern in (
+                      ("compile", r"Failed task compile|Observer compiler error"),
+                      ("package", r"Failed task (?:jar|openObserverJar)|Expected both exact packaged inputs"),
+                      ("dependency", r"Mod archive|Mod identity|Pin mismatch|Missing approved mod"),
+                      ("shutdown", r"Wrong save|Execution or shutdown gate|Failed session or save|Missing ordered observation"),
+                      ("observer", r"Failed observation|Observer stage line|Wrong distance"),
+                      ("client", r"Failed task runClient|Client command exit"),
+                  ):
+                      if any(re.match(pattern, line) for line in lines):
+                          print("AF_1016_FAILURE " + category)
+                          break
+                  sys.exit(1)
+              edge = aggregate(lines[0], "AF_EDGE_COUNTS ")
+              data = aggregate(lines[1], "AF_DISTRICT_SUMMARY ")
+              status = data["status"]
+              require(status in ("unsafe", "outside_city", "no_admissions", "no_shared_birth",
+                                 "no_shared_sun", "no_dry_witness", "district_witness"))
+              require(data["saved"] == data["clean_exit"] == 1)
+              require(sum(data["outcomes"].values()) == 12)
+              require(0 <= edge["dry_shared_sun"] <= edge["context"] <= data["births"]["shared"] <= 12)
+              require(edge["dry_shared_sun"] <= data["dry_shared_sun"])
+              # The pinned observer constructs both records from enumerated groups and counts.
+              require(all(re.fullmatch(r'[a-zA-Z0-9_ {}":,\[\]]+', line) for line in lines[:2]))
+              screen(edge, data)
+              print("AF_EDGE_COUNTS " + json.dumps(edge, sort_keys=True, separators=(",", ":")))
+              print("AF_DISTRICT_SUMMARY " + json.dumps(data, sort_keys=True, separators=(",", ":")))
+              require(sys.argv[2] == "0" and lines[2] == "AF_DISTRICT_PASS" and status == "district_witness")
+              require(data["exposure"]["fire"] == data["exposure"]["sensitive"] == 0)
+              require(data["dry_shared_sun"] > 0 and data["best_shared"] >= 210)
+              print("AF_DISTRICT_PASS")
+
+          main()
+          PY

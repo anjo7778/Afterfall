@@ -65,7 +65,7 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 594 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 599 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   prior-night-report:
@@ -111,9 +111,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify city loot across death respawn restart and pickup
+      - name: Check Calvale street and observer height before population trial
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           chmod +x gradlew
-          bash tools/alpha3-city-death.sh
+          bash tools/alpha3-city-location.sh

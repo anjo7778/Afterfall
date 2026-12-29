@@ -1,0 +1,37 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-city-location.sh. build.gradle and the submitted checks stay unchanged. No data pack is added.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck', 'alpha3ExplorePart'].each {
+            if (project.providers.gradleProperty(it).isPresent()) throw new GradleException("Run the location check without -P${it}")
+        }
+        project.sourceSets.main.java.srcDir 'src/citylocation/java'
+        def gameDir = project.layout.buildDirectory.dir('alpha3Location').get().asFile
+        def fixture = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/CityLocation.class').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(25)
+            maxHeapSize = '5G' // As in the gun trials.
+            doFirst {
+                if (!fixture.isFile()) throw new GradleException('The fixture was not compiled')
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                if (new File(gameDir, 'saves').exists()) throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

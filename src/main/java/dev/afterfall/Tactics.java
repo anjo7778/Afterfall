@@ -87,6 +87,11 @@ final class Tactics extends Goal {
         return false;
     }
 
+    // Drag impulses and the 40-tick treatment timer both use game ticks.
+    @Override public boolean requiresUpdateEveryTick() {
+        return focus!=null && npc.role()==Survivor.MEDIC && FieldRescue.down(focus);
+    }
+
     @Override public boolean canContinueToUse() {
         if (focus!=null && focus instanceof Player leader)
             return npc.squad.assigned() && npc.squad.belongs(leader) && FieldRescue.down(leader)

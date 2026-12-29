@@ -271,6 +271,35 @@ public final class RescueGameTest {
     }
 
     @GameTest(template="empty")
+    public static void playerRemains(GameTestHelper h) {
+        preview(h,()->{
+            var anchor=h.spawnWithNoFreeWill(Population.HUMAN.get(),3,1,3);
+            var p=helper(h,anchor);
+            var target=h.makeMockPlayer(GameType.SURVIVAL);
+            target.moveTo(anchor.position());
+            anchor.discard();
+            target.setItemInHand(MAIN,new ItemStack(Items.DIAMOND,3));
+            target.hurt(target.damageSources().generic(),40);
+            h.assertTrue(FieldRescue.down(target),"player skipped rescue");
+            target.invulnerableTime=0;
+            target.hurt(target.damageSources().genericKill(),50);
+            var bodies=h.getLevel().getEntitiesOfClass(Remains.class,target.getBoundingBox().inflate(2),
+                    r->r.look().getUUID("source").equals(target.getUUID()));
+            h.assertTrue(bodies.size()==1,"missing or duplicate player remains");
+            var r=bodies.getFirst();
+            h.assertTrue(r.look().contains("player") && !r.look().toString().contains("diamond"),"copied inventory");
+            p.setItemInHand(MAIN,ItemStack.EMPTY);
+            p.setShiftKeyDown(true);
+            p.interactOn(r,MAIN);
+            var before=r.position();
+            r.tick();
+            h.assertTrue(Remains.holding(p) && r.getZ()>before.z,"cannot move dead player");
+            r.discard();
+            h.assertTrue(!Remains.holding(p),"lingering corpse claim");
+        });
+    }
+
+    @GameTest(template="empty")
     public static void stockedMedic(GameTestHelper h) {
         preview(h,()->{
             var patient=h.spawnWithNoFreeWill(Population.HUMAN.get(),3,1,3);

@@ -67,6 +67,26 @@ final class CasualtyPlayerModel extends HumanoidModel<AbstractClientPlayer>
         return LayerDefinition.create(mesh,64,armor==0?64:32).bakeRoot();
     }
 
+    void rescue(AbstractClientPlayer actor,net.minecraft.world.entity.Entity target,
+                com.mojang.blaze3d.vertex.PoseStack pose,net.minecraft.client.renderer.MultiBufferSource buffers,
+                float partial,int light) {
+        pose.pushPose();
+        pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180-AfterfallRagdoll.facing(actor,target,partial)));
+        pose.scale(-.9375F,-.9375F,.9375F);
+        pose.translate(0,-1.55F,0);
+        for (var part:List.of(head,body,leftArm,rightArm,leftLeg,rightLeg)) part.resetPose();
+        crouching=true;
+        float swing=actor.walkAnimation.position(partial), speed=actor.walkAnimation.speed(partial);
+        setupAnim(actor,swing,speed,actor.tickCount+partial,0,0);
+        crouching=false;
+        AfterfallRagdoll.brace(this,false);
+        dress(actor);
+        renderToBuffer(pose,buffers.getBuffer(renderType(getTextureLocation(actor))),light,
+                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,-1);
+        for (var layer:layers) layer.render(pose,buffers,light,actor,swing,speed,partial,actor.tickCount,0,0);
+        pose.popPose();
+    }
+
     void dress(AbstractClientPlayer actor) {
         boolean display=!actor.isAddedToLevel();
         hat.visible=display || actor.isModelPartShown(PlayerModelPart.HAT);

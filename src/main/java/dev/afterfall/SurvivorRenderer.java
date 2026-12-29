@@ -25,6 +25,8 @@ final class SurvivorRenderer extends HumanoidMobRenderer<Survivor, RoxyModel<Sur
     }
 
     @Override protected void setupRotations(Survivor npc, PoseStack pose, float age, float yaw, float partial, float scale) {
+        var target=AfterfallRagdoll.gripped(npc);
+        if (target!=null) yaw=AfterfallRagdoll.facing(npc,target,partial);
         super.setupRotations(npc,pose,age,yaw,partial,scale);
         if (FieldRescue.down(npc) && npc.isAlive()) {
             pose.translate(0,.29F,-.88F);

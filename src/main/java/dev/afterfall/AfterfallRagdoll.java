@@ -49,6 +49,16 @@ public final class AfterfallRagdoll {
     @SubscribeEvent public static void replace(RenderLivingEvent.Pre<?,?> event) {
         LivingEntity actor=event.getEntity();
         if (actor.isInvisible() || actor.isBaby()) return;
+        if (actor instanceof AbstractClientPlayer player && player.isAlive() && !FieldRescue.down(player)
+                && player.isShiftKeyDown() && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()) {
+            var target=gripped(player);
+            if (target!=null) {
+                CasualtyPlayerModel.of(player).rescue(player,target,event.getPoseStack(),event.getMultiBufferSource(),
+                        event.getPartialTick(),event.getPackedLight());
+                event.setCanceled(true);
+                return;
+            }
+        }
         if (actor.isAlive() && FieldRescue.down(actor) && AfterfallConfig.RAGDOLLS.get()) {
             if (actor.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())>40*40) return;
             var old=bodies.get(actor);
@@ -71,6 +81,44 @@ public final class AfterfallRagdoll {
             bodies.put(actor,new AfterfallRagdoll(actor,false));
         }
         event.setCanceled(true);
+    }
+
+    static Entity gripped(LivingEntity helper) {
+        if (!AfterfallConfig.RAGDOLLS.get() || !helper.isAlive() || helper.getId()==0) return null;
+        int id=helper.getId();
+        var local=Minecraft.getInstance().player;
+        if (local!=null && FieldRescue.down(local) && local.getPersistentData().getInt(RescueSync.GRIP)==id)
+            return local;
+        for (var b:bodies.values()) {
+            if (b.remains!=null && !b.remains.isRemoved() && b.remains.grip()==id) return b.remains;
+            if (b.casualty && FieldRescue.down(b.mob) && b.mob.getPersistentData().getInt(RescueSync.GRIP)==id)
+                return b.mob;
+        }
+        return null;
+    }
+
+    static float facing(Entity helper,Entity target,float partial) {
+        var gap=target.getPosition(partial).subtract(helper.getPosition(partial));
+        return (float)Math.toDegrees(Math.atan2(-gap.x,gap.z));
+    }
+
+    static void brace(HumanoidModel<?> model,boolean medic) {
+        float reach=medic?6.3F:4.9F;
+        model.body.setPos(0,medic?5.6F:3.65F,-reach);
+        model.body.setRotation(medic?.83F:.68F,0,0);
+        model.head.setPos(0,medic?5.9F:4.15F,-reach-1.15F);
+        model.head.setRotation(.68F,0,0);
+        model.hat.copyFrom(model.head);
+        for (int sign:new int[]{-1,1}) {
+            var arm=sign<0?model.rightArm:model.leftArm;
+            var leg=sign<0?model.rightLeg:model.leftLeg;
+            arm.setPos(sign*5,medic?7.16F:5.52F,-reach+1);
+            arm.setRotation(medic?-.44F:-.7F,0,sign*.12F);
+            arm.getChild("elbow").setRotation(-.26F,0,0);
+            leg.setPos(sign*2,12.6F,3.5F);
+            leg.xRot=leg.xRot*.55F-.25F;
+            leg.getChild("knee").setRotation(.47F,0,0);
+        }
     }
 
     static void track(Remains r) {

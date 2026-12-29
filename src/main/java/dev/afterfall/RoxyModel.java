@@ -702,6 +702,7 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         rightArm.getChild("elbow").xRot=mob.getMainHandItem().isEmpty()?-.14f:-.62f;
         expression(age+(mob.getId()%97)*7,yaw,speed,mob.hurtTime>0,speed*.5f,mob.hurtTime*.09f,
                 mob.getHealth()<mob.getMaxHealth()*.4f?.7f:0,mob.isUsingItem());
+        if (mob instanceof Survivor survivor && AfterfallRagdoll.gripped(survivor)!=null) AfterfallRagdoll.brace(this,true);
         if (FieldRescue.down(mob)) {
             float breath=.035f*(float)Math.sin(age*.18f);
             body.setRotation(0,0,0);

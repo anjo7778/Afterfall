@@ -268,6 +268,10 @@ public final class AnatomyProbe {
      hit((Infected)mobs.get(2),0,1.5,3.5F);
    }
    if(t==185)shot="03-rupture";
+   if(t==196){
+      hit(a,.18,.94,3.6F);
+      require(a.isAlive() && InfectedAnatomy.Part.GUT.destroyed(a.injuries()),"repeated gut hit");
+   }
    if(t==211)shot="03-organs";
    if(t==233){clear();a=zombie(Strain.WALKER,0,4,false);medic=npc(1,-1.6,4,false);
      medic.setCustomName(net.minecraft.network.chat.Component.literal("Mara"));}
@@ -326,7 +330,7 @@ public final class AnatomyProbe {
      p.onUpdateAbilities();
      p.connection.teleport(.55,y+2,10.7,9,44);
    }
-   if(t==707)shot="09-rest";
+   if(t==726)shot="09-rest";
    if(t==800)shot="10-clear";
    if(t==825){
      clear();
@@ -350,7 +354,9 @@ public final class AnatomyProbe {
    if(t==894)p.connection.teleport(0,y,12,0,26);
    if(t==911)log("rescue start drag="+FieldRescue.assisting(p,medic)+" shift="+p.isShiftKeyDown()+" gap="+p.distanceTo(medic));
    if(t==914)p.connection.teleport(0,y,p.getZ(),0,41);
+   if(t==929)p.connection.teleport(0,y,p.getZ(),69,23);
    if(t==936)shot="12-drag";
+   if(t==941)p.connection.teleport(p.getX(),y,p.getZ(),0,41);
    if(t==957){
      log("drag z="+medic.getZ()+" player="+p.getZ()+" active="+FieldRescue.assisting(p,medic));
      require(medic.getZ()<12.5 && FieldRescue.down(medic) && FieldRescue.assisting(p,medic),"drag distance");
@@ -372,7 +378,7 @@ public final class AnatomyProbe {
    if(t==1063)shot="14-revived";
    if(t==1085){
      clear();
-     p.connection.teleport(0,y,11,0,22);
+     p.connection.teleport(0,y,11,-58,19);
      medic=npc(Survivor.MEDIC,0,12.55,false);
      medic.setCustomName(net.minecraft.network.chat.Component.literal("Mara"));
      medic.squad.command(p,false,null);
@@ -416,14 +422,16 @@ public final class AnatomyProbe {
      require(Remains.holding(p) && dragged.grip()==p.getId(),"corpse interact");
      p.connection.teleport(0,y,15,0,32);
    }
+   if(t==1285)p.connection.teleport(0,y,p.getZ(),68,22);
    if(t==1292)shot="16-corpse";
+   if(t==1299)p.connection.teleport(p.getX(),y,p.getZ(),0,38);
    if(t==1313){
      log("corpse drag z="+dragged.getZ()+" helper="+p.getZ());
      require(dragged.getZ()<15.5 && Remains.holding(p),"corpse displacement");
    }
    if(t==1328){
      require(!Remains.holding(p) && dragged.grip()==0 && !dragged.isRemoved(),"corpse release");
-     p.connection.teleport(2,y,dragged.getZ()-1.5,51,31);
+     p.connection.teleport(dragged.getX()+1.65,y,dragged.getZ()-1.45,45,29);
    }
    if(t==1343)shot="17-trail";
    if(t==1425){

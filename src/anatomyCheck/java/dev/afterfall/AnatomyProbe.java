@@ -44,7 +44,10 @@ public final class AnatomyProbe {
   if(stage.equals("play") && c.player!=null && tick>=830){
     int t=tick;
     c.options.hideGui=t>=1425;
-    if (t>=2075 && c.options.fov().get()!=48) c.options.fov().set(48);
+    if (t>=2075) {
+      int fov=PallbearerProbe.wide?72:48;
+      if (c.options.fov().get()!=fov)c.options.fov().set(fov);
+    }
     if(t<850)c.getToasts().clear();
     if(t==899 || t==990)log("crosshair t="+t+" target="+c.crosshairPickEntity+" eye="+c.player.getEyePosition());
     c.options.keyShift.setDown(t>=890 && t<962 || t>=1240 && t<1318 || t>=1610 && t<1698);

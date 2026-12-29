@@ -22,6 +22,7 @@ final class PallbearerProbe {
     private static UUID keeper;
     private static BlockPos den;
     private static int injury;
+    static volatile boolean wide;
 
     private static void block(int x,int h,int z,Block b) {
         var state=b.defaultBlockState();
@@ -149,23 +150,26 @@ final class PallbearerProbe {
         if (second!=null && second.deposited() && finished<0) {
             finished=t;
             require(first.deposited() && second.grip()==0 && second.getZ()>29,"second deposit");
+            require(first.distanceToSqr(second)<4,"bodies scattered outside pile");
             log("PALL COLLECT PASS tick="+t+" first="+first.position()+" second="+second.position());
-            view(p,31.83,2.62,28.18,35.52,1.03,31.68);
+            view(p,33.25,3.07,29.53,36.46,1.03,32.27);
         }
         if (finished<0) { require(t<arrival+355,"second delivery timeout"); return; }
         int n=t-finished;
         if (n==24) shot="40-pile";
+        if (n==34) wide=true;
         if (n==38) {
             p.setGameMode(GameType.SURVIVAL);
-            p.connection.teleport(36.2,y,29.76,0,-9);
+            p.connection.teleport(collector.getX(),y,collector.getZ()-2.71,0,3);
             p.gameEvent(GameEvent.PROJECTILE_SHOOT);
         }
-        if (n==59) {
+        if (n==61) {
             log("PALL warning pos="+collector.position()+" player="+p.position()+" state="+collector.state());
             require(collector.state()==Pallbearer.WARN && collector.getTarget()==null,"defense warning");
+            require(Vec3.directionFromRotation(0,collector.yBodyRot).z<-.9,"warning faced away");
             shot="41-warning";
         }
-        if (n==64) p.connection.teleport(36,y,25.5,0,3);
+        if (n==69) { wide=false; p.connection.teleport(36,y,25.5,0,3); }
         if (n==84) {
             require(collector.state()!=Pallbearer.WARN && collector.getTarget()==null && collector.getZ()>30,"pursued retreating player");
             p.setGameMode(GameType.SPECTATOR);
@@ -185,13 +189,13 @@ final class PallbearerProbe {
             fallen=level.getEntitiesOfClass(Remains.class,patient.getBoundingBox().inflate(3),
                     r->r.look().getUUID("source").equals(patient.getUUID())).getFirst();
             require(fallen.look().getInt(Pallbearer.WOUNDS_KEY)==patient.wounds(),"corpse wound snapshot");
-            view(p,29.83,2.78,29.24,27,.46,32);
+            view(p,29.4,3.23,34.81,27,.42,32);
         }
-        if (n==206) {
+        if (n==223) {
             require(patient.isRemoved() && !fallen.isRemoved(),"independent Pallbearer remains");
             shot="43-fallen";
         }
-        if (n==229) {
+        if (n==245) {
             log("PALL ANATOMY PASS mask="+patient.wounds());
             p.setGameMode(GameType.CREATIVE);
             p.connection.teleport(12,y,13,0,0);

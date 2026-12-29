@@ -27,7 +27,7 @@ final class Pallbearer extends Monster {
     static final byte IDLE=0, SEEK=1, STOOP=2, HAUL=3, WARN=4, LAY=5;
     private BlockPos home;
     private Remains focus;
-    private int heldTicks,delay,warning,dormant,searchTicks;
+    private int heldTicks,delay,warning,dormant,searchTicks,settling;
     private Player warned;
     int lastClientWounds=-1;
 
@@ -118,7 +118,7 @@ final class Pallbearer extends Monster {
     void release(boolean delivered) {
         if (focus!=null) focus.putDown(this,delivered);
         focus=null;
-        heldTicks=searchTicks=0;
+        heldTicks=searchTicks=settling=0;
         delay=delivered?32:24;
         getNavigation().stop();
         entityData.set(STATE,delivered?LAY:IDLE);
@@ -136,6 +136,10 @@ final class Pallbearer extends Monster {
         }
         if (closest!=null && !level().getEntitiesOfClass(Remains.class,new AABB(home).inflate(2.8),Remains::deposited).isEmpty()) {
             getNavigation().stop();
+            // Facing the player makes the open hands and jaw visible from either approach.
+            float bearing=(float)Math.toDegrees(Math.atan2(getX()-closest.getX(),closest.getZ()-getZ()));
+            setYRot(net.minecraft.util.Mth.approachDegrees(getYRot(),bearing,14));
+            setYBodyRot(getYRot());
             getLookControl().setLookAt(closest,25,20);
             if (closest!=warned) {
                 warned=closest;
@@ -170,6 +174,21 @@ final class Pallbearer extends Monster {
         } else if (elapsed==1 || elapsed%10==0) {
             getNavigation().moveTo(target.x,target.y,target.z,speed);
         }
+    }
+
+    private void deliver(Vec3 den) {
+        // The body trails the hand by about a block and a half. Walk past the
+        // marker until the body itself reaches the pile. Never snap a body over a wall.
+        double gap=focus.distanceToSqr(den);
+        if (distanceToSqr(den)<2.56 && gap<7.84) {
+            Vec3 through=den.subtract(focus.position()).multiply(1,0,1).normalize();
+            Vec3 step=den.add(through.scale(.95));
+            if (gap<.86 || ++settling>64 || horizontalCollision
+                    || !level().noCollision(this,getBoundingBox().move(step.subtract(position())))) {
+                release(true);
+                playSound(SoundEvents.ROOTED_DIRT_FALL,.8F,.68F);
+            } else approach(step,.68*pace(),heldTicks);
+        } else approach(den,.68*pace(),heldTicks);
     }
 
     @Override public void tick() {
@@ -207,12 +226,7 @@ final class Pallbearer extends Monster {
         if (state()==HAUL) {
             if (!focus.carriedBy(this) || ++heldTicks>360 || distanceToSqr(den)>400) {
                 release(false);
-            } else if (distanceToSqr(den)<1.45 && focus.distanceToSqr(den)<7.84) {
-                release(true);
-                playSound(SoundEvents.ROOTED_DIRT_FALL,.8F,.68F);
-            } else {
-                approach(den,.68*pace(),heldTicks);
-            }
+            } else deliver(den);
             return;
         }
         if (!focus.availableTo(this) || ++searchTicks>280 || distanceToSqr(den)>400) {

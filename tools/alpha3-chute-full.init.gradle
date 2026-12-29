@@ -1,0 +1,26 @@
+import java.nio.file.Files
+
+// Used only by tools/alpha3-chute-full.sh, always BEFORE -I tools/alpha3-chute-pack.init.gradle. Gradle runs the doFirst block
+// that was added first as the last one, so this acts after the unchanged packaged trial has checked and staged its folder.
+// Adds the other mods of the ZCT profile to that game. It compiles nothing and changes no accepted file.
+rootProject { project ->
+    project.afterEvaluate {
+        project.tasks.withType(JavaExec).configureEach { run ->
+            if (run.name != 'runClient') return
+            run.maxHeapSize = '5G' // As in the gun trials.
+            run.doFirst {
+                def mods = project.file('build/alpha3ChutePack/mods')
+                def create = 'create-1.21.1-6.0.10.jar'
+                def staged = (mods.listFiles() ?: []).collect { it.name } as Set
+                if (staged != ([create, 'afterfall-chute-pack-trial.jar'] as Set)) {
+                    throw new GradleException("The packaged trial has not staged its folder, found ${staged}. Pass this init script first.")
+                }
+                def others = (project.file('build/alpha3-chute-full/mods').listFiles() ?: []).findAll { it.name != create }
+                if (others.size() != 8 || !others*.name.containsAll(['zct_cities-0.58.0.jar', 'tacz.jar', 'lrtactical.jar'])) {
+                    throw new GradleException("Expected the other eight mods of the profile, found ${others*.name}")
+                }
+                others.each { Files.copy(it.toPath(), new File(mods, it.name).toPath()) }
+            }
+        }
+    }
+}

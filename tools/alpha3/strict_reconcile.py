@@ -1,4 +1,5 @@
-"""Reconcile the failures of the strict gun check with recorded fuel use, one by one. A diagnosis, never a gate.
+"""Reconcile the failures of the strict gun check with recorded fuel use, one by one. By itself a diagnosis, never a gate.
+Only the separate reconciled verdict of a ZCT trial builds on it. No original check or script may.
 
 gun_city_check.py runs unchanged and keeps its verdict. This tool then asks whether its failures are exactly the coal that
 the two known engines burned, and nothing else:

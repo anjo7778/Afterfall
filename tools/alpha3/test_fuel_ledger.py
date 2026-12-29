@@ -132,10 +132,11 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(([], [f"Engine {POS}: no fuel use was proven"]), (failures, review))
 
     def test_no_other_check_depends_on_it(self):
-        """A pass here must not soften a strict check. Only the separate fuel verdict may use it."""
+        """A pass here must not soften a strict check. Only the separate fuel and reconciled verdicts may use it."""
         for path in Path(__file__).parents[1].rglob("*"):
             if path.suffix in (".py", ".sh", ".gradle") and path.name not in (
-                    Path(__file__).name, "fuel_ledger.py", "fuel_accounting_check.py", "test_fuel_accounting_check.py"):
+                    Path(__file__).name, "fuel_ledger.py", "fuel_accounting_check.py", "test_fuel_accounting_check.py",
+                    "reconciled_check.py"):
                 self.assertNotIn("fuel_ledger", path.read_text(encoding="utf8"), path.name)
         with TemporaryDirectory() as folder, redirect_stdout(StringIO()):
             self.assertEqual(2, fuel_ledger.main([folder]))

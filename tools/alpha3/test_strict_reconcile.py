@@ -39,9 +39,10 @@ def strict(root, code):
 
 class SourceTests(unittest.TestCase):
     def test_it_stays_outside_the_gates(self):
-        """No judge or script may depend on the diagnosis, so it can never soften the strict verdict."""
+        """No original judge or script may depend on it, so it can never soften the strict verdict. The reconciled one is separate."""
         for path in Path(__file__).parents[1].rglob("*"):
-            if path.suffix in (".py", ".sh", ".gradle") and path.name not in (Path(__file__).name, "strict_reconcile.py"):
+            if path.suffix in (".py", ".sh", ".gradle") and path.name not in (
+                    Path(__file__).name, "strict_reconcile.py", "reconciled_check.py", "test_reconciled_check.py"):
                 self.assertNotIn("strict_reconcile", path.read_text(encoding="utf8"), path.name)
         with TemporaryDirectory() as folder, redirect_stdout(StringIO()) as out:
             self.assertEqual(2, strict_reconcile.main([folder, "--exit", "0"]))

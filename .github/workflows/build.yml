@@ -2,6 +2,8 @@ name: Alpha 0.3 public core
 on:
   push:
     branches: [codex/ci-alpha03-combined]
+  pull_request:
+    branches: [development/alpha-0.3, codex/ci-alpha03-combined, playable/alpha]
 permissions:
   contents: read
 jobs:
@@ -18,4 +20,15 @@ jobs:
           java-version: '21'
       - run: chmod +x gradlew
       - run: ./gradlew --no-daemon --max-workers=2 --no-configuration-cache build
-      - run: ./gradlew --no-daemon --max-workers=2 --no-configuration-cache -Palpha1GameTestCheck runGameTestServer
+      - name: Require the public GameTest baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/afterfall-gametest.txt"
+          ./gradlew --no-daemon --max-workers=2 --no-configuration-cache -Palpha1GameTestCheck runGameTestServer | tee "$report"
+          count=$(sed -nE 's/.*GameTestServer.*All ([0-9]+) required tests passed.*/\1/p' "$report")
+          if [[ ! "$count" =~ ^[0-9]+$ ]] || (( count < 39 )); then
+            echo "::error::Missing or reduced required GameTest count (minimum 39)"
+            exit 1
+          fi
+          echo "Public core $GITHUB_SHA passed $count required tests. Full client and save verification remain separate." >> "$GITHUB_STEP_SUMMARY"

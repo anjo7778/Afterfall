@@ -25,6 +25,9 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food; then
             echo 'FOOD_CHECK=true' >> "$GITHUB_ENV"
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split/preservation; then
+            echo 'AGING_CHECK=true' >> "$GITHUB_ENV"
+          fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split/RetirementProofCheck.java; then
             echo 'RETIRE_CHECK=true' >> "$GITHUB_ENV"
           fi
@@ -176,6 +179,13 @@ jobs:
           if [[ "${AF_CHANGED_TARGET:-}" == true ]]; then
             grep -F 'AF_CRASH PASS verify changed acknowledged=2 held=4' "$RUNNER_TEMP/food-crash/logs/latest.log"
           fi
+      - name: Compare stored food age through outage and delayed cooling
+        if: env.AGING_CHECK == 'true'
+        run: |
+          test "${{ runner.environment }}" = github-hosted
+          javac --release 21 -d "$RUNNER_TEMP/aging" \
+            src/main/java/dev/afterfall/ColdStorageExposure.java src/alpha2restore/split/preservation/*.java
+          java -cp "$RUNNER_TEMP/aging" dev.afterfall.StorageAgingCheck
       - name: Check missing and rolled-back retirement proofs
         if: env.RETIRE_CHECK == 'true'
         run: |

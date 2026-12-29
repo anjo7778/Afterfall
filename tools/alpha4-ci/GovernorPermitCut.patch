@@ -1,0 +1,130 @@
+--- a/src/main/java/dev/afterfall/DeliveryReceipts.java
++++ b/src/main/java/dev/afterfall/DeliveryReceipts.java
+@@ -24,1 +24,40 @@
+-    boolean held(Settlement site) { return held.contains(site.id()); }
++    // A restored unused permit can predate a durable payment. Keep the hold even if the permit is revoked.
++    private final java.util.Map<UUID,UUID> permitHolds=new java.util.LinkedHashMap<>();
++
++    boolean held(Settlement site) { return held.contains(site.id()) || permitHolds.containsKey(site.id()); }
++
++    void savePermitHolds(net.minecraft.nbt.CompoundTag tag) {
++        if(permitHolds.isEmpty()) return;
++        var rows=new net.minecraft.nbt.CompoundTag();
++        permitHolds.forEach((site,order)->rows.putUUID(site.toString(),order));
++        tag.put("RainPaymentHolds",rows);
++    }
++
++    void loadPermitHolds(net.minecraft.nbt.CompoundTag tag,SettlementData data) {
++        if(!tag.contains("RainPaymentHolds")) return;
++        if(!(tag.get("RainPaymentHolds") instanceof net.minecraft.nbt.CompoundTag rows))
++            throw new IllegalArgumentException("Invalid rain holds");
++        for(String key:rows.getAllKeys()) {
++            var site=data.settlement(UUID.fromString(key));
++            if(site==null || site.kind()!=SettlementRoster.Owner.PLAYER || !rows.hasUUID(key)
++                    || permitHolds.putIfAbsent(site.id(),rows.getUUID(key))!=null)
++                throw new IllegalArgumentException("Invalid held rain permit");
++        }
++    }
++
++    private void checkPermit(Settlement site,SettlementData data) {
++        var plot=data.governors.rainPlot(site);
++        if(plot==null || permitHolds.containsKey(site.id())) return;
++        try {
++            var directory=folder(site,plot);
++            if(Files.notExists(directory)) return;
++            for(int i=0;i<plot.plan().cells.size();i++) {
++                if(!absent(directory.resolve(i+".paid")) || !absent(directory.resolve(i+".pending")))
++                    throw new IOException("Unconsumed rain permit has delivery records");
++            }
++        } catch(IOException | SecurityException failure) {
++            permitHolds.put(site.id(),plot.id());
++            data.setDirty();
++            hold(site,failure);
++        }
++    }
+@@ -93,1 +132,2 @@
+-            if (site.queue().isEmpty()) continue;
++            if(site.queue().isEmpty()) checkPermit(site,data);
++            if(site.queue().isEmpty() || permitHolds.containsKey(site.id())) continue;
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -648,1 +648,2 @@
+-        governors.save(tag);
++        governors.save(tag);
++        receipts.savePermitHolds(tag);
+@@ -695,1 +696,2 @@
+-            data.governors.load(tag);
++            data.governors.load(tag);
++            data.receipts.loadPermitHolds(tag,data);
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,48 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int PASS=SESSION==1?1:2;
++    private static byte[] proof;
++
++    private static void cut(ServerLevel l,int paid) throws java.io.IOException {
++        var server=l.getServer();
++        var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++        require("true".equals(System.getenv("GITHUB_ACTIONS")) && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && server.isSingleplayer() && !server.isPublished() && founder==server.getPlayerList().getPlayer(connected)
++                && root.equals(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                        .resolve("candidate/run/client/saves/afterfall-permitcut"))
++                && (SESSION==2 && paid==0 || SESSION==3 && paid==1),"hosted interruption boundary");
++        var bill=root.resolve("data/afterfall_deliveries").resolve(SITE.toString()).resolve(ORDER.id().toString());
++        var receipt=bill.resolve("0.paid");
++        require(java.nio.file.Files.notExists(bill.resolve("0.pending"))
++                && (paid==0?java.nio.file.Files.notExists(receipt)
++                :java.util.Arrays.equals(proof,java.nio.file.Files.readAllBytes(receipt))),"first payment");
++        require(site().queue().equals(List.of(ORDER)) && data.governors.rainPlot(site())==null
++                && Construction.completed(site())==paid && proof!=null,"consumption");
++        java.nio.file.Files.writeString(IDS.resolveSibling("cut-"+SESSION),ORDER.id()+" paid="+paid,
++                java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
++
++    private static void conflict(ServerLevel l,long now) {
++        var home=site();
++        var g=data.governors;
++        var d=data.depot(home);
++        require(data.disputed(home) && home.queue().isEmpty() && !data.assigned(home)
++                && d.logs()==8 && d.planks()==9 && d.stone()==0 && home.owner().equals(connected)
++                && data.memberHome(builder)==home && data.memberHome(officer)==home && data.survivors().size()==2
++                && l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager
++                && g.office(home).citizen().equals(officer) && g.office(home).mode()==Governor.Mode.PAUSED,
++                "older save must remain held");
++        balance(3,5);
++        if(stage==1) {
++            require((SESSION==4?ORDER.equals(g.rainPlot(home)):g.rainPlot(home)==null)
++                    && !data.update(home,d,d.change(Construction.Material.OAK_LOG,-1))
++                    && !data.enqueue(home,ORDER) && command("supply")==0,"unauthorized change");
++            if(SESSION==4) require(command("unmark")==1,"revoke held permission");
++            require(command("rainplot")==0 && data.depot(home)==d && g.rainPlot(home)==null,"reissue held stock");
++            stage=2;
++        }
++        if(now-start<240) return;
++        LogUtils.getLogger().info("AF_PERMIT held={} debit=blocked stock=17 logs=3 planks=5 residents=2",SESSION);
++        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++        done=true;
++    }
+@@ -33,1 +80,1 @@
+-    private static final String WORLD="afterfall-center";
++    private static final String WORLD="afterfall-permitcut";
+@@ -89,1 +136,2 @@
+-        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
++        if(SESSION>=4) { conflict(l,now); return; }
++        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
+@@ -133,1 +181,4 @@
+-                stage=6;
++                require(paid==0 && office.mode()==Governor.Mode.AUTO && !data.assigned(s),"already paid");
++                proof=DeliveryReceipts.proof(s,d);
++                if(SESSION==2) cut(l,0);
++                stage=6;
+@@ -137,1 +188,2 @@
+-            return;
++            if(SESSION==3 && paid==1) cut(l,paid);
++            return;
+@@ -219,1 +271,1 @@
+-            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);

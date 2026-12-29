@@ -1,0 +1,156 @@
+--- a/src/main/java/dev/afterfall/Afterfall.java
++++ b/src/main/java/dev/afterfall/Afterfall.java
+@@ -55,1 +55,2 @@
+-        NeoForge.EVENT_BUS.addListener(ResidentLosses::joining);
++        NeoForge.EVENT_BUS.addListener(ResidentLosses::joining);
++        NeoForge.EVENT_BUS.addListener(ResidentLosses::converted);
+--- a/src/main/java/dev/afterfall/ResidentLosses.java
++++ b/src/main/java/dev/afterfall/ResidentLosses.java
+@@ -31,1 +31,18 @@
+-    void load(CompoundTag tag) {
++    // Infection discards a civilian only after replacement admission. Discard alone is ambiguous.
++    static void converted(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post event) {
++        if (!(event.getEntity() instanceof net.minecraft.world.entity.npc.Villager source)
++                || !(event.getOutcome() instanceof net.minecraft.world.entity.monster.ZombieVillager outcome)
++                || !(source.level() instanceof ServerLevel level) || level.dimension()!=net.minecraft.world.level.Level.OVERWORLD
++                || source.getRemovalReason()!=net.minecraft.world.entity.Entity.RemovalReason.DISCARDED
++                || Infection.remaining(source)!=1 || outcome.level()!=level || !outcome.isAlive()
++                || level.getEntity(outcome.getUUID())!=outcome) return;
++        var server=level.getServer();
++        if (!server.isSingleplayer() || !server.isSameThread()) return;
++        UUID id=source.getUUID();
++        SettlementData.get(server).ifPresent(data -> {
++            if (!data.losses.contains(id) && data.memberHome(id)!=null)
++                data.residentKilled(id,level.getGameTime());
++        });
++    }
++
++    void load(CompoundTag tag) {
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-promote";
++    private static final String WORLD="afterfall-convert";
+@@ -95,1 +95,1 @@
+-            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.PEACEFUL,false,
++            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.NORMAL,false,
+@@ -99,1 +99,3 @@
+-        } else if (done) {
++        } else if (done) {
++            if(closing) return;
++            closing=true;
+@@ -143,1 +145,109 @@
+-    private static boolean distantPass() { return PASS==3; }
++    private static boolean distantPass() { return false; }
++    private static boolean closing, preVeto, joinVeto;
++    private static int pres,joins,posts;
++    private static net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post accepted;
++    @SubscribeEvent
++    public static void before(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Pre event) {
++        if(event.getEntity().getUUID().equals(officer)) {
++            pres++;
++            if(preVeto) event.setCanceled(true);
++        }
++    }
++    @SubscribeEvent
++    public static void admission(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
++        if(event.getLevel() instanceof ServerLevel && !event.loadedFromDisk() &&
++                event.getEntity() instanceof net.minecraft.world.entity.monster.ZombieVillager) {
++            joins++;
++            if(joinVeto) event.setCanceled(true);
++        }
++    }
++    @SubscribeEvent
++    public static void after(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post event) {
++        if(event.getEntity().getUUID().equals(officer)) {
++            posts++;
++            accepted=event;
++        }
++    }
++
++    private static void conversion(ServerLevel l,long now) throws java.io.IOException {
++        var home=site();
++        var gov=data.governors;
++        if(PASS==1 && Construction.completed(home)==0) return;
++        if(PASS==3 && (!(l.getEntity(builder) instanceof Villager)
++                || l.getEntity(UUID.fromString(EXPECT.get(8)))==null)) {
++            require(now-start<1200,"return");
++            return;
++        }
++        var depot=data.depot(home);
++        require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++                && data.memberHome(builder)==home && data.ration(builder)!=null && !data.losses.contains(builder)
++                && depot.stone()==5 && !data.disputed(home) && home.owner().equals(connected),"paid balance");
++        original(l);
++        checkReceipts(l,1);
++        if(PASS==3) {
++            var zombie=UUID.fromString(EXPECT.get(8));
++            require(data.losses.contains(officer) && data.memberHome(officer)==null && data.ration(officer)==null
++                    && l.getEntity(officer)==null && data.survivors().size()==1 && !data.assigned(home)
++                    && gov.office(home).citizen().equals(builder) && gov.office(home).mode()==Governor.Mode.PAUSED
++                    && !gov.managed(home) && posts==0 && l.getEntity(zombie) instanceof net.minecraft.world.entity.monster.ZombieVillager,
++                    "rejoin state");
++            if(now-start<440) return;
++            var stale=EntityType.VILLAGER.create(l);
++            stale.setUUID(officer);
++            stale.setPos(l.getEntity(builder).position());
++            require(!l.addFreshEntity(stale) && l.getEntity(officer)==null && !data.recruit(officer,SITE),
++                    "stale identity");
++            LogUtils.getLogger().info("AF_CONVERT reopened living=1 zombie=1 paused paid=1 stone=5 stale=denied");
++            done=true;
++            return;
++        }
++        if(PASS==1) require(command("paused")==1,"founder pause");
++        var source=(Villager)l.getEntity(officer);
++        var office=gov.office(home);
++        require(office.citizen().equals(officer) && office.mode()==Governor.Mode.PAUSED && data.memberHome(officer)==home
++                && !data.losses.contains(officer) && data.ration(officer)!=null,"appointment");
++        var food=data.ration(officer);
++        AfterfallConfig.ALPHA1_OUTBREAK.set(true);
++        AfterfallConfig.INFECTION.set(true);
++        if(PASS==1) {
++            source.getPersistentData().putInt("afterfall:infection_seconds_v1",1);
++            preVeto=true;
++            Infection.second(source);
++            preVeto=false;
++            require(pres==1 && joins==0 && posts==0 && data.memberHome(officer)==home && source.isAlive()
++                    && !data.losses.contains(officer) && gov.office(home)==office,"pre veto");
++            joinVeto=true;
++            Infection.second(source);
++            joinVeto=false;
++            require(pres==2 && joins==1 && posts==0 && !data.losses.contains(officer) && data.memberHome(officer)==home
++                    && data.ration(officer).equals(food) && gov.office(home)==office && data.depot(home).equals(depot)
++                    && source.isAlive() && l.getEntity(officer)==source && Infection.remaining(source)==1,"join veto");
++            java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
++                    officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
++                    java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString()));
++            LogUtils.getLogger().info("AF_CONVERT preVeto=1 joinVeto=1 posts=0 living=2 paused paid=1 stone=5");
++        } else {
++            require(Infection.remaining(source)==1,"lost infection");
++            Infection.second(source);
++            require(pres==1 && joins==1 && posts==1 && accepted.getEntity()==source && source.isRemoved()
++                    && data.losses.contains(officer) && data.memberHome(officer)==null && data.ration(officer)==null
++                    && !data.assigned(home) && data.depot(home).stone()==5 && gov.office(home)==null,"conversion");
++            var turned=(net.minecraft.world.entity.monster.ZombieVillager)accepted.getOutcome();
++            turned.setNoAi(true);
++            require(l.getEntity(turned.getUUID())==turned && !gov.appoint(home,connected,officer,now)
++                    && gov.appoint(home,connected,builder,now) && gov.office(home).mode()==Governor.Mode.ADVISORY
++                    && command("paused")==1,"succession");
++            var successor=gov.office(home);
++            ResidentLosses.converted(accepted);
++            require(gov.office(home)==successor && data.depot(home).stone()==5 && data.survivors().size()==1,
++                    "duplicate cleanup");
++            var rows=new java.util.ArrayList<>(EXPECT);
++            rows.add(turned.getUUID().toString());
++            java.nio.file.Files.write(IDS,rows);
++            LogUtils.getLogger().info("AF_CONVERT accepted=1 posts=1 successor=paused paid=1 stone=5");
++        }
++        AfterfallConfig.INFECTION.set(false);
++        AfterfallConfig.ALPHA1_OUTBREAK.set(false);
++        checkReceipts(l,1);
++        done=true;
++    }
+@@ -237,1 +347,2 @@
+-        var home=site();
++        if(PASS<=3) { conversion(l,now); return; }
++        var home=site();

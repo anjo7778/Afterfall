@@ -1,0 +1,104 @@
+--- a/src/main/java/dev/afterfall/ResidentLosses.java
++++ b/src/main/java/dev/afterfall/ResidentLosses.java
+@@ -31,1 +31,1 @@
+-    // Infection discards a civilian only after replacement admission. Discard alone is ambiguous.
++    // Both timed infection and lethal conversion discard the source. Post can also follow rejected admission.
+@@ -37,1 +37,3 @@
+-                || Infection.remaining(source)!=1 || outcome.level()!=level || !outcome.isAlive()
++                || (Infection.remaining(source)!=1 && source.getHealth()>0)
++                || level.getEntity(source.getUUID())!=null || source.getUUID().equals(outcome.getUUID())
++                || outcome.level()!=level || !outcome.isAlive()
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-convert";
++    private static final String WORLD="afterfall-meleeroster";
+@@ -95,1 +95,1 @@
+-            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.NORMAL,false,
++            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.HARD,false,
+@@ -146,1 +146,24 @@
+-    private static boolean closing, preVeto, joinVeto;
++    private static boolean closing, preVeto, joinVeto;
++    private static boolean rescue;
++    private static UUID deniedId, deniedOutcome;
++    private static int rescues, rejectedPosts;
++    @SubscribeEvent
++    public static void rescueDeath(net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
++        if(rescue && event.getEntity().getUUID().equals(officer)) {
++            rescues++;
++            event.getEntity().setHealth(event.getEntity().getMaxHealth());
++            event.setCanceled(true);
++        }
++    }
++    private static void melee(ServerLevel l,Villager v) {
++        l.getServer().setDifficulty(Difficulty.HARD,true);
++        var attacker=EntityType.ZOMBIE.create(l);
++        attacker.setNoAi(true);
++        attacker.setPos(v.position().add(1,0,0));
++        require(l.addFreshEntity(attacker),"spawn attacker");
++        v.setInvulnerable(false);
++        v.invulnerableTime=0;
++        v.setHealth(1);
++        attacker.doHurtTarget(v);
++        attacker.discard();
++    }
+@@ -166,1 +189,5 @@
+-        if(event.getEntity().getUUID().equals(officer)) {
++        if(event.getEntity().getUUID().equals(deniedId)) {
++            rejectedPosts++;
++            deniedOutcome=event.getOutcome().getUUID();
++        }
++        if(event.getEntity().getUUID().equals(officer)) {
+@@ -188,1 +215,5 @@
+-            var zombie=UUID.fromString(EXPECT.get(8));
++            var zombie=UUID.fromString(EXPECT.get(8));
++            UUID held=UUID.fromString(EXPECT.get(9));
++            require(!data.losses.contains(held) && data.memberHome(held)==home && l.getEntity(held)==null
++                    && !data.ration(held).unloaded() && l.getEntity(UUID.fromString(EXPECT.get(10)))==null,
++                    "rejected admission changed on disk");
+@@ -190,1 +221,1 @@
+-                    && l.getEntity(officer)==null && data.survivors().size()==1 && !data.assigned(home)
++                    && l.getEntity(officer)==null && data.survivors().size()==2 && !data.assigned(home)
+@@ -200,1 +231,1 @@
+-            LogUtils.getLogger().info("AF_CONVERT reopened living=1 zombie=1 paused paid=1 stone=5 stale=denied");
++            LogUtils.getLogger().info("AF_MELEEROSTER reopened living=1 held=1 zombie=1 paused paid=1 stone=5 stale=denied");
+@@ -224,1 +255,8 @@
+-                    && source.isAlive() && l.getEntity(officer)==source && Infection.remaining(source)==1,"join veto");
++                    && source.isAlive() && l.getEntity(officer)==source && Infection.remaining(source)==1,"join veto");
++            rescue=true;
++            melee(l,source);
++            rescue=false;
++            require(rescues==1 && source.isAlive() && l.getEntity(officer)==source && posts==0
++                    && gov.office(home)==office && !data.losses.contains(officer) && data.memberHome(officer)==home,
++                    "cancelled death");
++            LogUtils.getLogger().info("AF_MELEEROSTER rescue=1");
+@@ -231,1 +269,14 @@
+-            Infection.second(source);
++            AfterfallConfig.INFECTION.set(false);
++            AfterfallConfig.ALPHA1_OUTBREAK.set(false);
++            var rejected=citizen(l,source.blockPosition().south(3),1);
++            deniedId=rejected.getUUID();
++            joinVeto=true;
++            melee(l,rejected);
++            joinVeto=false;
++            require(rejectedPosts==1 && joins==1 && deniedOutcome!=null && l.getEntity(deniedOutcome)==null
++                    && rejected.getRemovalReason()==Entity.RemovalReason.DISCARDED && !data.losses.contains(deniedId)
++                    && data.memberHome(deniedId)==site() && gov.office(site())==office,"rejected post");
++            joins=0;
++            source.getPersistentData().remove("afterfall:infection_seconds_v1");
++            melee(l,source);
++            require(Infection.remaining(source)==0 && source.getHealth()==0,"ordinary melee");
+@@ -236,1 +287,3 @@
+-            turned.setNoAi(true);
++            turned.setNoAi(true);
++            turned.setPersistenceRequired();
++            turned.setInvulnerable(true);
+@@ -242,1 +295,1 @@
+-            require(gov.office(home)==successor && data.depot(home).stone()==5 && data.survivors().size()==1,
++            require(gov.office(home)==successor && data.depot(home).stone()==5 && data.survivors().size()==2,
+@@ -245,1 +298,4 @@
+-            rows.add(turned.getUUID().toString());
++            rows.add(turned.getUUID().toString());
++            rows.add(deniedId.toString());
++            rows.add(deniedOutcome.toString());
++            LogUtils.getLogger().info("AF_MELEEROSTER rejectedPost=1 accepted=1 repeat=ignored");

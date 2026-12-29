@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
@@ -37,11 +38,12 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.lwjgl.opengl.GL11;
 
-/** Fresh normal terrain. Only the initial time is controlled, before the owner joins. */
+/** Fresh normal terrain. Set the initial time before login and protect only the stationary observer. */
 @Mod("af_day_profile")
 @EventBusSubscriber(modid = "af_day_profile", value = Dist.CLIENT)
 public final class NightProfile {
@@ -55,9 +57,12 @@ public final class NightProfile {
     private static final Map<Zombie, Birth> pending = new IdentityHashMap<>();
     private static final ArrayList<Arrival> joins = new ArrayList<>();
     private static final HashSet<UUID> live = new HashSet<>();
+    // Observe all tracked natural adults separately. Only subjects can pass the surface check.
+    private static final Map<UUID, Integer> tracked = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> subjects = new ConcurrentHashMap<>();
     private static final Map<UUID, ResourceLocation> skins = new ConcurrentHashMap<>();
-    private static int ticks, births, sky;
+    private static int ticks, births, sky, prevented;
+    private static ServerLevel observed;
     private static long offset;
 
     private static void check(boolean ok, String why) {
@@ -80,7 +85,7 @@ public final class NightProfile {
                     a -> a.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL)
                             .createWorldDimensions(), screen);
         } else if (step == Step.WORLD && mc.level != null && mc.player != null) {
-            for (var entry : subjects.entrySet()) {
+            for (var entry : tracked.entrySet()) {
                 if (!(mc.level.getEntity(entry.getValue()) instanceof Zombie z)
                         || !z.getUUID().equals(entry.getKey()) || z.getType() != EntityType.ZOMBIE
                         || !z.isAlive() || z.isInvisible() || z.isBaby()) continue;
@@ -95,6 +100,7 @@ public final class NightProfile {
                     check(key.toString().equals("minecraft:textures/entity/zombie/zombie.png"), "unexpected skin " + key);
                 }
                 var old = skins.putIfAbsent(z.getUUID(), key);
+                if (old == null) LogUtils.getLogger().info("AF_NIGHT TEXTURE {} uuid={} key={}", MODE, z.getUUID(), key);
                 check(old == null || key.equals(old), "changed texture");
             }
         } else if (step == Step.EXIT && mc.level != null) {
@@ -109,8 +115,21 @@ public final class NightProfile {
     public static void start(ServerStartedEvent event) {
         var world = event.getServer().overworld();
         check(step == Step.WORLD && world.players().isEmpty() && world.getSeed() == 3770L, "world");
+        observed = world;
         world.setDayTime(15000);
         offset = world.getDayTime() - world.getGameTime();
+    }
+
+    // This handler lives only in the observer jar. Keep Survival and vanilla targeting intact.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void protectObserver(LivingIncomingDamageEvent event) {
+        if (!ON || step != Step.WORLD || !(event.getEntity() instanceof ServerPlayer p)
+                || p.level() != observed) return;
+        var server = observed.getServer();
+        if (!server.isSameThread() || !server.isSingleplayer() || server.isPublished()
+                || !server.isSingleplayerOwner(p.getGameProfile())) return;
+        event.setCanceled(true);
+        if (++prevented == 1) LogUtils.getLogger().info("AF_NIGHT PROTECTED firstHitTick={}", ticks);
     }
 
     private static boolean engine() {
@@ -153,8 +172,10 @@ public final class NightProfile {
             return;
         }
         var p = world.players().getFirst();
-        check(server.isSingleplayer() && !server.isPublished() && world.players().size() == 1
-                && server.isSingleplayerOwner(p.getGameProfile()) && p.isAlive()
+        check(p.isAlive(), "owner died at " + ticks + " ticks, eligible=" + subjects.size()
+                + " trackedSkins=" + skins.size());
+        check(world == observed && server.isSingleplayer() && !server.isPublished() && world.players().size() == 1
+                && server.isSingleplayerOwner(p.getGameProfile())
                 && p.gameMode.getGameModeForPlayer() == GameType.SURVIVAL && world.getDifficulty() == Difficulty.NORMAL
                 && !world.isDay() && world.getDayTime() - world.getGameTime() == offset
                 && world.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
@@ -169,8 +190,15 @@ public final class NightProfile {
             var at = arrival.birth().pos();
             if (!z.isAlive() || world.getEntity(z.getUUID()) != z || world.getEntity(z.getId()) != z) continue;
             check(live.add(z.getUUID()), "duplicate admission");
+            if (!z.isBaby() && !z.isInvisible()) tracked.put(z.getUUID(), z.getId());
             if (!world.canSeeSky(at)) continue;
             sky++;
+            LogUtils.getLogger().info("AF_NIGHT SKY uuid={} site={} baby={} rider={} noAI={} invisible={}"
+                            + " wet={} light={} close={} far={} dy={}",
+                    z.getUUID(), at, z.isBaby(), z.isPassenger(), z.isNoAi(), z.isInvisible(),
+                    !world.getFluidState(at).isEmpty(), world.getBrightness(LightLayer.BLOCK, at),
+                    at.closerToCenterThan(p.position(), 24), !at.closerToCenterThan(p.position(), 72),
+                    Math.abs(p.getY() - at.getY()));
             if (z.isBaby() || z.isPassenger() || z.isNoAi() || z.isInvisible() || !world.getFluidState(at).isEmpty()
                     || world.getBrightness(LightLayer.BLOCK, at) != 0 || !at.closerToCenterThan(p.position(), 72)
                     || at.closerToCenterThan(p.position(), 24) || Math.abs(p.getY() - at.getY()) > 12) continue;
@@ -180,16 +208,17 @@ public final class NightProfile {
                     Math.round(z.distanceTo(p)));
         }
         joins.clear();
-        if (ticks % 100 == 0) LogUtils.getLogger().info("AF_NIGHT TRACK births={} liveJoins={} sky={} near={} skins={}",
+        if (ticks % 100 == 0) LogUtils.getLogger().info("AF_NIGHT TRACK births={} liveJoins={} sky={} near={} trackedSkins={}",
                 births, live.size(), sky, subjects.size(), skins.size());
         check(ticks <= 1500, "no matching natural surface zombie");
         if (ticks < 100) return;
         for (var entry : skins.entrySet()) {
+            if (!subjects.containsKey(entry.getKey())) continue;
             if (!(world.getEntity(entry.getKey()) instanceof Zombie z) || z.getId() != subjects.get(entry.getKey())
                     || !z.isAlive() || z.isBaby() || z.isInvisible() || z.tickCount < 10) continue;
-            LogUtils.getLogger().info("AF_NIGHT PASS {} ticks={} births={} liveJoins={} sky={} near={} skins={}"
-                            + " uuid={} texture={} age={}", MODE, ticks, births, live.size(), sky,
-                    subjects.size(), skins.size(), entry.getKey(), entry.getValue(), z.tickCount);
+            LogUtils.getLogger().info("AF_NIGHT PASS {} ticks={} births={} liveJoins={} sky={} near={} trackedSkins={}"
+                            + " uuid={} texture={} age={} protectedHits={}", MODE, ticks, births, live.size(), sky,
+                    subjects.size(), skins.size(), entry.getKey(), entry.getValue(), z.tickCount, prevented);
             step = Step.EXIT;
             return;
         }

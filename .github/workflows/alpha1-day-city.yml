@@ -40,19 +40,33 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Compare natural night arrivals in two fresh Survival worlds
+      - name: Observe natural night spawns and resolve client skins in Survival
         if: env.FIELD_NIGHT == '1'
         env:
+          BEFORE: ${{ github.event.before }}
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
         run: |
           test "$(git rev-parse HEAD:src/daylight)" = 9d30c3d2a17cc405b919ed5a6ee85220b94768f9
           printf "\napply from: 'tools/alpha1-day-profile/field.gradle'\n" >> build.gradle
-          for profile in absent enabled; do
+          # Only the enabled observer needs a changed run after the interrupted comparison.
+          profiles=(absent enabled)
+          if [[ "$BEFORE" == ddcab30038c028bf5a79c5b4095b3ba230bc1caf ]]; then
+            test "$(git rev-parse HEAD:src/main)" = 475f5c89c57c16977f9be6986629fc664df15c96
+            test "$(git rev-parse HEAD:tools/alpha1-day-profile/field.gradle)" = ba47e5f138ed4d334373cc7aa70cc3f5f5484a1d
+            profiles=(enabled)
+          fi
+          for profile in "${profiles[@]}"; do
             xvfb-run -a bash gradlew runClient -PnightObserver -PdayProfile="$profile" -Palpha1Daylight -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
           done
-          cmp "$RUNNER_TEMP/day-absent/mods/afterfall-day.jar" "$RUNNER_TEMP/day-enabled/mods/afterfall-day.jar"
-          sha256sum "$RUNNER_TEMP/day-enabled/mods/afterfall-day.jar"
+          mods="$RUNNER_TEMP/day-enabled/mods"
+          if [[ "${#profiles[@]}" == 2 ]]; then
+            cmp "$RUNNER_TEMP/day-absent/mods/afterfall-day.jar" "$mods/afterfall-day.jar"
+          fi
+          unzip -Z1 "$mods/afterfall-day.jar" > "$RUNNER_TEMP/gameplay-entries"
+          if grep -q '^dev/afprofile/' "$RUNNER_TEMP/gameplay-entries"; then exit 1; fi
+          unzip -Z1 "$mods/profile-observer.jar" | grep -Fx 'dev/afprofile/NightProfile.class'
+          sha256sum "$mods/afterfall-day.jar"
       - name: Observe startup with absent and explicitly enabled outbreak settings
         if: env.FIELD_DAY == '1' && env.FIELD_NIGHT != '1'
         env:

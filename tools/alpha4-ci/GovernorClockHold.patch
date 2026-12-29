@@ -1,0 +1,55 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,3 @@
+-    private static final int PASS=SESSION>=32?3:SESSION;
++    private static final int PASS=SESSION==39?4:SESSION>=32?3:SESSION;
++    private static long builderClock=-1, officerClock=-1;
++    private static int builderSteps, officerSteps;
+@@ -34,1 +36,8 @@
+-    private static final String WORLD="afterfall-witness";
++    private static final String WORLD="afterfall-clockhold";
++    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
++    public static void stopProof(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
++        if(SESSION!=34 || !done) return;
++        require(AfterfallConfig.ALPHA4_SETTLEMENTS.get() && data.ration(officer).unloaded()
++                && data.ration(builder).unloaded() && data.ration(carrier)==null,"stop handoff");
++        LogUtils.getLogger().info("AF_CLOCK stopped living=2 dead=1");
++    }
+@@ -187,1 +196,1 @@
+-        if(SESSION==32 && event.getServer().isSingleplayer())
++        if((SESSION==32 || SESSION==34) && event.getServer().isSingleplayer())
+@@ -350,1 +359,33 @@
+-        if(SESSION==32 && stage==8) {
++        if(SESSION==39) {
++            require(absent(l) && total==11 && left==1 && reserve==0 && d.logs()==0 && d.planks()==9
++                    && d.stone()==0 && d.prepared()==0 && w.trip==null && !data.assigned(s)
++                    && o.mode()==Governor.Mode.PAUSED && s.queue().equals(List.of(NEXT)),"distant hold");
++            long b=data.ration(builder).lastTick(), a=data.ration(officer).lastTick();
++            require(b<=now && a<=now,"future ration");
++            if(absentSince<0) {
++                require(!g.setMode(s,builder,Governor.Mode.AUTO) && command("warehouse recall")==0,"override");
++                witnesses(l);
++                absentSince=now;
++            } else {
++                if(b!=builderClock) {
++                    require(b-builderClock>=Ration.INTERVAL,"double builder debit");
++                    builderSteps++;
++                }
++                if(a!=officerClock) {
++                    require(a-officerClock>=Ration.INTERVAL,"double governor debit");
++                    officerSteps++;
++                }
++            }
++            builderClock=b;
++            officerClock=a;
++            if(now-absentSince<440) return;
++            require(builderSteps>=2 && builderSteps<=3 && officerSteps>=2 && officerSteps<=3,"stopped or accelerated");
++            checkReceipts(l,ORDER,0,wall,total);
++            checkReceipts(l,NEXT,3,roof,total);
++            witnesses(l);
++            LogUtils.getLogger().info("AF_CLOCK paused paid=11 planks=9 reserve=0 prepared=0 living=2 dead=1 builder={} governor={}",
++                    builderSteps,officerSteps);
++            save(total);
++            return;
++        }
++        if(SESSION==32 && stage==8) {

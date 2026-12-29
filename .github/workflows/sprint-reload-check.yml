@@ -1,0 +1,40 @@
+name: TaCZ sprint reload and return to aim
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'tools/sprint-reload-check.init.gradle'
+      - 'src/alpha5/sprintreloadcheck/dev/afterfall/SprintReloadCheck.java'
+      - '.github/workflows/sprint-reload-check.yml'
+permissions:
+  contents: read
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run isolated client
+        run: |
+          set -euo pipefail
+          (
+          cd "$RUNNER_TEMP"
+          mkdir -p run/mods
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o run/mods/gun.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  run/mods/gun.jar' | sha256sum -c -
+          mv run/mods/gun.jar tacz-neoforge-1.21.1-1.2.0-hotfix2.jar
+          )
+          chmod +x gradlew
+          status=0
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          xvfb-run -a ./gradlew -I tools/sprint-reload-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=sr1-$GITHUB_RUN_ID"  "-PtaczJar=$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar" runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 sprint reload|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -60 || true
+          test "$status" = 0
+          grep -F 'AF5 sprint reload PASS ' "$RUNNER_TEMP/trial.log"

@@ -47,16 +47,21 @@ autoJump:false
     }
     doLast {
         def output = new File(profile, 'logs/latest.log').getText('UTF-8')
-        def marks = output.readLines().findAll { it.contains('AF_GH ') }.collect {
-            it.substring(it.indexOf('AF_GH ')).trim()
+        def saved = 'All dimensions are saved'
+        def marks = output.readLines().findAll { it.contains('AF_GH ') || it.contains(saved) }.collect {
+            it.contains('AF_GH ') ? it.substring(it.indexOf('AF_GH ')).trim() : saved
         }
-        if (marks != ['AF_GH READY adapters=1 rounds=31 quietTicks=65',
-                      'AF_GH SHOT spent=1 projectile=1 requests=1 routes=1 legacy=0',
-                      'AF_GH PASS reloads=1 posts=1 requests=1 routes=1 legacy=0']
-                || output.count('All dimensions are saved') != 1
+        def fatal = ~/(?im)\bFATAL\b|failed (?:chunk|level|world|player data) save|crash report (?:has been saved|saved|written)|(?:couldn.t|could not|failed to|could not successfully) sav(?:e|ing)\b|(?:error|exception) (?:when |while )?saving\b|encountered an unexpected exception/
+        def crashes = new File(profile, 'crash-reports')
+        if (executionResult.get().exitValue != 0 || (crashes.isDirectory() && crashes.listFiles().length != 0)
+                || (output =~ fatal).find() || output.count(saved) != 1
+                || marks != ['AF_GH READY adapters=1 rounds=31 quietTicks=65',
+                             'AF_GH SHOT spent=1 projectile=1 requests=1 routes=1 legacy=0',
+                             saved,
+                             'AF_GH PASS reloads=1 posts=1 requests=1 routes=1 legacy=0 observed=65']
                 || ['AF_KEPT ', 'AF_NATIVE ', 'AF_GUARD ', 'AF_ACCESS ', 'AF5 signal ', 'AF5 shot hearing ']
                     .any { output.contains(it) }) {
-            throw new GradleException('Missing or unexpected combined guard evidence')
+            throw new GradleException('Combined guard evidence failed the order, save or exit checks')
         }
     }
 }

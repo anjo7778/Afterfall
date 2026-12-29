@@ -74,4 +74,6 @@ jobs:
               grep -E 'error:|symbol:|AF_GH |^Caused by:|^> |^FAILURE|^\* What went wrong|^Build file|^Script |^Execution failed|^Could not|^A problem|^An exception|OutOfMemoryError' "$RUNNER_TEMP/guard-check.txt" | tail -60
               exit 1
             }
-          grep -E 'AF_GH |All dimensions are saved|BUILD SUCCESSFUL' "$RUNNER_TEMP/guard-check.txt"
+          grep -E '^> Task :runClient$|AF_GH |All dimensions are saved|BUILD SUCCESSFUL' "$RUNNER_TEMP/guard-check.txt"
+          grep -Fxq '> Task :runClient' "$RUNNER_TEMP/guard-check.txt"
+          grep -q '^BUILD SUCCESSFUL' "$RUNNER_TEMP/guard-check.txt"

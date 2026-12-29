@@ -63,6 +63,8 @@ public final class GuardPaidHearing {
     private static BlockPos bell, observer;
     private static ChunkPos chunk;
     private static UUID owner;
+    private static net.minecraft.server.level.ServerPlayer observerPlayer;
+    private static int observed, guardAge, listenerAge;
     private static Vec3 origin;
     private static PreparedGuns guns;
     private static KeptReloadWeapon kept;
@@ -104,8 +106,8 @@ public final class GuardPaidHearing {
             stage = Stage.DONE;
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
-            LogUtils.getLogger().info("AF_GH PASS reloads={} posts={} requests={} routes={} legacy={}",
-                    reloads, posts, requests, routes, legacy);
+            LogUtils.getLogger().info("AF_GH PASS reloads={} posts={} requests={} routes={} legacy={} observed={}",
+                    reloads, posts, requests, routes, legacy, observed);
             mc.stop();
         }
     }
@@ -250,13 +252,15 @@ public final class GuardPaidHearing {
         if (stage == Stage.TITLE || stage == Stage.QUIT || stage == Stage.DONE) return;
         var level = event.getServer().overworld();
         require(level.getSeed() == 7213L && ++age < 1300, "world or timeout");
-        if (level.players().isEmpty()) return;
+        if (stage == Stage.OPEN && level.players().isEmpty()) return;
+        require(level.players().size() == 1, "owner left or second player arrived");
         var player = level.players().getFirst();
-        require(level.players().size() == 1 && !player.hasPermissions(1), "owner");
+        require(!player.hasPermissions(1), "owner");
         if (stage == Stage.OPEN) {
             if (player.tickCount < 60 || !player.onGround()) return;
             require(NativeHearing.source(player), "integrated survival");
             owner = player.getUUID();
+            observerPlayer = player;
             observer = player.blockPosition();
             level.setDayTime(18000L);
             chunk = new ChunkPos(observer.offset(320, 0, 0));
@@ -265,11 +269,22 @@ public final class GuardPaidHearing {
             enter(Stage.LOAD);
             return;
         }
-        require(owner.equals(player.getUUID()) && observer.equals(player.blockPosition()), "owner moved");
+        require(player == observerPlayer && owner.equals(player.getUUID()) && level.getEntity(owner) == player
+                && NativeHearing.source(player) && observer.equals(player.blockPosition()), "owner unavailable or moved");
         if (stage == Stage.LOAD) {
             if (level.areEntitiesLoaded(chunk.toLong()) && level.isPositionEntityTicking(bell)) setup(level);
             return;
         }
+        require(level.getEntity(guard.getUUID()) == guard && level.getEntity(guard.getId()) == guard
+                && level.getEntity(listener.getUUID()) == listener && level.getEntity(listener.getId()) == listener
+                && level.isPositionEntityTicking(guard.blockPosition()) && level.isPositionEntityTicking(listener.blockPosition())
+                && !guard.isRemoved() && !listener.isRemoved(), "observed actors unloaded or replaced");
+        if (stage == Stage.FIRED) {
+            require(guard.tickCount == guardAge + 1 && listener.tickCount == listenerAge + 1
+                    && loaded(level), "actor tick or chunk gap");
+        }
+        guardAge = guard.tickCount;
+        listenerAge = listener.tickCount;
         ticks++;
         var op = IGunOperator.fromLivingEntity(guard);
         boolean busy = op.getSynReloadState().getStateType().isReloading();
@@ -303,10 +318,18 @@ public final class GuardPaidHearing {
             LogUtils.getLogger().info("AF_GH READY adapters=1 rounds=31 quietTicks={}", ticks);
             enter(Stage.FIRED);
             require(SoldierFire.tryShoot(guard, issued, GRANT, 80f, 0f).orElseThrow() == ShootResult.SUCCESS, "trigger denied");
-        } else if (stage == Stage.FIRED && posts == 1 && level.getGameTime() - shotTick >= 65) {
+        } else if (stage == Stage.FIRED && posts == 1) {
+            long elapsed = level.getGameTime() - shotTick;
+            // A delayed TaCZ post can arrive earlier in this very server tick.
+            if (elapsed == 0 && observed == 0) return;
+            require(elapsed == observed + 1L, "gap after shot");
+            if (++observed < 65) return;
+            var nav = listener.getNavigation();
+            var claim = (Investigation) nav;
             require(posts == 1 && requests == 1 && routes == 1 && legacy == 0 && reloads == 1
                     && PaidNoise.rounds(issued) == 30 && guard.getOffhandItem().isEmpty()
-                    && NativeHearing.search(listener) == null && listener.getNavigation().isDone(), "delayed duplicate or route");
+                    && NativeHearing.search(listener) == null && nav.isDone()
+                    && !claim.afterfall$owns() && !claim.afterfall$pending(), "delayed duplicate or route");
             require(GuardWeapon.KNOWN.remove(kept) && GuardWeapon.KNOWN.isEmpty(), "adapter cleanup");
             kept.close();
             require(guns.size() == 0, "preparation leaked");

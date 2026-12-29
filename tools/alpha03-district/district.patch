@@ -1,0 +1,457 @@
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index c5ccba6..65ab4d2 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.registries.Registries;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.tags.BlockTags;
+ import net.minecraft.world.Difficulty;
+ import net.minecraft.world.effect.MobEffects;
+ import net.minecraft.world.entity.EntityType;
+@@ -26,10 +27,14 @@ import net.minecraft.world.level.GameType;
+ import net.minecraft.world.level.LevelSettings;
+ import net.minecraft.world.level.LightLayer;
+ import net.minecraft.world.level.WorldDataConfiguration;
++import net.minecraft.world.level.PathNavigationRegion;
++import net.minecraft.world.level.block.Blocks;
+ import net.minecraft.world.level.entity.EntityTypeTest;
+ import net.minecraft.world.level.levelgen.Heightmap;
+ import net.minecraft.world.level.levelgen.WorldOptions;
+ import net.minecraft.world.level.levelgen.presets.WorldPresets;
++import net.minecraft.world.level.pathfinder.PathFinder;
++import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.bus.api.EventPriority;
+ import net.neoforged.bus.api.SubscribeEvent;
+@@ -43,14 +48,15 @@ import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
+ import net.neoforged.neoforge.event.server.ServerStartedEvent;
+ import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+-/** One ordinary scheduler and a passive observer in a fresh, open, integrated world. */
++/** One ordinary scheduler and a passive observer in a fresh integrated ZCT world. */
+ @Mod("af_reach_day")
+ @EventBusSubscriber(modid = "af_reach_day", value = Dist.CLIENT)
+ public final class OpenDay {
+     private enum Phase { TITLE, OPEN, WATCH, QUIT, DONE }
+     private static volatile Phase phase = Phase.TITLE;
+     private static final long START = System.nanoTime();
+-    private static final long SEED = 7246L;
++    private static final long SEED = 1012L;
++    private static final String PICK = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen";
+     private static final StackWalker WALKER = StackWalker.getInstance();
+     // Ten opportunities with a full 210-tick follow-up, plus the two intervening boundaries.
+     private static final int END = 9 * 100 + 210;
+@@ -79,18 +85,21 @@ public final class OpenDay {
+         var mc = Minecraft.getInstance();
+         check(System.nanoTime() - START < 480_000_000_000L, "deadline");
+         if (mc.getOverlay() != null) return;
+-        if (phase == Phase.TITLE && mc.screen instanceof TitleScreen title) {
++        if (phase == Phase.TITLE && (mc.screen instanceof TitleScreen
++                || mc.screen != null && PICK.equals(mc.screen.getClass().getName()))) {
++            check(ModList.get().isLoaded("zct_cities") && ModList.get().isLoaded("tacz")
++                    && ModList.get().isLoaded("lrtactical"), "profile");
+             check("github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT")) && mc.level == null
+                     && mc.getSingleplayerServer() == null && System.getProperty("afterfall.preferReachableDaylight") == null
+                     && ModList.get().getModFileById("afterfall").getFile().getFileName().equals("afterfall-day.jar")
+                     && ModList.get().getModFileById("af_reach_day").getFile().getFileName().equals("observer.jar"),
+                     "package");
+-            var settings = new LevelSettings("OpenDay", GameType.CREATIVE, false, Difficulty.NORMAL, false,
++            var settings = new LevelSettings("OpenDay", GameType.CREATIVE, false, Difficulty.NORMAL, true,
+                     new GameRules(), WorldDataConfiguration.DEFAULT);
+             phase = Phase.OPEN;
+             mc.createWorldOpenFlows().createFreshLevel("OpenDay", settings, new WorldOptions(SEED, true, false),
+                     access -> access.registryOrThrow(Registries.WORLD_PRESET)
+-                            .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), title);
++                            .getOrThrow(WorldPresets.NORMAL).createWorldDimensions(), new TitleScreen());
+         } else if (phase == Phase.QUIT && mc.level != null) {
+             check(mc.getSingleplayerServer() == world.getServer() && mc.player != null
+                     && mc.player.getUUID().equals(owner.getUUID()), "client owner");
+@@ -167,6 +176,67 @@ public final class OpenDay {
+         return new Counts(nearby.size(), sky);
+     }
+
++    // A shared reference is the same registry key AND start chunk. Do not fetch starts or pieces.
++    private record Start(String key, long chunk) {}
++    private static Set<Start> district;
++
++    private static Set<Start> references(BlockPos at) {
++        var chunk = world.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4);
++        check(chunk != null, "resident chunk");
++        var registry = world.registryAccess().registryOrThrow(Registries.STRUCTURE);
++        var refs = new HashSet<Start>();
++        for (var entry : chunk.getAllReferences().entrySet()) {
++            var key = registry.getKey(entry.getKey());
++            if (key == null || !key.getNamespace().equals("zct_cities")) continue;
++            for (long start : entry.getValue()) {
++                refs.add(new Start(key.toString(), start));
++                check(refs.size() <= 64, "reference limit");
++            }
++        }
++        return Set.copyOf(refs);
++    }
++
++    // Only label the block directly below the birth site. No material alone proves a street.
++    private static String material(BlockPos at) {
++        var floor = world.getBlockState(at.below());
++        if (floor.is(Blocks.GRAY_CONCRETE)) return "GRAY";
++        if (floor.is(Blocks.LIGHT_GRAY_CONCRETE)) return "LIGHT_GRAY";
++        if (floor.is(Blocks.POLISHED_ANDESITE)) return "ANDESITE";
++        if (floor.is(BlockTags.PLANKS)) return "PLANKS";
++        if (floor.is(Blocks.GRASS_BLOCK)) return "GRASS";
++        if (floor.is(BlockTags.DIRT)) return "DIRT";
++        if (floor.is(BlockTags.BASE_STONE_OVERWORLD)) return "STONE";
++        return "OTHER";
++    }
++
++    // Re-evaluate the admitted body once. A partial path says nothing about other destinations.
++    private static String route(Zombie z, BlockPos from) {
++        var lo = new BlockPos(Math.min(from.getX(), home.getX()) - 6, Math.min(from.getY(), home.getY()) - 6,
++                Math.min(from.getZ(), home.getZ()) - 6);
++        var hi = new BlockPos(Math.max(from.getX(), home.getX()) + 6, Math.max(from.getY(), home.getY()) + 6,
++                Math.max(from.getZ(), home.getZ()) + 6);
++        for (int x = lo.getX() >> 4; x <= (hi.getX() >> 4); x++) {
++            for (int zc = lo.getZ() >> 4; zc <= (hi.getZ() >> 4); zc++) {
++                if (world.getChunkSource().getChunkNow(x, zc) == null) return "UNKNOWN";
++            }
++        }
++        var region = new PathNavigationRegion(world, lo, hi);
++        var nav = z.getNavigation();
++        var original = nav.getPath();
++        var target = z.getTarget();
++        var path = new PathFinder(new WalkNodeEvaluator(), 160).findPath(region, z, Set.of(home), 72, 1, 1);
++        check(nav.getPath() == original && z.getTarget() == target && z.blockPosition().equals(from), "route mutation");
++        if (path == null || !path.canReach() || path.getNodeCount() < 2 || !path.getNodePos(0).equals(from)
++                || path.getNodePos(path.getNodeCount() - 1).distManhattan(home) > 1) return "PARTIAL";
++        for (int i = 0; i < path.getNodeCount(); i++) {
++            var p = path.getNodePos(i);
++            if (p.getX() < lo.getX() || p.getX() > hi.getX() || p.getY() < lo.getY() || p.getY() >= hi.getY()
++                    || p.getZ() < lo.getZ() || p.getZ() > hi.getZ()) return "UNKNOWN";
++            if (!region.getFluidState(p).isEmpty() || !region.getFluidState(p.above()).isEmpty()) return "PARTIAL";
++        }
++        return "DRY";
++    }
++
+     @SubscribeEvent(priority = EventPriority.HIGH)
+     public static void begin(ServerTickEvent.Post event) {
+         if (phase != Phase.WATCH) return;
+@@ -185,12 +255,15 @@ public final class OpenDay {
+             spawn = world.getSharedSpawnPos().immutable();
+             x = owner.getX();
+             z = owner.getZ();
+-            emit("READY");
++            district = references(home);
++            emit("READY " + district.size());
+         }
+         check(players.getFirst() == owner && world.players().getFirst() == owner && owner.isAlive()
+                 && owner.serverLevel() == world && server.isSingleplayerOwner(owner.getGameProfile())
+                 && owner.gameMode.getGameModeForPlayer() == GameType.CREATIVE
+                 && owner.blockPosition().equals(home) && spawn.equals(world.getSharedSpawnPos())
++                && world.getGameRules().getInt(GameRules.RULE_SPAWN_RADIUS) == 3
++                && Math.abs((long) home.getX() - spawn.getX()) <= 3 && Math.abs((long) home.getZ() - spawn.getZ()) <= 3
+                 && x == owner.getX() && z == owner.getZ(), "owner");
+         check(AfterfallConfig.SPEC.isLoaded() && DaylightCycle.enabled(world)
+                 && AfterfallConfig.SPEC.getValues().get("preferReachableDaylight")
+@@ -199,6 +272,7 @@ public final class OpenDay {
+         check(before == null && pending == null && (first < 0 || now == last + 1), "continuity");
+         last = now;
+         if (now % 100 != 0 || owner.tickCount < 20) return;
++        check(district.equals(references(home)), "changed district");
+         if (first < 0) first = now;
+         check(slots < cohort.length && now == first + slots * 100L, "cadence");
+         before = counts(owner, null);
+@@ -230,7 +304,8 @@ public final class OpenDay {
+                     && world.getBrightness(LightLayer.BLOCK, origin) == 0 && !world.isVillage(origin)
+                     && !origin.closerToCenterThan(owner.position(), 24)
+                     && Math.abs(origin.getY() - owner.getY()) <= 12, "open origin");
+-            cohort[slots] = new Trace(pending);
++            check(district.equals(references(home)), "changed district");
++            cohort[slots] = new Trace(pending, origin);
+             status = "LIVE";
+         }
+         emit("SLOT " + slots + " " + now + " " + before.total() + " " + before.sky() + " "
+@@ -252,7 +327,23 @@ public final class OpenDay {
+         int age, streak, best, intervals, lost, unsuitable, shaded, gaps;
+         boolean burned, sensitive;
+
+-        Trace(Zombie mob) {
++        final int birthRefs, shared;
++        final String ground, reach;
++        final List<Start> common;
++        final int[] inDistrict;
++        int districtBest;
++        boolean visitor;
++
++        Trace(Zombie mob, BlockPos at) {
++            var refs = references(at);
++            birthRefs = refs.size();
++            var intersection = new HashSet<>(district);
++            intersection.retainAll(refs);
++            common = List.copyOf(intersection);
++            inDistrict = new int[common.size()];
++            shared = common.size();
++            ground = material(at);
++            reach = route(mob, at);
+             this.mob = mob;
+             id = mob.getUUID();
+             number = mob.getId();
+@@ -277,6 +368,8 @@ public final class OpenDay {
+                 boolean advanced = mob.tickCount == age + 1;
+                 age = mob.tickCount;
+                 var pos = mob.blockPosition();
++                var here = references(pos);
++                if (shared == 0 && !java.util.Collections.disjoint(here, district)) visitor = true;
+                 if (!advanced) gaps++;
+                 else if (!adult || !bare || mob.isBaby() || mob.isPassenger() || mob.isNoAi()
+                         || mob.isInvulnerable() || mob.fireImmune() || mob.hasEffect(MobEffects.FIRE_RESISTANCE)
+@@ -286,13 +379,21 @@ public final class OpenDay {
+                         || world.getMaxLocalRawBrightness(pos) != 15 || world.getBrightness(LightLayer.SKY, pos) != 15) shaded++;
+                 else {
+                     best = Math.max(best, ++streak);
++                    // Never splice intervals across different starts, even when the birth chunk has overlaps.
++                    for (int j = 0; j < common.size(); j++) {
++                        inDistrict[j] = here.contains(common.get(j)) ? inDistrict[j] + 1 : 0;
++                        districtBest = Math.max(districtBest, inDistrict[j]);
++                    }
+                     return;
+                 }
+             }
+             streak = 0;
++            java.util.Arrays.fill(inDistrict, 0);
+         }
+
+         void report(int i) {
++            emit("BIRTH " + i + " " + birthRefs + " " + shared + " " + ground + " " + reach
++                    + " " + (visitor ? 1 : 0) + " " + districtBest);
+             emit("LIGHT " + i + " " + intervals + " " + (adult ? 1 : 0) + " " + (bare ? 1 : 0)
+                     + " " + best + " " + (burned ? 1 : 0) + " " + (sensitive ? 1 : 0)
+                     + " " + lost + " " + gaps + " " + unsuitable + " " + shaded);
+@@ -308,7 +409,7 @@ public final class OpenDay {
+         for (var trace : cohort) if (trace != null) trace.sample();
+         if (before != null) resolve(now);
+         if (++frames != END + 1) return;
+-        check(slots == cohort.length, "samples");
++        check(slots == cohort.length && district.equals(references(home)), "samples");
+         for (int i = 0; i < slots; i++) if (cohort[i] != null) cohort[i].report(i);
+         emit("END " + frames + " " + seen.size());
+         phase = Phase.QUIT;
+diff --git base/tools/alpha1-open-day/client.gradle review/tools/alpha1-open-day/client.gradle
+index 8f571bd..0f21a5a 100644
+--- base/tools/alpha1-open-day/client.gradle
++++ review/tools/alpha1-open-day/client.gradle
+@@ -1,12 +1,12 @@
+ import java.nio.file.Files
+ import java.time.Duration
+
+-def root = new File(System.getenv('RUNNER_TEMP'), 'alpha1-open-day')
++def root = new File(System.getenv('RUNNER_TEMP'), 'alpha03-district')
+ def probe = new File(root, 'observer')
+ def profile = new File(root, 'profile')
+ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+         || System.getenv('GITHUB_REPOSITORY') != 'anjo7778/Afterfall'
+-        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
++        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha03-combined'
+         || projectDir.canonicalFile != new File(root, 'game').canonicalFile
+         || neo_version != '21.1.262' || providers.gradleProperty('alpha1Daylight').orNull != 'true'
+         || gradle.startParameter.taskNames != ['runClient'] || gradle.startParameter.maxWorkerCount != 1) {
+@@ -45,7 +45,7 @@ tasks.withType(JavaExec).configureEach {
+     doFirst {
+         def mods = new File(profile, 'mods')
+         if (new File(profile, 'saves').exists() || new File(profile, 'logs/latest.log').exists()
+-                || mods.listFiles().length != 0 || workingDir.canonicalFile != profile.canonicalFile)
++                || mods.listFiles()*.name.sort() != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar'] || workingDir.canonicalFile != profile.canonicalFile)
+             throw new GradleException('Unexpected client state')
+         def loose = project.sourceSets.main.output + project.sourceSets.openObserver.output
+         classpath = classpath.minus(loose)
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index a431dba..de0b462 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -15,9 +15,23 @@ BASE = "1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a"
+ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+-    "OpenDay.java": "4ce9598c10ecfff7cf015e0833cce666422c242be8679cdc48333eb67d6df073",
++    "OpenDay.java": "702e4e60bcd2a9267467dd509b092114b67af1b541913450330847cd18ecf8dc",
+     "SunQuery.java": "b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f",
+-    "client.gradle": "aaeb48cd0150e12c531b70410ac765c46629b846db4772c8626e61fb196f8d85",
++    "client.gradle": "31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16",
++}
++
++
++IMPORTS = {
++    "zct_cities-0.58.0.jar": (
++        "zct_cities", "https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar",
++        "3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245"),
++    "tacz.jar": (
++        "tacz", "https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar",
++        "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1"),
++    "lrtactical.jar": (
++        "lrtactical", "https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar",
++        "f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92"
++        "ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a"),
+ }
+
+
+@@ -47,8 +61,11 @@ def assess(log):
+         require(n <= 1, "Mixed markers")
+         if n:
+             rows.append(line.partition(prefix)[2].strip() if prefix in line else save)
+-    require(log.count(save) == 1 and 16 <= len(rows) <= 28 and rows[0] == "READY"
++    require(log.count(save) == 1 and 16 <= len(rows) <= 40
+             and rows[-2:] == [save, "CLOSED"], "Missing ordered observation, save or shutdown")
++    ready = re.fullmatch(r"READY (\d+)", rows[0])
++    require(ready and 0 <= int(ready[1]) <= 64, "Missing owner reference count")
++    owner_refs = int(ready[1])
+     outcomes = dict.fromkeys(("TOTAL_CAP", "SKY_CAP", "NO_FINALIST", "SPAWN_VETO",
+                               "JOIN_VETO", "NO_JOIN", "NOT_ADDED", "LIVE"), 0)
+     live = []
+@@ -73,15 +90,38 @@ def assess(log):
+             live.append(i)
+         init_cancel += flags & 1
+         outcomes[state] += 1
+-    require(len(rows) == 16 + len(live) and rows[-3] == f"END 1111 {len(live)}", "Cohort mismatch")
++    require(len(rows) == 16 + 2 * len(live) and rows[-3] == f"END 1111 {len(live)}", "Cohort mismatch")
+     stats = dict(witnesses=0, best=0, nonadult_or_mounted=0, head_item=0, fire=0, sensitive=0,
+                  lost_ticks=0, gap_ticks=0, unsuitable_ticks=0, shade_ticks=0)
+-    for i, row in zip(live, rows[13:-3], strict=True):
++    births = dict.fromkeys(("shared", "noncity", "other_city", "city_without_owner_refs"), 0)
++    materials = {kind: {} for kind in births}
++    routes = {kind: dict.fromkeys(("DRY", "PARTIAL", "UNKNOWN"), 0) for kind in births}
++    visitors = shared_sun = qualified = best_shared = 0
++    for i, entry, row in zip(live, rows[13:-3:2], rows[14:-3:2], strict=True):
++        site = re.fullmatch(r"BIRTH (\d+) (\d+) (\d+) (GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER) "
++                            r"(DRY|PARTIAL|UNKNOWN) ([01]) (\d+)", entry)
++        require(site and int(site[1]) == i, "Unknown birth or wrong slot")
++        refs, common, visitor, sunlight = map(int, (site[2], site[3], site[6], site[7]))
++        ground, reach = site[4], site[5]
++        require(0 <= refs <= 64 and 0 <= common <= min(owner_refs, refs)
++                and (not visitor or owner_refs and not common)
++                and (not sunlight or common), "Inconsistent district")
++        kind = ("shared" if common else "noncity" if not refs else
++                "other_city" if owner_refs else "city_without_owner_refs")
++        births[kind] += 1
++        materials[kind][ground] = materials[kind].get(ground, 0) + 1
++        routes[kind][reach] += 1
++        visitors += visitor
+         match = re.fullmatch(r"LIGHT (\d+) (\d+) ([01]) ([01]) (\d+) ([01]) ([01]) (\d+) (\d+) (\d+) (\d+)", row)
+         require(match, "Missing light trace")
+         index, ticks, adult, bare, best, fire, sensitive, lost, gaps, poor, shade = map(int, match.groups())
+         require(index == i and ticks == 1110 - i * 100 and best + lost + gaps + poor + shade <= ticks
+                 and (best == 0 or adult and bare), "Inconsistent exposure")
++        require(sunlight <= best and (not visitor or lost < ticks), "Contradictory visit or streak")
++        best_shared = max(best_shared, sunlight)
++        if common and adult and bare and sunlight >= 210 and not fire and not sensitive:
++            shared_sun += 1
++            qualified += int(reach == "DRY")
+         stats["witnesses"] += int(best >= 210 and adult and bare and not fire and not sensitive)
+         stats["best"] = max(stats["best"], best)
+         stats["nonadult_or_mounted"] += 1 - adult
+@@ -92,19 +132,40 @@ def assess(log):
+         stats["gap_ticks"] += gaps
+         stats["unsuitable_ticks"] += poor
+         stats["shade_ticks"] += shade
+-    print("AF_OPEN_SUMMARY " + json.dumps(dict(outcomes=outcomes, peak_on_admission=peak,
++    outcome = ("unsafe" if stats["fire"] or stats["sensitive"] else
++               "outside_city" if not owner_refs else "no_admissions" if not live else
++               "no_shared_birth" if not births["shared"] else "no_shared_sun" if not shared_sun else
++               "no_dry_witness" if not qualified else "district_witness")
++    print("AF_DISTRICT_SUMMARY " + json.dumps(dict(status=outcome, owner_refs=owner_refs, births=births,
++          incoming_visitors=visitors, ground=materials, routes=routes, best_shared=best_shared,
++          shared_sun=shared_sun, dry_shared_sun=qualified, outcomes=outcomes, peak_on_admission=peak,
+           sky_on_admission=exposed, cancelled_init=init_cancel, exposure=stats,
+-          saved=1, clean_exit=1), sort_keys=True), flush=True)
+-    require(live and stats["witnesses"] > 0 and stats["fire"] == stats["sensitive"] == 0,
+-            "No qualifying protected natural population")
+-    print("AF_OPEN_PASS", flush=True)
++          saved=1, clean_exit=1), separators=(",", ":"), sort_keys=True), flush=True)
++    require(outcome == "district_witness", "No qualifying protected ZCT district birth")
++    print("AF_DISTRICT_PASS", flush=True)
++
++
++def verify_imports(mods):
++    for name, (expected, _, digest) in IMPORTS.items():
++        jar = mods / name
++        require(jar.is_file() and not jar.is_symlink(), "Missing approved mod")
++        with jar.open("rb") as stream:
++            actual = hashlib.file_digest(stream, "sha512" if len(digest) == 128 else "sha256").hexdigest()
++        require(actual == digest, "Mod digest")
++        with ZipFile(jar) as archive:
++            names = archive.namelist()
++            require(len(set(names)) == len(names) and archive.testzip() is None, "Mod archive")
++            meta, = [n for n in ("META-INF/neoforge.mods.toml", "META-INF/mods.toml") if n in names]
++            data = tomllib.loads(archive.read(meta).decode("utf-8"))
++            require([mod["modId"] for mod in data["mods"]] == [expected], "Mod identity")
+
+
+ def evidence(profile, game, wiring):
+     wiring["check_package"](game, True)
+     mods = profile / "mods"
+     jar = next((game / "build/libs").glob("*.jar"))
+-    require(sorted(p.name for p in mods.iterdir()) == ["afterfall-day.jar", "observer.jar"]
++    verify_imports(mods)
++    require({p.name for p in mods.iterdir()} == set(IMPORTS) | {"afterfall-day.jar", "observer.jar"}
+             and (mods / "afterfall-day.jar").read_bytes() == jar.read_bytes()
+             and (mods / "observer.jar").read_bytes() == (game / "build/openObserver/observer.jar").read_bytes(),
+             "Expected both exact packaged inputs")
+@@ -115,6 +176,9 @@ def evidence(profile, game, wiring):
+     settings = tomllib.loads((profile / "config/afterfall-common.toml").read_text())
+     require(settings.get("alpha1Outbreak") is True and settings.get("preferReachableDaylight") is True,
+             "Common opt-ins missing")
++    options = (profile / "options.txt").read_text().splitlines()
++    for name in ("renderDistance", "simulationDistance"):
++        require([v for v in options if v.startswith(name + ":")] == [name + ":8"], "Wrong distance")
+     world = profile / "saves/OpenDay"
+     require(list(world.parent.iterdir()) == [world] and (world / "level.dat").stat().st_size > 0, "Wrong save")
+     require(not any(p for pat in ("eula.txt", "crash-reports/*.txt", "hs_err_pid*")
+@@ -127,13 +191,15 @@ def evidence(profile, game, wiring):
+ def main():
+     require(os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and os.getenv("RUNNER_OS") == "Linux"
+             and os.getenv("GITHUB_REPOSITORY") == "anjo7778/Afterfall"
+-            and os.getenv("GITHUB_REF") == "refs/heads/codex/ci-alpha1-checks" and
++            and os.getenv("GITHUB_REF") == "refs/heads/codex/ci-alpha03-combined" and
+             os.getenv("GITHUB_RUN_ATTEMPT") == "1" and os.getenv("GITHUB_EVENT_NAME") == "push",
+             "Hosted isolated job only")
+     workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+-    require(CORE == workspace / "core" and HERE == workspace / "suite/tools/alpha1-open-day", "Wrong layout")
++    require(CORE == workspace / "core" and HERE == Path(os.environ["RUNNER_TEMP"]).resolve() / "district-input/tools/alpha1-open-day",
++            "Wrong layout")
+     checkout(CORE, BASE)
+-    checkout(workspace / "suite", os.environ["GITHUB_SHA"])
++    checkout(workspace / "suite", "ac47b899373e123b8a605548ada5e9524090d8b4")
++    checkout(workspace / "qa", os.environ["GITHUB_SHA"])
+     checked = CORE / "tools/alpha1-daylight-wiring/verify.py"
+     require(hashlib.sha256(checked.read_bytes()).hexdigest()
+             == "cd221350c26db892a64eff72f0018a35ed42e881d96aadae5a655fadc1f59c62", "Unexpected verifier")
+@@ -145,7 +211,7 @@ def main():
+     require(run(CORE, "git", "rev-parse", "HEAD:gradle/wrapper/gradle-wrapper.properties").strip()
+             == "23449a2b54328b514d1423812706edf212fa587b", "Gradle 9.2.1 wrapper settings")
+     require(run(CORE, "javap", "-version").strip().split(".")[0] == "21", "Use JDK 21")
+-    root = Path(os.environ["RUNNER_TEMP"]) / "alpha1-open-day"
++    root = Path(os.environ["RUNNER_TEMP"]) / "alpha03-district"
+     root.mkdir()
+     game, observer, profile = root / "game", root / "observer", root / "profile"
+     game.mkdir()
+@@ -196,6 +262,11 @@ side="CLIENT"
+     (profile / "options.txt").write_text(
+         "version:3955\nonboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n"
+         "renderDistance:8\nsimulationDistance:8\nenableVsync:false\nmaxFps:30\nsoundCategory_master:0.0\n")
++    mods = profile / "mods"
++    for name, (_, url, _) in IMPORTS.items():
++        run(root, "curl", "--fail", "--silent", "--location", "--proto", "=https", "--proto-redir",
++            "=https", "--max-time", "240", "-o", str(mods / name), url)
++    verify_imports(mods)
+     os.environ.update(GRADLE_USER_HOME=str(root / "gradle-home"), LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null")
+     command = ["timeout", "--kill-after=30s", "24m", "xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
+                "bash", "gradlew", "--no-daemon", "--no-parallel", "--no-build-cache", "--no-scan",
+@@ -212,7 +283,8 @@ side="CLIENT"
+         for task in tasks:
+             if "> Task :" + task + " FAILED" in lines:
+                 print("Failed task " + task)
+-        for key in ("deadline", "package", "second world", "selector stack", "finalization", "rejoin", "join",
++        for key in ("profile", "resident chunk", "reference limit", "changed district", "route mutation",
++                    "deadline", "package", "second world", "selector stack", "finalization", "rejoin", "join",
+                     "unloaded census", "cap", "session", "owner", "settings", "continuity", "cadence", "boundary",
+                     "ambiguous", "identity", "open origin", "clock", "samples", "client owner", "disconnect"):
+             if "AF_OPEN ERROR " + key in console:

@@ -1,0 +1,113 @@
+name: Alpha 0.3 district daylight
+on:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-district-1012
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: 1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a
+      DONOR: ac47b899373e123b8a605548ada5e9524090d8b4
+    steps:
+      - name: Require one authorized combined push
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$BEFORE" == ae71e78b19e4eea135ba247e66686878039063fc && "$SUBJECT" == '[district-1012] Observe daylight admissions in a fresh ZCT district' ]]
+          test ! -e "$RUNNER_TEMP/district-input"
+          test ! -e "$RUNNER_TEMP/alpha03-district"
+          python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/alpha03-district/district.patch
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /LICENSE
+            /gradle/wrapper/
+            /gradlew
+            /gradle.properties
+            /build.gradle
+            /settings.gradle
+            /tools/alpha1-daylight-wiring/verify.py
+            /tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.DONOR }}
+          path: suite
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha1-open-day/
+            /tools/alpha1-daylight-live/SunQuery.java
+      - name: Verify the three source changes against the pinned open-terrain observer
+        run: |
+          set -euo pipefail
+          test "$(git -C qa rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C core rev-parse HEAD)" = "$CORE"
+          test "$(git -C suite rev-parse HEAD)" = "$DONOR"
+          patch="$GITHUB_WORKSPACE/qa/tools/alpha03-district/district.patch"
+          test -f "$patch" && test ! -L "$patch" || exit 1
+          echo "e619ec46eb7bcf10266aba49c6ebae2d44f1cfb541843cc140e1699eb570c9d1  $patch" | sha256sum --check --status
+          stage="$RUNNER_TEMP/district-input"
+          mkdir "$stage"
+          git -C suite archive HEAD -- tools/alpha1-open-day tools/alpha1-daylight-live/SunQuery.java | tar -xf - -C "$stage"
+          cd "$stage"
+          sha256sum --check --status <<'BASE'
+          4ce9598c10ecfff7cf015e0833cce666422c242be8679cdc48333eb67d6df073  tools/alpha1-open-day/OpenDay.java
+          aaeb48cd0150e12c531b70410ac765c46629b846db4772c8626e61fb196f8d85  tools/alpha1-open-day/client.gradle
+          4c5971fca3012f43738b282d28c53ff2e82e0f3f158ed02f630bd1b0aa96f141  tools/alpha1-open-day/observe.py
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          BASE
+          git apply --whitespace=error -p1 "$patch"
+          test "$(find . -type f | wc -l)" = 4
+          test -z "$(find . -type l -print -quit)"
+          sha256sum --check --status <<'PATCHED'
+          702e4e60bcd2a9267467dd509b092114b67af1b541913450330847cd18ecf8dc  tools/alpha1-open-day/OpenDay.java
+          31f52da434ea0ea89061910c0cab99510d7e558954d171b9de3481723d143a16  tools/alpha1-open-day/client.gradle
+          aaa981905dd1fda0c9be1040776a74993b1fff96198e6cc6594a19122b59a6e0  tools/alpha1-open-day/observe.py
+          b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f  tools/alpha1-daylight-live/SunQuery.java
+          PATCHED
+      - name: Observe one fresh natural arrival on seed 1012
+        working-directory: core
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          runner="$RUNNER_TEMP/district-input/tools/alpha1-open-day/observe.py"
+          echo "aaa981905dd1fda0c9be1040776a74993b1fff96198e6cc6594a19122b59a6e0  $runner" | sha256sum --check --status
+          stage="$(mktemp -d "$RUNNER_TEMP/district-XXXXXX")"
+          mkdir "$stage/jdk" "$stage/home"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
+            'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  $stage/jdk.tgz" | sha256sum --check --status
+          tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
+          env -i HOME="$stage/home" JAVA_HOME="$stage/jdk" PATH="$stage/jdk/bin:$PATH" LANG=C.UTF-8 \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" RUNNER_OS="$RUNNER_OS" RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            python3 -I -B "$runner"

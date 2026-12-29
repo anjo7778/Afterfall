@@ -37,8 +37,11 @@ jobs:
   founder-release:
     if: github.event_name == 'push' && github.event.before == '819903ff191821b9b7a1897320fe8a174005bfd3' && github.event.head_commit.message == '[founder-release] Verify both inlet claims through unavailable entity and reopen' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-founder-release.yml
+  district-1012:
+    if: github.event_name == 'push' && github.event.before == 'ae71e78b19e4eea135ba247e66686878039063fc' && github.event.head_commit.message == '[district-1012] Observe daylight admissions in a fresh ZCT district' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-district.yml
   core:
-    if: github.event_name != 'push' || github.event.before != '819903ff191821b9b7a1897320fe8a174005bfd3' || github.event.head_commit.message != '[founder-release] Verify both inlet claims through unavailable entity and reopen'
+    if: github.event_name != 'push' || github.event.before != 'ae71e78b19e4eea135ba247e66686878039063fc' || github.event.head_commit.message != '[district-1012] Observe daylight admissions in a fresh ZCT district'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

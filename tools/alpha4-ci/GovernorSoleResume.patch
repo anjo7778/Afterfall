@@ -1,0 +1,76 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-convert";
++    private static final String WORLD="afterfall-soleresume";
+@@ -201,1 +201,8 @@
+-            done=true;
++            require(command("auto")==1 && data.assigned(home) && gov.managed(home)
++                    && data.depot(home).worker().orElseThrow().equals(builder) && command("paused")==1,
++                    "founder delegation on inspected terrain");
++            firstBuilder=(Villager)l.getEntity(builder);
++            shrink=true;
++            stage=8;
++            start=now;
++            credit=0;
+@@ -251,1 +258,7 @@
+-            rows.add(turned.getUUID().toString());
++            // Keep the converted hostile in the simulation but outside the worksite safety radius.
++            var isolation=source.blockPosition().south(56);
++            require(l.isPositionEntityTicking(isolation),"quarantine area");
++            turned.setPos(isolation.getX()+0.5,isolation.getY(),isolation.getZ()+0.5);
++            rows.add(turned.getUUID().toString());
++            rows.add(Integer.toString(home.x()));
++            rows.add(Integer.toString(home.z()));
+@@ -281,1 +294,1 @@
+-                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
++                && data.ration(officer)==null && data.ration(builder).unloaded();
+@@ -315,1 +328,1 @@
+-                    || l.getEntity(UUID.fromString(EXPECT.get(3)))==null || l.getEntity(UUID.fromString(EXPECT.get(4)))==null)) {
++                    || l.getEntity(UUID.fromString(EXPECT.get(PASS==2?3:8)))==null || l.getEntity(UUID.fromString(EXPECT.get(4)))==null)) {
+@@ -353,1 +366,1 @@
+-        if(PASS<=3) { conversion(l,now); return; }
++        if(PASS<=2 || PASS==3 && stage==4) { conversion(l,now); return; }
+@@ -359,4 +372,32 @@
+-        require(data.memberHome(officer)==home && data.memberHome(builder)==home && !builder.equals(officer)
+-                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2
+-                && office.citizen().equals(PASS==1 || stage==3?officer:builder)
+-                && !data.disputed(home) && home.owner().equals(connected),"ownership");
++        require(data.losses.contains(officer) && data.memberHome(officer)==null && data.ration(officer)==null
++                && l.getEntity(officer)==null && data.memberHome(builder)==home && data.survivors().size()==1
++                && office.citizen().equals(builder) && !data.disputed(home) && home.owner().equals(connected),"succession");
++        if(PASS==3) {
++            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++                    && depot.stone()==5 && depot.worker().orElseThrow().equals(builder)
++                    && ORDER.id().equals(office.order()) && gov.managed(home),"lost work");
++            if(!absent(l)) { require(observed<0,"unexpected reload"); return; }
++            long tick=data.ration(builder).lastTick();
++            if(stage==8) {
++                require(firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && office.mode()==Governor.Mode.PAUSED && depot.prepared()==0 && ahead()==0,"held work");
++                if(observed<0) observed=tick;
++                if(tick==observed) return;
++                require(!gov.setMode(home,officer,Governor.Mode.AUTO) && command("auto")==1 && absent(l),"remote resume");
++                observed=tick;
++                stage=9;
++                return;
++            }
++            credit+=tick>observed?1:0;
++            observed=tick;
++            require(office.mode()==Governor.Mode.AUTO && depot.prepared()==Math.min(credit,2)
++                    && ahead()==Math.max(0,credit-2),"wrong unloaded rate "+credit+" "+depot+" "+ahead());
++            if(credit<5) return;
++            checkReceipts(l,1);
++            require(absent(l),"loaded during work");
++            LogUtils.getLogger().info("AF_SOLE unloaded=5 head=2 next=3 stock=5 paid=1");
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++            done=true;
++            return;
++        }
++        require(office.mode()==Governor.Mode.AUTO,"lost founder authorization");
+@@ -466,1 +507,1 @@
+-            require(l.getEntity(builder) instanceof Villager && l.getEntity(officer) instanceof Villager,"return");
++            require(l.getEntity(builder) instanceof Villager && l.getEntity(UUID.fromString(EXPECT.get(8))) instanceof net.minecraft.world.entity.monster.ZombieVillager,"return");
+@@ -482,1 +523,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE finished pass={} citizens=2 paid=6 stock=0",PASS);
++            LogUtils.getLogger().info("AF_SOLE finished pass={} citizens=1 paid=6 stock=0",PASS);

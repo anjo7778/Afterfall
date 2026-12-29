@@ -90,6 +90,7 @@ jobs:
       decodehold: ${{ steps.diff.outputs.decodehold }}
       conversion: ${{ steps.diff.outputs.conversion }}
       timedroster: ${{ steps.diff.outputs.timedroster }}
+      soleresume: ${{ steps.diff.outputs.soleresume }}
       turntrip: ${{ steps.diff.outputs.turntrip }}
       buildturn: ${{ steps.diff.outputs.buildturn }}
       rationreturn: ${{ steps.diff.outputs.rationreturn }}
@@ -202,6 +203,7 @@ jobs:
               ':(exclude)tools/alpha4-ci/GovernorBreadTrip.patch' \
               ':(exclude)tools/alpha4-ci/GovernorMeleeRoster.patch' \
               ':(exclude)tools/alpha4-ci/GovernorTimedRoster.patch' \
+              ':(exclude)tools/alpha4-ci/GovernorSoleResume.patch' \
               ':(exclude)src/main/java/dev/afterfall/SupplyWarehouse.java' \
               ':(exclude)src/main/java/dev/afterfall/SettlementData.java' \
               ':(exclude)src/main/java/dev/afterfall/Depot.java' \
@@ -214,7 +216,7 @@ jobs:
               ':(exclude)src/main/java/dev/afterfall/CivilianDelivery.java' \
               ':(exclude).github/workflows/build.yml' \
               ':(exclude).github/workflows/alpha4-recovery.yml' &&
-             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch|StockPair\.patch|Recall\.patch|RecallTest\.patch|AdvHold\.patch|AdvCut\.patch|ClockPair\.patch|ModeAck\.patch|ModeTest\.patch|TailCancel\.patch|TailTest\.patch|Promote\.patch|DirectCrew\.patch|Relief\.patch|Presence\.patch|StopClock\.patch|StaleCase\.patch|LiveProof\.patch|VetoTail\.patch|SharedStone\.patch|StockVeto\.patch|FreshId\.patch|Transit\.patch|CourierHold\.patch|CarrierLoss\.patch|DropCut\.patch|SplitFix\.patch|SplitGuard\.patch|Chain\.patch|HistoryQa\.patch|Witness\.patch|ClockHold\.patch|DecodeHold\.patch|Conversion\.patch|TurnTrip\.patch|BuildTurn\.patch|RationReturn\.patch|AwayMeals\.patch|BreadTrip\.patch|MeleeRoster\.patch|TimedRoster\.patch)$'; then
+             git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-ci/Governor(DistanceProof\.java|Mobile\.patch|Detour\.patch|RouteRestart\.patch|TravelCut\.patch|PaymentCut\.patch|Choice\.patch|ChoiceAway\.patch|Supply\.patch|Haul\.patch|Warehouse\.patch|Barrel\.patch|IntakeCost\.patch|Scale\.patch|Deferred\.patch|Session\.patch|Split\.patch|Hold\.patch|Release\.patch|Retry\.patch|Control\.patch|Partial\.patch|Property\.patch|Pair\.patch|Shell\.patch|Advice\.patch|Notice\.patch|Absent\.patch|ChatCut\.patch|Claim\.patch|BeforeChat\.patch|Succession\.patch|Office\.patch|Vacancy\.patch|AwayLoss\.patch|LossCommit\.patch|LostIdentity\.patch|CancelAway\.patch|Resupply\.patch|FarStock\.patch|RoofEdit\.patch|StockCut\.patch|StockPair\.patch|Recall\.patch|RecallTest\.patch|AdvHold\.patch|AdvCut\.patch|ClockPair\.patch|ModeAck\.patch|ModeTest\.patch|TailCancel\.patch|TailTest\.patch|Promote\.patch|DirectCrew\.patch|Relief\.patch|Presence\.patch|StopClock\.patch|StaleCase\.patch|LiveProof\.patch|VetoTail\.patch|SharedStone\.patch|StockVeto\.patch|FreshId\.patch|Transit\.patch|CourierHold\.patch|CarrierLoss\.patch|DropCut\.patch|SplitFix\.patch|SplitGuard\.patch|Chain\.patch|HistoryQa\.patch|Witness\.patch|ClockHold\.patch|DecodeHold\.patch|Conversion\.patch|TurnTrip\.patch|BuildTurn\.patch|RationReturn\.patch|AwayMeals\.patch|BreadTrip\.patch|MeleeRoster\.patch|TimedRoster\.patch|SoleResume\.patch)$'; then
             echo "distance_only=true" >> "$GITHUB_OUTPUT"
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorMobile.patch'; then
               echo "mobile=true" >> "$GITHUB_OUTPUT"
@@ -642,6 +644,13 @@ jobs:
               echo "partial=true" >> "$GITHUB_OUTPUT"
               echo "conversion=true" >> "$GITHUB_OUTPUT"
               echo "timedroster=true" >> "$GITHUB_OUTPUT"
+            fi
+            if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorSoleResume.patch'; then
+              echo "haul=true" >> "$GITHUB_OUTPUT"
+              echo "partial=true" >> "$GITHUB_OUTPUT"
+              echo "conversion=true" >> "$GITHUB_OUTPUT"
+              echo "timedroster=true" >> "$GITHUB_OUTPUT"
+              echo "soleresume=true" >> "$GITHUB_OUTPUT"
             fi
             if git diff --name-only "$BEFORE" HEAD | grep -qx 'tools/alpha4-ci/GovernorTurnTrip.patch'; then
               echo "haul=true" >> "$GITHUB_OUTPUT"
@@ -3561,11 +3570,18 @@ jobs:
             git apply --unidiff-zero --include=src/main/java/dev/afterfall/ResidentLosses.java "$dir/GovernorMeleeRoster.patch"
             git apply --unidiff-zero "$dir/GovernorTimedRoster.patch"
           fi
+          passes="1 2 3"
+          world=run/client/saves/afterfall-convert
+          if [ "${{ needs.scope.outputs.soleresume }}" = true ]; then
+            test "$(git hash-object "$dir/GovernorTimedRoster.patch")" = 4e02744870e8f52e5b6953537f476a50510658ca
+            git apply --unidiff-zero "$dir/GovernorSoleResume.patch"
+            passes="1 2 3 4 5"
+            world=run/client/saves/afterfall-soleresume
+          fi
           git diff --check -- src/main/java
           mkdir -p run/client
-          world=run/client/saves/afterfall-convert
           test ! -e "$world"
-          for pass in 1 2 3; do
+          for pass in $passes; do
             export A4_PASS="$pass"
             printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:14' 'simulationDistance:13' 'enableVsync:false' 'maxFps:30' > run/client/options.txt
             log="$RUNNER_TEMP/conversion-$pass.log"
@@ -3578,7 +3594,14 @@ jobs:
             else
               test "$(find "$world/afterfall_resident_history" -name '*.dead' | wc -l)" = 1
               diff -r "$world/afterfall_resident_history" "$world/data/afterfall_resident_deaths"
-              diff -r "$RUNNER_TEMP/first-payment" "$world/data/afterfall_deliveries"
+              if [ "$pass" -le 3 ]; then
+                diff -r "$RUNNER_TEMP/first-payment" "$world/data/afterfall_deliveries"
+              elif [ "$pass" = 4 ]; then
+                test "$(find "$world/data/afterfall_deliveries" -name '*.paid' | wc -l)" = 6
+                cp -R "$world/data/afterfall_deliveries" "$RUNNER_TEMP/completed"
+              else
+                diff -r "$RUNNER_TEMP/completed" "$world/data/afterfall_deliveries"
+              fi
             fi
           done
           grep -F 'AF_CONVERT preVeto=1 joinVeto=1 posts=0 living=2 paused paid=1 stone=5' "$RUNNER_TEMP/conversion-1.log"
@@ -3586,6 +3609,12 @@ jobs:
           grep -F 'AF_CONVERT reopened living=1 zombie=1 paused paid=1 stone=5 stale=denied' "$RUNNER_TEMP/conversion-3.log"
           if [ "${{ needs.scope.outputs.timedroster }}" = true ]; then
             grep -F 'AF_TIMED registered=1 positiveHealth=1 sourceAbsent=1' "$RUNNER_TEMP/conversion-2.log"
+          fi
+          if [ "${{ needs.scope.outputs.soleresume }}" = true ]; then
+            grep -F 'AF_SOLE unloaded=5 head=2 next=3 stock=5 paid=1' "$RUNNER_TEMP/conversion-3.log"
+            for i in 4 5; do
+              grep -F "AF_SOLE finished pass=$i citizens=1 paid=6 stock=0" "$RUNNER_TEMP/conversion-$i.log"
+            done
           fi
       - name: Verify interrupted partial progress on the pre-intake source
         if: needs.scope.outputs.partial == 'true' && needs.scope.outputs.shell_choice != 'true' && needs.scope.outputs.advice != 'true' && needs.scope.outputs.notice != 'true' && needs.scope.outputs.absent != 'true' && needs.scope.outputs.chatcut != 'true' && needs.scope.outputs.claim != 'true' && needs.scope.outputs.beforechat != 'true' && needs.scope.outputs.succession != 'true' && needs.scope.outputs.office != 'true' && needs.scope.outputs.vacancy != 'true' && needs.scope.outputs.awayloss != 'true' && needs.scope.outputs.losscommit != 'true' && needs.scope.outputs.lostidentity != 'true' && needs.scope.outputs.cancelaway != 'true' && needs.scope.outputs.resupply != 'true' && needs.scope.outputs.farstock != 'true' && needs.scope.outputs.roofedit != 'true' && needs.scope.outputs.stockcut != 'true' && needs.scope.outputs.stockpair != 'true' && needs.scope.outputs.recall != 'true' && needs.scope.outputs.recalltest != 'true' && needs.scope.outputs.advhold != 'true' && needs.scope.outputs.advcut != 'true' && needs.scope.outputs.clockpair != 'true' && needs.scope.outputs.modeack != 'true' && needs.scope.outputs.modetest != 'true' && needs.scope.outputs.tailcancel != 'true' && needs.scope.outputs.tailtest != 'true' && needs.scope.outputs.promote != 'true' && needs.scope.outputs.directcrew != 'true' && needs.scope.outputs.relief != 'true' && needs.scope.outputs.presence != 'true' && needs.scope.outputs.stopclock != 'true' && needs.scope.outputs.stalecase != 'true' && needs.scope.outputs.liveproof != 'true' && needs.scope.outputs.vetotail != 'true' && needs.scope.outputs.sharedstone != 'true' && needs.scope.outputs.stockveto != 'true' && needs.scope.outputs.freshid != 'true' && needs.scope.outputs.transit != 'true' && needs.scope.outputs.courierhold != 'true' && needs.scope.outputs.carrierloss != 'true' && needs.scope.outputs.dropcut != 'true' && needs.scope.outputs.splitfix != 'true' && needs.scope.outputs.splitguard != 'true' && needs.scope.outputs.chain != 'true' && needs.scope.outputs.historyqa != 'true' && needs.scope.outputs.witness != 'true' && needs.scope.outputs.clockhold != 'true' && needs.scope.outputs.decodehold != 'true' && needs.scope.outputs.conversion != 'true' && needs.scope.outputs.turntrip != 'true' && needs.scope.outputs.buildturn != 'true' && needs.scope.outputs.rationreturn != 'true' && needs.scope.outputs.awaymeals != 'true' && needs.scope.outputs.breadtrip != 'true' && needs.scope.outputs.meleeroster != 'true'

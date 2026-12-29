@@ -1,0 +1,41 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-city-death.sh for its second and third process, instead of the init scripts of the exploration.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck', 'alpha3ExplorePart'].each {
+            if (project.providers.gradleProperty(it).isPresent()) throw new GradleException("Run the death check without -P${it}")
+        }
+        def part = project.providers.gradleProperty('alpha3DeathPart').getOrElse('')
+        if (!(part in ['2', '3'])) throw new GradleException('Use -Palpha3DeathPart=2 or =3')
+        ['src/citydeath/java', 'src/entitylife/java'].each { project.sourceSets.main.java.srcDir it }
+        def gameDir = project.layout.buildDirectory.dir('alpha3Explore').get().asFile
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(30)
+            maxHeapSize = '5G' // As in the exploration.
+            systemProperty 'afterfall.growthPart', part // Read by the visits and the entity record.
+            doFirst {
+                def built = { new File(classes, "${it}.class").isFile() }
+                if (!['DeathCheck', 'EntityLifeWatch'].every(built)) throw new GradleException('A fixture of the death check was not compiled')
+                if (['GunCityCheck', 'BloodPackReload'].any(built)) throw new GradleException('A fixture of the first process is still there')
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                def copies = [1, 2, 3, 4].findAll { new File(gameDir, "copies/${it}/level.dat").isFile() }
+                if (copies != (1..<part.toInteger()).toList()) throw new GradleException("Wrong copies for part ${part}: ${copies}")
+                // The switches of alpha3-city-encounter.init.gradle. The first process ran with Afterfall's defaults.
+                def config = new File(gameDir, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text = '''alpha1Outbreak = true
+infection = true
+emergencyPersonnel = false
+'''
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 // Colony Autopilot - Copyright (C) 2026 Backwards - GPL-3.0
 // Modified 2026-12-26 for Afterfall. Native founder directives, readiness, staffing and depot accounting.
+// Modified 2026-12-29 for single-use founder permission for rain shelter.
 // See docs/ALPHA4_GOVERNOR.md for source files and changes.
 package dev.afterfall;
 
@@ -63,6 +64,7 @@ final class Governor {
         if (!authorized(site, founder) || data.civilianHome(citizen) != site || now < 0) return false;
         data.enroll(citizen, now);
         forgetNotice(site);
+        rainPlots.remove(site.id());
         var old = office(site);
         // A replacement must not clear an explicit stop or inherit autonomous authority.
         var mode = old != null && old.mode() == Mode.PAUSED ? Mode.PAUSED : Mode.ADVISORY;
@@ -86,6 +88,7 @@ final class Governor {
         ahead.remove(site.id());
         offices.remove(site.id());
         forgetNotice(site);
+        rainPlots.remove(site.id());
         data.setDirty();
         return true;
     }
@@ -97,11 +100,13 @@ final class Governor {
         ahead.remove(site.id());
         offices.remove(site.id());
         forgetNotice(site);
+        rainPlots.remove(site.id());
         return current.order() != null;
     }
 
     // Later cancellations pause the active crew without discarding work on unaffected orders.
     void cancel(Settlement site, int index) {
+        rainPlots.remove(site.id());
         if (index == 0 || !managed(site)) {
             release(site, true);
             return;
@@ -173,11 +178,59 @@ final class Governor {
 
     private final Map<UUID,java.util.EnumSet<Construction.Plan>> declined=new LinkedHashMap<>();
 
+    private final Map<UUID,Construction.Order> rainPlots=new LinkedHashMap<>();
+
+    Construction.Order rainPlot(Settlement site) { return rainPlots.get(site.id()); }
+
+    void forgetRain(Settlement site) { rainPlots.remove(site.id()); }
+
+    boolean revokeRain(Settlement site,UUID founder) {
+        if(!authorized(site,founder) || rainPlots.remove(site.id())==null) return false;
+        data.setDirty();
+        return true;
+    }
+
+    boolean markRain(net.minecraft.server.level.ServerPlayer player, Settlement site, net.minecraft.core.BlockPos pos) {
+        var level=player.serverLevel();
+        if(!authorized(site,player.getUUID()) || !GovernorCommands.founder(level,site.owner())
+                || !CampExpansion.enabled(level) || office(site)==null || rainPlot(site)!=null
+                || data.lots.pending(site) || data.disputed(site) || site.project().isPresent() || !site.queue().isEmpty()
+                || data.assigned(site) || data.warehouse.busy(site)
+                || declined.containsKey(site.id()) && declined.get(site.id()).contains(Construction.Plan.SHELTER_V1))
+            return false;
+        var plot=new Construction.Order(UUID.randomUUID(),Construction.Plan.SHELTER_V1,pos.getX(),pos.getY(),pos.getZ());
+        if(GovernorSurvey.check(level,data,site,player,plot,null,false)!=GovernorSurvey.Result.CLEAR) return false;
+        rainPlots.put(site.id(),plot);
+        forgetNotice(site);
+        data.setDirty();
+        return true;
+    }
+
+    boolean shelterIfExposed(net.minecraft.server.level.ServerLevel level, Settlement site) {
+        var plot=rainPlot(site);
+        if(plot==null || office(site)==null || office(site).mode()!=Mode.AUTO || !level.isRaining()
+                || !CampExpansion.enabled(level) || !GovernorCommands.founder(level,site.owner())
+                || !(level.getPlayerByUUID(site.owner()) instanceof net.minecraft.server.level.ServerPlayer player)
+                || data.depot(site)==null || data.depot(site).logs()<plot.plan().remaining(Construction.Material.OAK_LOG,0)
+                || data.depot(site).planks()<plot.plan().remaining(Construction.Material.OAK_PLANKS,0)
+                || suggestion(site,id->GovernorCommands.available(level,data,site,id)).orElse(null)!=plot.plan()) return false;
+        for(var person:data.survivors()) {
+            if(person.skills().construction()==0 || !ready(site,person.id(),id->GovernorCommands.available(level,data,site,id))) continue;
+            var worker=level.getEntity(person.id());
+            if(worker!=null && level.hasChunkAt(worker.blockPosition()) && level.isRainingAt(worker.blockPosition())
+                    && level.players().stream().noneMatch(p->Math.abs(p.getX()-plot.x()-0.5)<2
+                    && Math.abs(p.getZ()-plot.z()-0.5)<2 && Math.abs(p.getY()-plot.y())<4))
+                return GovernorSurvey.approve(level,data,site,player,plot)==GovernorSurvey.Result.CLEAR;
+        }
+        return false;
+    }
+
     boolean preference(Settlement site, UUID founder, Construction.Plan plan, boolean decline) {
         if(!authorized(site,founder) || office(site)==null || !shell(plan)) return false;
         var plans=declined.get(site.id());
         if(decline) {
             if(!declined.computeIfAbsent(site.id(),k->java.util.EnumSet.noneOf(Construction.Plan.class)).add(plan)) return false;
+            if(plan==Construction.Plan.SHELTER_V1) rainPlots.remove(site.id());
         } else {
             if(plans==null || !plans.remove(plan)) return false;
             if(plans.isEmpty()) declined.remove(site.id());
@@ -339,6 +392,12 @@ final class Governor {
             row.putUUID("Site", site);
             row.putUUID("Citizen", office.citizen());
             row.putString("Mode", office.mode().key);
+            var plot=rainPlots.get(site);
+            if(plot!=null) {
+                row.putUUID("RainOwner",data.settlement(site).owner());
+                row.putUUID("RainOrder",plot.id());
+                row.putIntArray("RainPlot",new int[]{plot.x(),plot.y(),plot.z()});
+            }
             if (office.order() != null) row.putUUID("Order", office.order());
             if(awaitingAdvice.containsKey(site)) {
                 row.putBoolean("PendingAdvice",true);
@@ -373,6 +432,15 @@ final class Governor {
             if(row.getBoolean("PendingAdvice") && row.hasUUID("AdviceOrder") && site.queue().isEmpty() && order==null)
                 awaitingAdvice.put(site.id(),row.getUUID("AdviceOrder"));
             loadNext(site, row);
+            int[] pos=row.getIntArray("RainPlot");
+            if(pos.length==3 && row.hasUUID("RainOrder") && row.hasUUID("RainOwner")
+                    && site.owner().equals(row.getUUID("RainOwner")) && order==null && site.queue().isEmpty()
+                    && site.project().isEmpty() && pos[1]>=-2048 && pos[1]<=2047
+                    && Math.abs((long)pos[0])<=30000000 && Math.abs((long)pos[2])<=30000000
+                    && Math.hypot((double)pos[0]-site.x(),(double)pos[2]-site.z())<=32
+                    && !(declined.containsKey(site.id()) && declined.get(site.id()).contains(Construction.Plan.SHELTER_V1)))
+                rainPlots.put(site.id(),new Construction.Order(row.getUUID("RainOrder"),Construction.Plan.SHELTER_V1,
+                        pos[0],pos[1],pos[2]));
             if (office.mode().key.equals(row.getString("Mode"))) restored.put(site.id(), office);
         }
     }

@@ -440,6 +440,7 @@ final class SettlementData extends SavedData {
         if (disputed(site)) return false;
         if (!readable || placing || assigned(site) || !roster.replace(site, Construction.enqueue(site, order))) return false;
         governors.forgetNotice(site);
+        governors.forgetRain(site);
         lots.override(site.id());
         return changed(true);
     }
@@ -645,6 +646,7 @@ final class SettlementData extends SavedData {
         salvage.save(tag);
         origins.save(tag);
         governors.save(tag);
+        receipts.savePermitHolds(tag);
         warehouse.save(tag);
         lots.save(tag);
         reports.save(tag);
@@ -692,6 +694,7 @@ final class SettlementData extends SavedData {
             }
             data.origins.load(tag, data);
             data.governors.load(tag);
+            data.receipts.loadPermitHolds(tag,data);
             data.warehouse.load(tag);
             data.lots.load(tag);
             data.reports.load(tag);

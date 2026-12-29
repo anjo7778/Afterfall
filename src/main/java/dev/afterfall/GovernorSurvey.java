@@ -64,16 +64,20 @@ final class GovernorSurvey {
         roads.add(bend.union(Box.point(endX,endZ)).grow(1));
     }
 
+    static BlockPos approach(int x,int z,Order o) {
+        int dx=x-o.x(), dz=z-o.z();
+        boolean eastWest = Math.abs(dx)>=Math.abs(dz);
+        return new BlockPos(o.x() + (eastWest ? Integer.signum(dx)*(o.plan().width/2+2) : 0),
+                o.y(), o.z() + (eastWest ? 0 : Integer.signum(dz)*(o.plan().depth/2+2)));
+    }
+
     static List<Box> access(Settlement home, BlockPos depot, List<Order> orders) {
         var roads = new ArrayList<Box>();
         int x=depot.getX(), z=depot.getZ();
         route(roads,home.x(),home.z(),x,z,true);
         for (var o : orders) {
-            int dx=x-o.x(), dz=z-o.z();
-            boolean eastWest = Math.abs(dx)>=Math.abs(dz);
-            int endX = o.x() + (eastWest ? Integer.signum(dx)*(o.plan().width/2+2) : 0);
-            int endZ = o.z() + (eastWest ? 0 : Integer.signum(dz)*(o.plan().depth/2+2));
-            route(roads,x,z,endX,endZ,!eastWest);
+            var end=approach(x,z,o);
+            route(roads,x,z,end.getX(),end.getZ(),end.getX()==o.x());
         }
         return roads;
     }

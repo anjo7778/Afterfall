@@ -21,7 +21,46 @@ final class DeliveryReceipts {
     private final Set<UUID> held = new HashSet<>();
     private Path root;
 
-    boolean held(Settlement site) { return held.contains(site.id()); }
+    // A restored unused permit can predate a durable payment. Keep the hold even if the permit is revoked.
+    private final java.util.Map<UUID,UUID> permitHolds=new java.util.LinkedHashMap<>();
+
+    boolean held(Settlement site) { return held.contains(site.id()) || permitHolds.containsKey(site.id()); }
+
+    void savePermitHolds(net.minecraft.nbt.CompoundTag tag) {
+        if(permitHolds.isEmpty()) return;
+        var rows=new net.minecraft.nbt.CompoundTag();
+        permitHolds.forEach((site,order)->rows.putUUID(site.toString(),order));
+        tag.put("RainPaymentHolds",rows);
+    }
+
+    void loadPermitHolds(net.minecraft.nbt.CompoundTag tag,SettlementData data) {
+        if(!tag.contains("RainPaymentHolds")) return;
+        if(!(tag.get("RainPaymentHolds") instanceof net.minecraft.nbt.CompoundTag rows))
+            throw new IllegalArgumentException("Invalid rain holds");
+        for(String key:rows.getAllKeys()) {
+            var site=data.settlement(UUID.fromString(key));
+            if(site==null || site.kind()!=SettlementRoster.Owner.PLAYER || !rows.hasUUID(key)
+                    || permitHolds.putIfAbsent(site.id(),rows.getUUID(key))!=null)
+                throw new IllegalArgumentException("Invalid held rain permit");
+        }
+    }
+
+    private void checkPermit(Settlement site,SettlementData data) {
+        var plot=data.governors.rainPlot(site);
+        if(plot==null || permitHolds.containsKey(site.id())) return;
+        try {
+            var directory=folder(site,plot);
+            if(Files.notExists(directory)) return;
+            for(int i=0;i<plot.plan().cells.size();i++) {
+                if(!absent(directory.resolve(i+".paid")) || !absent(directory.resolve(i+".pending")))
+                    throw new IOException("Unconsumed rain permit has delivery records");
+            }
+        } catch(IOException | SecurityException failure) {
+            permitHolds.put(site.id(),plot.id());
+            data.setDirty();
+            hold(site,failure);
+        }
+    }
 
     private void hold(Settlement site, Exception cause) {
         held.add(site.id());
@@ -90,7 +129,8 @@ final class DeliveryReceipts {
         if (root!=null) return;
         root=directory;
         for (var site:data.settlements()) {
-            if (site.queue().isEmpty()) continue;
+            if(site.queue().isEmpty()) checkPermit(site,data);
+            if(site.queue().isEmpty() || permitHolds.containsKey(site.id())) continue;
             try {
                 reconcile(site,data,apply);
             } catch (IOException | RuntimeException failure) {

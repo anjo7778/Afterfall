@@ -20,6 +20,17 @@ jobs:
           java-version: '21'
       - run: chmod +x gradlew
       - run: ./gradlew --no-daemon --max-workers=2 --no-configuration-cache build
+      - name: Require all governor payment tests
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("build/test-results/test/TEST-dev.afterfall.GovernorPaymentHoldTest.xml")
+          cases = suite.findall("testcase")
+          expected = {"paidReceiptSurvivesDismissalVacancyAndSuccession","pendingReceiptSurvivesRevocationVacancyAndSuccession","rejectedPlacementLeavesPermitUsableAndRetryPaysOnce"}
+          if len(cases) != 3 or {c.get("name").removesuffix("()") for c in cases} != expected or any(c.find(tag) is not None for c in cases for tag in ("failure","error","skipped")):
+              raise SystemExit("Incomplete governor payment evidence")
+          print("Governor payment cases passed: 3")
+          PY
       - name: Require the public GameTest baseline
         shell: bash
         run: |

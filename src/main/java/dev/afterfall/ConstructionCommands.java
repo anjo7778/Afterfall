@@ -118,7 +118,13 @@ final class ConstructionCommands {
                 return fail(player, "depot");
             }
             var pos = before == null ? player.blockPosition() : CivilianDelivery.position(before);
-            if (!pos.closerToCenterThan(player.position(), 3) || !level.mayInteract(player, pos)
+            var permit = operation == Action.SUPPLY && site.queue().isEmpty() ? data.governors.rainPlot(site) : null;
+            boolean atCenter = permit != null && player.blockPosition().equals(new BlockPos(permit.x(),permit.y(),permit.z()));
+            if (atCenter && before == null) pos = GovernorSurvey.approach(site.x(), site.z(), permit);
+            boolean atApproach = atCenter && pos.equals(GovernorSurvey.approach(site.x(), site.z(), permit));
+            boolean nearby = atApproach ? pos.closerToCenterThan(player.getEyePosition(), player.blockInteractionRange())
+                    : pos.closerToCenterThan(player.position(), 3);
+            if (!nearby || (atApproach && !level.hasChunkAt(pos)) || !level.mayInteract(player, pos)
                     || !level.getWorldBorder().isWithinBounds(pos)) return fail(player, "depot");
             if (operation == Action.DELEGATE) {
                 if (before == null || data.assigned(site) || site.queue().isEmpty()) return fail(player, "depot");
@@ -128,13 +134,17 @@ final class ConstructionCommands {
                 }
             } else if (operation == Action.SUPPLY) {
                 if (held.isEmpty() || !held.getComponentsPatch().isEmpty()) return fail(player, "depot");
-                if (GovernorSurvey.required(data,site) && GovernorSurvey.check(level,data,site,player,null,pos,false)
+                var rain=permit;
+                if(rain!=null && !GovernorCommands.founder(level,site.owner())) return fail(player,"depot");
+                if ((rain!=null || GovernorSurvey.required(data,site)) && GovernorSurvey.check(level,data,site,player,rain,pos,false)
                         != GovernorSurvey.Result.CLEAR) return 0;
                 var stock = before == null ? new Depot(pos.getX(), pos.getY(), pos.getZ(), 0, 0, 0,
                         Optional.empty(), false) : before;
                 for (var material : Material.values()) {
                     if (!held.is(block(material).asItem())) continue;
-                    var after = stock.supply(site, material, held.getCount());
+                    int room=rain==null?0:rain.plan().remaining(material,0)-stock.count(material);
+                    var after=rain==null?stock.supply(site,material,held.getCount())
+                            :room<=0?stock:stock.change(material,Math.min(room,held.getCount()));
                     if (after == stock || !data.update(site, before, after)) return fail(player, "depot");
                     held.shrink(after.count(material) - stock.count(material));
                     describeDepot(player, after);

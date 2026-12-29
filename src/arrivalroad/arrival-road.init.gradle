@@ -1,0 +1,17 @@
+// Used only by arrival-road.sh, together with src/arrivalseed/arrival-seed.init.gradle. It replaces SeedPreflight by the copy that
+// arrival_road.py wrote, which logs more lines, and adds RoadShape and RoadLand. No file in src changes.
+rootProject { project ->
+    project.afterEvaluate {
+        def old = project.file('src/arrivalseed/java/dev/afreach/SeedPreflight.java')
+        def copy = project.file('build/arrivalRoad/java/dev/afreach/SeedPreflight.java')
+        if (!copy.isFile()) throw new GradleException('Run arrival_road.py prepare first')
+        ['src/arrivalroad/java', 'build/arrivalRoad/java'].each { project.sourceSets.main.java.srcDir it }
+        project.sourceSets.main.java.exclude { it.file == old }
+        project.tasks.named('compileJava') {
+            doFirst {
+                def used = project.sourceSets.main.java.files.findAll { it.name == 'SeedPreflight.java' }.toList()
+                if (used != [copy]) throw new GradleException("Expected only ${copy}, found ${used}")
+            }
+        }
+    }
+}

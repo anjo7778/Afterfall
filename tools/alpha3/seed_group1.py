@@ -9,8 +9,11 @@ import shutil
 import subprocess
 import sys
 
-SEED = 1011
-WHY_INIT = "src/arrivalwhy/arrival-why.init.gradle"
+SEED = 1013
+ROAD_INIT = "src/arrivalroad/arrival-road.init.gradle"
+ROAD = "AF_ROAD"
+KINDS = ("land", "roof", "small", "unsure", "narrow", "road", "wide")
+RESOURCE = r"[a-z0-9_.-]+:[a-z0-9_./-]+"
 WHY = "AF_SEED_WHY"
 RULES = ("gray_center", "gray_plus_2", "gray_minus_2", "light_plus_8", "light_minus_8",
          "andesite_near", "andesite_far", "not_open", "not_shared")
@@ -51,15 +54,15 @@ def verify_mods(profile):
 
 
 def stage():
-    global phase, why
+    global phase, why, road
     require(os.environ["RUNNER_ENVIRONMENT"] == "github-hosted" and os.environ["GITHUB_ACTIONS"] == "true")
     require(os.environ["GITHUB_REPOSITORY"] == "anjo7778/Afterfall" and os.environ["GITHUB_RUN_ATTEMPT"] == "1")
     require(os.environ["GITHUB_REF"] == "refs/heads/codex/ci-alpha3-zct" and os.environ["GITHUB_EVENT_NAME"] == "push")
     require(len(sys.argv) == 1 and sys.version_info >= (3, 11))
     Path("build").mkdir()
     phase = "fixture_checks"
-    # Both shell files are read as test data only. Neither is a launcher here.
-    for suite in ("test_arrival_seed.py", "test_arrival_why.py"):
+    # The three shell files are read as test data only.
+    for suite in ("test_arrival_seed.py", "test_arrival_why.py", "test_arrival_road.py"):
         tests = checked(sys.executable, "-I", "-B", "-m", "unittest", "discover", "-s", "tools/alpha3",
                         "-p", suite, seconds=30)
         require(re.search(rb"Ran 4 tests in [^\n]+\n\nOK\s*\Z", tests))
@@ -69,14 +72,21 @@ def stage():
     checked("javac", "--release", "21", "-Xlint:all", "-d", classes,
             "src/arrivalcity/java/dev/afreach/ResidentStreet.java",
             "src/arrivalwhy/java/dev/afreach/StreetReasons.java",
-            "src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java", seconds=120)
+            "src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java",
+            "src/arrivalroad/java/dev/afreach/RoadShape.java",
+            "src/arrivalroad/check/dev/afreach/RoadShapeCheck.java", seconds=120)
     result = checked("java", "-Xmx256m", "-cp", classes, "dev.afreach.StreetReasonsCheck", seconds=60)
     require(result.strip() == b"STREET REASONS CHECK: PASSED, 63 checks")
+    phase = "road_check"
+    result = checked("java", "-Xmx256m", "-cp", classes, "dev.afreach.RoadShapeCheck", seconds=120)
+    passed = re.fullmatch(rb"ROAD SHAPE CHECK: PASSED, ([1-9][0-9]{2}) checks", result.strip())
+    require(passed)
     phase = "prepare"
     tools = Path("tools/alpha3").resolve()
     sys.path.insert(0, str(tools))
     try:
         why = importlib.import_module("arrival_why")
+        road = importlib.import_module("arrival_road")
     finally:
         sys.path.pop(0)
     require(Path(why.__file__).resolve() == tools/"arrival_why.py" and why.RULES == RULES)
@@ -84,10 +94,29 @@ def stage():
     judge = why.arrival_seed_check.judge
     require(callable(judge) and callable(why.explain))
     original = Path("src/arrivalseed/java/dev/afreach/SeedPreflight.java")
-    fixture = Path("build/arrivalWhy/java/dev/afreach/SeedPreflight.java")
-    require(not fixture.exists() and why.main(["prepare"]) == 0)
-    source = fixture.read_text(encoding="utf-8")
-    require(source == why.derived(original.read_text(encoding="utf-8")) and source.count(WHY) == 1)
+    require(Path(road.__file__).resolve() == tools/"arrival_road.py" and road.KINDS == KINDS)
+    require(road.arrival_why is why and road.arrival_seed_check is why.arrival_seed_check)
+    check_geometry_parser()
+    phase = "prepare"
+    fixture = Path("build/arrivalRoad/java/dev/afreach/SeedPreflight.java")
+    require(not fixture.exists() and road.main(["prepare"]) == 0)
+    base = original.read_text(encoding="utf-8")
+    generated = fixture.read_text(encoding="utf-8")
+    require(generated == road.derived(base) and generated.count(road.AFTER) == 1)
+    require(generated.replace(road.AFTER, why.BEFORE) == base)
+    # Both observers wrap the same transition. Use one generated class and one replacement init.
+    head, observation, tail, close = why.AFTER.splitlines(keepends=True)
+    block = road.AFTER.splitlines(keepends=True)
+    require(block[0] == head and block[-2:] == [tail, close] and WHY in observation)
+    combined = head + observation + "".join(block[1:])
+    source = generated.replace(road.AFTER, combined)
+    require(source.count(WHY) == source.count(ROAD) == 1)
+    require(source.replace(observation, "") == generated and source.replace(combined, why.AFTER) == why.derived(base))
+    reasons = Path("src/arrivalwhy/java/dev/afreach/StreetReasons.java")
+    staged = fixture.with_name(reasons.name)
+    require(not staged.exists())
+    shutil.copyfile(reasons, staged)
+    require(staged.read_bytes() == reasons.read_bytes())
     # Preserve the existing residency check in the generated copy alone.
     anchor = "case SEARCHING -> {"
     require(source.count(anchor) == 1)
@@ -104,7 +133,7 @@ def stage():
         checked("curl", "--fail", "--silent", "--location", "--proto", "=https", "--proto-redir",
                 "=https", "--max-time", "150", "--output", PROFILE/"mods"/name, url)
     verify_mods(PROFILE)
-    print("AF3_GROUP1 READY checks=8 reasons=63 imports=3", flush=True)
+    print(f"AF3_GROUP1 READY checks=12 reasons=63 road={int(passed[1])} imports=3", flush=True)
     return judge
 
 
@@ -156,6 +185,147 @@ def screened_counters(log, result):
     return dict(row, gray_lane_at_player_y=gray_at_y)
 
 
+def number(value, low=0, high=9999):
+    require(re.fullmatch(r"0|[1-9][0-9]{0,3}", value))
+    n = int(value)
+    require(low <= n <= high)
+    return n
+
+
+def section_width(bands):
+    if bands == "mixed":
+        return None
+    parts = bands.split(",")
+    require(1 <= len(parts) <= 12 and bands <= ",".join(reversed(parts)))
+    heights, width, previous = [], 0, None
+    for part in parts:
+        match = re.fullmatch(rf"({RESOURCE})\^([0-9]+)\*([0-9]+)", part)
+        require(match)
+        height = number(match[2], 0, 154)
+        require(previous != (match[1], height) and (not heights or abs(height - heights[-1]) <= 1))
+        heights.append(height)
+        previous = match[1], height
+        width += number(match[3], 1, 155)
+    require(min(heights) == 0 and width <= 155)
+    return width
+
+
+def screened_geometry(log):
+    global phase
+    phase = "road_order"
+    lines = log.splitlines()
+    indices = [i for i, line in enumerate(lines) if ROAD in line]
+    if not indices:
+        return None
+    before, = (i for i, line in enumerate(lines) if WHY in line)
+    after, = (i for i, line in enumerate(lines) if "AF_SEED result=" in line)
+    require(before < indices[0] <= indices[-1] < after and log.count(ROAD) == len(indices))
+    require(all(re.search(r"(?:^|\s)AF_ROAD ", lines[i]) for i in indices))
+    payload = [lines[i].partition(ROAD + " ")[2] for i in indices]
+    if payload == ["unloaded"] or "done" not in payload:
+        return None
+    phase = "road_checker"
+    rows = road.measure(log)
+    require(rows is not None)
+    ordered = []
+
+    def accept(tag, row, keys):
+        require(tuple(row) == keys)
+        ordered.append(tag + " " + " ".join(f"{key}={row[key]}" for key in keys))
+
+    phase = "road_sums"
+    sums, = rows["sums"]
+    rings = ("ring_road", "ring_level", "ring_shared")
+    accept("sums", sums, ("columns", *KINDS, *rings, "player_on", "player_block"))
+    radii = [x*x + z*z for x in range(-45, 46) for z in range(-45, 46) if x*x + z*z <= 45**2]
+    counts = {key: number(sums[key]) for key in ("columns", *KINDS, *rings)}
+    require(counts["columns"] == len(radii) == sum(counts[k] for k in KINDS))
+    require(counts["ring_road"] <= min(counts["road"], sum(r >= 28**2 for r in radii)))
+    require(counts["road"] - counts["ring_road"] <= sum(r < 28**2 for r in radii))
+    require(max(counts["ring_level"], counts["ring_shared"]) <= counts["ring_road"])
+    shape = sums["player_on"]
+    require(shape in KINDS and counts[shape] > 0 and re.fullmatch(RESOURCE, sums["player_block"]))
+
+    phase = "road_structures"
+    names = []
+    for row in rows["structure"]:
+        accept("structure", row, ("name", "chunks"))
+        require(re.fullmatch(r"zct_cities:[a-z0-9_./-]+", row["name"]))
+        names.append(row["name"])
+        number(row["chunks"], 1, 49)
+    require(names and names == sorted(set(names)))
+
+    phase = "road_materials"
+    materials = {}
+    require(1 <= len(rows["material"]) <= 16)
+    for i, row in enumerate(rows["material"]):
+        accept("material", row, ("name", "columns", *KINDS))
+        name = row["name"]
+        require(name not in materials and (name == "others" if i == 15 else re.fullmatch(RESOURCE, name)))
+        parts = {k: number(row[k]) for k in KINDS}
+        require(number(row["columns"], 1) == sum(parts.values()))
+        materials[name] = parts
+    top = list(materials)[:15]
+    require(top == sorted(top, key=lambda n: (-sum(materials[n].values()), n)))
+    require(all(sum(m[k] for m in materials.values()) == counts[k] for k in KINDS))
+    player = materials.get(sums["player_block"], materials.get("others"))
+    require(player is not None and player[shape] > 0)
+
+    phase = "road_sections"
+    totals, sections = rows["total"], iter(rows["section"])
+    kinds = [k for k in KINDS[3:] if counts[k]]
+    profiles = {}
+    for k, total in zip(kinds, totals, strict=True):
+        accept("total", total, ("kind", "runs", "different"))
+        require(total["kind"] == k)
+        runs = number(total["runs"], 1, counts[k])
+        different = number(total["different"], 1, runs)
+        seen, samples, left, limit = set(), [], runs, runs
+        for _ in range(min(5, different)):
+            row = next(sections, None)
+            require(row is not None)
+            accept("section", row, ("kind", "runs", "slant", "bands"))
+            key = row["slant"], row["bands"]
+            require(row["kind"] == k and key not in seen and key[0] in ("true", "false"))
+            seen.add(key)
+            limit = number(row["runs"], 1, limit)
+            left -= limit
+            samples.append(dict(runs=limit, diagonal=key[0] == "true", width_cells=section_width(key[1])))
+        missing = different - len(samples)
+        require(missing <= left <= missing * limit)
+        profiles[k] = dict(runs=runs, different=different, top=samples)
+    require(next(sections, None) is None and payload == ordered + ["done"])
+    # Reconstruct the entire record privately. Export fixed keys, counts and the allowlisted shape only.
+    return dict(counts, player_shape=shape, structures=len(names), named_materials=len(top),
+                other_columns=sum(materials.get("others", {}).values()), sections=profiles)
+
+
+def check_geometry_parser():
+    # Hosted, in memory, before imports or a seed claim. No launch or game data.
+    count = sum(x*x + z*z <= 45**2 for x in range(-45, 46) for z in range(-45, 46))
+    split = f"land={count - 9} roof=0 small=0 unsure=0 narrow=0 road=9 wide=0"
+    record = "\n".join((
+        WHY,
+        f"{ROAD} sums columns={count} {split} ring_road=9 ring_level=8 ring_shared=3 player_on=land player_block=test:a",
+        f"{ROAD} structure name=zct_cities:example chunks=1",
+        f"{ROAD} material name=test:a columns={count - 9} land={count - 9} roof=0 small=0 unsure=0 narrow=0 road=0 wide=0",
+        f"{ROAD} material name=test:b columns=9 land=0 roof=0 small=0 unsure=0 narrow=0 road=9 wide=0",
+        f"{ROAD} total kind=road runs=1 different=1",
+        f"{ROAD} section kind=road runs=1 slant=false bands=test:b^0*9",
+        f"{ROAD} done",
+        "AF_SEED result=measured",
+    ))
+    parsed = screened_geometry(record)
+    require(parsed["sections"]["road"]["top"][0]["width_cells"] == 9)
+    require(screened_geometry(record.replace(ROAD + " done\n", "")) is None)
+    for bad in ("ring_shared=10", "ring_shared=3 ring_shared=3"):
+        try:
+            screened_geometry(record.replace("ring_shared=3", bad))
+        except ValueError:
+            continue
+        raise AssertionError()
+
+
 def evidence(log, seed, judge):
     global phase
     phase = "evidence_counts"
@@ -164,7 +334,7 @@ def evidence(log, seed, judge):
     save = "All dimensions are saved"
     diagnostics["counts"] = {
         "markers": log.count("AF_SEED") - log.count(WHY), "why": log.count(WHY),
-        "rows": len(rows), "saves": log.count(save),
+        "rows": len(rows), "saves": log.count(save), "road": log.count(ROAD),
         **{name: log.count(marker + name) for name in ("start", "arrival", "result", "done")},
         **{key: log.count(marker + "result=" + key) for key in ("measured", "no_city", "incomplete")},
     }
@@ -205,7 +375,7 @@ def evidence(log, seed, judge):
     kind, _, share = judge(log, seed, 0)
     if rows[2] == "result=no_city":
         phase = "no_city_kind"
-        require(kind == "none")
+        require(kind == "none" and ROAD not in log)
         return "no_city", 0, 0, 0, None, None
     if re.fullmatch(r"result=incomplete why=(?:not_loaded|player_moved_or_chunks_forced|chunk_unloaded)", rows[2]):
         phase = "incomplete_kind"
@@ -238,6 +408,10 @@ def evidence(log, seed, judge):
     # StreetReasons.fits counts lanes at home. The preflight fit counts eligible arrival columns.
     require((counters["fits"] > 0) == (actual == "true"))
     require(not same_elevation or counters["gray_lane_at_player_y"])
+    geometry = screened_geometry(log)
+    if geometry is None:
+        return "incomplete", fit, possible, int(actual == "true"), same_elevation, None
+    diagnostics["geometry"] = geometry
     return kind, fit, possible, int(actual == "true"), same_elevation, counters
 
 
@@ -254,7 +428,7 @@ def run_one(seed, judge):
     verify_mods(ROOT)
     phase = "client"
     command = ["timeout", "--kill-after=20s", "13m", "xvfb-run", "-a", "bash", "./gradlew",
-               "-I", INIT, "-I", WHY_INIT, "-Pneo_version=21.1.262", f"-ParrivalSeed={seed}", "--no-daemon",
+               "-I", INIT, "-I", ROAD_INIT, "-Pneo_version=21.1.262", f"-ParrivalSeed={seed}", "--no-daemon",
                "--no-configuration-cache", "--no-build-cache", "--no-parallel", "--no-scan",
                "--max-workers=1", "--console=plain", "-Porg.gradle.java.installations.auto-download=false",
                "runClient"]
@@ -270,8 +444,10 @@ def run_one(seed, judge):
     require(len(re.findall(r"^> Task :compileJava\s*$", console, re.M)) == 1)
     phase = "compiled_fixture"
     compiled = Path("build/classes/java/main/dev/afreach")
-    require((compiled/"StreetReasons.class").is_file() and not (compiled/"StreetReasonsCheck.class").exists())
-    require(b"AF_SEED_WHY" in (compiled/"SeedPreflight.class").read_bytes())
+    require(all((compiled/(c + ".class")).is_file() for c in ("StreetReasons", "RoadShape", "RoadLand")))
+    require(not any((compiled/(c + ".class")).exists() for c in ("StreetReasonsCheck", "RoadShapeCheck")))
+    bytecode = (compiled/"SeedPreflight.class").read_bytes()
+    require(b"AF_SEED_WHY" in bytecode and b"AF_ROAD" in bytecode)
     phase = "world"
     world = ROOT / "saves" / f"zct-seed-{seed}"
     require(list(world.parent.iterdir()) == [world] and not world.is_symlink())
@@ -304,9 +480,10 @@ def report(status, exc=None):
         frame = exc.__traceback__
         while frame:
             code = frame.tb_frame.f_code
-            if code in (evidence.__code__, screened_counters.__code__):
+            if code in (evidence.__code__, screened_counters.__code__, screened_geometry.__code__,
+                        section_width.__code__, number.__code__):
                 lines["runner"].append(frame.tb_lineno)
-            elif Path(code.co_filename).name in ("arrival_seed_check.py", "arrival_why.py"):
+            elif Path(code.co_filename).name in ("arrival_seed_check.py", "arrival_why.py", "arrival_road.py"):
                 lines["checker"].append(frame.tb_lineno)
             frame = frame.tb_next
     allowed = (ValueError, KeyError, IndexError, TypeError, AttributeError, UnicodeDecodeError,
@@ -329,11 +506,11 @@ def main():
         require(type(same_elevation) is bool)
         diagnostics["same_elevation"] = same_elevation
     if kind in ("no_city", "incomplete"):
-        # No city is a valid negative for the street check, but leaves the reasons survey incomplete.
+        # A strict no-city negative leaves both diagnostics incomplete.
         phase = "no_city_no_counters" if kind == "no_city" else "incomplete"
         report("INCOMPLETE code=2")
         return 2
-    require(kind in ("none", "street") and actual in (0, 1) and counters is not None)
+    require(kind in ("none", "street") and actual in (0, 1) and counters is not None and "geometry" in diagnostics)
     diagnostics["reasons"] = counters
     if actual:
         require(kind == "street" and 1 <= fit <= possible <= 49)

@@ -1,0 +1,183 @@
+name: Combined founder ledger read guard
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-client
+  cancel-in-progress: false
+
+jobs:
+  founder-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: d4c1766a42e702b3c72e9d02d1fc803371742bec
+    steps:
+      - name: Require a public combined push on a hosted runner
+        env:
+          HOST: ${{ runner.environment }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          set -euo pipefail
+          stage=host
+          trap 'if (( $? != 0 )); then echo "AF_LEDGER_HOLD boot=0 stage=$stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$VISIBILITY" == public ]]
+          [[ "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          stage=tools
+          for cmd in git curl sha256sum sha512sum tar unzip cmp timeout Xvfb xvfb-run xauth awk grep; do command -v "$cmd" >/dev/null; done
+
+      - name: Check out pinned combined core
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+
+      - name: Check out screened proof inputs
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: packet
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-founder-split/adapter.patch
+            /tools/alpha03-founder-split/disposable-inlet.patch
+            /tools/alpha03-founder-ledger/FounderLedgerProof.java
+            /tools/alpha03-founder-ledger/founder-ledger.gradle
+            /tools/alpha03-founder-ledger/ledger-read-guard.patch
+
+      - name: Verify the public inputs and run the fresh, clean, half and trailer cases in order
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          boot=0
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_LEDGER_HOLD boot=$boot stage=$stage"; fi' EXIT
+          exec 2>/dev/null
+          [[ "$HOST" == github-hosted && "$(git -C core rev-parse HEAD)" == "$CORE" ]]
+          [[ "$(git -C core rev-parse HEAD:src/main)" == 691a566bf2ac5b04b967c893bac97e6e4234996a ]]
+          [[ "$(git -C packet rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          stage=workspace
+          root=$(mktemp -d "$RUNNER_TEMP/founder-XXXXXXXX")
+          src="$root/af-founder-inputs"
+          mkdir "$src" "$root/jdk" "$root/providers" "$root/home"
+          stage=input-pins
+          while read -r hash file; do
+            case "$file" in
+              adapter.patch|disposable-inlet.patch) entry="tools/alpha03-founder-split/$file" ;;
+              *) entry="tools/alpha03-founder-ledger/$file" ;;
+            esac
+            [[ "$(git -C packet ls-tree HEAD -- "$entry")" == "100644 blob "* ]]
+            git -C packet show "HEAD:$entry" > "$src/$file"
+            echo "$hash  $src/$file" | sha256sum --check --status
+          done <<'PINS'
+          13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934 adapter.patch
+          52c690791eba843242379529d86be5dd078f7143615e799a957cd812506657ed disposable-inlet.patch
+          bf46bc6361b0834b70c6bd3a26d6fab07740ead725792167ade3dc0ff1092c02 FounderLedgerProof.java
+          3a4f68507454f1bd66e5ed1033897a70d46a08fd1beaf81ecc2bae6a9297d8d6 founder-ledger.gradle
+          b8235574638ce409221c9b0a9d689571a5d830ceb6de1fc8c3117d3e3fbf2930 ledger-read-guard.patch
+          PINS
+
+          stage=guard-application
+          cd "$root"
+          # Only the guarded adapter is derived here. Never change the published split profile or workflow.
+          target=tools/alpha03-founder-split/adapter.patch
+          mkdir -p tools/alpha03-founder-split
+          cp "$src/adapter.patch" "$target"
+          git apply --include="$target" "$src/ledger-read-guard.patch"
+          stage=guard-pin
+          echo "ef3c33a623b7f2a4cdcfd4fb33871dcb0b93cf273d281f5b08a68c94a5a0259b  $target" | sha256sum --check --status
+          cp "$target" "$src/adapter.patch"
+          fetch() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 \
+              -A 'Afterfall-alpha03/1.0 (github.com/anjo7778/Afterfall)' -o "$1" "$2"
+            echo "$3  $1" | sha256sum --check --status
+          }
+          stage=jdk
+          fetch jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          stage=gradle
+          fetch gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          stage=provider
+          jar='providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar'
+          fetch "$jar" 'https://cdn.modrinth.com/data/juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar' \
+            ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75
+          echo "d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a  $jar" | sha512sum --check --status
+          stage=extraction
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+
+          # Return one fixed stage only. Never echo a trace line, exception or path.
+          first_failure() {
+            LC_ALL=C awk '
+              /AF_LEDGER_FAIL / {
+                if (/AF_LEDGER_FAIL (profile|input|fingerprint|base-read|base|header|hunk|packaging|mods)([[:space:]]|$)/) print "profile-pins"
+                else if (/AF_LEDGER_FAIL (reused-root|reused-profile|prior-evidence|copy|world|lock|short-control|fault|control-size|clean-copy)([[:space:]]|$)/) print "control-copy"
+                else if (/AF_LEDGER_FAIL (owner|session|authority|setup)([[:space:]]|$)/) print "authority"
+                else if (/AF_LEDGER_FAIL (positions|detached|inlet|place|marked-at-placement|reach)([[:space:]]|$)/) print "target"
+                else if (/AF_LEDGER_FAIL (not-fresh|first-report|first-link)([[:space:]]|$)/) print "first-use"
+                else if (/AF_LEDGER_FAIL (format|claim|assigned|reused-link|edit-missing)([[:space:]]|$)/) print "valid-claim"
+                else if (/AF_LEDGER_FAIL (corrupt-report|corrupt-reopened)([[:space:]]|$)/) print "corrupt-read"
+                else if (/AF_LEDGER_FAIL edit-result([[:space:]]|$)/) print "edit-result"
+                else if (/AF_LEDGER_FAIL (ledger-rewritten|unexpected-write|machine-identity)([[:space:]]|$)/) print "preservation"
+                else if (/AF_LEDGER_FAIL (save|tickets|missing-save)([[:space:]]|$)/) print "save"
+                else if (/AF_LEDGER_FAIL (reopen|timeout|disconnect)([[:space:]]|$)/) print "lifecycle"
+                else if (/AF_LEDGER_FAIL markers([[:space:]]|$)/) print "markers"
+                else print "proof"
+                exit
+              }
+              /:compileJava FAILED|error: cannot find symbol|error: incompatible types/ { print "compile"; exit }
+              /Could not resolve|Could not download/ { print "dependency"; exit }
+              /Could not compile initialization script|A problem occurred configuring/ { print "configuration"; exit }
+            ' "$@"
+          }
+          cd "$GITHUB_WORKSPACE/core"
+          marks=('fresh=created' 'clean=editable' 'half=held' 'trailer=held')
+          for boot in 1 2 3 4; do
+            trace="$root/boot-$boot.txt"
+            stage=client
+            status=0
+            env -i HOME="$root/home" LANG=C.UTF-8 PATH="$root/jdk/bin:$PATH" JAVA_HOME="$root/jdk" \
+              GRADLE_USER_HOME="$root/gradle-home" RUNNER_TEMP="$root" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+              RUNNER_ENVIRONMENT="$HOST" AF_FOUNDER_RUNNER="$HOST" AF_LEDGER_BOOT="$boot" \
+              LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
+              timeout --kill-after=30s 25m xvfb-run -a -s '-screen 0 1280x720x24' "$root/gradle-9.2.1/bin/gradle" \
+              --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+              -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+              "-Porg.gradle.java.installations.paths=$root/jdk" -Pneo_version=21.1.262 \
+              --init-script "$src/founder-ledger.gradle" runClient </dev/null >"$trace" 2>&1 || status=$?
+            if (( status != 0 )); then
+              latest="$root/af-founder-ledger/pass-$boot/logs/latest.log"
+              logs=("$trace")
+              if [[ -f "$latest" && ! -L "$latest" ]]; then logs=("$latest" "$trace"); fi
+              diagnosed=$(first_failure "${logs[@]}") || diagnosed=''
+              if [[ -n "$diagnosed" ]]; then stage="$diagnosed"
+              elif (( status == 124 || status == 137 )); then stage=timeout
+              fi
+              exit 1
+            fi
+            stage=evidence
+            mark="${marks[boot-1]}"
+            expected="AF_LEDGER_VERIFIED boot=$boot $mark"
+            file="$root/af-founder-ledger/pass-$boot/verified"
+            if [[ ! -f "$file" || -L "$file" || "$(grep -Fxc "$expected" "$trace")" != 1 ]] ||
+               ! printf '%s' "$mark" | cmp -s - "$file"; then
+              exit 1
+            fi
+            echo "$expected"
+          done

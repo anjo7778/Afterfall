@@ -25,8 +25,11 @@ jobs:
   bd4-founder:
     if: github.event_name == 'push' && github.event.before == 'bf20ca33b6caf239d7baf4a90d7ccd7c0609d2cc' && github.event.head_commit.message == '[bd4] Verify revoked guard movement and fresh orders through restart' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd4-founder.yml
+  founder-ledger:
+    if: github.event_name == 'push' && github.event.before == '401dd78b90a96b923ae43f412678166693262ea4' && github.event.head_commit.message == '[founder-ledger] Verify fresh and damaged founder ledgers' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-founder-ledger.yml
   core:
-    if: github.event_name != 'push' || github.event.before != 'bf20ca33b6caf239d7baf4a90d7ccd7c0609d2cc' || github.event.head_commit.message != '[bd4] Verify revoked guard movement and fresh orders through restart'
+    if: github.event_name != 'push' || github.event.before != '401dd78b90a96b923ae43f412678166693262ea4' || github.event.head_commit.message != '[founder-ledger] Verify fresh and damaged founder ledgers'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

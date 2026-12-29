@@ -1,0 +1,134 @@
+diff --git a/tools/alpha03-founder-split/adapter.patch b/tools/alpha03-founder-split/adapter.patch
+index 7136b1f414fbcda1ce2f96fa7ea8e4acaaee7b32..22dab2356bd0d746ee1d09a3c2cabc5331356239 100644
+--- a/tools/alpha03-founder-split/adapter.patch
++++ b/tools/alpha03-founder-split/adapter.patch
+@@ -1,15 +1,20 @@
+ diff --git a/src/alpha2restore/governor/GovernorInlets.java b/src/alpha2restore/governor/GovernorInlets.java
+ new file mode 100644
+-index 0000000000000000000000000000000000000000..bcc162de154a5e0a8f423d3e4dc8d02aeff85eb2
++index 0000000000000000000000000000000000000000..bc211c88c3152d545cc6f7002b878100ff5d0c69
+ --- /dev/null
+ +++ b/src/alpha2restore/governor/GovernorInlets.java
+-@@ -0,0 +1,211 @@
++@@ -0,0 +1,243 @@
+ +package dev.afterfall;
+ +
+++import java.io.IOException;
+++import java.io.OutputStream;
+++import java.nio.file.Files;
+++import java.nio.file.LinkOption;
+ +import java.util.HashMap;
+ +import java.util.Map;
+ +import java.util.Optional;
+ +import java.util.UUID;
+++import java.util.zip.GZIPInputStream;
+ +import net.minecraft.core.BlockPos;
+ +import net.minecraft.core.HolderLookup;
+ +import net.minecraft.nbt.CompoundTag;
+@@ -20,12 +25,14 @@
+ +import net.minecraft.world.level.Level;
+ +import net.minecraft.world.level.chunk.LevelChunk;
+ +import net.minecraft.world.level.saveddata.SavedData;
+++import net.minecraft.world.level.storage.LevelResource;
+ +import net.minecraft.world.phys.BlockHitResult;
+ +import net.minecraft.world.phys.HitResult;
+ +
+ +/** Optional Overworld location assignments. Neither machine contents nor governor identity are saved here. */
+ +public final class GovernorInlets extends SavedData {
+ +    private static final Factory<GovernorInlets> FACTORY = new Factory<>(GovernorInlets::new, GovernorInlets::load);
+++    private static final String NAME = "afterfall_governor_inlets";
+ +    private static final String MARK = "afterfall:governor_inlet_link";
+ +    private record Claim(UUID site, UUID founder, UUID link) {
+ +        boolean belongsTo(Office office) {
+@@ -41,9 +48,33 @@
+ +    }
+ +    private final Map<BlockPos, Claim> links = new HashMap<>();
+ +    private boolean valid = true;
+++    private boolean checkTrailer;
+ +
+ +    private GovernorInlets() {}
+ +
+++    // Only the Overworld calls this. DimensionDataStorage may return null for both an
+++    // absent file and a failed decode. Never create a writable ledger over the latter.
+++    private static GovernorInlets assignments(ServerLevel level) {
+++        var storage = level.getDataStorage();
+++        var ledger = storage.get(FACTORY, NAME);
+++        if (ledger != null && !ledger.checkTrailer) return ledger;
+++        var file = level.getServer().getWorldPath(LevelResource.ROOT).resolve("data").resolve(NAME + ".dat");
+++        if (ledger == null) {
+++            ledger = new GovernorInlets();
+++            ledger.valid = Files.notExists(file, LinkOption.NOFOLLOW_LINKS);
+++            storage.set(NAME, ledger);
+++        } else {
+++            // The NBT reader can finish before consuming the gzip trailer. Validate it once per load.
+++            ledger.checkTrailer = false;
+++            try (var raw = Files.newInputStream(file); var gzip = new GZIPInputStream(raw)) {
+++                gzip.transferTo(OutputStream.nullOutputStream());
+++            } catch (IOException invalid) {
+++                ledger.valid = false;
+++            }
+++        }
+++        return ledger;
+++    }
+++
+ +    // Match the native governor command's single private Survival founder and unambiguous player home.
+ +    private static Optional<Office> current(ServerPlayer player) {
+ +        var level = player.serverLevel();
+@@ -126,7 +157,7 @@
+ +                    || !data.mutable(home) || data.disputed(home) || data.civilianHome(citizen) != home) return null;
+ +            var current = data.governors.office(home);
+ +            if (current == null || !current.citizen().equals(citizen)) return null;
+-+            var ledger = level.getDataStorage().computeIfAbsent(FACTORY, "afterfall_governor_inlets");
+++            var ledger = assignments(level);
+ +            if (!ledger.valid) return null;
+ +            // A transferred home still carrying the former founder's links has unresolved ownership.
+ +            // Do not report a complete empty home, disclose old locations or silently adopt them.
+@@ -197,6 +228,7 @@
+ +
+ +    private static GovernorInlets load(CompoundTag tag, HolderLookup.Provider registries) {
+ +        var ledger = new GovernorInlets();
+++        ledger.checkTrailer = true;
+ +        if (tag.getInt("Version") != 1 || !(tag.get("Links") instanceof ListTag rows)) {
+ +            ledger.valid = false;
+ +            return ledger;
+diff --git a/tools/alpha03-founder-split/founder-split.gradle b/tools/alpha03-founder-split/founder-split.gradle
+index a889d34540e4d1a58c28531cfcfdcfb019e71272..f5d1b3dfe5abe1252052444c46a42bef7cd0fe3c 100644
+--- a/tools/alpha03-founder-split/founder-split.gradle
++++ b/tools/alpha03-founder-split/founder-split.gradle
+@@ -52,7 +52,7 @@
+         def provider = pin(new File(temp, 'providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar'),
+                 'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
+         def adapter = pin(new File(input, 'adapter.patch'),
+-                '13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934')
++                'ef3c33a623b7f2a4cdcfd4fb33871dcb0b93cf273d281f5b08a68c94a5a0259b')
+         def inlet = pin(new File(input, 'disposable-inlet.patch'),
+                 '52c690791eba843242379529d86be5dd078f7143615e799a957cd812506657ed')
+         def proof = pin(new File(input, 'FounderSplitProof.java'),
+@@ -69,8 +69,8 @@
+             dest.setText(content.collect { it.substring(1) }.join('\n') + '\n', 'UTF-8')
+             pin(dest, digest)
+         }
+-        extract(adapter, 'src/alpha2restore/governor/GovernorInlets.java', 211,
+-                '152c810d7559a30f0977b5a9f5fe729883b248e7080dc7f22aaeac8925440af1')
++        extract(adapter, 'src/alpha2restore/governor/GovernorInlets.java', 243,
++                '2174641f4af2235180201d9f6ff2295527abdec76927c3d1b9684bd0d29cae26')
+         extract(adapter, 'src/alpha2restore/governor/GovernorSupply.java', 86,
+                 'f8c69b7ff4855ea832a37c5f9d8887b13a025c24d08b4a6a79882d05c89ac0f1')
+         extract(inlet, 'src/main/java/dev/afterfall/ShelterInlet.java', 169,
+diff --git a/.github/workflows/alpha03-founder-split.yml b/.github/workflows/alpha03-founder-split.yml
+index 55b59b08a765ccfdc288aaaff7278c81bbc7260a..192eae7c4b6ae56d9c89a3afed0446fb3ce6e4e5 100644
+--- a/.github/workflows/alpha03-founder-split.yml
++++ b/.github/workflows/alpha03-founder-split.yml
+@@ -70,10 +70,10 @@
+             git -C packet show "HEAD:$entry" > "$src/$file"
+             echo "$hash  $src/$file" | sha256sum --check --status
+           done <<'PINS'
+-          13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934 adapter.patch
++          ef3c33a623b7f2a4cdcfd4fb33871dcb0b93cf273d281f5b08a68c94a5a0259b adapter.patch
+           52c690791eba843242379529d86be5dd078f7143615e799a957cd812506657ed disposable-inlet.patch
+           ab30234f5a06b6bb403fca8ce823956582c19f17f3d91e01fe7d3c0c8b79af47 FounderSplitProof.java
+-          fbf8f363329578ea249be26cd6adcfeb02e7a7c02f0da9087afd1242dd8861c1 founder-split.gradle
++          df2a4f58ec8253698be7d5d8276e5e705b52acb081caab2d1d5e72566c4efbb1 founder-split.gradle
+           PINS
+ 
+           cd "$root"

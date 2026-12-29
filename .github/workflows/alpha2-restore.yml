@@ -198,7 +198,7 @@ jobs:
           javac --release 21 -d "$RUNNER_TEMP/classes" \
             src/main/java/dev/afterfall/ColdStorageExposure.java src/alpha2restore/split/FoodSplitSaveCheck.java
           java -cp "$RUNNER_TEMP/classes" dev.afterfall.FoodSplitSaveCheck
-      - name: Save food during outage, restore power and verify history
+      - name: Verify selected storage or room profiles across power changes and reloads
         if: env.FOOD_CHECK == 'true'
         run: |
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FoodTransfer.java; then
@@ -239,8 +239,16 @@ jobs:
             printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
           fi
           phases="outage return verify"
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/RoomHeat.java src/alpha2restore/food/hydro/HeatingCheck.java; then
-            export AF_ROOM_HEAT=true
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/RoomClimate.java src/alpha2restore/food/hydro/RoomCheck.java; then
+            for mode in COOLING HEATING; do
+              export AF_ROOM_CLIMATE="$mode"
+              for phase in $phases; do
+                bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
+                grep -F "AF_FOOD PASS $phase ${mode,,} rooms=2 tickets=0" "$RUNNER_TEMP/room-$mode/logs/latest.log"
+              done
+            done
+            exit 0
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/LiveHydro.java; then
             export AF_LIVE_RUNNER="${{ runner.environment }}"
             phases="live cut recover verify"
@@ -249,9 +257,7 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
-          if [[ "${AF_ROOM_HEAT:-}" == true ]]; then
-            grep -F 'AF_FOOD PASS verify heating rooms=2 tickets=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
-          elif [[ "${AF_LIVE_RUNNER:-}" == github-hosted ]]; then
+          if [[ "${AF_LIVE_RUNNER:-}" == github-hosted ]]; then
             grep -F 'AF_FOOD PASS verify live stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
           elif [[ "${AF_HYDRO_FOOD:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify hydro stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"

@@ -35,7 +35,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** A daylight street birth, a real disk rejoin and a separate unassisted night birth in the same ZCT city. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class CitySkin {
-    private enum Stage { TITLE, DAY, FIRST, LEAVE, CLOSED, OPEN, SECOND, NIGHT, LAST, EXIT, DONE }
+    private enum Stage { TITLE, WATCH, DAY, FIRST, LEAVE, CLOSED, OPEN, SECOND, NIGHT, LAST, EXIT, DONE }
+    static final boolean WORLD_ONLY = Boolean.getBoolean("afterfall.worldOnly");
     private static volatile Stage stage = Stage.TITLE;
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
     private static final String WORLD = "CalvaleSkin";
@@ -43,7 +44,7 @@ public final class CitySkin {
     private record Birth(BlockPos at, long tick) {}
     private static final IdentityHashMap<Zombie, Birth> night = new IdentityHashMap<>();
     private static ServerLevel first;
-    private static Zombie day, restored, arrival;
+    private static Zombie subject, restored, arrival;
     private static UUID owner;
     private static BlockPos start, site;
     private static int ticks, disk, nights;
@@ -67,7 +68,7 @@ public final class CitySkin {
             rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
             var settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.NORMAL, false,
                     rules, WorldDataConfiguration.DEFAULT);
-            stage = Stage.DAY;
+            stage = WORLD_ONLY ? Stage.WATCH : Stage.DAY;
             mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(3770L, true, false),
                     a -> a.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL)
                             .createWorldDimensions(), screen);
@@ -77,7 +78,8 @@ public final class CitySkin {
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
             if (finish) {
-                LogUtils.getLogger().info("AF_SKIN PASS city=Calvale previews=3 disk=1 different=true");
+                if (WORLD_ONLY) LogUtils.getLogger().info("AF_WORLD PASS city=Calvale previews=0 disk=1");
+                else LogUtils.getLogger().info("AF_SKIN PASS city=Calvale previews=3 disk=1 different=true");
                 mc.stop();
             } else mc.setScreen(new TitleScreen());
         } else if (stage == Stage.CLOSED && screen instanceof TitleScreen && mc.getSingleplayerServer() == null) {
@@ -97,14 +99,14 @@ public final class CitySkin {
     public static void start(ServerStartedEvent event) {
         var level = event.getServer().overworld();
         check(level.getSeed() == 3770L && !event.getServer().isDedicatedServer() && level.players().isEmpty(), "world");
-        if (stage == Stage.DAY) {
+        if (stage == Stage.DAY || stage == Stage.WATCH) {
             first = level;
-            level.setDayTime(1700);
+            level.setDayTime(WORLD_ONLY ? 14500 : 1700);
             level.getGameRules().getRule(GameRules.RULE_SPAWN_RADIUS).set(0, event.getServer());
             level.setDefaultSpawnPos(CityStreet.STREET, 0);
         } else {
             check(stage == Stage.OPEN && first != level && first.getServer() != event.getServer(), "same server");
-            // Test stock night spawning in a second lighting window. The day allowance closed at the first birth.
+            // Test stock night spawning in a second lighting window. The daylight allowance is inactive.
             level.setDayTime(14500);
         }
     }
@@ -115,6 +117,7 @@ public final class CitySkin {
     }
 
     private static boolean collecting() {
+        if (WORLD_ONLY) return stage == Stage.WATCH;
         return stage == Stage.OPEN || stage == Stage.SECOND || stage == Stage.NIGHT;
     }
 
@@ -129,9 +132,22 @@ public final class CitySkin {
     @SubscribeEvent
     public static void join(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof Zombie z)
-                || z.getType() != EntityType.ZOMBIE || day == null || level == first) return;
-        if (day.getUUID().equals(z.getUUID())) {
-            check(stage == Stage.OPEN && event.loadedFromDisk() && z != day && ++disk == 1, "replacement or duplicate");
+                || z.getType() != EntityType.ZOMBIE) return;
+        if (stage == Stage.WATCH) {
+            var b = night.remove(z);
+            if (b != null && !event.loadedFromDisk() && level == first && !level.isDay()
+                    && b.tick() == level.getGameTime() && b.at().equals(z.blockPosition())
+                    && z.getSpawnType() == MobSpawnType.NATURAL && engine() && level.canSeeSky(b.at())
+                    && !z.isBaby() && !z.isPassenger() && level.getFluidState(b.at()).isEmpty()
+                    && b.at().closerThan(CityStreet.STREET, 68)
+                    && Math.abs(b.at().getY() - CityStreet.STREET.getY()) <= 12) {
+                NightView.born(z);
+            }
+            return;
+        }
+        if (subject == null || level == first) return;
+        if (subject.getUUID().equals(z.getUUID())) {
+            check(stage == Stage.OPEN && event.loadedFromDisk() && z != subject && ++disk == 1, "replacement or duplicate");
             restored = z;
         } else if (collecting() && !event.loadedFromDisk() && arrival == null) {
             var b = night.remove(z);
@@ -174,20 +190,43 @@ public final class CitySkin {
         }
         check(player.getUUID().equals(owner) && start.getX() == player.getBlockX()
                 && start.getZ() == player.getBlockZ(), "observer changed");
+        if (WORLD_ONLY) {
+            check(!level.isDay() && !CityStreet.ACTIVE && !Boolean.getBoolean("afterfall.cityNoon")
+                    && start.closerThan(CityStreet.STREET, 14), "unexpected world rules");
+            if (++ticks % 600 == 0) NightView.progress(ticks);
+            check(ticks < (stage == Stage.WATCH ? 7050 : 1400), "waiting for a new world render");
+            if (player.tickCount < 30) return;
+            if (stage == Stage.WATCH) {
+                subject = NightView.select(level);
+                if (subject == null) return;
+                check(live(level, subject) && level.canSeeSky(subject.blockPosition()), "night subject");
+                site = subject.blockPosition();
+                subject.setPersistenceRequired();
+                subject.setCanPickUpLoot(false);
+                subject.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED).setBaseValue(0);
+                stage = Stage.LEAVE;
+            } else if (stage == Stage.OPEN && live(level, restored) && NightView.returned(restored)) {
+                check(disk == 1 && level.getBlockEntity(SHOP) instanceof RandomizableContainerBlockEntity box
+                        && box.getLootTable() != null && box.getLootTable().location().toString()
+                        .equals("zct:tier/common/shop"), "expected the original city and subject");
+                stage = Stage.EXIT;
+            }
+            return;
+        }
         if (stage == Stage.DAY) {
             if (!CityNoon.observe(server, SHOP)) return;
             var cohort = level.getEntitiesOfClass(Zombie.class, player.getBoundingBox().inflate(64, 32, 64),
                     CityStreet::protect);
             check(cohort.size() == 1 && live(level, cohort.getFirst()), "no unique daylight subject");
-            day = cohort.getFirst();
-            site = day.blockPosition();
-            LogUtils.getLogger().info("AF_SKIN DAY uuid={} at={} engine=true experimental=true", day.getUUID(), site);
-            photo(Stage.FIRST, day);
+            subject = cohort.getFirst();
+            site = subject.blockPosition();
+            LogUtils.getLogger().info("AF_SKIN DAY uuid={} at={} engine=true experimental=true", subject.getUUID(), site);
+            photo(Stage.FIRST, subject);
             return;
         }
         check(++ticks <= (stage == Stage.NIGHT ? 5100 : 1000), "timed out waiting for birth or render");
         if (stage == Stage.FIRST) {
-            check(live(level, day) && !day.isOnFire() && level.canSeeSky(site) && level.isDay(), "lost daylight subject");
+            check(live(level, subject) && !subject.isOnFire() && level.canSeeSky(site) && level.isDay(), "lost daylight subject");
             if (SkinFrame.complete("FIRST")) stage = Stage.LEAVE;
             return;
         }
@@ -207,7 +246,7 @@ public final class CitySkin {
                 ticks = 0;
             }
         } else if (stage == Stage.NIGHT && arrival != null) {
-            check(!CityStreet.protect(arrival) && !arrival.getUUID().equals(day.getUUID()), "night overlap");
+            check(!CityStreet.protect(arrival) && !arrival.getUUID().equals(subject.getUUID()), "night overlap");
             LogUtils.getLogger().info("AF_SKIN NIGHT uuid={} at={} engine=true experimental=false births={}",
                     arrival.getUUID(), arrival.blockPosition(), nights);
             photo(Stage.LAST, arrival);

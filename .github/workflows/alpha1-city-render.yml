@@ -52,14 +52,10 @@ jobs:
             --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
             https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar -o lrtactical.jar
           echo 'f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a  lrtactical.jar' | sha512sum --check
-      - name: Observe the same city client before and after save on a virtual display
+      - name: Check unassisted spawns in two real level renders without previews or daylight mixins
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
         run: |
-          # Keep the enrolled subject alive for the disk check instead of running the previous ignition control.
-          file="$RUNNER_TEMP/street-helpers/CityStreet.java"
-          test "$(grep -c 'unprotectedAt = lastTick;' "$file")" = 1
-          sed -i 's/unprotectedAt = lastTick;/return 1;/' "$file"
           printf "\napply from: 'tools/alpha1-city-render/client.gradle'\n" >> build.gradle
-          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
+          xvfb-run -a bash gradlew runClient -PworldOnly -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

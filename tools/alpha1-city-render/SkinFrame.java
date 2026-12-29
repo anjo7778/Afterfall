@@ -29,10 +29,10 @@ public final class SkinFrame {
     private static Zombie drawing, original;
     private static ResourceLocation firstTexture;
     private static int posts;
-    private static final HashSet<UUID> inWorld = new HashSet<>();
+    private static final java.util.Set<Zombie> inWorld = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     static void request(String label, UUID uuid) {
-        CitySkin.check(pending == null, "overlapping previews");
+        CitySkin.check(!CitySkin.WORLD_ONLY && pending == null, "overlapping previews");
         pending = new Request(label, uuid);
     }
 
@@ -44,7 +44,10 @@ public final class SkinFrame {
     public static void rendered(RenderLivingEvent.Post<?, ?> event) {
         if (event.getEntity().getType() != EntityType.ZOMBIE) return;
         if (event.getEntity() == drawing) posts++;
-        else if (drawing == null) inWorld.add(event.getEntity().getUUID());
+        else if (drawing == null && event.getEntity() instanceof Zombie z) {
+            if (CitySkin.WORLD_ONLY) NightView.rendered(z);
+            else inWorld.add(z);
+        }
     }
 
     private static ByteBuffer pixels(int side) {
@@ -102,7 +105,7 @@ public final class SkinFrame {
         var resident = manager.getTexture(key, null);
         LogUtils.getLogger().info("AF_SKIN DRAW phase={} uuid={} renderer={} texture={} pack={} posts={} pixels={} colors={} worldSeen={}",
                 request.label(), request.uuid(), renderer.getClass().getSimpleName(), key, asset.sourcePackId(),
-                posts, changed, colors.size(), inWorld.contains(request.uuid()));
+                posts, changed, colors.size(), inWorld.contains(subject));
         CitySkin.check(posts == 1 && changed > 120 && colors.size() >= 6 && resident != null
                 && resident != manager.getTexture(MissingTextureAtlasSprite.getLocation())
                 && GL11.glIsTexture(resident.getId()), "missing texture, render event or silhouette");

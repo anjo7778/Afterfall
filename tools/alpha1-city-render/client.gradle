@@ -8,11 +8,18 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def profile = new File(runner, 'city-render')
 if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
-def probe = file('src/main/resources/cityrender.mixins.json')
-if (probe.exists()) throw new GradleException('Unexpected existing mixin')
-probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
-    'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: ['NoonScoreMixin', 'StreetSunMixin']])
-file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="cityrender.mixins.json"\n'
+def worldOnly = providers.gradleProperty('worldOnly').isPresent()
+if (!worldOnly) {
+    // Stop after the sunlight proof so the preview subject survives the save.
+    def street = new File(runner, 'street-helpers/CityStreet.java')
+    if (street.text.count('unprotectedAt = lastTick;') != 1) throw new GradleException('Unexpected control')
+    street.text = street.text.replace('unprotectedAt = lastTick;', 'return 1;')
+    def probe = file('src/main/resources/cityrender.mixins.json')
+    if (probe.exists()) throw new GradleException('Unexpected existing mixin')
+    probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
+        'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: ['NoonScoreMixin', 'StreetSunMixin']])
+    file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="cityrender.mixins.json"\n'
+}
 dependencies {
     localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
 }
@@ -23,8 +30,9 @@ sourceSets.main.java {
 runs.client.workingDirectory profile
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
-    systemProperty 'afterfall.cityStreet', 'true'
-    systemProperty 'afterfall.cityNoon', 'true'
+    systemProperty 'afterfall.worldOnly', worldOnly
+    systemProperty 'afterfall.cityStreet', !worldOnly
+    systemProperty 'afterfall.cityNoon', !worldOnly
     timeout = Duration.ofMinutes(21)
     maxHeapSize = '5G'
     doFirst {
@@ -44,6 +52,16 @@ autoJump:false
     }
     doLast {
         def lines = new File(profile, 'logs/latest.log').readLines('UTF-8')
+        if (worldOnly) {
+            def marks = lines.findAll { it.contains('AF_WORLD ') }.collect {
+                it.substring(it.indexOf('AF_WORLD ') + 9).split(' ')[0]
+            }
+            if (marks != ['FIRST', 'REJOIN', 'PASS'] || lines.count { it.contains('All dimensions are saved') } != 2
+                    || lines.any { it.contains('AF_SKIN ') || it.contains('AF_CITY ') }) {
+                throw new GradleException('Missing world evidence or mixed modes')
+            }
+            return
+        }
         def expected = ['DAY', 'DRAW', 'DISK', 'DRAW', 'NIGHT', 'DRAW', 'PASS']
         def actual = lines.findAll { it.contains('AF_SKIN ') }.collect {
             it.substring(it.indexOf('AF_SKIN ') + 8).split(' ')[0]

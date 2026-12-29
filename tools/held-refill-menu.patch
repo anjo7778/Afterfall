@@ -1,0 +1,15 @@
+--- a/src/alpha5/packmounts/java/dev/afterfall/PackActions.java
++++ b/src/alpha5/packmounts/java/dev/afterfall/PackActions.java
+@@ -64,9 +64,10 @@
+         /**
+          * Another magazine in the same slot. An equal copy, as after loading the inventory, counts as the same one, unless the noted stack
+-         * itself lies elsewhere in the inventory now.
++         * itself lies elsewhere in the player's own menu now. That is the inventory and the small crafting grid.
+          */
+         private boolean replaced(ServerPlayer player) {
+             var now = player.getMainHandItem();
+-            return now != held && (!ItemStack.matches(now, held) || player.getInventory().contains(stack -> stack == held));
++            return now != held && (!ItemStack.matches(now, held)
++                    || player.inventoryMenu.slots.stream().anyMatch(slot -> slot.getItem() == held));
+         }
+     }

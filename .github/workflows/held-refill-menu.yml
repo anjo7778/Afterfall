@@ -1,0 +1,43 @@
+name: Verify crafting swap and inventory reload HR2
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/packmounts/java/**'
+      - 'src/alpha5/packmounts/trial/**'
+      - 'src/alpha5/heldrefillmenucheck/**'
+      - 'tools/held-refill-menu-check.init.gradle'
+      - 'tools/held-refill-menu.patch'
+      - '.github/workflows/held-refill-menu.yml'
+permissions:
+  contents: read
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compare held refill before and after the patch
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          git apply --check tools/held-refill-identity.patch
+          git apply tools/held-refill-identity.patch
+          for mode in control followup; do
+            if [[ "$mode" == followup ]]; then
+              git apply --check tools/held-refill-menu.patch
+              git apply tools/held-refill-menu.patch
+            fi
+            log="$RUNNER_TEMP/$mode.log"
+            status=0
+            ./gradlew -I tools/held-refill-menu-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=hr2-$mode-$GITHUB_RUN_ID" "-PheldRefillMenu=$mode" -Palpha1GameTestCheck runGameTestServer > "$log" 2>&1 || status=$?
+            grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 held refill|Exception in thread' "$log" | tail -60 || true
+            test "$status" = 0
+            grep -F 'All 3 required tests passed' "$log"
+          done

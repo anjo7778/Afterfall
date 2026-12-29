@@ -32,6 +32,7 @@ public final class RimNavigation {
     private long start;
     private int peakTargeted, peakPursuit, peakBridge, peakRim, nodeSamples, contactTicks;
     private boolean bridged;
+    private Track breach;
 
     private RimNavigation(GameTestHelper h) {
         this.h = h;
@@ -76,6 +77,7 @@ public final class RimNavigation {
         h.assertTrue(level.addFreshEntity(target), "missing target");
         anchor = target.position();
         for (int z = 1; z < SIDE; z += 2) team.add(new Track(z));
+        RimTrace.watch();
         start = level.getGameTime();
         h.runAfterDelay(1, () -> step(1));
     }
@@ -103,6 +105,7 @@ public final class RimNavigation {
     private final class Track {
         final Zombie mob;
         final int lane;
+        final RimTrace trace;
         Vec3 last;
         int age, targeted, following, near, walking, crossing, closeContact;
         boolean crossed;
@@ -115,9 +118,11 @@ public final class RimNavigation {
                     && !mob.isBaby() && !mob.isNoAi() && !mob.isInvulnerable(), "invalid initial actor");
             last = mob.position();
             age = mob.tickCount;
+            trace = new RimTrace(mob, lane, deck, FIRST);
         }
 
         boolean sample(int tick) {
+            trace.sample(bridged);
             double x = mob.getX() - deck.getX();
             double dy = mob.getY() - (deck.getY() + 1);
             boolean touching = team.stream().anyMatch(t -> t != this &&
@@ -138,6 +143,7 @@ public final class RimNavigation {
                             || !level.getBlockState(next.below()).is(Blocks.STONE)) {
                         LogUtils.getLogger().info("AF_RIM UNSAFE_NODE tick={} lane={} pathIndex={} node={} chasing={} bridged={} x={} dy={} lastContact={}",
                                 tick, lane, i, next.subtract(deck), chasing, bridged, x, dy, closeContact);
+                        trace.report(true);
                         h.fail("selected path node lacks safe deck support");
                     }
                 }
@@ -145,7 +151,8 @@ public final class RimNavigation {
             if (Math.abs(dy) > 0.05 || (!bridged && x >= FIRST + 0.31)) {
                 LogUtils.getLogger().info("AF_RIM MOVEMENT tick={} lane={} x={} dy={} chasing={} walking={} lastContact={} bridged={}",
                         tick, lane, x, dy, chasing, walkingNow, closeContact, bridged);
-                h.fail("physical departure from deck");
+                // Latch the original failure. Never open a bridge or allow success after this point.
+                breach = this;
             }
             h.assertTrue(mob.tickCount == age + 1 && last.distanceTo(mob.position()) < 0.85,
                     "discontinuous movement tick=" + tick + " lane=" + lane + " age=" + mob.tickCount
@@ -169,6 +176,17 @@ public final class RimNavigation {
         }
     }
 
+    private void followBreach(int tick, int elapsed) {
+        h.assertTrue(level.getGameTime() == start + tick + elapsed, "clock changed during departure");
+        breach.trace.follow(elapsed);
+        if (elapsed >= 10 || !breach.mob.isAlive()) {
+            RimTrace.clear();
+            h.fail("physical departure from deck");
+            return;
+        }
+        h.runAfterDelay(1, () -> followBreach(tick, elapsed + 1));
+    }
+
     private void step(int tick) {
         h.assertTrue(level.getGameTime() == start + tick && target.isAlive() && target.getHealth() == target.getMaxHealth()
                 && level.getEntity(target.getUUID()) == target && anchor.distanceToSqr(target.position()) < 1.0E-6,
@@ -177,6 +195,12 @@ public final class RimNavigation {
         double closest = Double.MAX_VALUE;
         for (var t : team) {
             if (t.sample(tick)) walking++;
+            if (breach != null) {
+                team.forEach(actor -> actor.trace.report(actor == breach));
+                breach.trace.follow(0);
+                h.runAfterDelay(1, () -> followBreach(tick, 1));
+                return;
+            }
             if (t.mob.getTarget() == target) {
                 chasing++;
                 if (t.mob.getX() >= deck.getX() + FIRST - 1.5 && t.mob.onGround()) rim++;
@@ -199,6 +223,7 @@ public final class RimNavigation {
                 LogUtils.getLogger().info("AF_RIM APPROACH lane={} targeted={} path={} rim={} x={} contact={}",
                         t.lane, t.targeted, t.following, t.near, t.mob.getX() - deck.getX(), t.closeContact);
             }
+            RimTrace.closestApproach();
             h.assertTrue(peakTargeted >= 4 && peakPursuit >= 3 && peakRim >= 3 && approaching >= 4 && nodeSamples > 0,
                     "too little independent activity at rim");
             open();
@@ -210,6 +235,9 @@ public final class RimNavigation {
             LogUtils.getLogger().info("AF_RIM BRIDGE ticks={} simultaneousPaths={} across={} closest={} nodeSamples={} contactTicks={}",
                     tick - OPEN, peakBridge, across, closest, nodeSamples, contactTicks);
             h.assertTrue(across >= 3 && peakBridge >= 3, "no active group crossing");
+            team.forEach(t -> t.trace.report(false));
+            h.assertTrue(team.stream().filter(t -> t.trace.active()).count() >= 4, "missing movement evidence");
+            RimTrace.clear();
             LogUtils.getLogger().info("AF_RIM PASS tracked={} unsafeNodes=0 departures=0 hurt=0", team.size());
             team.forEach(t -> t.mob.discard());
             target.discard();

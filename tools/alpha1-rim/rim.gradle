@@ -6,6 +6,13 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
         || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
     throw new GradleException('Only the isolated hosted rim job is supported')
 }
+// This Gradle fragment runs in the disposable checkout only.
+def probe = file('src/main/resources/rimprobe.mixins.json')
+if (probe.exists()) throw new GradleException('Unexpected existing rim probe')
+probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
+    'package': 'dev.afterfall.rimprobe', compatibilityLevel: 'JAVA_21', mixins: ['MotionObserver', 'CommandObserver']])
+file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="rimprobe.mixins.json"\n'
+
 sourceSets.main.java {
     srcDir 'tools/alpha1-rim'
     srcDir 'src/gametest/java'
@@ -23,6 +30,7 @@ tasks.withType(JavaExec).configureEach {
         def proof = ['AF_RIM CLOSED ', 'AF_RIM BRIDGE ', 'AF_RIM PASS tracked=6 unsafeNodes=0 departures=0 hurt=0',
                      'All 1 required tests passed', 'Game test server shutting down', 'All dimensions are saved']
         if (lines.count { it.contains('AF_RIM ACTOR ') } != 6) throw new GradleException('Missing actor records')
+        if (lines.count { it.contains('AF_RIM TRACK ') } != 6) throw new GradleException('Missing motion traces')
         for (def marker : proof) {
             if (lines.count { it.contains(marker) } != 1) throw new GradleException("Expected one ${marker}")
         }

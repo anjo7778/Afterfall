@@ -1,0 +1,95 @@
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -90,2 +90,8 @@
+-    private boolean transfer(Settlement s,Store w,Good g,long now) {
+-        if (w.count(g)<1) return false;
++    private boolean transfer(Settlement s,Store w,Good g,long now) {
++        return transfer(s,w,g,now,true);
++    }
++
++    private boolean transfer(Settlement s,Store w,Good g,long now,boolean finishTrip) {
++        // One unit stays in stock until the assigned courier reaches the drop.
++        int reserved=!finishTrip && w.trip!=null && w.trip.good()==g ? 1 : 0;
++        if (w.count(g)<=reserved) return false;
+@@ -101,2 +107,1 @@
+-        // Feeding an absent resident must not complete an unrelated material haul.
+-        if (w.trip!=null && w.trip.good()==g) w.trip=null;
++        if (finishTrip && w.trip!=null && w.trip.good()==g) w.trip=null;
+@@ -145,2 +150,1 @@
+-        if (w == null || (w.trip != null && w.trip.good() == Good.BREAD)
+-                || w.count(Good.BREAD) == 0 || !data.mutable(s)
++        if (w == null || w.count(Good.BREAD) == 0 || !data.mutable(s)
+@@ -156,1 +160,1 @@
+-        transfer(s, w, Good.BREAD, now);
++        transfer(s, w, Good.BREAD, now, false);
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-breadtrip";
++    private static final String WORLD="afterfall-sparebread";
+@@ -35,1 +35,1 @@
+-    private static int meals,prevA=-1,prevB=-1,previous=8,pickups,drops;
++    private static int meals,prevA=-1,prevB=-1,previous=1,pickups,drops;
+@@ -193,1 +193,2 @@
+-        if(PASS==4 && prevA<0) {
++        if(PASS==3 && prevA<0) meals=2;
++        if(PASS==4 && prevA<0) {
+@@ -207,1 +208,1 @@
+-                && data.survivors().size()==2 && stock+pantry+held+meals==8 && stock>=0 && pantry<=2
++                && data.survivors().size()==2 && stock+pantry+held+meals==3 && stock>=0 && pantry<=2
+@@ -212,1 +213,2 @@
+-                    && stock==8 && pantry==0 && held==0 && !data.assigned(s) && d.stone()==3 && d.prepared()==0
++                    && stock>=1 && pantry==0 && (PASS==2 && authorized || stock==3 && held==0)
++                    && !data.assigned(s) && d.stone()==3 && d.prepared()==0
+@@ -236,1 +238,1 @@
+-            require(a>=20 && b>=20 && !data.canWorkAway(officer) && !data.canWorkAway(builder),"not hungry");
++            if(!authorized) require(a>=20 && b>=20 && !data.canWorkAway(officer) && !data.canWorkAway(builder),"not hungry");
+@@ -244,2 +246,7 @@
+-                if(now-absentSince<420) return;
+-                require(a+b>=initialHunger+16 && command("paused")==1 && absent(l),"inactive ration clock");
++                if(stock==1 && meals==0) {
++                    require(data.ration(officer).bread()==1 && data.ration(builder).bread()==1,"unequal rations");
++                    delivered=true;
++                }
++                if(now-absentSince<1600) return;
++                require(delivered && meals==2 && a>=20 && b>=20 && stock==1 && held==0
++                        && a+b>=initialHunger+16 && command("paused")==1 && absent(l),"committed loaf spent");
+@@ -248,1 +255,1 @@
+-            LogUtils.getLogger().info("AF_BREADTRIP pass={} carrying=1 stock=8 pantry=0 paid=0",PASS);
++            LogUtils.getLogger().info("AF_SPARE pass={} carrying=1 stock={} eaten={} paid=0",PASS,stock,meals);
+@@ -257,1 +264,1 @@
+-                require(stock==8 && held==0 && pantry==0 && paid==0 && !data.assigned(s)
++                require(stock==1 && held==0 && pantry==0 && paid==0 && !data.assigned(s)
+@@ -268,1 +275,1 @@
+-            if(drops==0 && stock==8) require(w.trip!=null && w.trip.carrying()
++            if(drops==0 && stock==1) require(w.trip!=null && w.trip.carrying()
+@@ -287,8 +294,4 @@
+-            require(pickups==drops+(moving!=null?1:0) && drops+stock==8,"double debit");
+-            if(paid<3) {
+-                require(s.queue().equals(List.of(ORDER)) && d.stone()==3-paid && d.prepared()==0,"work balance");
+-                if(paid>0 || data.assigned(s)) require(meals>=2,"hungry work");
+-                return;
+-            }
+-            if(drops<2) return;
+-            require(drops>=2 && meals>=2 && command("paused")==1,"automatic resumption");
++            require(pickups==1 && drops+(moving!=null?1:0)==1 && drops+stock==1,"double debit");
++            if(drops==0) return;
++            require(w.trip==null && stock==0 && command("paused")==1,"single drop");
++            LogUtils.getLogger().info("AF_SPARE delivered=1 consumedOrHeld=3");
+@@ -301,1 +304,2 @@
+-            if(now-start<220) return;
++            if(now-start<460) return;
++            require(meals==3 && pantry==0 && held==0,"last delivery not consumed");
+@@ -303,4 +307,5 @@
+-        require(d==null && s.queue().isEmpty() && !g.managed(s),"unfinished");
+-        check(l,ORDER,3,0,3);
+-        LogUtils.getLogger().info("AF_FOOD end={} accounted=8 paid=3 living=2",PASS);
+-        save(3);
++        require(d!=null && d.stone()==3 && d.prepared()==0 && s.queue().equals(List.of(ORDER))
++                && paid==0 && !data.assigned(s) && !g.managed(s) && stock==0 && w.trip==null,"unauthorized work");
++        checkReceipts(l,ORDER,0,0,0);
++        LogUtils.getLogger().info("AF_SPARE end={} accounted=3 stone=3 paid=0 living=2",PASS);
++        save(0);
+@@ -364,1 +369,1 @@
+-                for(int i=0;i<8;i++) require(data.deposit(site(),connected,now)
++                for(int i=0;i<3;i++) require(data.deposit(site(),connected,now)

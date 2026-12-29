@@ -42,7 +42,8 @@ autoJump:false
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
         if (breakOnly) {
-            if (log.count('AF_BREAK CASE ') != 11 || log.count('AF_BREAK PASS shots=0 routes=4 expired=4') != 1 ||
+            if (log.count('AF_BREAK CASE ') != 13 || log.count('AF_BREAK PASS shots=0 routes=5 expired=5') != 1 ||
+                    log.count('AF_TRACE END ') != 2 || log.count('phase=window_end ') != 5 ||
                     log.contains('AF_STEP ') || log.contains('AF_NATIVE CASE ') || log.contains('AF_BREAK ERROR') ||
                     log.count('All dimensions are saved') != 1) {
                 throw new GradleException('Incomplete block hearing proof')

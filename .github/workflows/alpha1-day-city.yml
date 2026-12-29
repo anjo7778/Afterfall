@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 31
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -27,18 +27,34 @@ jobs:
           git cat-file -e "$BEFORE^{commit}"
           if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-day-profile src/daylight/daylight.gradle; then
             echo 'FIELD_DAY=1' >> "$GITHUB_ENV"
+            if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-day-profile/NightProfile.java; then
+              echo 'FIELD_NIGHT=1' >> "$GITHUB_ENV"
+            fi
           fi
       - name: Verify public source pins and Gradle checksums
         run: |
           test "$(git hash-object src/main/java/dev/afterfall/DaylightAdmission.java)" = e2f998663a35ef098e7851cd3f041b027c1b4fe9
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
+      - name: Compare natural night arrivals in two fresh Survival worlds
+        if: env.FIELD_NIGHT == '1'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          test "$(git rev-parse HEAD:src/daylight)" = 9d30c3d2a17cc405b919ed5a6ee85220b94768f9
+          printf "\napply from: 'tools/alpha1-day-profile/field.gradle'\n" >> build.gradle
+          for profile in absent enabled; do
+            xvfb-run -a bash gradlew runClient -PnightObserver -PdayProfile="$profile" -Palpha1Daylight -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
+          done
+          cmp "$RUNNER_TEMP/day-absent/mods/afterfall-day.jar" "$RUNNER_TEMP/day-enabled/mods/afterfall-day.jar"
+          sha256sum "$RUNNER_TEMP/day-enabled/mods/afterfall-day.jar"
       - name: Observe startup with absent and explicitly enabled outbreak settings
-        if: env.FIELD_DAY == '1'
+        if: env.FIELD_DAY == '1' && env.FIELD_NIGHT != '1'
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'

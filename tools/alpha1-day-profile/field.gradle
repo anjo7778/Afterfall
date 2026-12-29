@@ -8,6 +8,7 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
         || !(mode in ['absent', 'enabled']) || !providers.gradleProperty('alpha1Daylight').isPresent()) {
     throw new GradleException('Require the isolated hosted daylight client')
 }
+def night = providers.gradleProperty('nightObserver').isPresent()
 def toolsDir = file('tools/alpha1-day-profile')
 def profile = new File(System.getenv('RUNNER_TEMP'), 'day-' + mode)
 if (!profile.mkdir()) throw new GradleException('Expected a new profile')
@@ -18,7 +19,7 @@ def gameplay = tasks.named('jar', Jar) {
     reproducibleFileOrder = true
 }
 def compileObserver = tasks.register('compileDayObserver', JavaCompile) {
-    source new File(toolsDir, 'DayProfile.java')
+    source new File(toolsDir, night ? 'NightProfile.java' : 'DayProfile.java')
     classpath = sourceSets.main.compileClasspath + sourceSets.main.output
     javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
     destinationDirectory = layout.buildDirectory.dir('profile-observer/classes')
@@ -63,9 +64,11 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
-        if (log.count('AF_FIELD BOOT ' + mode + ' ') != 1 || log.count('AF_FIELD PASS ' + mode + ' ') != 1
-                || log.contains('AF_FIELD ERROR') || log.count('All dimensions are saved') != 1
-                || (mode == 'enabled') != log.contains('AF_FIELD ADMIT ')
+        def marker = night ? 'AF_NIGHT ' : 'AF_FIELD '
+        if (log.count(marker + 'BOOT ' + mode + ' ') != 1 || log.count(marker + 'PASS ' + mode + ' ') != 1
+                || log.contains(marker + 'ERROR') || log.count('All dimensions are saved') != 1
+                || (night ? !log.contains('AF_NIGHT SURFACE ' + mode + ' ')
+                          : (mode == 'enabled') != log.contains('AF_FIELD ADMIT '))
                 || !log.readLines().any { it.contains('afterfall-day.jar') && it.contains('mods folder locator') }) {
             throw new GradleException('Incomplete profile or package evidence')
         }

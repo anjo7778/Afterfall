@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -17,10 +18,13 @@ import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Mix intact files only in the second hosted profile before the world opens. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
@@ -83,14 +87,64 @@ public final class SplitLinkCheck {
                 && inlet.importPure(water) == water, "initial stock");
     }
 
-    private static void flush(GameTestHelper h) {
+    // Observe the same first nonempty batch as TestBatchChunks, before its normal-priority padding.
+    @EventBusSubscriber(modid = Afterfall.MOD_ID)
+    public static final class Runner {
+        private static long[] centers;
+
+        @SubscribeEvent(priority = EventPriority.HIGHEST)
+        public static void capture(ServerTickEvent.Post event) {
+            if (centers != null || !(event.getServer() instanceof GameTestServer server)
+                    || !"true".equals(System.getenv("AF_NATIVE_OFFICE"))) return;
+            var forced = server.overworld().getForcedChunks();
+            if (!forced.isEmpty()) centers = forced.toLongArray();
+        }
+    }
+
+    private static void releaseRunner(GameTestHelper h) {
         var level = h.getLevel();
-        h.assertTrue(level.getForcedChunks().isEmpty() && level.getServer().saveEverything(true, true, true),
-                "checkpoint flush");
+        var center = new ChunkPos(h.absolutePos(BlockPos.ZERO));
+        var centers = Runner.centers;
+        h.assertTrue(centers != null && level.getChunkSource().getChunkNow(center.x, center.z) != null,
+                "missing current test batch");
+        var expected = new HashSet<Long>();
+        boolean current = false;
+        for (long key : centers) {
+            var pos = new ChunkPos(key);
+            current |= pos.equals(center);
+            h.assertTrue(Math.abs(pos.x - center.x) <= 1 && Math.abs(pos.z - center.z) <= 1,
+                    "foreign center in runner batch");
+            for (int x = pos.x - 1; x <= pos.x + 1; x++)
+                for (int z = pos.z - 1; z <= pos.z + 1; z++) expected.add(ChunkPos.asLong(x, z));
+        }
+        var forced = level.getForcedChunks();
+        h.assertTrue(current && forced.size() == expected.size() && forced.containsAll(expected),
+                "unexpected runner footprint");
+        for (var pos : List.of(A, B, OLD, NEW))
+            h.assertTrue(!expected.contains(new ChunkPos(pos).toLong()), "runner overlaps inlet");
+        for (long key : expected)
+            h.assertTrue(level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false), "runner release failed");
+        h.assertTrue(level.getForcedChunks().isEmpty(), "runner tickets remained");
+        LogUtils.getLogger().info("AF_GOV runner centers={} cleared={} remaining=0", centers.length, expected.size());
+    }
+
+    private static void flush(GameTestHelper h, String stage) throws IOException {
+        var level = h.getLevel();
+        h.assertTrue(level.getForcedChunks().isEmpty(), "unexpected tickets before " + stage);
+        h.assertTrue(level.getServer().saveEverything(true, true, true), "save failed at " + stage);
+        h.assertTrue(level.getForcedChunks().isEmpty(), "unexpected tickets after " + stage);
+        for (var pos : List.of(A, B, OLD, NEW)) {
+            var saved = stamp(Path.of(LEDGER), pos);
+            var marker = level.getBlockEntity(pos).getPersistentData().getUUID(MARK);
+            boolean split = mixed && (pos.equals(OLD) || pos.equals(NEW));
+            h.assertTrue(saved.equals(marker) == !split, "saved identity mismatch at " + stage);
+        }
+        LogUtils.getLogger().info("AF_GOV flush {} saved=4 remaining=0", stage);
     }
 
     private static void write(GameTestHelper h) throws IOException {
         var root = profile("observeWrite");
+        releaseRunner(h);
         var level = h.getLevel();
         var data = SettlementData.fromStorage(level.getDataStorage()).orElseThrow();
         establish(h, data, EAST, A, 375);
@@ -99,14 +153,14 @@ public final class SplitLinkCheck {
         h.assertTrue(level.setBlockAndUpdate(NEW, ShelterInlet.BLOCK.get().defaultBlockState())
                 && WEST.link(level, OLD, true) && WEST.link(level, NEW, true), "initial assignments");
         expect(h, WEST, 900, B, OLD, NEW);
-        flush(h);
+        flush(h, "first");
         Files.copy(root.resolve(REGION), root.resolve("first.mca"));
         Files.copy(root.resolve(LEDGER), root.resolve("first.dat"));
 
         h.assertTrue(WEST.link(level, OLD, false) && EAST.link(level, OLD, true), "reassign loaded inlet");
         expect(h, EAST, 650, A, OLD);
         expect(h, WEST, 625, B, NEW);
-        flush(h);
+        flush(h, "middle");
         Files.copy(root.resolve(LEDGER), root.resolve("middle.dat"));
 
         // Remove only the empty original. The stocked inlet at OLD stays in place.
@@ -116,7 +170,7 @@ public final class SplitLinkCheck {
         h.assertTrue(EAST.link(level, NEW, true), "replacement assignment");
         expect(h, EAST, 1075, A, OLD, NEW);
         expect(h, WEST, 625, B);
-        flush(h);
+        flush(h, "last");
         h.assertTrue(!stamp(root.resolve("first.dat"), OLD).equals(stamp(root.resolve("middle.dat"), OLD))
                 && !stamp(root.resolve("middle.dat"), NEW).equals(stamp(root.resolve(LEDGER), NEW)),
                 "distinct machine links");
@@ -147,6 +201,7 @@ public final class SplitLinkCheck {
         var ledger = copy.resolve(LEDGER);
         h.assertTrue(mixed && !first.equals(stamp(ledger, OLD)) && !last.equals(stamp(ledger, NEW)),
                 "split not applied");
+        releaseRunner(h);
         var level = h.getLevel();
         // Explicit fixture loads only. Do not synthesize either identity or reseed stock.
         level.getChunkAt(A);
@@ -160,7 +215,7 @@ public final class SplitLinkCheck {
             for (var pos : List.of(OLD, NEW))
                 h.assertTrue(!office.link(level, pos, false) && !office.link(level, pos, true),
                         "unresolved identity edited");
-        flush(h);
+        flush(h, "mixed");
         for (var pos : List.of(OLD, NEW))
             h.assertTrue(stamp(ledger, pos).equals(stamp(original.resolve("middle.dat"), pos)),
                     "claim rewritten");

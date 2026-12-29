@@ -1,0 +1,57 @@
+// GitHub-hosted only, as the last -I, after Phase 4's own scripts and guard-trial.init.gradle, on a source with Phase 4's ResidentGuardDuty.
+// Adds ResidentBellSupply, which Phase 4's single-player fixture calls. Brings no replacement for Phase 4's class. The gun is made up, so
+// this refuses TaCZ, whose own stage is not part of it.
+//  -PresidentBellSupply=<task>    the run task of that fixture. It opens its world three times in this one launch
+// Needs A4_BD2=true, AF_FOUNDER_RUNNER=github-hosted and --no-configuration-cache.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (providers.gradleProperty('taczJar').isPresent()) throw new GradleException('This check uses a made-up gun. Leave out -PtaczJar')
+    def supply = providers.gradleProperty('residentBellSupply').getOrElse('')
+    if (!(supply ==~ /run[A-Za-z0-9]+/) || supply == 'runGameTestServer')
+        throw new GradleException('-PresidentBellSupply has to name the run task of the single-player fixture')
+    if (System.getenv('A4_BD2') != 'true' || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted')
+        throw new GradleException('Set A4_BD2=true and AF_FOUNDER_RUNNER=github-hosted')
+
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/bellduty'
+            srcDir 'src/alpha5/residentbell'
+            srcDir 'src/alpha5/residentbellcheck'
+            srcDir 'src/alpha5/bellguard'
+            srcDir 'src/alpha5/residentbellguard'
+            srcDir 'src/alpha5/residentbellstop'
+            srcDir 'src/alpha5/residentbellsupply'
+        }
+    }
+    afterEvaluate {
+        ['ResidentGuardDuty.java', 'GuardGoal.java'].each { wanted ->
+            int found = sourceSets.main.java.files.count { it.name == wanted }
+            if (found != 1) throw new GradleException("Needs ${wanted} exactly once, found ${found}")
+        }
+    }
+    // Not in afterEvaluate, where the run tasks do not exist yet.
+    gradle.taskGraph.whenReady { graph ->
+        if (!graph.allTasks.any { it.name == supply }) throw new GradleException("This build does not run ${supply}")
+    }
+    tasks.matching { it.name == supply }.configureEach { run ->
+        run.doFirst {
+            // An older log could show an older pass.
+            if (new File(run.workingDir, 'logs/latest.log').exists()) throw new GradleException('Use a fresh run folder')
+        }
+        run.doLast {
+            def lines = new File(run.workingDir, 'logs/latest.log').getText('UTF-8').readLines()
+            ['AF5 bell supply FAILED', 'AF5 bell duty: the authority failed'].each { bad ->
+                def line = lines.find { it.contains(bad) }
+                if (line) throw new GradleException("The run has: ${line}")
+            }
+            // In this order, each exactly once.
+            def wanted = ['begun', 'collected barrel=39 hand=25 gun=5', 'left hand=25 gun=5', 'resumed hand=25 gun=5',
+                          'PASS after hand barrel=39 gun=30 collected=1', 'left hand=0 gun=30', 'resumed hand=0 gun=30',
+                          'PASS after loaded barrel=39 gun=30 collected=1']
+            def mark = 'AF5 bell supply '
+            def got = lines.findAll { it.contains(mark) }.collect { it.substring(it.indexOf(mark) + mark.length()).trim() }
+            if (got != wanted) throw new GradleException("Expected ${wanted} but got ${got}")
+        }
+    }
+}

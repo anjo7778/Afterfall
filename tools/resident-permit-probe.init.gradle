@@ -1,0 +1,82 @@
+// GitHub-hosted only, as the last -I, after Phase 4's own scripts and guard-trial.init.gradle, on a source with Phase 4's ResidentGuardDuty.
+// Adds the unchanged TaCZ adapter, SupplyPermit and ResidentPermitProbe, which Phase 4's single-player fixture calls. Puts the real TaCZ
+// 1.2.0-hotfix2 into the run folder. TaCZ is compiled against and never packaged, and no JAR is built with the made-up approvals.
+//  -PresidentPermitProbe=<task>   the run task of that fixture. One world, opened once
+//  -PtaczJar=<file>               from tools/fetch_tacz.py
+// Needs A4_BD2=true, AF_FOUNDER_RUNNER=github-hosted and --no-configuration-cache.
+import java.security.MessageDigest
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    def probe = providers.gradleProperty('residentPermitProbe').getOrElse('')
+    if (!(probe ==~ /run[A-Za-z0-9]+/) || probe == 'runGameTestServer')
+        throw new GradleException('-PresidentPermitProbe has to name the run task of the single-player fixture')
+    if (System.getenv('A4_BD2') != 'true' || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted')
+        throw new GradleException('Set A4_BD2=true and AF_FOUNDER_RUNNER=github-hosted')
+    def taczJar = new File(providers.gradleProperty('taczJar').getOrElse('').trim())
+    if (!taczJar.isAbsolute() || !taczJar.isFile() || taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar')
+        throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+    if (taczJar.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())) throw new GradleException('Keep the JAR outside the checkout')
+    def digest = MessageDigest.getInstance('SHA-512')
+    taczJar.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+    if (digest.digest().encodeHex().toString() != 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+            '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40') throw new GradleException('taczJar: wrong SHA-512')
+
+    plugins.withId('java-library') {
+        dependencies { compileOnly files(taczJar) }
+        sourceSets.main.java {
+            srcDir 'src/alpha5/bellduty'
+            srcDir 'src/alpha5/residentbell'
+            srcDir 'src/alpha5/residentbellcheck'
+            srcDir 'src/alpha5/bellguard'
+            srcDir 'src/alpha5/residentbellstop'
+            srcDir 'src/alpha5/guardtacz'
+            srcDir 'src/alpha5/gunid'
+            srcDir 'src/alpha5/supplypermit'
+            srcDir 'src/alpha5/residentpermitprobe'
+            exclude 'dev/afterfall/TaczGuardGameTest.java'
+            exclude 'dev/afterfall/GunIdCheck.java'
+        }
+    }
+    afterEvaluate {
+        def names = sourceSets.main.java.files*.name
+        ['ResidentGuardDuty.java', 'GuardGoal.java', 'TaczGuardWeapon.java', 'SupplyPermit.java', 'ResidentPermitProbe.java'].each { wanted ->
+            int found = names.count { it == wanted }
+            if (found != 1) throw new GradleException("Needs ${wanted} exactly once, found ${found}")
+        }
+        // A made-up gun could answer in place of TaCZ, and another authority in place of this one.
+        def others = ['ResidentBellSupply.java', 'ResidentBellTrip.java', 'ResidentBellReload.java', 'ResidentSupplyPermit.java',
+                      'SupplyPermitCheck.java'].findAll { names.contains(it) }
+        if (others) throw new GradleException("Leave out ${others}")
+    }
+    // Not in afterEvaluate, where the run tasks do not exist yet.
+    gradle.taskGraph.whenReady { graph ->
+        if (!graph.allTasks.any { it.name == probe }) throw new GradleException("This build does not run ${probe}")
+    }
+    tasks.matching { it.name == probe }.configureEach { run ->
+        run.doFirst {
+            // An older log could show an older pass.
+            if (new File(run.workingDir, 'logs/latest.log').exists()) throw new GradleException('Use a fresh run folder')
+            def mods = new File(run.workingDir, 'mods')
+            if (mods.isDirectory() && mods.listFiles().any { it.name.endsWith('.jar') }) throw new GradleException('There are other mods already')
+            project.copy { from taczJar; into mods }
+        }
+        run.doLast {
+            def lines = new File(run.workingDir, 'logs/latest.log').getText('UTF-8').readLines()
+            ['AF5 bell permit FAILED', 'AF5 bell duty: the authority failed', 'AF5 supply permit: unreadable evidence'].each { bad ->
+                def line = lines.find { it.contains(bad) }
+                if (line) throw new GradleException("The run has: ${line}")
+            }
+            // In this order, each exactly once.
+            def wanted = ['begun barrel=120 hand=0 gun=2', 'vetoed at the depot barrel=120 hand=0 gun=2',
+                          'approved anew barrel=120 hand=0 gun=2', 'reloading barrel=91 hand=29 gun=2', 'revoked barrel=91 hand=29 gun=2']
+            // Whether a revocation should end a reload is not decided. Both ends are valid as long as no round is lost or doubled.
+            def ends = ['PASS reload=finished reloads=1 barrel=91 hand=0 gun=31', 'PASS reload=stopped reloads=1 barrel=91 hand=29 gun=2']
+            def mark = 'AF5 bell permit '
+            def got = lines.findAll { it.contains(mark) }.collect { it.substring(it.indexOf(mark) + mark.length()).trim() }
+            if (got.size() != 6 || got.take(5) != wanted || !ends.contains(got[5]))
+                throw new GradleException("Expected ${wanted} and one of ${ends} but got ${got}")
+        }
+    }
+}

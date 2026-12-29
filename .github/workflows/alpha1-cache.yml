@@ -1,0 +1,49 @@
+name: Alpha 1 single-player scavenging persistence
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-cache.yml
+      - tools/alpha1-cache/**
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    env:
+      LIBGL_ALWAYS_SOFTWARE: 'true'
+      ALSOFT_DRIVERS: 'null'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify unchanged medical loot inputs and Gradle checksums
+        run: |
+          test "$(git hash-object src/main/java/dev/afterfall/MedicalLoot.java)" = 8fbec28672a537a3cd912abb3f54adf1391e3167
+          test "$(git hash-object src/main/resources/data/afterfall/loot_modifiers/medical_supplies.json)" = ff11da6f56cf9c71857d95f0e5b2ad58801d133b
+          test "$(git hash-object src/main/resources/data/neoforge/loot_modifiers/global_loot_modifiers.json)" = 0126b7a4e026b6823cdc9be6e127d114fd3f753e
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Save pending tables then take supplies and unload again
+        run: |
+          printf "\napply from: 'tools/alpha1-cache/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -PcachePass=1 -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
+          cd "$RUNNER_TEMP/cache-client"
+          players=(saves/Caches/playerdata/*.dat)
+          test "${#players[@]}" = 1
+          files=(cache.expected saves/Caches/level.dat saves/Caches/region/r.12.12.mca saves/Caches/entities/r.12.12.mca "${players[@]}")
+          for path in "${files[@]}"; do test -s "$path"; done
+          sha256sum "${files[@]}" > ../cache.sha256
+          sha256sum cache.expected > ../checkpoint.sha256
+      - name: Reopen the verified world in a second client process and check every slot
+        run: |
+          (cd "$RUNNER_TEMP/cache-client" && sha256sum -c ../cache.sha256 --quiet)
+          xvfb-run -a bash gradlew runClient -PcachePass=2 -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
+          (cd "$RUNNER_TEMP/cache-client" && sha256sum -c ../checkpoint.sha256)

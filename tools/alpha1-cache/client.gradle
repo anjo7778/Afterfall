@@ -1,0 +1,59 @@
+import java.time.Duration
+def pass = providers.gradleProperty('cachePass').get()
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || !(pass in ['1', '2']) || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the dedicated hosted client trial is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def profile = new File(runner, 'cache-client')
+if (pass == '1') {
+    if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
+} else if (!new File(profile, 'cache.expected').isFile() || !new File(profile, 'saves/Caches/level.dat').isFile()) {
+    throw new GradleException('Cannot create replacement data in the second process')
+}
+sourceSets.main.java.srcDir 'tools/alpha1-cache'
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(10)
+    maxHeapSize = '4G'
+    systemProperty 'afterfall.cachePass', pass
+    doFirst {
+        // Both disposable client processes use the same synthetic development identity.
+        def options = new ArrayList(getArgs())
+        ['--username': 'CacheTrial', '--uuid': '8fad725b-eacc-41e3-8d36-60fb7d06d1b8'].each { key, value ->
+            int at = options.indexOf(key)
+            if (at < 0) options.addAll([key, value])
+            else options.set(at + 1, value)
+        }
+        setArgs(options)
+        if (pass != '1') return
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def markers = log.readLines().findAll { it.contains('AF_CACHE ') }.collect {
+            it.substring(it.indexOf('AF_CACHE ') + 9).split(' ')[0]
+        }
+        def sequence = pass == '1' ? ['SEEDED', 'UNLOAD', 'TAKEN', 'VERIFIED', 'UNLOAD', 'VERIFIED', 'PASS']
+                : ['VERIFIED', 'PASS']
+        def joins = pass == '1' ? 3 : 1
+        if (markers != sequence || log.count('All dimensions are saved') != 1
+                || !log.contains("AF_CACHE PASS process=${pass} joins=${joins} partial=7 empty=1 sealed=1 bandages=8")) {
+            throw new GradleException("Incomplete depletion evidence in process ${pass}")
+        }
+    }
+}

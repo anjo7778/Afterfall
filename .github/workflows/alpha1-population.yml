@@ -1,0 +1,37 @@
+name: Alpha 1 zombie population at join
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-population.yml
+      - tools/alpha1-population/**
+
+permissions:
+  contents: read
+
+jobs:
+  population:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preserve the original helper as a control and apply the public patch
+        run: |
+          helper=src/main/java/dev/afterfall/DaylightAdmission.java
+          test "$(git hash-object "$helper")" = e2f998663a35ef098e7851cd3f041b027c1b4fe9
+          sed 's/DaylightAdmission/BeforeAdmission/g' "$helper" > tools/alpha1-population/BeforeAdmission.java
+          git apply --whitespace=error tools/alpha1-population/admission.patch
+          git diff --check -- "$helper"
+          git hash-object "$helper"
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compare both cap boundaries during a synchronous join
+        run: |
+          printf "\napply from: 'tools/alpha1-population/population.gradle'\n" >> build.gradle
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runGameTestServer

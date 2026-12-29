@@ -1,0 +1,27 @@
+diff --git a/src/main/java/dev/afterfall/DaylightAdmission.java b/src/main/java/dev/afterfall/DaylightAdmission.java
+--- a/src/main/java/dev/afterfall/DaylightAdmission.java
++++ b/src/main/java/dev/afterfall/DaylightAdmission.java
+@@ -29,4 +29,9 @@
+     private boolean belowLimits() {
++        return belowLimits(null);
++    }
++
++    private boolean belowLimits(Entity admitted) {
+         var nearby = new ArrayList<Zombie>(TOTAL);
+-        world.getEntities(EntityTypeTest.forClass(Zombie.class), area, Entity::isAlive, nearby, TOTAL);
++        world.getEntities(EntityTypeTest.forClass(Zombie.class), area,
++                mob -> mob != admitted && mob.isAlive(), nearby, TOTAL);
+         if (nearby.size() >= TOTAL) return false;
+@@ -46,4 +51,10 @@
+         if (!belowLimits()) return false;
+-        if (world.addFreshEntity(candidate)) return true;
+-        closed = false;
++        if (!world.addFreshEntity(candidate)) {
++            closed = false;
++            return false;
++        }
++        // Join callbacks run after finalization. Count other live zombies only after insertion returns.
++        if (!candidate.isAlive() || !candidate.isAddedToLevel()) return false;
++        if (belowLimits(candidate)) return true;
++        candidate.discard(); // Keep other arrivals and consume this cycle.
+         return false;

@@ -1,0 +1,9 @@
+// Used only by tools/alpha3-growth-single.sh, together with alpha3-growth-seam.init.gradle, which has all other settings.
+// A setting of Minecraft itself. It holds for the whole process, so it must never reach the normal game.
+rootProject { project ->
+    project.afterEvaluate {
+        project.tasks.withType(JavaExec).configureEach {
+            if (name == 'runClient') systemProperty 'max.bg.threads', '1'
+        }
+    }
+}

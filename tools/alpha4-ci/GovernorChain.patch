@@ -1,0 +1,181 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,4 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int PASS=SESSION==45||SESSION==46?4:SESSION;
++    private static boolean closing;
++    private static final byte[][] third=new byte[3][];
+@@ -33,1 +36,1 @@
+-    private static final String WORLD="afterfall-promote";
++    private static final String WORLD="afterfall-chain";
+@@ -45,1 +48,1 @@
+-    private static Construction.Order ORDER,NEXT;
++    private static Construction.Order ORDER,NEXT,LAST;
+@@ -58,1 +61,1 @@
+-                require(orders.count()==(stage==6?2:1),"unexpected payment folder");
++                require(orders.count()==(stage==6?3:1),"unexpected payment folder");
+@@ -99,1 +102,4 @@
+-        } else if (done) {
++        } else if (done) {
++            if(closing) return;
++            closing=true;
++            require(mc.level!=null,"missing world");
+@@ -102,1 +108,1 @@
+-            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);
+@@ -143,1 +149,1 @@
+-    private static boolean distantPass() { return PASS==3; }
++    private static boolean distantPass() { return PASS==3 || SESSION==45; }
+@@ -173,1 +179,1 @@
+-        require(row.getUUID("NextOrder").equals(NEXT.id()),"wrong preparation");
++        require(row.getUUID("NextOrder").equals((PASS==4?LAST:NEXT).id()),"wrong preparation");
+@@ -198,1 +204,1 @@
+-            if((PASS==2 || PASS>=4) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++            if((PASS==2 || PASS>=4 && SESSION!=45) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -216,1 +222,2 @@
+-                NEXT=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,h.getX()-10,h.getY(),h.getZ());
++                NEXT=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,h.getX()-10,h.getY(),h.getZ());
++                LAST=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,h.getX(),h.getY(),h.getZ()-10);
+@@ -217,1 +224,1 @@
+-                require(data.enqueue(site(),ORDER) && data.enqueue(site(),NEXT) && data.update(site(),null,
++                require(data.enqueue(site(),ORDER) && data.enqueue(site(),NEXT) && data.enqueue(site(),LAST) && data.update(site(),null,
+@@ -218,1 +225,1 @@
+-                        new Depot(h.getX(),h.getY(),h.getZ(),6,0,0,Optional.empty(),false))
++                        new Depot(h.getX(),h.getY(),h.getZ(),9,0,0,Optional.empty(),false))
+@@ -219,1 +226,1 @@
+-                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"two approvals");
++                        && data.governors.appoint(site(),connected,officer,now) && command("auto")==1,"three approvals");
+@@ -229,1 +236,3 @@
+-                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                LAST=new Construction.Order(UUID.fromString(EXPECT.get(8)),Construction.Plan.BARRICADE_V1,
++                        site().x(),ORDER.y(),site().z()-10);
+@@ -230,1 +239,1 @@
+-                if(PASS==5) {
++                if(SESSION==45 || SESSION==46 || PASS==5) {
+@@ -232,1 +241,4 @@
+-                    for(int i=0;i<3;i++) second[i]=java.util.Base64.getDecoder().decode(EXPECT.get(13+i));
++                    if(PASS==5) for(int i=0;i<3;i++) {
++                        second[i]=java.util.Base64.getDecoder().decode(EXPECT.get(13+i));
++                        third[i]=java.util.Base64.getDecoder().decode(EXPECT.get(16+i));
++                    }
+@@ -234,1 +246,1 @@
+-                stage=PASS==2?3:PASS==3?4:PASS==4?5:6;
++                stage=PASS==2?3:PASS==3?4:SESSION==45?8:PASS==4?5:6;
+@@ -272,1 +284,1 @@
+-            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++            require(home.queue().equals(List.of(ORDER,NEXT,LAST)) && Construction.completed(home)==1
+@@ -273,1 +285,1 @@
+-                    && depot.worker().orElseThrow().equals(builder) && depot.prepared()==2 && depot.stone()==5
++                    && depot.worker().orElseThrow().equals(builder) && depot.prepared()==2 && depot.stone()==8
+@@ -288,1 +300,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=1 paid=1 stock=5",PASS);
++            LogUtils.getLogger().info("AF_PROMOTE paused pass={} prepared=2 next=1 paid=1 stock=8",PASS);
+@@ -302,1 +314,1 @@
+-            require(office.mode()==Governor.Mode.AUTO && depot.prepared()==2 && depot.stone()==5
++            require(office.mode()==Governor.Mode.AUTO && depot.prepared()==2 && depot.stone()==8
+@@ -309,1 +321,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE prepared=2 next=3 paid=1 stock=5");
++            LogUtils.getLogger().info("AF_PROMOTE prepared=2 next=3 paid=1 stock=8");
+@@ -314,1 +326,41 @@
+-        if(stage==5 && !home.queue().isEmpty()) {
++        if(stage==8 || stage==9) {
++            require(home.queue().equals(List.of(NEXT,LAST)) && Construction.completed(home)==0
++                    && depot.stone()==6 && depot.prepared()==3 && depot.worker().orElseThrow().equals(builder)
++                    && NEXT.id().equals(office.order()),"second balance");
++            if(!absent(l)) {
++                require(SESSION==4 && observed<0 && stage==8,"unexpected return");
++                return;
++            }
++            long tick=data.ration(builder).lastTick();
++            if(stage==8) {
++                require(office.mode()==Governor.Mode.PAUSED && ahead()==0,"ignored hold");
++                if(observed<0) {
++                    if(SESSION==4) require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                            && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"third unload");
++                    observed=tick;
++                    start=now;
++                }
++                if(now-start<440) return;
++                require(tick>observed,"paused clock");
++                checkReceipts(l,3);
++                LogUtils.getLogger().info("AF_CHAIN paused session={} paid=3 stock=6 next=0",SESSION);
++                if(SESSION==45) {
++                    require(!gov.setMode(home,officer,Governor.Mode.AUTO) && command("auto")==1 && absent(l),"permission");
++                    stage=9;
++                    credit=0;
++                    observed=tick;
++                    return;
++                }
++            } else {
++                require(office.mode()==Governor.Mode.AUTO && ahead()==credit+(tick>observed?1:0),"third preparation");
++                observed=tick;
++                credit=ahead();
++                if(credit<3) return;
++                checkReceipts(l,3);
++                LogUtils.getLogger().info("AF_CHAIN unloaded paid=3 stock=6 next=3");
++            }
++            done=true;
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++            return;
++        }
++        if(stage==5 && !home.queue().isEmpty()) {
+@@ -317,1 +369,1 @@
+-            require(home.queue().equals(List.of(ORDER,NEXT).subList(2-left,2)) && depot.stone()==remaining
++            require(home.queue().equals(List.of(ORDER,NEXT,LAST).subList(3-left,3)) && depot.stone()==remaining
+@@ -319,1 +371,15 @@
+-                    && depot.prepared()==3-Construction.completed(home),"bad handoff");
++                    && depot.prepared()==3-Construction.completed(home),"bad handoff");
++            if(SESSION==4 && left==2) {
++                require(Construction.completed(home)==0 && ahead()==0 && command("paused")==1,"second head");
++                wall(l,ORDER);
++                checkReceipts(l,3);
++                var rows=new java.util.ArrayList<>(EXPECT);
++                for(int i=1;i<=2;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
++                java.nio.file.Files.write(IDS,rows);
++                firstOfficer=(Villager)l.getEntity(officer);
++                firstBuilder=(Villager)l.getEntity(builder);
++                shrink=true;
++                stage=8;
++                observed=-1;
++                start=now;
++            }
+@@ -325,2 +391,2 @@
+-        if(stage<=3) {
+-            require(home.queue().equals(List.of(ORDER,NEXT)) && Construction.completed(home)==1
++        if(stage<=3) {
++            require(home.queue().equals(List.of(ORDER,NEXT,LAST)) && Construction.completed(home)==1
+@@ -327,1 +393,1 @@
+-                    && depot.stone()==5 && depot.worker().orElseThrow().equals(builder),"unpaid preparation");
++                    && depot.stone()==8 && depot.worker().orElseThrow().equals(builder),"unpaid preparation");
+@@ -339,1 +405,1 @@
+-                        java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),"two",
++                        java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),LAST.id().toString(),
+@@ -341,1 +407,1 @@
+-                LogUtils.getLogger().info("AF_CANCEL prepared both stock=5 paid=1");
++                LogUtils.getLogger().info("AF_CANCEL prepared both stock=8 paid=1");
+@@ -348,1 +414,2 @@
+-            wall(l,NEXT);
++            wall(l,NEXT);
++            wall(l,LAST);
+@@ -356,1 +423,6 @@
+-                        && java.nio.file.Files.notExists(path.resolve(i+".pending")),"second payment");
++                        && java.nio.file.Files.notExists(path.resolve(i+".pending")),"second payment");
++                var lastPath=path.resolveSibling(LAST.id().toString());
++                var lastBytes=java.nio.file.Files.readAllBytes(lastPath.resolve(i+".paid"));
++                if(third[i]==null) third[i]=lastBytes;
++                require(lastBytes.length>0 && java.util.Arrays.equals(lastBytes,third[i])
++                        && java.nio.file.Files.notExists(lastPath.resolve(i+".pending")),"third payment");
+@@ -359,4 +431,4 @@
+-            if(PASS==4) {
+-                var rows=new java.util.ArrayList<>(EXPECT);
+-                for(int i=1;i<=2;i++) rows.add(java.util.Base64.getEncoder().encodeToString(receipts[i]));
+-                for(var bytes:second) rows.add(java.util.Base64.getEncoder().encodeToString(bytes));
++            if(SESSION==46) {
++                var rows=new java.util.ArrayList<>(EXPECT);
++                for(var bytes:second) rows.add(java.util.Base64.getEncoder().encodeToString(bytes));
++                for(var bytes:third) rows.add(java.util.Base64.getEncoder().encodeToString(bytes));
+@@ -365,1 +437,1 @@
+-            LogUtils.getLogger().info("AF_PROMOTE finished pass={} citizens=2 paid=6 stock=0",PASS);
++            LogUtils.getLogger().info("AF_CHAIN finished session={} citizens=2 paid=9 stock=0",SESSION);

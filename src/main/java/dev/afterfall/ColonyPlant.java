@@ -51,7 +51,7 @@ final class ColonyPlant extends Monster {
     static boolean habitat(ServerLevel level,BlockPos pos) {
         return AfterfallConfig.ALPHA1_OUTBREAK.get() && AfterfallConfig.COLONY_PLANTS.get()
                 && level.dimension()==Level.OVERWORLD && level.canSeeSky(pos)
-                && OutbreakCalendar.day(level.getDayTime())>=18 && !level.hasNearbyAlivePlayer(pos,32)
+                && OutbreakCalendar.day(level.getDayTime())>=18 && !level.hasNearbyAlivePlayer(pos.getX(),pos.getY(),pos.getZ(),32)
                 && level.getEntitiesOfClass(Survivor.class,new AABB(pos).inflate(24)).isEmpty()
                 && level.getEntitiesOfClass(ColonyPlant.class,new AABB(pos).inflate(18)).size()<4;
     }

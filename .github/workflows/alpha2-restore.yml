@@ -212,10 +212,21 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/TransitFoodTransfer.java; then
             export AF_FOOD_TRANSIT=true
           fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FridgeAging.java src/alpha2restore/food/java/dev/afterfall/FridgeGameCheck.java; then
+            test "${{ runner.environment }}" = github-hosted
+            export AF_FOOD_FRIDGE=true
+            export GRADLE_USER_HOME="$RUNNER_TEMP/fridge-gradle"
+            digest=$(curl -fsSL --proto '=https' --proto-redir '=https' https://services.gradle.org/distributions/gradle-9.2.1-bin.zip.sha256)
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
+          fi
           for phase in outage return verify; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
+          if [[ "${AF_FOOD_FRIDGE:-}" == true ]]; then
+            grep -F 'AF_FOOD PASS verify fridge stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
+          fi
           if [[ "${AF_FOOD_TRANSIT:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify transit A=68 B=67 pending=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
           fi

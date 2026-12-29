@@ -7,6 +7,7 @@ rootProject { p ->
             throw new GradleException('Expected isolated food restart check')
         p.sourceSets.main.java.srcDir('src/gametest/java')
         p.sourceSets.main.java.srcDir('src/alpha2restore/food/java')
+        p.sourceSets.main.java.srcDir('src/alpha2restore/split/preservation')
         p.tasks.named('processResources').configure {
             from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_food/structure' }
         }

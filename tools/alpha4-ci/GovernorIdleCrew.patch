@@ -1,0 +1,97 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,72 @@
+-    private static final String WORLD="afterfall-promote";
++    private static final String WORLD="afterfall-idlecrew";
++    private static boolean closing,resumed;
++    private static UUID idle;
++    private static void citizenRole(ServerLevel l,UUID id,int skill) {
++        var p=data.survivors().stream().filter(v->v.id().equals(id)).findFirst().orElseThrow();
++        require(data.memberHome(id)==site() && p.role()==SettlementRoster.Role.CIVILIAN
++                && p.skills().construction()==skill && l.getEntity(id) instanceof Villager v && v.isAlive()
++                && v.getPersistentData().getInt("AwayRole")==skill,"citizen mismatch");
++    }
++
++    private static void idleCrew(ServerLevel l,long now) throws java.io.IOException {
++        var home=site();
++        var gov=data.governors;
++        var office=gov.office(home);
++        var d=data.depot(home);
++        require(now-start<5200 && !data.disputed(home) && office.citizen().equals(officer)
++                && home.owner().equals(connected) && founder.blockPosition().distSqr(
++                new BlockPos(home.x(),ORDER.y(),home.z()))>128*128,"authority");
++        citizenRole(l,officer,2);
++        citizenRole(l,builder,4);
++        if(idle!=null) citizenRole(l,idle,8);
++        require(data.survivors().size()==(idle==null?2:3),"roster changed");
++        int paid=Construction.completed(home);
++        if(PASS==1) {
++            require(office.mode()==Governor.Mode.AUTO,"unexpected stop");
++            if(home.queue().size()==2) {
++                require(home.queue().equals(List.of(ORDER,NEXT)) && d.stone()==6-paid
++                        && d.worker().orElseThrow().equals(builder) && ORDER.id().equals(office.order()),"preemption");
++                if(paid==1 && idle==null) {
++                    checkReceipts(l,1);
++                    idle=citizen(l,new BlockPos(home.x()-3,ORDER.y(),home.z()+3),8).getUUID();
++                }
++                return;
++            }
++            require(idle!=null && home.queue().equals(List.of(NEXT)) && paid==0 && d.stone()==3,"second order");
++            if(!data.assigned(home)) return;
++            require(gov.managed(home) && NEXT.id().equals(office.order()) && d.worker().orElseThrow().equals(idle)
++                    && d.prepared()==0 && command("paused")==1,"idle assignment");
++            wall(l,ORDER);
++            checkReceipts(l,3);
++            java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
++                    officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
++                    java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),idle.toString(),
++                    java.util.Base64.getEncoder().encodeToString(receipts[1]),
++                    java.util.Base64.getEncoder().encodeToString(receipts[2])));
++            LogUtils.getLogger().info("AF_IDLE auto=1 paid=3 stone=3 paused=1");
++        } else if(PASS==2 && !resumed) {
++            require(office.mode()==Governor.Mode.PAUSED && NEXT.id().equals(office.order())
++                    && home.queue().equals(List.of(NEXT)) && d.worker().orElseThrow().equals(idle)
++                    && d.stone()==3 && paid==0 && d.prepared()==0,"pause lost");
++            if(now-start<440) return;
++            checkReceipts(l,3);
++            require(!gov.setMode(home,builder,Governor.Mode.AUTO) && command("auto")==1,"resume");
++            resumed=true;
++            return;
++        } else if(!home.queue().isEmpty()) {
++            require(PASS==2 && home.queue().equals(List.of(NEXT)) && d.worker().orElseThrow().equals(idle)
++                    && d.stone()==3-paid && NEXT.id().equals(office.order()),"assignment drift");
++            return;
++        } else {
++            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !gov.managed(home)
++                    && !data.assigned(home) && d==null && home.project().isEmpty(),"unreleased work");
++            if(stage!=6) { stage=6; start=now; }
++            if(now-start<440) return;
++            wall(l,ORDER);
++            wall(l,NEXT);
++            checkReceipts(l,3);
++            LogUtils.getLogger().info("AF_IDLE end={} paid=6 stock=0 citizens=3 idle=1",PASS);
++        }
++        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++        done=true;
++    }
+@@ -99,1 +170,3 @@
+-        } else if (done) {
++        } else if (done) {
++            if(closing) return;
++            closing=true;
+@@ -143,1 +216,1 @@
+-    private static boolean distantPass() { return PASS==3; }
++    private static boolean distantPass() { return false; }
+@@ -198,1 +271,1 @@
+-            if((PASS==2 || PASS>=4) && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++            if(PASS>1 && (l.getEntity(UUID.fromString(EXPECT.get(8)))==null || !l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -229,1 +302,4 @@
+-                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                receipts[0]=java.util.Base64.getDecoder().decode(EXPECT.get(6));
++                idle=UUID.fromString(EXPECT.get(8));
++                receipts[1]=java.util.Base64.getDecoder().decode(EXPECT.get(9));
++                receipts[2]=java.util.Base64.getDecoder().decode(EXPECT.get(10));
+@@ -237,1 +313,2 @@
+-        var home=site();
++        if(PASS<=3) { idleCrew(l,now); return; }
++        var home=site();

@@ -16,6 +16,10 @@ import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class FridgeReadout {
     private static final String KEY = "message.afterfall.fridge.";
+    // Read-only contract for the existing opt-in v1 sensor and lot. No sampling or FE registration.
+    private static final String SENSOR = "afterfall:trial_fridge_v1";
+    private static final String LOT = "afterfall:trial_food_v1";
+    private static final StorageAging V1 = new StorageAging(1, 4, 500);
 
     @SubscribeEvent
     public static void closed(PlayerContainerEvent.Close event) {
@@ -28,16 +32,15 @@ public final class FridgeReadout {
     }
 
     static Component summary(BarrelBlockEntity cabinet) {
-        if (!cabinet.getPersistentData().contains("afterfall:trial_fridge_v1")) return null;
-        FridgeAging.Sensor sensor;
-        try {
-            sensor = FridgeAging.sensor(cabinet);
-        } catch (IllegalStateException invalid) {
+        var data = cabinet.getPersistentData();
+        if (!data.contains(SENSOR)) return null;
+        var sensor = data.getLongArray(SENSOR);
+        if (sensor.length != 2 || sensor[0] < 0 || sensor[1] < 20 || sensor[1] > 80) {
             return Component.translatableWithFallback(KEY + "missing", "Fridge reading unavailable")
                     .withStyle(ChatFormatting.GRAY);
         }
-        int t = sensor.temperature();
-        boolean current = cabinet.getLevel() != null && cabinet.getLevel().getGameTime() == sensor.tick();
+        int t = (int) sensor[1];
+        boolean current = cabinet.getLevel() != null && cabinet.getLevel().getGameTime() == sensor[0];
         var result = Component.translatableWithFallback(KEY + (current ? "now" : "last"),
                 current ? "Fridge %s \u00b0C" : "Last reading %s \u00b0C", (t / 10) + "." + (t % 10));
         result.append(" \u00b7 ").append(t <= 40
@@ -49,19 +52,19 @@ public final class FridgeReadout {
             var stack = cabinet.getItem(slot);
             if (stack.isEmpty()) continue;
             int count = stack.getCount();
-            if (!stack.is(Items.BEEF)
-                    || !stack.getOrDefault(DataComponents.CUSTOM_DATA,
-                            CustomData.EMPTY).copyTag().contains("afterfall:trial_food_v1")) {
+            var tags = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+            if (!stack.is(Items.BEEF) || !tags.contains(LOT)) {
                 untracked += count;
                 continue;
             }
             try {
-                var lot = FridgeAging.read(stack);
-                if (lot.history().throughTick() != sensor.tick()) {
+                var lot = tags.getLongArray(LOT);
+                if (lot.length != 5 || lot[0] < 0 || lot[2] != sensor[0]) {
                     uncertain += count;
                     continue;
                 }
-                switch (lot.age().status()) {
+                var exposure = new ColdStorageExposure(lot[1], lot[2], lot[3], lot[4]);
+                switch (V1.estimate(lot[0], exposure).status()) {
                     case EXPIRED -> expired += count;
                     case UNCERTAIN -> uncertain += count;
                     case BELOW_LIMIT -> within += count;

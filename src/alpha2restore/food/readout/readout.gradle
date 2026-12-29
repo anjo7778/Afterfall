@@ -1,0 +1,27 @@
+rootProject { p ->
+    p.afterEvaluate {
+        if (System.getenv('AF_READOUT') != 'github-hosted' || System.getenv('GITHUB_ACTIONS') != 'true'
+                || p.gradle.startParameter.taskNames != ['runGameTestServer'] || p.neo_version != '21.1.262')
+            throw new GradleException('Expected isolated hosted readout check')
+        for (def path in ['src/gametest/java', 'src/alpha2restore/food/java',
+                          'src/alpha2restore/split/preservation', 'src/alpha2restore/food/readout'])
+            p.sourceSets.main.java.srcDir(path)
+        p.tasks.named('processResources').configure {
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_readout/structure' }
+        }
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runGameTestServer') return
+            def target = new File(System.getenv('RUNNER_TEMP'), 'fridge-readout')
+            doFirst {
+                if (!target.mkdirs()) throw new GradleException('Expected a new readout world')
+                workingDir target
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_readout'
+            }
+            doLast {
+                def log = new File(target, 'logs/latest.log').getText('UTF-8')
+                if (!log.contains('AF_READOUT Fridge reading unavailable') || !log.contains('All 1 required tests passed'))
+                    throw new GradleException('Missing readout evidence')
+            }
+        }
+    }
+}

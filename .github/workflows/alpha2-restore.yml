@@ -22,7 +22,10 @@ jobs:
           fetch-depth: 2
       - name: Select changed storage profiles
         run: |
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/readout src/alpha2restore/food/java/dev/afterfall/FridgeReadout.java; then
+            echo 'READOUT_CHECK=true' >> "$GITHUB_ENV"
+          fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food ':!src/alpha2restore/food/readout/**' ':!src/alpha2restore/food/java/dev/afterfall/FridgeReadout.java'; then
             echo 'FOOD_CHECK=true' >> "$GITHUB_ENV"
           fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/split/preservation; then
@@ -72,6 +75,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Check refrigerator readout in a fresh world
+        if: env.READOUT_CHECK == 'true'
+        run: |
+          export AF_READOUT="${{ runner.environment }}"
+          test "$AF_READOUT" = github-hosted
+          export GRADLE_USER_HOME="$RUNNER_TEMP/readout-gradle"
+          digest=$(curl -fsSL --proto '=https' --proto-redir '=https' https://services.gradle.org/distributions/gradle-9.2.1-bin.zip.sha256)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
+          bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+            --init-script src/alpha2restore/food/readout/readout.gradle -Pneo_version=21.1.262
       - name: Fetch pinned publisher releases for this runner only
         if: env.WATER_CHECK == 'true' || env.AF_INLET_SPLIT == 'true' || env.AF_OWNER == 'true'
         working-directory: ${{ runner.temp }}

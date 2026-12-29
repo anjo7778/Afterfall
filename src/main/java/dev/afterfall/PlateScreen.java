@@ -29,6 +29,9 @@ public final class PlateScreen extends Screen {
     private ArmorZone selected=ArmorZone.FRONT;
     private int x,y;
     private Button fit,repair,remove;
+    private int lastWeight=-1,lastPreview=-1,lastHover=-1,lastValue=-1;
+    private String loadText,preview;
+    private java.util.List<Component> tooltip;
 
     PlateScreen(LivingEntity target) {
         super(Component.literal("Armor equipment"));
@@ -118,14 +121,15 @@ public final class PlateScreen extends Screen {
         g.fill(x,y+2,x+312,y+23,0xff1d3034);
         label(g,"ARMOR",8,9,MINT);
         label(g,font.plainSubstrByWidth(target.getName().getString(),155),61,9,WHITE);
-        int weight=0;
+        var slots=PlateSync.view(target);
+        int weight=0,hover=hit(mx,my);
         for (int i=0;i<ORDER.length;i++) {
             var z=ORDER[i];
             int dx=i<5?7:201,dy=28+(i%5)*23;
-            int v=slot(z),hp=v&255;
+            int v=slots.length==ORDER.length?slots[z.ordinal()]:0,hp=v&255;
             var r=PlateSync.rating(v);
             boolean active=z==selected;
-            g.fill(x+dx,y+dy,x+dx+104,y+dy+21,active?0xff29504c:hit(mx,my)==i?0xff304349:0xff1c2c32);
+            g.fill(x+dx,y+dy,x+dx+104,y+dy+21,active?0xff29504c:hover==i?0xff304349:0xff1c2c32);
             if (active) g.fill(x+dx,y+dy,x+dx+2,y+dy+21,MINT);
             label(g,z.label,dx+5,dy+4,r==null?MUTED:WHITE);
             label(g,r==null?"-":"L"+r.level(),dx+87,dy+4,r==null?MUTED:MINT);
@@ -136,7 +140,11 @@ public final class PlateScreen extends Screen {
                 g.fill(x+dx+5,y+dy+16,x+dx+5+94*hp/r.durability,y+dy+18,tint);
             }
         }
-        label(g,String.format(Locale.ROOT,"Load %d  -%.1f%%",weight,weight*.2),223,9,AMBER);
+        if (weight!=lastWeight) {
+            lastWeight=weight;
+            loadText=String.format(Locale.ROOT,"Load %d  -%.1f%%",weight,weight*.2);
+        }
+        label(g,loadText,223,9,AMBER);
         InventoryScreen.renderEntityInInventoryFollowsMouse(g,x+112,y+26,x+200,y+141,49,.0625F,mx,my,target);
         g.fill(x+7,y+146,x+305,y+193,0xff19292f);
         int v=slot(selected),hp=v&255;
@@ -148,8 +156,12 @@ public final class PlateScreen extends Screen {
         } else {
             label(g,selected.label+"  /  L"+r.level()+"  "+hp+"/"+r.durability+"  "+Protection.stage(hp,r.durability),12,151,MINT);
             label(g,"Hover for ammo",223,151,AMBER);
-            label(g,String.format(Locale.ROOT,"10 HP hit  /  Normal %.1f   Heavy %.1f   Pierce %.1f",
-                    through(r,hp,false,false),through(r,hp,false,true),through(r,hp,true,false)),12,165,WHITE);
+            if (lastPreview!=v) {
+                lastPreview=v;
+                preview=String.format(Locale.ROOT,"10 HP hit  /  Normal %.1f   Heavy %.1f   Pierce %.1f",
+                        through(r,hp,false,false),through(r,hp,false,true),through(r,hp,true,false));
+            }
+            label(g,preview,12,165,WHITE);
         }
         String held=hand.isEmpty()?"Empty":hand.getHoverName().getString();
         label(g,font.plainSubstrByWidth("Hand  "+held,r==null?280:139),12,179,MUTED);
@@ -163,8 +175,17 @@ public final class PlateScreen extends Screen {
         int v=slot(ORDER[i]),hp=v&255;
         var r=PlateSync.rating(v);
         if (r==null) return;
+        if (i!=lastHover || v!=lastValue) {
+            lastHover=i;
+            lastValue=v;
+            tooltip=ammoTooltip(ORDER[i],r,hp);
+        }
+        g.renderComponentTooltip(font,tooltip,mx,my);
+    }
+
+    private static java.util.List<Component> ammoTooltip(ArmorZone zone,PlateItem.Rating r,int hp) {
         var lines=new java.util.ArrayList<Component>();
-        lines.add(Component.literal(ORDER[i].label+"  /  L"+r.level()+"   "+hp+"/"+r.durability));
+        lines.add(Component.literal(zone.label+"  /  L"+r.level()+"   "+hp+"/"+r.durability));
         lines.add(Component.literal("Usually stops (75%+): "+Ballistics.stops(r,hp)));
         lines.add(Component.literal("Round   /   Penetration   /   HP if stopped"));
         for (var round:Ballistics.Round.values()) {
@@ -173,7 +194,7 @@ public final class PlateScreen extends Screen {
             lines.add(Component.literal(round.label+"   /   "+odds+"%   /   "+blunt));
         }
         lines.add(Component.literal("Standard body hit before other defenses"));
-        g.renderComponentTooltip(font,lines,mx,my);
+        return lines;
     }
 
     static float through(PlateItem.Rating r,int hp,boolean pierce,boolean heavy) {

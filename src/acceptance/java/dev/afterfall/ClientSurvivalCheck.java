@@ -88,6 +88,18 @@ public final class ClientSurvivalCheck {
                 LogUtils.getLogger().info("AF_PERF {} verified six optimization mods present={}",profile,optimized);
             }
             ModelCheck.run(client);
+            require(HealthDisplay.healthLabel(20,20).equals("20 / 20 HP")
+                    && HealthDisplay.healthLabel(.05F,24).equals("<0.1 / 24 HP"),"stale HP label");
+            var gun=Firearm.Type.SIDEARM.item.get();
+            var ammo=new ItemStack(gun);
+            require(HealthDisplay.ammo(gun,ammo).equals(gun.status(ammo)),"empty HUD");
+            net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA,ammo,tag->{
+                tag.putString("Ammo",Ballistics.Round.SERVICE_AP.id);
+                tag.putInt("Rounds",3);
+            });
+            require(HealthDisplay.ammo(gun,ammo).equals(gun.status(ammo)) && HealthDisplay.ammo(gun,ammo).contains("AP"),
+                    "stale ammunition label");
+            LogUtils.getLogger().info("AF_HUD PASS changed health, maximum and loaded ammo");
             require(ModList.get().isLoaded("parcool") && ModList.get().isLoaded("sound_physics_remastered"), "movement and audio providers");
             LogUtils.getLogger().info("AF_OPS PASS ParCool and Sound Physics Remastered loaded");
             require(FieldView.roll(1, 1, 1, 10, true, 0) == 0 && FieldView.roll(1, 1, -1, 10, true, 2) == 2.5F, "camera limits");

@@ -5,8 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.model.ZombieModel;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.model.geom.PartPose;
-import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -18,17 +16,12 @@ import static dev.afterfall.Strain.*;
 final class InfectedModel extends ZombieModel<Zombie> {
     private static final int INK = 0x24212a, BONE = 0xe3cd9e, WOUND = 0x982f35,
             RUST = 0xc15a34, GOLD = 0xffbe5a, SAGE = 0x879273, STEEL = 0x546470;
-    private final ModelPart cube;
     private Strain type = WALKER;
     private int skull, torso, helmet;
     private float pulse;
 
     InfectedModel(ModelPart rig) {
         super(rig);
-        MeshDefinition mesh = new MeshDefinition();
-        mesh.getRoot().addOrReplaceChild("unit", CubeListBuilder.create().texOffs(0, 0)
-                .addBox(-.5F, -.5F, -.5F, 1, 1, 1), PartPose.ZERO);
-        cube = LayerDefinition.create(mesh, 4, 4).bakeRoot().getChild("unit");
     }
 
     @Override public void setupAnim(Zombie entity, float swing, float amount, float age, float yaw, float pitch) {
@@ -131,7 +124,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
         d.box(INK, 0,-3.9F,-3.76F, 6.6F,1.65F,.4F);
         d.box(WOUND, 0,-1.6F,-3.7F, 4.7F,1.3F,.6F);
         d.box(BONE, -.6F,-1.95F,-4.05F, 2.8F,.55F,.3F);
-        for (int side : new int[]{-1,1}) {
+        for (int side=-1;side<=1;side+=2) {
             if (type != LISTENER) d.box(type == NIGHT_HUNTER ? GOLD : 0xf1dfb1,
                     side*1.9F,-4,-4, 1.35F,.68F,.35F);
             if (type == LISTENER) {
@@ -195,7 +188,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
             default -> {}
         }
         d.end();
-        for (int side : new int[]{-1,1}) {
+        for (int side=-1;side<=1;side+=2) {
             d.start(side < 0 ? rightArm : leftArm);
             float width = type.heavy() ? 5.8F : type == STALKER ? 3 : 3.9F;
             d.box(coat,0,1,0,width,6,width);
@@ -215,7 +208,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
         }
     }
 
-    private final class Draw {
+    private static final class Draw {
         final PoseStack pose;
         final VertexConsumer buffer;
         final int light, overlay, color;
@@ -236,7 +229,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
             pose.translate(x/16F,y/16F,z/16F);
             if (angle != 0) pose.mulPose(Axis.ZP.rotation(angle));
             pose.scale(w,h,depth);
-            cube.render(pose,buffer,light,overlay,FastColor.ARGB32.multiply(color,0xff000000 | rgb));
+            PlateLayer.UNIT.compile(pose.last(),buffer,light,overlay,FastColor.ARGB32.multiply(color,0xff000000 | rgb));
             pose.popPose();
         }
     }

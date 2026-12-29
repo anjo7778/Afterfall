@@ -38,27 +38,32 @@ record PlateSync(int id, UUID uuid, int[] slots, boolean open) implements Custom
         });
     }
 
-    static int[] view(LivingEntity actor) { return actor.getPersistentData().getIntArray(VIEW); }
+    private static final int[] NO_VIEW=new int[0];
+    static int[] view(LivingEntity actor) {
+        var tag=actor.getPersistentData();
+        return tag.contains(VIEW)?tag.getIntArray(VIEW):NO_VIEW;
+    }
     static PlateItem.Rating rating(int value) {
         int level=value>>>8;
         return level>0 && level<=RATINGS.length ? RATINGS[level-1] : null;
     }
 
     static PlateSync snapshot(LivingEntity actor, boolean open) {
-        int[] slots=new int[ZONES.length];
-        for (var z:ZONES) {
-            var stack=ArmorRig.get(actor,z);
-            if (stack.getItem() instanceof PlateItem plate)
-                slots[z.ordinal()]=(plate.rating.level()<<8) | (stack.getMaxDamage()-stack.getDamageValue());
-        }
-        return new PlateSync(actor.getId(),actor.getUUID(),slots,open);
+        return new PlateSync(actor.getId(),actor.getUUID(),ArmorRig.appearance(actor),open);
     }
 
     static void changed(LivingEntity actor) {
         if (!(actor.level() instanceof ServerLevel level) || !actor.isAddedToLevel() || !actor.isAlive()) return;
-        var update=snapshot(actor,false);
-        if (actor instanceof ServerPlayer wearer) send(wearer,update);
-        for (var viewer:level.getChunkSource().chunkMap.getPlayersWatching(actor)) send(viewer,update);
+        var viewers=level.getChunkSource().chunkMap.getPlayersWatching(actor);
+        PlateSync update=null;
+        if (actor instanceof ServerPlayer wearer) {
+            update=snapshot(actor,false);
+            send(wearer,update);
+        }
+        for (var viewer:viewers) {
+            if (update==null) update=snapshot(actor,false);
+            send(viewer,update);
+        }
     }
 
     private static void send(ServerPlayer viewer,PlateSync update) {

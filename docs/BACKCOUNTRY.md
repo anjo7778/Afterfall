@@ -29,3 +29,14 @@ Recruit a survivor and use the field terminal on a nearby empty vehicle to assig
 ## Performance
 
 Terrain planning happens during generation. Road shapes are static block models with no block entities. Vehicles sample a bounded set of positions at each wheel. Parked vehicles skip most server ticks. Navigation uses the existing local pathfinder. The hosted client compares same-seed normal and Backcountry camera passes with software rendering at four chunks. Check the AF_ROUTE and AF_PROFILE lines together. They do not predict hardware FPS or large multiplayer loads.
+
+### When to stop tuning
+
+Keep the current behavior when a system meets its goal and there is no demonstrated problem. Check new code and revisit earlier improvements. Give priority to correctness, stable frame times and responsive AI. Avoid cutting visible detail, simulation range, update rates or crowd size to raise a score.
+
+The hosted workflow runs the same commit with and without the six optional performance mods. Both include the same gameplay dependencies. For a code comparison, compare the same profile and scene across commits with matching window, seed, view distance, VSync, settings, dependencies and renderer. A target of 40 FPS corresponds to 25 ms per frame. Averages can hide stalls. Check p95, p99, frames over 50 ms, integrated TPS and sampled heap together.
+
+- Survival exercises the HUD, equipment, terminal and recovery. Normal and Backcountry use moving spectator cameras. The final ten-second Backcountry scene tracks 32 infected, 16 with plates, plus four guards in a clearing. The AI runs and the actors are invulnerable to keep the population stable. This scene does not measure casualties, long sessions or city battles.
+- Compare the same 384 chunks and 128 fully equipped load reads with the direct implementations. Each timing uses five passes after two warmups, alternating order. A different result fails the check. Save and reload, independent plate wear, model visibility, updated labels, route and vehicle checks must keep passing.
+- Treat one timing shift as a watch item. Investigate a repeated drop over 10% in FPS, a rise over 15% in p95 time, more than five additional frames over 50 ms, integrated TPS under 19.5, or sampled heap up over 20%. Compare at least two similar runs before calling a timing regression. Heap samples alone cannot establish a leak.
+- Fix verified correctness bugs promptly. For speed changes, require a measured bottleneck or demonstrably repeated work. Stop once the target is met. Reconsider an optimization if the effect is within noise, complexity outweighs the benefit or another metric consistently worsens.

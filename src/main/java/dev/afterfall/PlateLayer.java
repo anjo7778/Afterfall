@@ -4,8 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.model.geom.PartPose;
-import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
@@ -18,14 +16,12 @@ final class PlateLayer<T extends LivingEntity,M extends HumanoidModel<T>> extend
     private static final ResourceLocation FABRIC=ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
     private static final int[] COLORS={0x996a49,0x76815d,0x59767b,0xcbbea2,0x45566e,0x433b52};
     private static final int TRIM=0x22292d;
-    private final ModelPart unit;
+    // Identical geometry and UVs for every scaled box. No child transform or pose copy per cube.
+    static final ModelPart.Cube UNIT=new ModelPart.Cube(0,0,-.5F,-.5F,-.5F,1,1,1,0,0,0,
+            false,4,4,java.util.EnumSet.allOf(net.minecraft.core.Direction.class));
 
     PlateLayer(RenderLayerParent<T,M> parent) {
         super(parent);
-        var mesh=new MeshDefinition();
-        mesh.getRoot().addOrReplaceChild("unit",CubeListBuilder.create().texOffs(0,0)
-                .addBox(-.5F,-.5F,-.5F,1,1,1),PartPose.ZERO);
-        unit=LayerDefinition.create(mesh,4,4).bakeRoot().getChild("unit");
     }
 
     @Override public void render(PoseStack pose,MultiBufferSource buffers,int light,T actor,
@@ -34,7 +30,7 @@ final class PlateLayer<T extends LivingEntity,M extends HumanoidModel<T>> extend
         var slots=PlateSync.view(actor);
         if (slots.length!=PlateSync.ZONES.length) return;
         var m=getParentModel();
-        var draw=new Draw(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(FABRIC)),light);
+        Draw draw=null;
         boolean large=actor instanceof Infected mob && mob.strain().heavy();
         for (var zone:PlateSync.ZONES) {
             int value=slots[zone.ordinal()];
@@ -49,6 +45,7 @@ final class PlateLayer<T extends LivingEntity,M extends HumanoidModel<T>> extend
                 default -> m.body;
             };
             if (!part.visible) continue;
+            if (draw==null) draw=new Draw(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(FABRIC)),light);
             pose.pushPose();
             part.translateAndRotate(pose);
             int color=COLORS[rating.ordinal()];
@@ -63,7 +60,7 @@ final class PlateLayer<T extends LivingEntity,M extends HumanoidModel<T>> extend
                     draw.box(TRIM,0,-8.8F,0,10.6F,1.5F,10.6F);
                     draw.box(color,0,-9.65F,0,8.6F,.8F,8.6F);
                     draw.box(color,0,-6.7F,4.96F,10,3.6F,1);
-                    for (int side:new int[]{-1,1}) draw.box(color,side*5,-6.4F,0,1.1F,4,9);
+                    for (int side=-1;side<=1;side+=2) draw.box(color,side*5,-6.4F,0,1.1F,4,9);
                     draw.box(marker,0,-8.68F,-5.4F,3,.5F,.25F);
                 }
                 case FACE -> {
@@ -98,7 +95,7 @@ final class PlateLayer<T extends LivingEntity,M extends HumanoidModel<T>> extend
         }
     }
 
-    private final class Draw {
+    private static final class Draw {
         final PoseStack pose;
         final VertexConsumer sink;
         final int light;
@@ -113,7 +110,7 @@ final class PlateLayer<T extends LivingEntity,M extends HumanoidModel<T>> extend
             pose.pushPose();
             pose.translate(x/16,y/16,z/16);
             pose.scale(w,h,d);
-            unit.render(pose,sink,light,OverlayTexture.NO_OVERLAY,0xff000000|color);
+            UNIT.compile(pose.last(),sink,light,OverlayTexture.NO_OVERLAY,0xff000000|color);
             pose.popPose();
         }
     }

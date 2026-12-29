@@ -3,6 +3,9 @@ package dev.afterfall;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
@@ -15,6 +18,8 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class FieldView {
     private static int motion;
+    private static CustomData lastData;
+    private static CompoundTag displayData;
     private static final int MINT = 0xff71efc9;
     private static final int AMBER = 0xffffba60;
 
@@ -60,7 +65,13 @@ public final class FieldView {
         var stack = player.getMainHandItem();
         if (!stack.is(Afterfall.TERMINAL.get())) stack = player.getOffhandItem();
         if (!stack.is(Afterfall.TERMINAL.get())) return;
-        var tag = FieldTerminal.data(stack);
+        // Terminal actions replace the component. Age, position and dimension still update every frame.
+        var data=stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY);
+        if (data!=lastData) {
+            displayData=data.copyTag();
+            lastData=data;
+        }
+        var tag=displayData;
         int mode = FieldTerminal.mode(tag), power = FieldTerminal.power(tag);
         var g = event.getGuiGraphics();
         int x = 12, y = 12;
@@ -79,10 +90,11 @@ public final class FieldView {
         String footer = "Use to scan";
         if (marker != null) {
             double dx = marker.getX()-player.getBlockX(), dz = marker.getZ()-player.getBlockZ();
-            double scale = 1.3 / Math.max(1, Math.hypot(dx,dz)/23);
+            double distance=Math.hypot(dx,dz);
+            double scale = 1.3 / Math.max(1, distance/23);
             int mx = cx+(int)(dx*scale), mz = cy+(int)(dz*scale);
             g.fill(mx-2,mz-2,mx+3,mz+3,AMBER);
-            footer = "Mark  " + Math.round(Math.hypot(dx,dz)) + " m";
+            footer = "Mark  " + Math.round(distance) + " m";
         } else if (mode != 0) footer = switch (mode) {
             case 1 -> "Use to mark";
             case 2 -> "Use for roster";
@@ -96,8 +108,7 @@ public final class FieldView {
                 player.level().dimension().location().toString().equals(tag.getString("AFScanDim"))) {
             var hits = tag.getLongArray("AFBlips");
             for (int i=0; i<Math.min(hits.length,32); i++) {
-                var pos = BlockPos.of(hits[i]);
-                int bx=(int)((pos.getX()-player.getBlockX())*1.3), bz=(int)((pos.getZ()-player.getBlockZ())*1.3);
+                int bx=(int)((BlockPos.getX(hits[i])-player.getBlockX())*1.3), bz=(int)((BlockPos.getZ(hits[i])-player.getBlockZ())*1.3);
                 if (Math.abs(bx)<=31 && Math.abs(bz)<=31)
                     g.fill(cx+bx-1,cy+bz-1,cx+bx+2,cy+bz+2,0xffff745c);
             }

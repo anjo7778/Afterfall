@@ -30,12 +30,13 @@ final class Firearm extends Item {
 
         final String id;
         final Round standard;
+        final String apId;
         final int capacity,delay,range;
         Supplier<Firearm> item;
         Type(String id,Round standard,int capacity,int delay,int range) {
-            this.id=id; this.standard=standard; this.capacity=capacity; this.delay=delay; this.range=range;
+            this.id=id; this.standard=standard; this.apId=standard.id+"_ap"; this.capacity=capacity; this.delay=delay; this.range=range;
         }
-        boolean accepts(Round r) { return r!=null && (r==standard || r.id.equals(standard.id+"_ap")); }
+        boolean accepts(Round r) { return r!=null && (r==standard || r.id.equals(apId)); }
     }
     final Type type;
     private Firearm(Type type) { super(new Properties().stacksTo(1)); this.type=type; }

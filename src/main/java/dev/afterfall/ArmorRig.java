@@ -1,6 +1,8 @@
 package dev.afterfall;
 
+import com.google.common.collect.MapMaker;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -22,41 +24,105 @@ final class ArmorRig {
     private static final String KEY = "afterfall:plates_v1";
     private ArmorRig() {}
 
+    // Weak identity keys follow the lifetime of the saved gear, including reloads and player clones.
+    // Values contain only public plate numbers. Never hold the key, actor, inventory or level here.
+    private static final ConcurrentMap<CompoundTag,Summary> summaries=new MapMaker().weakKeys().makeMap();
+    private static final Summary EMPTY=new Summary(0,new int[PlateSync.ZONES.length]);
+    private record Summary(int weight,int[] slots) {}
+
     private static CompoundTag data(LivingEntity wearer, boolean create) {
-        var root = wearer.getPersistentData();
+        var root=wearer.getPersistentData();
         if (wearer instanceof Player) {
-            if (create && !root.contains(Player.PERSISTED_NBT_TAG))
-                root.put(Player.PERSISTED_NBT_TAG, new CompoundTag());
-            root = root.getCompound(Player.PERSISTED_NBT_TAG);
+            if (!(root.get(Player.PERSISTED_NBT_TAG) instanceof CompoundTag)) {
+                if (!create) return null;
+                root.put(Player.PERSISTED_NBT_TAG,new CompoundTag());
+            }
+            root=root.getCompound(Player.PERSISTED_NBT_TAG);
         }
-        if (create && !root.contains(KEY)) root.put(KEY, new CompoundTag());
-        return root.getCompound(KEY);
+        if (root.get(KEY) instanceof CompoundTag gear) return gear;
+        if (!create) return null;
+        var gear=new CompoundTag();
+        root.put(KEY,gear);
+        return gear;
     }
 
-    static boolean hasGear(LivingEntity wearer) { return !data(wearer,false).isEmpty(); }
+    static boolean hasGear(LivingEntity wearer) {
+        var gear=data(wearer,false);
+        return gear!=null && !gear.isEmpty();
+    }
 
     static ItemStack get(LivingEntity wearer, ArmorZone zone) {
-        var tag = data(wearer,false);
-        if (!tag.contains(zone.name())) return ItemStack.EMPTY;
-        var stack = ItemStack.parseOptional(wearer.registryAccess(),tag.getCompound(zone.name()));
+        return read(wearer,data(wearer,false),zone);
+    }
+
+    private static ItemStack read(LivingEntity wearer, CompoundTag gear, ArmorZone zone) {
+        if (gear==null || !(gear.get(zone.name()) instanceof CompoundTag entry)) return ItemStack.EMPTY;
+        var stack=ItemStack.parseOptional(wearer.registryAccess(),entry);
         return stack.getItem() instanceof PlateItem ? stack : ItemStack.EMPTY;
     }
 
+    private static int packed(ItemStack stack) {
+        return stack.getItem() instanceof PlateItem plate
+                ? (plate.rating.level()<<8) | (stack.getMaxDamage()-stack.getDamageValue()) : 0;
+    }
+
+    private static int weight(int value) {
+        var rating=PlateSync.rating(value);
+        return rating==null?0:rating.weight;
+    }
+
+    private static Summary summary(LivingEntity wearer) {
+        var gear=data(wearer,false);
+        if (gear==null || gear.isEmpty()) return EMPTY;
+        var saved=summaries.get(gear);
+        if (saved!=null) return saved;
+        int[] slots=new int[PlateSync.ZONES.length];
+        int load=0;
+        for (var zone:PlateSync.ZONES) {
+            int value=packed(read(wearer,gear,zone));
+            slots[zone.ordinal()]=value;
+            load+=weight(value);
+        }
+        var result=new Summary(load,slots);
+        summaries.put(gear,result);
+        return result;
+    }
+
+    static int load(LivingEntity actor) { return summary(actor).weight; }
+    static int[] appearance(LivingEntity actor) { return summary(actor).slots.clone(); }
+
     static void set(LivingEntity wearer, ArmorZone zone, ItemStack stack) {
-        if (stack.isEmpty()) data(wearer,false).remove(zone.name());
-        else if (stack.getItem() instanceof PlateItem) {
-            var one = stack.copyWithCount(1);
+        if (!stack.isEmpty() && !(stack.getItem() instanceof PlateItem)) return;
+        var gear=data(wearer,!stack.isEmpty());
+        if (gear==null) return;
+        var previous=gear.isEmpty()?EMPTY:summaries.get(gear);
+        int value=0;
+        if (stack.isEmpty()) {
+            if (!gear.contains(zone.name())) return;
+            gear.remove(zone.name());
+        } else {
+            var one=stack.copyWithCount(1);
             PlateItem.select(one,zone);
-            data(wearer,true).put(zone.name(),one.save(wearer.registryAccess()));
+            gear.put(zone.name(),one.save(wearer.registryAccess()));
+            value=packed(one);
+        }
+        if (gear.isEmpty()) summaries.remove(gear);
+        else if (previous!=null) {
+            int i=zone.ordinal();
+            var slots=previous.slots.clone();
+            int total=previous.weight-weight(slots[i])+weight(value);
+            slots[i]=value;
+            summaries.put(gear,new Summary(total,slots));
         }
         PlateSync.changed(wearer);
     }
 
     static void transfer(Survivor from, Infected to) {
-        var gear = data(from,false);
-        if (!gear.isEmpty()) {
-            to.getPersistentData().put(KEY,gear.copy());
+        var gear=data(from,false);
+        if (gear!=null && !gear.isEmpty()) {
             from.getPersistentData().remove(KEY);
+            to.getPersistentData().put(KEY,gear);
+            PlateSync.changed(from);
             PlateSync.changed(to);
         }
     }
@@ -118,7 +184,7 @@ final class ArmorRig {
             if (level.getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY)) return;
         } else if (!(actor instanceof Survivor || actor instanceof Infected)
                 || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT)) return;
-        if (data(actor,false).isEmpty()) return;
+        if (!hasGear(actor)) return;
         for (var zone : ArmorZone.values()) {
             var stack = get(actor,zone);
             if (stack.isEmpty()) continue;
@@ -127,14 +193,6 @@ final class ArmorRig {
             drop.setDefaultPickUpDelay();
             event.getDrops().add(drop);
         }
-    }
-
-    static int load(LivingEntity actor) {
-        if (data(actor,false).isEmpty()) return 0;
-        int total=0;
-        for (var zone : ArmorZone.values())
-            if (get(actor,zone).getItem() instanceof PlateItem plate) total+=plate.rating.weight;
-        return total;
     }
 
     static int exposure(LivingEntity actor, ArmorZone zone, int risk) {
@@ -148,7 +206,7 @@ final class ArmorRig {
         var target=event.getEntity();
         if (!(target instanceof Player || target instanceof Survivor || target instanceof Infected)
                 || target.level().isClientSide || !AfterfallConfig.ALPHA1_OUTBREAK.get()
-                || event.getNewDamage()<=0 || data(target,false).isEmpty()) return;
+                || event.getNewDamage()<=0 || !hasGear(target)) return;
         DamageSource source=event.getSource();
         var actor=source.getDirectEntity();
         if (source.is(DamageTypeTags.BYPASSES_ARMOR) || source.is(DamageTypeTags.IS_EXPLOSION)

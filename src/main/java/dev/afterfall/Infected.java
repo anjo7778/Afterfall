@@ -254,12 +254,17 @@ final class Infected extends Zombie {
     }
 
     private void ageAndRepair(ServerLevel level) {
-        boolean damp = isInWaterRainOrBubble() && level.getMaxLocalRawBrightness(blockPosition()) < 8;
-        if (damp && tickCount % 200 == 0 && hurtTime == 0) {
+        boolean repair = tickCount % 200 == 0 && hurtTime == 0 && (shell()>0 || plate()>0);
+        boolean evolve = born >= 0 && !evolved && level.getGameTime() - born >= 3 * 24000L
+                && (strain()==FRESH || strain()==WALKER || strain()==STALKER);
+        if (!repair && !evolve) return;
+        boolean damp = (repair || strain()==WALKER) && isInWaterRainOrBubble()
+                && level.getMaxLocalRawBrightness(blockPosition()) < 8;
+        if (damp && repair) {
             if (shell() > 0 && shell() < strain().shell) entityData.set(SHELL, shell() + 1);
             if (plate() > 0 && plate() < strain().shell) entityData.set(PLATE, plate() + 1);
         }
-        if (born < 0 || evolved || level.getGameTime() - born < 3 * 24000L) return;
+        if (!evolve) return;
         long day = OutbreakCalendar.day(level.getServer().overworld().getDayTime());
         Strain next = switch (strain()) {
             case FRESH -> day >= 4 && random.nextBoolean() ? STALKER : WALKER;

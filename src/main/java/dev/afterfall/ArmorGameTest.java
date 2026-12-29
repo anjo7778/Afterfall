@@ -46,10 +46,14 @@ public final class ArmorGameTest {
             for (LivingEntity target:List.<LivingEntity>of(p,npc,zombie)) {
                 for (var zone:ArmorZone.values()) ArmorRig.set(target,zone,PlateItem.Rating.CERAMIC.stack());
                 h.assertTrue(ArmorRig.load(target)==40,"load");
+                var original=PlateSync.snapshot(target,false).slots();
                 for (var zone:ArmorZone.values()) {
                     h.assertTrue(!ArmorRig.get(target,zone).isDamaged(),"shared wear "+zone);
                     ArmorRig.absorb(target,zone,200,false,false);
                     h.assertTrue(ArmorRig.get(target,zone).isEmpty(),"broken plate "+zone);
+                    int index=zone.ordinal();
+                    h.assertTrue(ArmorRig.load(target)==40-4*(index+1) && ArmorRig.appearance(target)[index]==0
+                            && original[index]==((4<<8)|54),"stale load or mutated prior packet "+zone);
                 }
             }
             var insert=PlateItem.Rating.TACTICAL.stack();
@@ -58,10 +62,13 @@ public final class ArmorGameTest {
             h.assertTrue(ArmorRig.fit(p,npc,ArmorZone.LEFT,insert) && insert.isEmpty(),"fit");
             h.assertTrue(ArmorRig.exposure(npc,ArmorZone.LEFT,100)==48 && ArmorRig.exposure(npc,ArmorZone.RIGHT,100)==100,"risk");
             ArmorRig.absorb(npc,ArmorZone.LEFT,6,false,false);
+            int left=ArmorZone.LEFT.ordinal();
+            h.assertTrue((ArmorRig.appearance(npc)[left]&255)<40 && ArmorRig.load(npc)==3,"wear summary");
             var material=new ItemStack(Items.COPPER_INGOT);
             p.setItemInHand(InteractionHand.MAIN_HAND,material);
             h.assertTrue(ArmorRig.repair(p,npc,ArmorZone.LEFT) && material.isEmpty()
                     && !ArmorRig.get(npc,ArmorZone.LEFT).isDamaged(),"repair");
+            h.assertTrue(ArmorRig.appearance(npc)[left]==((3<<8)|40),"stale repair");
             h.assertTrue(ArmorRig.remove(p,npc,ArmorZone.LEFT) && ArmorRig.load(npc)==0,"remove");
             npc.yBodyRot=0;
             ArmorRig.set(npc,ArmorZone.FRONT,PlateItem.Rating.COMPOSITE.stack());
@@ -72,6 +79,16 @@ public final class ArmorGameTest {
             npc.hurt(level.damageSources().arrow(arrow,p),6);
             h.assertTrue(ArmorRig.get(npc,ArmorZone.FRONT).isDamaged()
                     && !ArmorRig.get(npc,ArmorZone.BACK).isDamaged(),"directional projectile damage");
+            var appearance=ArmorRig.appearance(npc);
+            ArmorRig.set(zombie,ArmorZone.LEFT,PlateItem.Rating.SOFT.stack());
+            h.assertTrue(ArmorRig.load(zombie)==2,"prior gear");
+            ArmorRig.transfer(npc,zombie);
+            h.assertTrue(ArmorRig.load(npc)==0 && ArmorRig.load(zombie)==8
+                    && java.util.Arrays.equals(appearance,ArmorRig.appearance(zombie)),"stale conversion");
+            var root=zombie.getPersistentData();
+            root.put("afterfall:plates_v1",root.getCompound("afterfall:plates_v1").copy());
+            h.assertTrue(ArmorRig.load(zombie)==8 && java.util.Arrays.equals(appearance,ArmorRig.appearance(zombie)),
+                    "reloaded summary");
         } finally {
             flag.set(old);
             npc.discard();

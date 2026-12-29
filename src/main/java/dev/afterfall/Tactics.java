@@ -1,6 +1,6 @@
 package dev.afterfall;
 
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -17,10 +17,12 @@ import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.*;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 final class Tactics extends Goal {
+    private static final float[] COVER_ANGLES={0,.8F,-.8F,1.55F,-1.55F};
     private final Survivor npc;
     private int volley;
     private int supplies, nextSearch, nextShot, until;
@@ -63,16 +65,29 @@ final class Tactics extends Goal {
         nextSearch=npc.tickCount+10;
         var level=(ServerLevel)npc.level();
         if (npc.role()==Survivor.GUARD && npc.getMainHandItem().is(Items.BOW)) {
-            focus=level.getEntitiesOfClass(Infected.class,npc.getBoundingBox().inflate(18),
-                    z -> z.isAlive() && npc.distanceToSqr(z)<324 && npc.hasLineOfSight(z))
-                    .stream().min(Comparator.comparingDouble(z -> npc.distanceToSqr(z))).orElse(null);
-            return focus!=null && npc.distanceToSqr(focus)>9;
+            // A more distant candidate cannot beat a visible one. Keep first-on-tie ordering.
+            focus=null;
+            double best=324;
+            for (var z:level.getEntitiesOfClass(Infected.class,npc.getBoundingBox().inflate(18),Infected::isAlive)) {
+                double distance=npc.distanceToSqr(z);
+                if (distance<best && npc.hasLineOfSight(z)) {
+                    best=distance;
+                    focus=z;
+                }
+            }
+            return focus!=null && best>9;
         }
         if (npc.role()==Survivor.MEDIC && !npc.isVehicle()) {
-            focus=level.getEntitiesOfClass(Survivor.class,npc.getBoundingBox().inflate(10),
-                    s -> s!=npc && s.isAlive() && !s.isPassenger() && npc.squad.same(s.squad)
-                    && s.getHealth()<=s.getMaxHealth()*.5F && npc.hasLineOfSight(s))
-                    .stream().min(Comparator.comparingDouble(Survivor::getHealth)).orElse(null);
+            focus=null;
+            float lowest=Float.POSITIVE_INFINITY;
+            for (var s:level.getEntitiesOfClass(Survivor.class,npc.getBoundingBox().inflate(10),
+                    s -> s!=npc && s.isAlive() && !s.isPassenger() && npc.squad.same(s.squad))) {
+                float health=s.getHealth();
+                if (health<lowest && health<=s.getMaxHealth()*.5F && npc.hasLineOfSight(s)) {
+                    lowest=health;
+                    focus=s;
+                }
+            }
             return focus!=null;
         }
         return false;
@@ -100,7 +115,7 @@ final class Tactics extends Goal {
     private Vec3 cover(LivingEntity danger) {
         var level=npc.level();
         Vec3 away=npc.position().subtract(danger.position()).multiply(1,0,1).normalize();
-        for (float angle:new float[]{0,.8F,-.8F,1.55F,-1.55F}) {
+        for (float angle:COVER_ANGLES) {
             Vec3 point=npc.position().add(away.yRot(angle).scale(5));
             BlockPos pos=BlockPos.containing(point);
             if (level.hasChunkAt(pos) && level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir()
@@ -120,8 +135,9 @@ final class Tactics extends Goal {
                 return;
             }
             if (patient.getVehicle()!=npc) {
-                var threats=level.getEntitiesOfClass(Infected.class,npc.getBoundingBox().inflate(9),
-                        z -> z.isAlive() && npc.hasLineOfSight(z));
+                var threats=new ArrayList<Infected>(1);
+                level.getEntities(EntityTypeTest.forClass(Infected.class),npc.getBoundingBox().inflate(9),
+                        z -> z.isAlive() && npc.hasLineOfSight(z),threats,1);
                 if (!threats.isEmpty()) {
                     refuge=cover(threats.getFirst());
                     if (refuge!=null && patient.startRiding(npc,true))

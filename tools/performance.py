@@ -61,13 +61,16 @@ def read(label):
         if scene in rows:
             raise ValueError("Duplicate scene " + scene)
         rows[scene] = dict(re.findall(r"(\w+)=([^ ]+)", line))
-    if set(rows) != {"normal", "wild", "survival"}:
+    if set(rows) != {"normal", "wild", "survival", "crowd"}:
         raise ValueError("Missing scene")
-    return rows
+    direct, cached = re.findall(r"AF_LOAD reads=128 directNs=(\d+) cachedNs=(\d+)", log)[0]
+    scalar, grid = re.findall(r"AF_PLANNING chunks=384 scalarUs=(\d+) gridUs=(\d+)", log)[0]
+    return rows, (int(direct), int(cached), int(scalar), int(grid))
 
 
 def compare():
-    a, b = read("baseline"), read("optimized")
+    a, timings_a = read("baseline")
+    b, timings_b = read("optimized")
     table = ["## Afterfall performance comparison", "",
              "| Scene | Metric | Baseline | Six mods | Change |", "|---|---|---:|---:|---:|"]
     for scene in a:
@@ -78,6 +81,36 @@ def compare():
             before, after = a[scene][field], b[scene][field]
             change = f"{(float(after)/float(before)-1)*100:+.1f}%" if float(before) else "n/a"
             table.append(f"| {scene} | {field} | {before} | {after} | {change} |")
+    table.extend(["", "### Focused checks on identical inputs", "",
+                  "| Profile | 128 armor loads, direct / cached (µs) | 384 chunks, scalar / batched (µs) |",
+                  "|---|---:|---:|"])
+    watch = []
+    for name, (direct, cached, scalar, grid) in (("Baseline", timings_a), ("Six mods", timings_b)):
+        table.append(f"| {name} | {direct/1000:.2f} / {cached/1000:.2f} | {scalar} / {grid} |")
+        if cached >= direct or grid >= scalar:
+            watch.append(f"{name} focused timing needs more samples")
+    # Both profiles include the same Afterfall code. Watch for tradeoffs without treating
+    # hosted software rendering or a single heap sample as a player hardware benchmark.
+    for scene, row in b.items():
+        def ratio(field):
+            return float(row[field]) / max(1, float(a[scene][field]))
+        flags = []
+        if ratio("avgFPS") < .90:
+            flags.append("average FPS down >10%")
+        if ratio("p95ms") > 1.15:
+            flags.append("p95 frame time up >15%")
+        if int(row["over50ms"]) > int(a[scene]["over50ms"]) + 5:
+            flags.append("more than five extra frames over 50 ms")
+        if float(row["integratedTPS"]) < 19.5:
+            flags.append("integrated TPS below 19.5")
+        if ratio("peakSampledHeapMiB") > 1.20:
+            flags.append("sampled heap up >20%")
+        if flags:
+            watch.append(scene + " — " + ", ".join(flags))
+    table.extend(["", "### Watch items for the six-mod comparison", "",
+                  "Both profiles use this commit. Review repeated signals across comparable runs before changing code.",
+                  "These software-rendered samples cannot establish a PC frame-rate floor.", ""])
+    table.extend("- " + item for item in (watch or ["No watch thresholds crossed."]))
     report = "\n".join(table)
     print(report)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

@@ -16,6 +16,7 @@ final class Ballistics {
         SERVICE("service","9mm",9,2,false), SERVICE_AP("service_ap","9mm AP",8,4,true),
         RIFLE("rifle","5.56",13,4,false), RIFLE_AP("rifle_ap","5.56 AP",12,6,true);
 
+        private static final Round[] ALL=values();
         final String id,label;
         final int damage,power;
         final boolean ap;
@@ -24,7 +25,7 @@ final class Ballistics {
             this.id=id; this.label=label; this.damage=damage; this.power=power; this.ap=ap;
         }
         static Round of(ItemStack stack) {
-            for (var round:values()) if (stack.is(round.item.get())) return round;
+            for (var round:ALL) if (stack.is(round.item.get())) return round;
             return null;
         }
     }

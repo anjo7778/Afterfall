@@ -122,6 +122,9 @@ jobs:
             export AF_WASH_RACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualReplacement.java; then
+            phases="block settle release verify"
+            export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true AF_RESIDUAL_SPLIT=true AF_RESIDUAL_REPLACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualSplit.java; then
             phases="block settle release verify"
             export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true AF_RESIDUAL_SPLIT=true
@@ -385,6 +388,12 @@ jobs:
           elif [[ "${AF_WASH_CUT:-}" == true ]]; then
             for phase in release verify; do
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
+            done
+          elif [[ "${AF_RESIDUAL_REPLACE:-}" == true ]]; then
+            grep -F "AF_SPLIT PASS block pairs=2 each=8000 target=27 replays=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            grep -F "AF_SPLIT restored debit=7972+27 credit=7973+28" "$RUNNER_TEMP/depot-restart/release/logs/latest.log"
+            for phase in release verify; do
+              grep -F "AF_REPLACE PASS $phase held=2 replacement=27+28 stale=0 drops=0" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
           elif [[ "${AF_RESIDUAL_SPLIT:-}" == true ]]; then
             grep -F "AF_SPLIT PASS block pairs=2 each=8000 target=27 replays=0" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"

@@ -13,7 +13,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 /** Dedicated, inaccessible-to-other-consumers fixture. Each pair has one 1 mB transfer. */
 final class ResidualSplit {
-    private static final String KEY = "TrialResidualJob", DONE = "TrialApplied";
+    static final String KEY = "TrialResidualJob", DONE = "TrialApplied";
     private final GameTestHelper h;
     private final LaundryReturn tanks;
     private final BlockPos source, target;
@@ -94,6 +94,12 @@ final class ResidualSplit {
         return true;
     }
 
+    private void held(boolean debit) {
+        ResidualReplacement.check(h, source, target, debit);
+        h.assertTrue(!consistent() && !reconcile(), "Stale job changed replacement");
+        ResidualReplacement.check(h, source, target, debit);
+    }
+
     static void run(GameTestHelper h, String phase) {
         var debit = new ResidualSplit(h, 3);
         var credit = new ResidualSplit(h, 19);
@@ -125,6 +131,13 @@ final class ResidualSplit {
                     debit.audit(true, false);
                     credit.audit(false, true);
                     LogUtils.getLogger().info("AF_SPLIT restored debit=7972+27 credit=7973+28");
+                    if (ResidualReplacement.ENABLED) {
+                        ResidualReplacement.swap(h, debit.target, 27);
+                        ResidualReplacement.swap(h, credit.target, 28);
+                        debit.held(true);
+                        credit.held(false);
+                        break;
+                    }
                     for (var pair : pairs) {
                         h.assertTrue(pair.reconcile(), "Missing step refused");
                         pair.audit(true, true);
@@ -132,6 +145,11 @@ final class ResidualSplit {
                     }
                 }
                 case "verify" -> {
+                    if (ResidualReplacement.ENABLED) {
+                        debit.held(true);
+                        credit.held(false);
+                        break;
+                    }
                     for (var pair : pairs) pair.audit(true, true);
                 }
                 default -> throw new IllegalArgumentException(phase);
@@ -139,6 +157,13 @@ final class ResidualSplit {
         });
         h.runAtTickTime(940, () -> {
             boolean done = !phase.equals("block");
+            if (done && ResidualReplacement.ENABLED) {
+                debit.held(true);
+                credit.held(false);
+                LogUtils.getLogger().info("AF_REPLACE PASS {} held=2 replacement=27+28 stale=0 drops=0", phase);
+                DepotRestartGameTest.finish(h, phase);
+                return;
+            }
             for (var pair : pairs) {
                 h.assertTrue(!pair.reconcile(), "Unexpected replay");
                 pair.audit(done, done);

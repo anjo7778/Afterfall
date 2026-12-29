@@ -1,0 +1,52 @@
+// GitHub-hosted only, as the last -I, after Phase 4's own scripts and guard-trial.init.gradle, on a source with Phase 4's ResidentGuardDuty.
+// Adds ResidentBellTrip, which Phase 4's single-player fixture calls. Brings no replacement for Phase 4's class and no weapon mod.
+//  -PresidentBellTrip=<task>    the run task of that fixture
+// Needs A4_BD2=true, AF_FOUNDER_RUNNER=github-hosted and --no-configuration-cache.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (providers.gradleProperty('taczJar').isPresent()) throw new GradleException('This check needs no weapon mod. Leave out -PtaczJar')
+    def trip = providers.gradleProperty('residentBellTrip').getOrElse('')
+    if (!(trip ==~ /run[A-Za-z0-9]+/) || trip == 'runGameTestServer')
+        throw new GradleException('-PresidentBellTrip has to name the run task of the single-player fixture')
+    if (System.getenv('A4_BD2') != 'true' || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted')
+        throw new GradleException('Set A4_BD2=true and AF_FOUNDER_RUNNER=github-hosted')
+
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/bellduty'
+            srcDir 'src/alpha5/residentbell'
+            srcDir 'src/alpha5/residentbellcheck'
+            srcDir 'src/alpha5/bellguard'
+            srcDir 'src/alpha5/residentbellguard'
+            srcDir 'src/alpha5/residentbellstop'
+            srcDir 'src/alpha5/residentbelltrip'
+        }
+    }
+    afterEvaluate {
+        ['ResidentGuardDuty.java', 'GuardGoal.java'].each { wanted ->
+            int found = sourceSets.main.java.files.count { it.name == wanted }
+            if (found != 1) throw new GradleException("Needs ${wanted} exactly once, found ${found}")
+        }
+    }
+    // Not in afterEvaluate, where the run tasks do not exist yet.
+    gradle.taskGraph.whenReady { graph ->
+        if (!graph.allTasks.any { it.name == trip }) throw new GradleException("This build does not run ${trip}")
+    }
+    tasks.matching { it.name == trip }.configureEach { run ->
+        run.doFirst {
+            // An older log could show an older pass.
+            if (new File(run.workingDir, 'logs/latest.log').exists()) throw new GradleException('Use a fresh run folder')
+        }
+        run.doLast {
+            def log = new File(run.workingDir, 'logs/latest.log').getText('UTF-8')
+            ['AF5 bell trip begun', 'AF5 bell trip on the way', 'AF5 resident bell revoked PASS', 'AF5 bell trip revoked',
+             'AF5 bell trip order started in tick ', 'AF5 bell trip PASS barrel=64 collected=0 '].each {
+                if (!log.contains(it)) throw new GradleException("The run ended without: ${it}")
+            }
+            ['AF5 bell trip FAILED', 'AF5 bell duty: the authority failed'].each {
+                if (log.contains(it)) throw new GradleException("The run has: ${it}")
+            }
+        }
+    }
+}

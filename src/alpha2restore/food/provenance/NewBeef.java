@@ -2,7 +2,14 @@ package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.RegistryCodecs;
+import net.minecraft.resources.RegistryFixedCodec;
+import net.minecraft.tags.EnchantmentTags;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.storage.loot.LootPool;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.List;
@@ -41,6 +48,50 @@ public final class NewBeef extends LootPoolSingletonContainer {
     private static void trace(String stage) {
         if ("github-hosted".equals(System.getenv("AF_ORIGIN")))
             LogUtils.getLogger().info("AF_ORIGIN_TABLE {}", stage);
+    }
+
+    // Never print decoder messages, partial results, registry values or encoded loot.
+    private static String category(DataResult<?> result) {
+        if (result.error().isEmpty()) return "ok";
+        var message = result.error().get().message().toLowerCase(java.util.Locale.ROOT);
+        String reason = message.contains("not valid in current registry set") || message.contains("not valid in current")
+                ? "foreign-owner" : message.contains("unbound") ? "unbound"
+                : message.contains("can't access registry") || message.contains("cannot access registry")
+                ? "missing-registry" : message.contains("unknown registry") ? "unknown-registry-key"
+                : message.contains("not registered") || message.contains("unregistered") ? "unregistered"
+                : message.contains("direct holder") || message.contains("reference") ? "holder-reference"
+                : message.contains("conditional") ? "conditional" : "other";
+        String binding = message.contains("smelts_loot") ? "smelts-tag"
+                : message.contains("looting") ? "looting" : message.contains("minecraft:enchantment") ? "enchantment"
+                : message.contains("minecraft:beef") ? "beef" : message.contains("minecraft:leather") ? "leather"
+                : message.contains("minecraft:item") ? "item" : message.contains("holder") ? "holder" : "unspecified";
+        return reason + "/" + binding;
+    }
+
+    static void diagnose(HolderLookup.Provider provider, LootTable table) {
+        if (!"github-hosted".equals(System.getenv("AF_ORIGIN"))) return;
+        var ops = provider.createSerializationContext(JsonOps.INSTANCE);
+        for (var name : List.of("pool0", "pool1")) {
+            var pool = table.getPool(name);
+            trace(name + "=" + (pool == null ? "absent" : category(LootPool.CODEC.encodeStart(ops, pool))));
+        }
+        var lookup = provider.lookup(Registries.ENCHANTMENT);
+        var looting = lookup.flatMap(reg -> reg.get(Enchantments.LOOTING));
+        var smelts = lookup.flatMap(reg -> reg.get(EnchantmentTags.SMELTS_LOOT));
+        trace("enchantments=" + (lookup.isPresent() ? "present" : "absent")
+                + " looting=" + looting.map(ref -> category(RegistryFixedCodec.create(Registries.ENCHANTMENT)
+                        .encodeStart(ops, ref))).orElse("absent")
+                + " smelts=" + smelts.map(set -> category(RegistryCodecs.homogeneousList(Registries.ENCHANTMENT)
+                        .encodeStart(ops, set))).orElse("absent"));
+        trace("beef=" + category(RegistryFixedCodec.create(Registries.ITEM).encodeStart(ops, Items.BEEF.builtInRegistryHolder()))
+                + " leather=" + category(RegistryFixedCodec.create(Registries.ITEM).encodeStart(ops, Items.LEATHER.builtInRegistryHolder())));
+    }
+
+    static String shape(DataResult<com.google.gson.JsonElement> result) {
+        if (result.error().isPresent()) return "codec-error/" + category(result);
+        var value = result.result().orElse(null);
+        return value == null ? "missing" : value.isJsonObject() ? "object" : value.isJsonArray() ? "array"
+                : value.isJsonNull() ? "null" : "primitive";
     }
 
     private static boolean hasFunctions(JsonObject object) {
@@ -83,8 +134,15 @@ public final class NewBeef extends LootPoolSingletonContainer {
         trace("cow load");
         var ops = event.getRegistries().createSerializationContext(JsonOps.INSTANCE);
         var original = event.getTable();
-        var json = LootTable.DIRECT_CODEC.encodeStart(ops, original).result().orElse(null);
-        if (json == null || !json.isJsonObject()) { trace("encode failed"); return; }
+        var encoded = LootTable.DIRECT_CODEC.encodeStart(ops, original);
+        var json = encoded.result().orElse(null);
+        if (json == null || !json.isJsonObject()) {
+            if ("github-hosted".equals(System.getenv("AF_ORIGIN"))) {
+                trace("load=" + shape(encoded));
+                diagnose(event.getRegistries(), original);
+            }
+            return;
+        }
         var table = json.getAsJsonObject();
         if (!table.has("pools") || hasFunctions(table)) { trace("table shape"); return; }
         JsonObject target = null;
@@ -106,7 +164,7 @@ public final class NewBeef extends LootPoolSingletonContainer {
                         return;
                     }
                     String id = function.getAsJsonObject().get("function").getAsString();
-                    if (!VANILLA.contains(id)) { trace("unsupported " + id); return; }
+                    if (!VANILLA.contains(id)) { trace("unsupported function"); return; }
                 }
                 target = entry;
             }

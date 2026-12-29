@@ -47,6 +47,11 @@ public final class ProvenanceCheck {
     @GameTest(template = "empty", timeoutTicks = 35)
     public static void freshDrop(GameTestHelper h) {
         var level = h.getLevel();
+        var table = level.getServer().reloadableRegistries().getLootTable(EntityType.COW.getDefaultLootTable());
+        var ops = level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        LogUtils.getLogger().info("AF_ORIGIN_TABLE ready={}", NewBeef.shape(
+                net.minecraft.world.level.storage.loot.LootTable.DIRECT_CODEC.encodeStart(ops, table)));
+        NewBeef.diagnose(level.registryAccess(), table);
         var cow = EntityType.COW.create(level);
         var baseline = roll(level, cow);
         h.assertTrue(baseline.stream().noneMatch(ProvenanceCheck::tagged), "Live context marked");

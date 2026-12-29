@@ -1,0 +1,78 @@
+--- a/src/main/java/dev/afterfall/ResidentLosses.java
++++ b/src/main/java/dev/afterfall/ResidentLosses.java
+@@ -54,2 +54,5 @@
+-        boolean validHistory = read(witness, history, data);
+-        boolean validMarkers = read(root, markers, data);
++        boolean validHistory = read(witness, history);
++        boolean validMarkers = read(root, markers);
++        int before = confirmed.size();
++        confirmed.addAll(history);
++        confirmed.addAll(markers);
+@@ -62,1 +65,1 @@
+-        if (!pending.isEmpty()) data.setDirty();
++        if (before != confirmed.size() || !pending.isEmpty()) data.setDirty();
+@@ -65,1 +68,11 @@
+-    private boolean read(Path root, Set<UUID> present, SettlementData data) {
++    private boolean checkedHeld;
++
++    // Decode failed before validation. Cache verified IDs only, without activating or scheduling repairs.
++    void readHeld(Path world) {
++        if (root != null || checkedHeld) return;
++        checkedHeld = true;
++        read(world.resolve("afterfall_resident_history"), confirmed);
++        read(world.resolve("data/afterfall_resident_deaths"), confirmed);
++    }
++
++    private static boolean read(Path root, Set<UUID> present) {
+@@ -81,2 +94,1 @@
+-                            if (confirmed.add(id)) data.setDirty();
+-                            present.add(id);
++                            present.add(id);
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -155,2 +155,4 @@
+-        return active.orElseGet(() -> server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_NAME))
+-                .losses.contains(id);
++        var ledger = active.orElseGet(() -> server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_NAME));
++        if (!ledger.readable && server.isSingleplayer())
++            ledger.losses.readHeld(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
++        return ledger.losses.contains(id);
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,1 +34,3 @@
+-    private static final String WORLD="afterfall-witness";
++    private static final String WORLD="afterfall-decodehold";
++    static int reads, replays;
++    private static long heldSince=-1;
+@@ -187,1 +189,1 @@
+-        if(SESSION==32 && event.getServer().isSingleplayer())
++        if(SESSION>=32 && event.getServer().isSingleplayer())
+@@ -193,1 +195,1 @@
+-        if(SESSION==32 && e.getLevel() instanceof ServerLevel && e.getEntity() instanceof Villager v
++        if(SESSION>=32 && e.getLevel() instanceof ServerLevel && e.getEntity() instanceof Villager v
+@@ -222,1 +224,4 @@
+-        java.nio.file.Files.writeString(IDS.resolveSibling("ledger-cut"),"previous=3 staged=2 dead=1 paid=3",
++        var rejected=net.minecraft.nbt.NbtIo.readCompressed(target,net.minecraft.nbt.NbtAccounter.create(8388608));
++        rejected.getCompound("data").putInt("Version",-1);
++        net.minecraft.nbt.NbtIo.writeCompressed(rejected,IDS.resolveSibling("decode-held.dat"));
++        java.nio.file.Files.writeString(IDS.resolveSibling("ledger-cut"),"previous=3 staged=2 dead=1 paid=3",
+@@ -256,1 +261,18 @@
+-            founder=player;
++            if(SESSION>=32) {
++                var dead=UUID.fromString(EXPECT.get(7));
++                var living=UUID.fromString(EXPECT.get(3));
++                var other=UUID.fromString(EXPECT.get(4));
++                require(staleSeen && l.getEntity(dead)==null && SettlementData.confirmedDead(server,dead)
++                        && !SettlementData.confirmedDead(server,living) && !SettlementData.confirmedDead(server,other)
++                        && l.getEntity(living) instanceof Villager one && one.isAlive()
++                        && l.getEntity(other) instanceof Villager two && two.isAlive(),"held join authority");
++                require(SettlementData.get(server).isEmpty() && reads==2 && replays==0,"held activation or repeat scan");
++                require(player.getInventory().countItem(net.minecraft.world.item.Items.COBBLESTONE)==0
++                        && player.getInventory().countItem(net.minecraft.world.item.Items.OAK_PLANKS)==0,"unexpected payout");
++                if(heldSince<0) heldSince=now;
++                if(now-heldSince<440) return;
++                LogUtils.getLogger().info("AF_DECODE pass={} stale=denied living=2 reads=2 replay=0",SESSION);
++                done=true;
++                return;
++            }
++            founder=player;

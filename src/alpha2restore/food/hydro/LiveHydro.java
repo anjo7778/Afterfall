@@ -13,6 +13,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -32,7 +33,11 @@ final class LiveHydro {
     private final int[] delivered = new int[2];
     private final String phase;
     private final Set<Long> tickets = new HashSet<>();
+    // Keep ticking through the flush without writing persistent forced chunks into the next boot.
+    private static final TicketType<Long> CONTINUITY =
+            TicketType.create("afterfall_live_hydro", Long::compare, 40);
     private boolean cutFlushed;
+    private int activeAfterFlush;
     private boolean resumed;
     private long cold;
     private long warm;
@@ -58,7 +63,25 @@ final class LiveHydro {
         return meter.charge();
     }
 
+    private void keepTicking() {
+        var source = h.getLevel().getChunkSource();
+        for (var p : lanes) {
+            var chunk = new ChunkPos(p);
+            source.addRegionTicket(CONTINUITY, chunk, 2, chunk.toLong());
+        }
+    }
+
+    private void traceChunks(String stage) {
+        var level = h.getLevel();
+        var center = new ChunkPos(h.absolutePos(BlockPos.ZERO));
+        LogUtils.getLogger().info("AF_CONTINUITY {} stage={} time={} forced={} runnerTick={} A={} B={}",
+                phase, stage, level.getGameTime(), level.getForcedChunks().size(),
+                level.shouldTickBlocksAt(center.toLong()),
+                level.shouldTickBlocksAt(new ChunkPos(A).toLong()), level.shouldTickBlocksAt(new ChunkPos(B).toLong()));
+    }
+
     private void audit(boolean flowing, boolean log) {
+        String failure = null;
         for (int i = 0; i < lanes.length; i++) {
             var p = lanes[i];
             var sink = FridgeEnergy.read(food.store(p));
@@ -72,11 +95,26 @@ final class LiveHydro {
             h.assertTrue(!sink.source() && generated == credit + grid.rotor() + grid.wire(),
                     "Wired FE diverged from independent generator " + i);
             if (flowing) {
-                h.assertTrue(grid.wire() > 0 && generated == previous[i] + 11 && credit == delivered[i] + 11
-                        && !h.getLevel().isEmptyBlock(gen(p).south()), "Inactive generation or delivery " + i);
+                int produced = generated - previous[i];
+                int received = credit - delivered[i];
+                var level = h.getLevel();
+                boolean ticking = level.shouldTickBlocksAt(new ChunkPos(p).toLong());
+                boolean shaft = !level.isEmptyBlock(gen(p).south());
+                boolean active = ticking && shaft && grid.wire() > 0 && produced == 11 && received == 11;
+                if (log || !active || cutFlushed)
+                    LogUtils.getLogger().info("AF_FLOW {} time={} lane={} ticking={} shaft={} produced={} received={} rotor={} wire={} spent={} held={}",
+                            phase, level.getGameTime(), i, ticking, shaft, produced, received, grid.rotor(),
+                            grid.wire(), sink.spent(), sink.charge());
+                if (!active && failure == null) failure = "Inactive lane " + i + " generated " + produced
+                        + " delivered " + received + " wire " + grid.wire() + " ticking " + ticking + " shaft " + shaft;
             }
             previous[i] = generated;
             delivered[i] = credit;
+        }
+        if (failure != null) throw new IllegalStateException(failure);
+        if (flowing && cutFlushed) {
+            h.assertTrue(h.getLevel().getForcedChunks().isEmpty(), "Unexpected persistent tickets after checkpoint");
+            activeAfterFlush++;
         }
     }
 
@@ -164,7 +202,7 @@ final class LiveHydro {
     }
 
     private void crash() {
-        if (!cutFlushed || !(h.getLevel().getServer() instanceof GameTestServer) || !"cut".equals(phase)
+        if (!cutFlushed || activeAfterFlush != 6 || !(h.getLevel().getServer() instanceof GameTestServer) || !"cut".equals(phase)
                 || !"true".equals(System.getenv("GITHUB_ACTIONS"))
                 || !"github-hosted".equals(System.getenv("AF_LIVE_RUNNER"))
                 || !Path.of("").toAbsolutePath().equals(Path.of(System.getenv("RUNNER_TEMP"), "food-restart")))
@@ -290,17 +328,22 @@ final class LiveHydro {
                     food.move(1, 1);
                     stock(true);
                 }
+                // Overlap the normal circuit tickets for ten ticks before withdrawing them.
+                if (cut && tick == 20) keepTicking();
                 audit(true, tick >= 29 && (tick <= 30 || tick == 36));
                 if (cut && tick == 30) {
                     witness("cut", true);
                     saveTotals();
+                    traceChunks("before");
                     flush();
+                    traceChunks("after");
                     cutFlushed = true;
-                    // Keep the two circuits ticking for the six unsaved observations only.
-                    for (var p : lanes) level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);
                 }
                 if (tick == 36) {
-                    if (cut) crash();
+                    if (cut) {
+                        traceChunks("interrupt");
+                        crash();
+                    }
                     else {
                         saveTotals();
                         for (var p : lanes) power(p, false);

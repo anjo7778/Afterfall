@@ -70,7 +70,7 @@ jobs:
           PATH="$RUNNER_TEMP/jdk/bin:$PATH" RUNNER_ENVIRONMENT="$HOST" bash src/arrivalcity/city-check.sh
 
   seed-group1:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && github.event.before == '20500394ced120a39db1d01d3eb07eea206ae5f8' && github.event.head_commit.message == '[seed-group1] Check fresh seeds 1004 through 1010 until the first actual street' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && github.event.before == '75509b858e26f40a6c4a6b975ac648deceae31e7' && github.event.head_commit.message == '[seed-group1] Diagnose one fresh natural arrival on seed 1011' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall'
     permissions:
       contents: read
     uses: ./.github/workflows/alpha3-seed-group1.yml

@@ -1,15 +1,20 @@
-"""Hosted fallback only. Stop at the first confirmed actual street, incomplete row or failure."""
+"""Hosted diagnostic for one fresh natural arrival. Only screened aggregates leave the runner."""
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import runpy
+import importlib
 import shutil
 import subprocess
 import sys
 
-SEEDS = range(1004, 1011)
+SEED = 1011
+WHY_INIT = "src/arrivalwhy/arrival-why.init.gradle"
+WHY = "AF_SEED_WHY"
+RULES = ("gray_center", "gray_plus_2", "gray_minus_2", "light_plus_8", "light_minus_8",
+         "andesite_near", "andesite_far", "not_open", "not_shared")
+KEYS = ("lanes", "not_gray", "not_level", "level", *RULES, "fits", "turned", "closest")
 ROOT = Path("build/arrivalSeed")
 PROFILE = Path("build/seed-imports")
 INIT = "src/arrivalseed/arrival-seed.init.gradle"
@@ -46,16 +51,44 @@ def verify_mods(profile):
 
 
 def stage():
-    global phase
+    global phase, why
     require(os.environ["RUNNER_ENVIRONMENT"] == "github-hosted" and os.environ["GITHUB_ACTIONS"] == "true")
     require(os.environ["GITHUB_REPOSITORY"] == "anjo7778/Afterfall" and os.environ["GITHUB_RUN_ATTEMPT"] == "1")
     require(os.environ["GITHUB_REF"] == "refs/heads/codex/ci-alpha3-zct" and os.environ["GITHUB_EVENT_NAME"] == "push")
     require(len(sys.argv) == 1 and sys.version_info >= (3, 11))
     Path("build").mkdir()
-    # Guard all simulated columns against a later unload, including cached surfaces.
-    # This affects only the temporary fixture. Never modify ResidentStreet or the base sources.
-    fixture = Path("src/arrivalseed/java/dev/afreach/SeedPreflight.java")
-    source = fixture.read_text()
+    phase = "fixture_checks"
+    # Both shell files are read as test data only. Neither is a launcher here.
+    for suite in ("test_arrival_seed.py", "test_arrival_why.py"):
+        tests = checked(sys.executable, "-I", "-B", "-m", "unittest", "discover", "-s", "tools/alpha3",
+                        "-p", suite, seconds=30)
+        require(re.search(rb"Ran 4 tests in [^\n]+\n\nOK\s*\Z", tests))
+    phase = "reasons_check"
+    classes = Path("build/why-check")
+    classes.mkdir()
+    checked("javac", "--release", "21", "-Xlint:all", "-d", classes,
+            "src/arrivalcity/java/dev/afreach/ResidentStreet.java",
+            "src/arrivalwhy/java/dev/afreach/StreetReasons.java",
+            "src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java", seconds=120)
+    result = checked("java", "-Xmx256m", "-cp", classes, "dev.afreach.StreetReasonsCheck", seconds=60)
+    require(result.strip() == b"STREET REASONS CHECK: PASSED, 63 checks")
+    phase = "prepare"
+    tools = Path("tools/alpha3").resolve()
+    sys.path.insert(0, str(tools))
+    try:
+        why = importlib.import_module("arrival_why")
+    finally:
+        sys.path.pop(0)
+    require(Path(why.__file__).resolve() == tools/"arrival_why.py" and why.RULES == RULES)
+    require(Path(why.arrival_seed_check.__file__).resolve() == tools/"arrival_seed_check.py")
+    judge = why.arrival_seed_check.judge
+    require(callable(judge) and callable(why.explain))
+    original = Path("src/arrivalseed/java/dev/afreach/SeedPreflight.java")
+    fixture = Path("build/arrivalWhy/java/dev/afreach/SeedPreflight.java")
+    require(not fixture.exists() and why.main(["prepare"]) == 0)
+    source = fixture.read_text(encoding="utf-8")
+    require(source == why.derived(original.read_text(encoding="utf-8")) and source.count(WHY) == 1)
+    # Preserve the existing residency check in the generated copy alone.
     anchor = "case SEARCHING -> {"
     require(source.count(anchor) == 1)
     fixture.write_text(source.replace(anchor, anchor + """
@@ -63,12 +96,7 @@ def stage():
                     end("incomplete why=chunk_unloaded");
                     return;
                 }"""))
-    phase = "fixture_checks"
-    tests = checked(sys.executable, "-I", "-B", "-m", "unittest", "discover", "-s", "tools/alpha3",
-                    "-p", "test_arrival_seed.py", seconds=30)
-    require(re.search(rb"Ran 4 tests in [^\n]+\n\nOK\s*\Z", tests))
-    judge = runpy.run_path("tools/alpha3/arrival_seed_check.py")["judge"]
-    require(callable(judge))
+    require(fixture.is_file() and not fixture.is_symlink())
     phase = "imports"
     checked(sys.executable, "-I", "-B", "tools/alpha3/vehicle_profile.py", "build/no-jars",
             PROFILE, "--download", "--zct-only")
@@ -76,8 +104,56 @@ def stage():
         checked("curl", "--fail", "--silent", "--location", "--proto", "=https", "--proto-redir",
                 "=https", "--max-time", "150", "--output", PROFILE/"mods"/name, url)
     verify_mods(PROFILE)
-    print("AF3_GROUP1 READY checks=4 imports=3", flush=True)
+    print("AF3_GROUP1 READY checks=8 reasons=63 imports=3", flush=True)
     return judge
+
+
+def screened_counters(log, result):
+    global phase
+    phase = "why_count"
+    count = log.count(WHY)
+    if not count:
+        return None
+    require(count == 1 and result != "result=no_city")
+    phase = "why_order"
+    lines = log.splitlines()
+    index, = (i for i, row in enumerate(lines) if WHY in row)
+    before, = (i for i, row in enumerate(lines) if "AF_SEED arrival " in row)
+    after, = (i for i, row in enumerate(lines) if "AF_SEED result=" in row)
+    require(before < index < after and re.search(r"(?:^|\s)AF_SEED_WHY ", lines[index]))
+    payload = lines[index].partition(WHY + " ")[2]
+    if payload == "unloaded":
+        return None
+    phase = "why_fields"
+    fields = payload.split(" ")
+    require(len(fields) == len(KEYS) + 1 and fields[-1] in ("same_elevation=true", "same_elevation=false"))
+    gray_at_y = fields[-1] == "same_elevation=true"
+    row = {}
+    for key, token in zip(KEYS, fields[:-1], strict=True):
+        value = token.removeprefix(key + "=")
+        require(value != token and (re.fullmatch(r"0|[1-9][0-9]{0,4}", value) or (key == "closest" and value == "-1")))
+        row[key] = int(value)
+    phase = "why_totals"
+    # Positive X and Z have equal counts. All six cells must be in the inclusive ring.
+    lanes = 2 * sum(all(28**2 <= (dx + i)**2 + dz**2 <= 45**2 for i in range(6))
+                    for dx in range(-45, 46) for dz in range(-45, 46))
+    level, fits, closest = row["level"], row["fits"], row["closest"]
+    require(row["lanes"] == lanes == row["not_gray"] + row["not_level"] + level)
+    require(fits <= level and row["turned"] <= 3 * level)
+    # Rule failures may overlap, but a fitting lane cannot fail any rule.
+    require(all(row[k] <= level - fits for k in RULES) and sum(row[k] for k in RULES) >= level - fits)
+    if not level:
+        require(closest == -1 and not gray_at_y)
+    else:
+        require(0 <= closest <= 166 - 6 and (not fits or closest == 0))
+        if closest == 0:
+            require(all(row[k] < level for k in RULES[:7]))
+        else:
+            require(sum(row[k] for k in RULES[:7]) >= level)
+    phase = "why_checker"
+    parsed = why.explain(log)
+    require(parsed is not None and parsed[0] == row and parsed[1] == str(gray_at_y).lower())
+    return dict(row, gray_lane_at_player_y=gray_at_y)
 
 
 def evidence(log, seed, judge):
@@ -87,7 +163,8 @@ def evidence(log, seed, judge):
     rows = [s.partition(marker)[2].strip() for s in log.splitlines() if marker in s]
     save = "All dimensions are saved"
     diagnostics["counts"] = {
-        "markers": log.count("AF_SEED"), "rows": len(rows), "saves": log.count(save),
+        "markers": log.count("AF_SEED") - log.count(WHY), "why": log.count(WHY),
+        "rows": len(rows), "saves": log.count(save),
         **{name: log.count(marker + name) for name in ("start", "arrival", "result", "done")},
         **{key: log.count(marker + "result=" + key) for key in ("measured", "no_city", "incomplete")},
     }
@@ -99,7 +176,7 @@ def evidence(log, seed, judge):
             value = int(values[0])
             if -(2**31) <= value < 2**31:
                 diagnostics["radius"] = value
-    require(len(rows) == log.count("AF_SEED") == 4)
+    require(len(rows) == diagnostics["counts"]["markers"] == 4 and log.count(WHY) <= 1)
     phase = "evidence_order"
     require(rows[0].startswith("start ") and rows[1].startswith("arrival ")
             and rows[2].startswith("result=") and rows[3].startswith("done "))
@@ -112,27 +189,28 @@ def evidence(log, seed, judge):
     phase = "arrival_seed"
     require(rows[1].startswith(f"arrival seed={seed} "))
     phase = "arrival_format"
-    arrival = re.fullmatch(rf"arrival seed={seed} x=(-?\d+) y=-?\d+ z=(-?\d+) spawn=(-?\d+),-?\d+,(-?\d+) radius=(\S+)", rows[1])
+    arrival = re.fullmatch(rf"arrival seed={seed} x=(-?\d+) y=(?P<home_y>-?\d+) z=(-?\d+) spawn=(-?\d+),-?\d+,(-?\d+) radius=(?P<radius>\S+)", rows[1])
     require(arrival)
     phase = "radius"
-    require(arrival[5] == "3" and diagnostics["radius"] == 3)
+    require(arrival["radius"] == "3" and diagnostics["radius"] == 3)
     phase = "spawn_offset"
-    x, z, sx, sz = map(int, arrival.groups()[:4])
+    x, _, z, sx, sz = map(int, arrival.groups()[:5])
     require(max(abs(x-sx), abs(z-sz)) <= 3)
     phase = "save_count"
     require(log.count(save) == 1)
     phase = "save_order"
     require(log.index(marker + rows[2]) < log.index(save) < log.index(marker + rows[-1]))
+    counters = screened_counters(log, rows[2])
     phase = "judge"
     kind, _, share = judge(log, seed, 0)
     if rows[2] == "result=no_city":
         phase = "no_city_kind"
         require(kind == "none")
-        return "no_city", 0, 0, 0
+        return "no_city", 0, 0, 0, None, None
     if re.fullmatch(r"result=incomplete why=(?:not_loaded|player_moved_or_chunks_forced|chunk_unloaded)", rows[2]):
         phase = "incomplete_kind"
         require(kind == "incomplete")
-        return "incomplete", 0, 0, 0
+        return "incomplete", 0, 0, 0, None, None
     measured = re.fullmatch(r"result=measured possible=(\d+) fit=(\d+) actual=(true|false) without_city=(\d+) site=(.+)", rows[2])
     phase = "measurement_format"
     require(measured)
@@ -142,22 +220,31 @@ def evidence(log, seed, judge):
     require(0 <= fit <= possible <= 49 and int(refused) <= 8281 * 12)
     diagnostics.update(observed_fit=fit, observed_possible=possible, observed_actual=int(actual == "true"))
     phase = "site"
+    same_elevation = None
     if actual == "true":
-        require(re.fullmatch(r"Site\[x=-?\d+, y=-?\d+, z=-?\d+, heading=[XZ], city=\["
-                             r"zct_cities:[a-z0-9._/-]+@-?\d+(?:, zct_cities:[a-z0-9._/-]+@-?\d+)*\]\]", site))
+        lane = re.fullmatch(r"Site\[x=-?\d+, y=(?P<site_y>-?\d+), z=-?\d+, heading=[XZ], city=\["
+                            r"zct_cities:[a-z0-9._/-]+@-?\d+(?:, zct_cities:[a-z0-9._/-]+@-?\d+)*\]\]", site)
+        require(lane)
+        same_elevation = int(arrival["home_y"]) == int(lane["site_y"])
     else:
         require(site == "null")
     if not possible or (actual == "true" and not fit):
-        return "incomplete", fit, possible, int(actual == "true")
+        return "incomplete", fit, possible, int(actual == "true"), same_elevation, None
     phase = "judge_share"
     require(kind == ("street" if fit else "none") and share == fit / possible)
-    return kind, fit, possible, int(actual == "true")
+    if counters is None:
+        return "incomplete", fit, possible, int(actual == "true"), same_elevation, None
+    phase = "why_agreement"
+    # StreetReasons.fits counts lanes at home. The preflight fit counts eligible arrival columns.
+    require((counters["fits"] > 0) == (actual == "true"))
+    require(not same_elevation or counters["gray_lane_at_player_y"])
+    return kind, fit, possible, int(actual == "true"), same_elevation, counters
 
 
 def run_one(seed, judge):
     global phase
     phase = "fresh"
-    require(seed in SEEDS and not ROOT.exists())
+    require(seed == SEED and not ROOT.exists())
     # Create a durable per-job claim before launch. Each finished client keeps its own entire directory.
     claim = Path(f"build/attempt-{seed}")
     claim.mkdir()
@@ -167,11 +254,10 @@ def run_one(seed, judge):
     verify_mods(ROOT)
     phase = "client"
     command = ["timeout", "--kill-after=20s", "13m", "xvfb-run", "-a", "bash", "./gradlew",
-               "-I", INIT, "-Pneo_version=21.1.262", f"-ParrivalSeed={seed}", "--no-daemon",
+               "-I", INIT, "-I", WHY_INIT, "-Pneo_version=21.1.262", f"-ParrivalSeed={seed}", "--no-daemon",
                "--no-configuration-cache", "--no-build-cache", "--no-parallel", "--no-scan",
                "--max-workers=1", "--console=plain", "-Porg.gradle.java.installations.auto-download=false",
-               # Keep the executed compile gate and its source checks on later seeds as well.
-               "compileJava", "--rerun", "runClient"]
+               "runClient"]
     proc = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     console = proc.stdout.decode(errors="replace")
     if proc.returncode:
@@ -182,6 +268,10 @@ def run_one(seed, judge):
     require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
     require(not re.search(r"^> Task :(runServer|runGameTestServer|runData|test|publish|build)\b", console, re.M))
     require(len(re.findall(r"^> Task :compileJava\s*$", console, re.M)) == 1)
+    phase = "compiled_fixture"
+    compiled = Path("build/classes/java/main/dev/afreach")
+    require((compiled/"StreetReasons.class").is_file() and not (compiled/"StreetReasonsCheck.class").exists())
+    require(b"AF_SEED_WHY" in (compiled/"SeedPreflight.class").read_bytes())
     phase = "world"
     world = ROOT / "saves" / f"zct-seed-{seed}"
     require(list(world.parent.iterdir()) == [world] and not world.is_symlink())
@@ -214,9 +304,9 @@ def report(status, exc=None):
         frame = exc.__traceback__
         while frame:
             code = frame.tb_frame.f_code
-            if code is evidence.__code__:
+            if code in (evidence.__code__, screened_counters.__code__):
                 lines["runner"].append(frame.tb_lineno)
-            elif Path(code.co_filename).name == "arrival_seed_check.py":
+            elif Path(code.co_filename).name in ("arrival_seed_check.py", "arrival_why.py"):
                 lines["checker"].append(frame.tb_lineno)
             frame = frame.tb_next
     allowed = (ValueError, KeyError, IndexError, TypeError, AttributeError, UnicodeDecodeError,
@@ -229,27 +319,29 @@ def report(status, exc=None):
 
 
 def main():
-    global current, phase, diagnostics
+    global current, phase
     judge = stage()
-    for count, current in enumerate(SEEDS, 1):
-        diagnostics = {"radius": None, "counts": {}, "attempt": count}
-        kind, fit, possible, actual = run_one(current, judge)
-        diagnostics.update(fit=fit, possible=possible, actual=actual)
-        if kind == "incomplete":
-            phase = "incomplete"
-            report("INCOMPLETE code=2")
-            return 2
-        phase = "decision"
-        require(kind in ("no_city", "none", "street") and actual in (0, 1))
-        if actual:
-            require(kind == "street" and 1 <= fit <= possible <= 49)
-            phase = "complete"
-            report("ACTUAL_STREET code=0")
-            return 0
-        # A fit at another possible column cannot end the search.
-        phase = "complete"
-        report("CHECKED")
-    print("AF3_GROUP1 NO_ACTUAL_STREET code=3 completed=7", flush=True)
+    current = SEED
+    kind, fit, possible, actual, same_elevation, counters = run_one(current, judge)
+    phase = "decision"
+    diagnostics.update(fit=fit, possible=possible, actual=actual)
+    if actual:
+        require(type(same_elevation) is bool)
+        diagnostics["same_elevation"] = same_elevation
+    if kind in ("no_city", "incomplete"):
+        # No city is a valid negative for the street check, but leaves the reasons survey incomplete.
+        phase = "no_city_no_counters" if kind == "no_city" else "incomplete"
+        report("INCOMPLETE code=2")
+        return 2
+    require(kind in ("none", "street") and actual in (0, 1) and counters is not None)
+    diagnostics["reasons"] = counters
+    if actual:
+        require(kind == "street" and 1 <= fit <= possible <= 49)
+    phase = "complete"
+    if actual and same_elevation is True:
+        report("ACTUAL_STREET code=0")
+    else:
+        report("NO_CANDIDATE code=3")
     return 0
 
 

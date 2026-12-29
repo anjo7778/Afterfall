@@ -1,0 +1,17 @@
+// Used only by arrival-why.sh, together with src/arrivalseed/arrival-seed.init.gradle. It replaces SeedPreflight by the copy that
+// arrival_why.py wrote, which logs one more line, and adds StreetReasons. No file in src changes.
+rootProject { project ->
+    project.afterEvaluate {
+        def old = project.file('src/arrivalseed/java/dev/afreach/SeedPreflight.java')
+        def copy = project.file('build/arrivalWhy/java/dev/afreach/SeedPreflight.java')
+        if (!copy.isFile()) throw new GradleException('Run arrival_why.py prepare first')
+        ['src/arrivalwhy/java', 'build/arrivalWhy/java'].each { project.sourceSets.main.java.srcDir it }
+        project.sourceSets.main.java.exclude { it.file == old }
+        project.tasks.named('compileJava') {
+            doFirst {
+                def used = project.sourceSets.main.java.files.findAll { it.name == 'SeedPreflight.java' }.toList()
+                if (used != [copy]) throw new GradleException("Expected only ${copy}, found ${used}")
+            }
+        }
+    }
+}

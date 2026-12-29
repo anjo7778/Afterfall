@@ -1,4 +1,4 @@
-name: ZCT arrival fallback seeds 1004 through 1010
+name: ZCT seed 1011 street diagnostics
 on:
   workflow_call:
 
@@ -11,14 +11,14 @@ concurrency:
 jobs:
   survey:
     runs-on: ubuntu-24.04
-    timeout-minutes: 115
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
     env:
-      BASE: 20500394ced120a39db1d01d3eb07eea206ae5f8
+      BASE: 75509b858e26f40a6c4a6b975ac648deceae31e7
     steps:
-      - name: Require the first dedicated fallback push
+      - name: Require the first dedicated seed 1011 push
         env:
           HOST: ${{ runner.environment }}
           BEFORE: ${{ github.event.before }}
@@ -60,6 +60,12 @@ jobs:
             /src/arrivalseed/arrival-seed.sh
             /tools/alpha3/arrival_seed_check.py
             /tools/alpha3/test_arrival_seed.py
+            /src/arrivalwhy/arrival-why.init.gradle
+            /src/arrivalwhy/arrival-why.sh
+            /src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java
+            /src/arrivalwhy/java/dev/afreach/StreetReasons.java
+            /tools/alpha3/arrival_why.py
+            /tools/alpha3/test_arrival_why.py
             /tools/alpha3/seed_group1.py
 
       - name: Check the two revisions and stage only verified inputs
@@ -92,7 +98,13 @@ jobs:
           eff3f0ed64be624d5d9cceaf3ac6cb84ca338584cc9eb04013d77b147e441484 src/arrivalseed/arrival-seed.sh
           ea4d250f8b9fdf144bd5348b9548b93c9ec44f2bcdcac28bdd803ee01f44db2c tools/alpha3/arrival_seed_check.py
           82d233c77052be2957d9c5c47baece57f0dbba8eae5a050ffe5a420c57251660 tools/alpha3/test_arrival_seed.py
-          1bbd664271f728354312c08fbf1fe8c191e76e9273e18efbe322e81fc6ce24d1 tools/alpha3/seed_group1.py
+          e5eb6d697a63e733ec3f4ba1e978b2c5d4de10d24d532721fd0e6e6c27f45c4e src/arrivalwhy/arrival-why.init.gradle
+          5eea752c2b039891e3b2ca1a8083f37cf1718ec9e67095728c6f7814c731827e src/arrivalwhy/arrival-why.sh
+          cabc7447a1692346742b2ec48f7f2a07eff395bba4420bdbdb3d6209013227e0 src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java
+          3b0f238d6c5e9a21980810dedeaecceb7509387fe2d15aa6adb3f48f884f7ef0 src/arrivalwhy/java/dev/afreach/StreetReasons.java
+          68d7dfb415dfab030f05a6100358e07ba84fe4445a2f24e40c263ce4b375a23e tools/alpha3/arrival_why.py
+          5c003ced5abf2eba1efd49dd6e20dbac232b06ba180d3fb0e08002d87bcf1a80 tools/alpha3/test_arrival_why.py
+          7ac00f700d7d39fdf1e8a5515994d90698e9b7fe3b1f91b05a68a91f5e6dec69 tools/alpha3/seed_group1.py
           FIXTURE
           printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
           curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
@@ -101,7 +113,7 @@ jobs:
           tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
           echo "STAGE=$stage" >> "$GITHUB_ENV"
 
-      - name: Check seeds 1004 through 1010 in order until an actual street or a stop
+      - name: Check one fresh natural arrival on seed 1011
         env:
           HOST: ${{ runner.environment }}
         run: |
@@ -111,4 +123,4 @@ jobs:
             GRADLE_USER_HOME="$STAGE/gradle" LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
-            timeout --kill-after=30s 106m python3 -I -B tools/alpha3/seed_group1.py
+            timeout --kill-after=30s 28m python3 -I -B tools/alpha3/seed_group1.py

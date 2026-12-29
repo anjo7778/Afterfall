@@ -1,0 +1,49 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,1 +34,1 @@
+-    private static final String WORLD="afterfall-splitfix";
++    private static final String WORLD="afterfall-splitguard";
+@@ -187,1 +187,1 @@
+-        if(SESSION==32 && event.getServer().isSingleplayer())
++        if((SESSION==32 || SESSION>=36) && event.getServer().isSingleplayer())
+@@ -190,1 +190,7 @@
+-    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
++    private static boolean staleSeen;
++    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST)
++    public static void observe(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
++        if(SESSION==36 && e.getLevel() instanceof ServerLevel && e.getEntity() instanceof Villager v
++                && v.getUUID().equals(UUID.fromString(EXPECT.get(7))) && v.isAlive()) staleSeen=true;
++    }
++    static void interruptSave(SettlementData ledger,java.nio.file.Path temp,java.nio.file.Path target) throws java.io.IOException {
+@@ -321,1 +327,19 @@
+-        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
++        if(SESSION>=36) {
++            require(SESSION==37 || staleSeen,"stale entity missing from input");
++            require(data.disputed(s) && data.losses.contains(carrier)
++                    && data.memberHome(officer)==s && data.memberHome(builder)==s && connected.equals(s.owner())
++                    && o.citizen().equals(officer) && o.mode()==Governor.Mode.PAUSED
++                    && s.queue().equals(List.of(NEXT)) && total==3 && reserve==1 && d.logs()==8 && d.planks()==8
++                    && d.prepared()==0 && !data.assigned(s)
++                    && new SupplyWarehouse.Trip(replacement,PLANK,ORDER.id(),true).equals(w.trip),"ambiguous stock moved");
++            if(now-start<440) return;
++            require(command("warehouse recall")==0 && !data.cancel(s,0) && !data.recruit(carrier,SITE)
++                    && l.getEntity(carrier)==null && l.getEntity(builder) instanceof Villager
++                    && l.getEntity(officer) instanceof Villager,"dead or disputed action");
++            check(l,ORDER,3,0,11);
++            check(l,NEXT,8,3,11);
++            LogUtils.getLogger().info("AF_HOLD session={} dead=1 survivors=2 ledger=3 receipts=11 reserve=1",SESSION);
++            save(11);
++            return;
++        }
++        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
+@@ -339,1 +363,9 @@
+-            LogUtils.getLogger().info("AF_LOSS replacement carrying on unload paid=3 reserve=1");
++            var payload=data.save(new net.minecraft.nbt.CompoundTag(),l.registryAccess());
++            var row=payload.getList("SupplyWarehouses",10).getCompound(0);
++            require(row.getUUID("Order").equals(NEXT.id()) && row.getUUID("Carrier").equals(replacement),"old trip");
++            row.putUUID("Order",ORDER.id());
++            var wrapper=new net.minecraft.nbt.CompoundTag();
++            wrapper.put("data",payload);
++            net.minecraft.nbt.NbtUtils.addCurrentDataVersion(wrapper);
++            net.minecraft.nbt.NbtIo.writeCompressed(wrapper,IDS.resolveSibling("mismatched.dat"));
++            LogUtils.getLogger().info("AF_LOSS replacement carrying on unload paid=3 reserve=1");

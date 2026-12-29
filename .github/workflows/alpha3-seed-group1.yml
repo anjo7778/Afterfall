@@ -1,4 +1,4 @@
-name: ZCT seed 1013 road geometry and strict street diagnostics
+name: ZCT seed 1014 screened arrival and timeout diagnostics
 on:
   workflow_call:
 
@@ -11,14 +11,14 @@ concurrency:
 jobs:
   survey:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     env:
-      BASE: f850cbed589bd8af2348cedc2ad6672a3ff21859
+      BASE: bca59c44b7222547d96b7ce09f9dacd980ec177e
     steps:
-      - name: Require the first dedicated seed 1013 push
+      - name: Require the first dedicated seed 1014 push
         env:
           HOST: ${{ runner.environment }}
           BEFORE: ${{ github.event.before }}
@@ -79,7 +79,14 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git -C reviewed rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C reviewed show -s --format=%P HEAD)" == "$BASE" ]]
-          # All existing seed and reasons inputs must remain the exact published blobs.
+          # Restrict the complete delta and keep all three previously screened fixtures frozen.
+          git -C reviewed diff --no-renames --name-status "$BASE" HEAD | tr '\t' ' ' > "$RUNNER_TEMP/seed-delta"
+          cmp -s - "$RUNNER_TEMP/seed-delta" <<'DELTA'
+          M .github/workflows/alpha3-seed-group1.yml
+          M .github/workflows/build.yml
+          M tools/alpha3/seed_group1.py
+          DELTA
+          git -C reviewed diff --quiet --no-renames "$BASE" HEAD -- src/arrivalroad tools/alpha3/arrival_road.py tools/alpha3/test_arrival_road.py
           git -C reviewed diff --quiet --no-renames "$BASE" HEAD -- src/arrivalseed tools/alpha3/arrival_seed_check.py tools/alpha3/test_arrival_seed.py
           git -C reviewed diff --quiet --no-renames "$BASE" HEAD -- src/arrivalwhy tools/alpha3/arrival_why.py tools/alpha3/test_arrival_why.py
           [[ "$(git -C base rev-parse HEAD)" == "$BASE" && "$(git -C base rev-parse HEAD:src/main)" == 8b3b4e3f007bc45ecec2fd40232f4677c49a8014 ]]
@@ -119,7 +126,7 @@ jobs:
           26efc2200077ac18ead3390fa450661720f6197a73d28020a788c1feff3c5aca src/arrivalroad/java/dev/afreach/RoadShape.java
           c576b0c4470ab951e3468d893ef93484611e8993a7e2e7540994690cfd9adf11 tools/alpha3/arrival_road.py
           74277cbe3235090e26b1a1f81b695e55783e800b161c01e109156c9521b819bb tools/alpha3/test_arrival_road.py
-          101bfb2a875b7f06b8a7f5ec76aac37e7b8bfdf47e15365627d2daef54c60a88 tools/alpha3/seed_group1.py
+          f831abfd6161f5d40806906d41f1990bf41db459dfe316ac3c2f37ac786d7203 tools/alpha3/seed_group1.py
           FIXTURE
           printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
           curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
@@ -128,14 +135,25 @@ jobs:
           tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
           echo "STAGE=$stage" >> "$GITHUB_ENV"
 
-      - name: Measure road geometry at one fresh natural arrival on seed 1013
+      - name: Measure one fresh natural arrival on seed 1014
         env:
           HOST: ${{ runner.environment }}
         run: |
           set -euo pipefail
           cd "$STAGE/game"
+          status=0
           env -i HOME="$STAGE/home" JAVA_HOME="$STAGE/jdk" PATH="$STAGE/jdk/bin:$PATH" \
             GRADLE_USER_HOME="$STAGE/gradle" LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
-            timeout --kill-after=30s 32m python3 -I -B tools/alpha3/seed_group1.py
+            timeout --kill-after=30s 39m python3 -I -B tools/alpha3/seed_group1.py 2>/dev/null || status=$?
+          if [[ "$status" == 124 || "$status" == 137 ]]; then
+            # Read only the existing attempt after an outer timeout or kill. Never invoke main again.
+            env -i PATH="$PATH" LANG=C.UTF-8 RUNNER_ENVIRONMENT="$HOST" \
+              timeout --kill-after=5s 30s python3 -I -B - "$status" 2>/dev/null <<'PY' || echo "AF3_GROUP1 FAILED outer_exit=$status stage=screen"
+          import runpy
+          import sys
+          runpy.run_path("tools/alpha3/seed_group1.py")["outer_failure"](int(sys.argv[1]))
+          PY
+          fi
+          exit "$status"

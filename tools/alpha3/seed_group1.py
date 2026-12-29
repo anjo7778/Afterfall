@@ -8,8 +8,9 @@ import importlib
 import shutil
 import subprocess
 import sys
+import time
 
-SEED = 1013
+SEED = 1014
 ROAD_INIT = "src/arrivalroad/arrival-road.init.gradle"
 ROAD = "AF_ROAD"
 KINDS = ("land", "roof", "small", "unsure", "narrow", "road", "wide")
@@ -80,7 +81,15 @@ def stage():
     phase = "road_check"
     result = checked("java", "-Xmx256m", "-cp", classes, "dev.afreach.RoadShapeCheck", seconds=120)
     passed = re.fullmatch(rb"ROAD SHAPE CHECK: PASSED, ([1-9][0-9]{2}) checks", result.strip())
-    require(passed)
+    require(passed and int(passed[1]) == 159)
+    phase = "diagnostic_checks"
+    require(failed_stage(124) == "timeout_124" and failed_stage(137) == "exit_137")
+    require(memory_delta([1, 1, 5, 3], [1, 1, 7, 4]) == {"oom": 2, "oom_kill": 1})
+    require(memory_delta([1, 1, 5, 3], [1, 2, 7, 4])["oom_kill"] is None)
+    sample = "AF_SEED start seed=1014\nAF_SEED arrival seed=1014 radius=3\n"
+    _, counts, radius = markers(sample)
+    require(observed_stage(sample) == "arrival" and counts["saves"] == 0 and radius == 3)
+    require(observed_stage(sample + "All dimensions are saved") == "saved")
     phase = "prepare"
     tools = Path("tools/alpha3").resolve()
     sys.path.insert(0, str(tools))
@@ -326,18 +335,18 @@ def check_geometry_parser():
         raise AssertionError()
 
 
-def evidence(log, seed, judge):
-    global phase
-    phase = "evidence_counts"
+def markers(log):
     marker = "AF_SEED "
     rows = [s.partition(marker)[2].strip() for s in log.splitlines() if marker in s]
     save = "All dimensions are saved"
-    diagnostics["counts"] = {
+    counts = {
         "markers": log.count("AF_SEED") - log.count(WHY), "why": log.count(WHY),
         "rows": len(rows), "saves": log.count(save), "road": log.count(ROAD),
+        "road_done": log.count("AF_ROAD done"),
         **{name: log.count(marker + name) for name in ("start", "arrival", "result", "done")},
         **{key: log.count(marker + "result=" + key) for key in ("measured", "no_city", "incomplete")},
     }
+    radius = None
     # Observe only a unique bounded numeric radius, even when another gate fails first.
     arrivals = [r for r in rows if r.startswith("arrival ")]
     if len(arrivals) == 1:
@@ -345,8 +354,21 @@ def evidence(log, seed, judge):
         if len(values) == 1 and re.fullmatch(r"-?[0-9]{1,10}", values[0]):
             value = int(values[0])
             if -(2**31) <= value < 2**31:
-                diagnostics["radius"] = value
-    require(len(rows) == diagnostics["counts"]["markers"] == 4 and log.count(WHY) <= 1)
+                radius = value
+    return rows, counts, radius
+
+
+def bounded(counts):
+    return {key: min(9999, n) for key, n in counts.items()}
+
+
+def evidence(log, seed, judge):
+    global phase
+    phase = "evidence_counts"
+    marker, save = "AF_SEED ", "All dimensions are saved"
+    rows, counts, radius = markers(log)
+    diagnostics.update(counts=bounded(counts), radius=radius)
+    require(len(rows) == counts["markers"] == 4 and log.count(WHY) <= 1)
     phase = "evidence_order"
     require(rows[0].startswith("start ") and rows[1].startswith("arrival ")
             and rows[2].startswith("result=") and rows[3].startswith("done "))
@@ -415,6 +437,131 @@ def evidence(log, seed, judge):
     return kind, fit, possible, int(actual == "true"), same_elevation, counters
 
 
+def memory_events():
+    # Read only this runner process's cgroup v2. Never substitute machine-wide counters.
+    try:
+        group, = (s[3:] for s in Path("/proc/self/cgroup").read_text().splitlines() if s.startswith("0::"))
+        if not group.startswith("/") or ".." in Path(group).parts:
+            return None
+        directory = Path("/sys/fs/cgroup") / group.lstrip("/")
+        if str(os.getpid()) not in (directory/"cgroup.procs").read_text().splitlines():
+            return None
+        events = directory/"memory.events"
+        data = dict(line.split() for line in events.read_text().splitlines())
+        stat = events.stat()
+        return [stat.st_dev, stat.st_ino, int(data["oom"]), int(data["oom_kill"])]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def memory_delta(first, last):
+    if first and last and first[:2] == last[:2] and last[2] >= first[2] and last[3] >= first[3]:
+        return {"oom": last[2] - first[2], "oom_kill": last[3] - first[3]}
+    return {"oom": None, "oom_kill": None}
+
+
+def read_diagnostic(path):
+    # Screen partial output even after a forced stop. Truncation is never accepted as success evidence.
+    try:
+        if path.is_symlink() or not path.is_file():
+            return "", "missing"
+        size = 8 * 1024 * 1024
+        with path.open("rb") as stream:
+            data = stream.read(2 * size + 1)
+            if len(data) > 2 * size:
+                stream.seek(-size, os.SEEK_END)
+                return (data[:size] + b"\n" + stream.read(size)).decode(errors="replace"), "partial"
+        return data.decode(errors="replace"), "read"
+    except OSError:
+        return "", "unreadable"
+
+
+def observed_stage(text):
+    steps = (
+        ("gradle", r"Welcome to Gradle|Gradle Daemon|^> Task :"),
+        ("dependencies", r"^> Task :(?:neoForm|download|createMinecraft|cacheVersion|resolve)"),
+        ("compile", r"^> Task :compileJava\b"),
+        ("client_task", r"^> Task :runClient\b"),
+        ("loader", r"ModLauncher running|NeoForge mod loading|Loading Minecraft"),
+        ("start", r"AF_SEED start "),
+        ("world", r"Starting integrated minecraft server|Preparing start region|Preparing spawn area"),
+        ("arrival", r"AF_SEED arrival "),
+        ("reasons", r"AF_SEED_WHY "),
+        ("road", r"AF_ROAD "),
+        ("road_done", r"AF_ROAD done\b"),
+        ("result", r"AF_SEED result="),
+        ("saved", r"All dimensions are saved"),
+        ("done", r"AF_SEED done "),
+    )
+    return next((name for name, pattern in reversed(steps) if re.search(pattern, text, re.M)), "unknown")
+
+
+def observe(claim, start, before, status):
+    after = memory_events()
+    elapsed = None if start is None else max(0, int(time.monotonic() - start))
+    console, console_state = read_diagnostic(claim/"console")
+    log, log_state = read_diagnostic(ROOT/"logs/latest.log")
+    _, counts, radius = markers(log)
+    _, console_counts, console_radius = markers(console)
+    both = console + "\n" + log
+    timeout_at = re.search(r"AF_SEED timed out at (TITLE|ARRIVING|NEAR|LOADING|SEARCHING|ENDED|DONE)\b", both)
+    level = ROOT/"saves"/f"zct-seed-{SEED}"/"level.dat"
+    try:
+        level_data = level.is_file() and not level.is_symlink() and level.stat().st_size > 0
+    except OSError:
+        level_data = None
+    diagnostics.update(
+        client_exit=status, elapsed_s=elapsed, cgroup_delta=memory_delta(before, after),
+        progress=observed_stage(both), fixture_timeout=timeout_at[1] if timeout_at else None,
+        term_sent="timeout: sending signal TERM" in console, kill_sent="timeout: sending signal KILL" in console,
+        nested_exit_137=bool(re.search(r"non-zero exit value 137\b|exit code 137\b", console, re.I)),
+        daemon_lost="daemon disappeared" in console.lower(),
+        jvm_oom="OutOfMemoryError" in both, gradle_timeout=bool(re.search(
+            r"(?i)task .?:runClient.?.{0,80}timed out|timeout has been exceeded|execution time limit", console)),
+        game_log=log_state, console=console_state, counts=bounded(counts), radius=radius,
+        console_counts=bounded(console_counts), console_radius=console_radius,
+        save_marked=counts["saves"] == 1, level_data=level_data,
+        save_error=bool(re.search(SAVE_ERROR, both, re.I)),
+        counts_capped=max(*counts.values(), *console_counts.values()) > 9999,
+    )
+
+
+SAVE_ERROR = (r"(?:failed to|could not|couldn.t) (?:save|write (?:chunk|level|world|player))|"
+              r"(?:error|exception) (?:when |while )?saving|failed (?:chunk|level|world|player data) save")
+
+
+def failed_stage(status):
+    if status == 124:
+        return "timeout_124"
+    if status == 137:
+        return "exit_137"
+    if status == -9:
+        return "signal_9"
+    return "client"
+
+
+def outer_failure(status):
+    # Called only by the surviving job shell when the whole Python runner timed out or was killed.
+    # Load numeric timing data only. This function has no client or Gradle entry point.
+    global current, phase, diagnostics
+    require(status in (124, 137) and os.environ["RUNNER_ENVIRONMENT"] == "github-hosted")
+    claim = Path(f"build/attempt-{SEED}")
+    current = SEED if claim.is_dir() else 0
+    phase = "runner_timeout_124" if status == 124 else "runner_exit_137"
+    diagnostics = {"runner_exit": status}
+    start = before = None
+    try:
+        values = json.loads((claim/"timing").read_text())
+        if type(values[0]) in (int, float) and 0 <= values[0] <= time.monotonic():
+            start = values[0]
+        if isinstance(values[1], list) and len(values[1]) == 4 and all(type(n) is int and n >= 0 for n in values[1]):
+            before = values[1]
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    observe(claim, start, before, None)
+    report("FAILED code=1")
+
+
 def run_one(seed, judge):
     global phase
     phase = "fresh"
@@ -427,17 +574,34 @@ def run_one(seed, judge):
     require(list(ROOT.iterdir()) == [ROOT/"mods"])
     verify_mods(ROOT)
     phase = "client"
-    command = ["timeout", "--kill-after=20s", "13m", "xvfb-run", "-a", "bash", "./gradlew",
+    # Allow setup and compilation headroom. The original 11-minute client and 9-minute fixture limits still apply.
+    command = ["timeout", "--verbose", "--kill-after=20s", "21m", "xvfb-run", "-a", "bash", "./gradlew",
                "-I", INIT, "-I", ROAD_INIT, "-Pneo_version=21.1.262", f"-ParrivalSeed={seed}", "--no-daemon",
                "--no-configuration-cache", "--no-build-cache", "--no-parallel", "--no-scan",
                "--max-workers=1", "--console=plain", "-Porg.gradle.java.installations.auto-download=false",
                "runClient"]
-    proc = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    console = proc.stdout.decode(errors="replace")
-    if proc.returncode:
-        phase = "timeout" if proc.returncode in (124, 137) else "compile" if ":compileJava FAILED" in console else "client"
+    start, before = time.monotonic(), memory_events()
+    (claim/"timing").write_text(json.dumps([start, before]), encoding="ascii")
+    status = None
+    try:
+        with (claim/"console").open("xb") as output:
+            status = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT).returncode
+    finally:
+        observe(claim, start, before, status)
+    if status:
+        phase = failed_stage(status)
+        if phase == "client":
+            if diagnostics["fixture_timeout"]:
+                phase = "fixture_timeout"
+            elif diagnostics["gradle_timeout"]:
+                phase = "gradle_timeout"
+            elif ":compileJava FAILED" in read_diagnostic(claim/"console")[0]:
+                phase = "compile"
         raise ValueError()
+    phase = "memory"
+    require(not diagnostics["jvm_oom"] and not any(diagnostics["cgroup_delta"].values()))
     phase = "build"
+    console = (claim/"console").read_bytes().decode(errors="replace")
     require(re.findall(r"^> Task :runClient\b(.*)$", console, re.M) == [""])
     require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
     require(not re.search(r"^> Task :(runServer|runGameTestServer|runData|test|publish|build)\b", console, re.M))
@@ -462,9 +626,7 @@ def run_one(seed, judge):
     log = path.read_text(encoding="utf-8")
     phase = "shutdown"
     require(not re.search(r"(?i)\bFATAL\b|crash report (?:saved|written)|exception in server tick loop|"
-                          r"encountered an unexpected exception|OutOfMemoryError|mixin apply failed|"
-                          r"(?:failed to|could not|couldn.t) (?:save|write (?:chunk|level|world|player))|"
-                          r"(?:error|exception) (?:when |while )?saving|failed (?:chunk|level|world|player data) save",
+                          r"encountered an unexpected exception|OutOfMemoryError|mixin apply failed|" + SAVE_ERROR,
                           log + "\n" + console))
     phase = "evidence"
     row = evidence(log, seed, judge)
@@ -480,7 +642,7 @@ def report(status, exc=None):
         frame = exc.__traceback__
         while frame:
             code = frame.tb_frame.f_code
-            if code in (evidence.__code__, screened_counters.__code__, screened_geometry.__code__,
+            if code in (markers.__code__, evidence.__code__, screened_counters.__code__, screened_geometry.__code__,
                         section_width.__code__, number.__code__):
                 lines["runner"].append(frame.tb_lineno)
             elif Path(code.co_filename).name in ("arrival_seed_check.py", "arrival_why.py", "arrival_road.py"):
@@ -491,6 +653,8 @@ def report(status, exc=None):
                FileNotFoundError, FileExistsError, NotADirectoryError, IsADirectoryError,
                subprocess.CalledProcessError, subprocess.TimeoutExpired, re.error)
     name = None if exc is None else type(exc).__name__ if type(exc) in allowed else "Other"
+    if "runner_exit" not in diagnostics:
+        diagnostics["runner_elapsed_s"] = int(time.monotonic() - runner_start)
     summary = dict(diagnostics, stage=phase, exception=name, parser_lines=lines)
     print(f"AF3_GROUP1 {status} seed={current} " + json.dumps(summary, separators=(",", ":")), flush=True)
 
@@ -523,6 +687,7 @@ def main():
 
 
 if __name__ == "__main__":
+    runner_start = time.monotonic()
     current, phase = 0, "preflight"
     diagnostics = {"radius": None, "counts": {}}
     try:

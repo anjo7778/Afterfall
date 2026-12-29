@@ -15,7 +15,8 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.Level;
 
 /** One order per guard. The ledger remains authoritative for ownership, including after reload. */
-record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
+record SquadOrder(Mode mode, UUID issuer, BlockPos anchor, UUID dutyRevision) {
+    SquadOrder(Mode mode, UUID issuer, BlockPos anchor) { this(mode,issuer,anchor,null); }
     enum Mode { FOLLOW, HOLD, DEFEND, PATROL }
 
     private static final String KEY = "AfterfallSquadV1";
@@ -55,8 +56,8 @@ record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
         int count = 0;
         for (var guard : level.getEntitiesOfClass(Responder.class, player.getBoundingBox().inflate(16))) {
             if (guard.distanceToSqr(player) > 256 || !guard.availableForOrders()
-                    || !SettlementData.canCommand(player.getUUID(), guard)) continue;
-            guard.order(new SquadOrder(mode, player.getUUID(), guard.blockPosition()));
+                    || !ResidentGuardDuty.permitsSquad(player.getUUID(), guard)) continue;
+            guard.order(new SquadOrder(mode, player.getUUID(), guard.blockPosition(), ResidentGuardDuty.revision(guard)));
             count++;
         }
         return count;
@@ -64,8 +65,13 @@ record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
 
     void tick(ServerLevel level, Responder guard) {
         if (!enabled() || level.dimension() != Level.OVERWORLD || !guard.availableForOrders()
-                || !SettlementData.canCommand(issuer, guard)) {
+                || !ResidentGuardDuty.permitsSquad(issuer, guard)) {
             guard.stopOrderActions();
+            return;
+        }
+        // An older entity save may still carry a squad instruction from before guard duty.
+        if (!java.util.Objects.equals(dutyRevision, ResidentGuardDuty.revision(guard))) {
+            guard.order(null);
             return;
         }
         if (mode == Mode.FOLLOW) {
@@ -128,6 +134,7 @@ record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
         order.putString("Mode", mode.name());
         order.putUUID("Issuer", issuer);
         order.putLong("Anchor", anchor.asLong());
+        if (dutyRevision != null) order.putUUID("DutyRevision", dutyRevision);
         tag.put(KEY, order);
     }
 
@@ -136,7 +143,9 @@ record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
         if (!order.hasUUID("Issuer") || !order.contains("Anchor", Tag.TAG_LONG)) return null;
         for (Mode mode : Mode.values()) {
             if (mode.name().equals(order.getString("Mode"))) {
-                return new SquadOrder(mode, order.getUUID("Issuer"), BlockPos.of(order.getLong("Anchor")));
+                if (order.contains("DutyRevision") && !order.hasUUID("DutyRevision")) return null;
+                return new SquadOrder(mode, order.getUUID("Issuer"), BlockPos.of(order.getLong("Anchor")),
+                        order.hasUUID("DutyRevision") ? order.getUUID("DutyRevision") : null);
             }
         }
         return null;

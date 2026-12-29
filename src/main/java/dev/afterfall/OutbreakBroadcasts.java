@@ -26,6 +26,7 @@ final class OutbreakBroadcasts {
                 .then(GovernorCommands.commands())
                 .then(StartingFriends.commands())
                 .then(SquadOrder.commands())
+                .then(ResidentGuardDuty.commands())
                 .then(EmergencyDispatch.commands().requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()))
                 .then(Commands.literal("status").requires(source -> AfterfallConfig.ALPHA1_OUTBREAK.get()).executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();

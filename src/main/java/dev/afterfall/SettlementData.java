@@ -99,6 +99,11 @@ final class SettlementData extends SavedData {
     final CampMarket camps = new CampMarket();
     final CampOrigins origins = new CampOrigins();
     private final SettlementRoster roster = new SettlementRoster();
+    final ResidentGuardDuty guards=new ResidentGuardDuty(this);
+
+    boolean guardMember(UUID owner, UUID member, Role role) {
+        return readable && roster.canCommand(owner,member,role);
+    }
     private boolean readable = true;
     private boolean placing;
     private final CampSalvage salvage = new CampSalvage();
@@ -124,7 +129,13 @@ final class SettlementData extends SavedData {
 
     boolean disputed(Settlement site) { return receipts.held(site) || refunds.held(site); }
 
+    static ResidentGuardDuty guardLedger(ServerLevel level) {
+        var data=level.getDataStorage().get(FACTORY,FILE_NAME);
+        return data!=null && data.readable ? data.guards : null;
+    }
+
     void openReceipts(java.nio.file.Path directory) {
+        guards.attach(directory);
         receipts.attach(directory, this, (site, depot) -> place(site, required(site), depot, () -> true, true));
         refunds.attach(directory, this);
     }
@@ -319,6 +330,7 @@ final class SettlementData extends SavedData {
             return;
         }
         if (!player && !camps.contains(site)) return;
+        guards.removed(id);
         if (!roster.removeResident(roster.survivor(id).orElseThrow())) return;
         rations.remove(id);
         if (player) {
@@ -646,6 +658,7 @@ final class SettlementData extends SavedData {
         salvage.save(tag);
         origins.save(tag);
         governors.save(tag);
+        guards.save(tag);
         receipts.savePermitHolds(tag);
         warehouse.save(tag);
         lots.save(tag);
@@ -694,6 +707,7 @@ final class SettlementData extends SavedData {
             }
             data.origins.load(tag, data);
             data.governors.load(tag);
+            data.guards.load(tag);
             data.receipts.loadPermitHolds(tag,data);
             data.warehouse.load(tag);
             data.lots.load(tag);

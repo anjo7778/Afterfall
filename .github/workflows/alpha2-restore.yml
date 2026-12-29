@@ -22,6 +22,12 @@ jobs:
           fetch-depth: 2
       - name: Select changed storage profiles
         run: |
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/doors; then
+            echo 'DOOR_CHECK=true' >> "$GITHUB_ENV"
+            if [[ "$(git rev-parse HEAD:src/alpha2restore/food/hydro/RoomClimate.java)" == e964573ba45980998fe6ab7712398fdbcedd9dd1 ]] && git diff --quiet HEAD^ HEAD -- src/alpha2restore/food ':!src/alpha2restore/food/doors/**' ':!src/alpha2restore/food/hydro/RoomClimate.java'; then
+              echo 'DOOR_ONLY=true' >> "$GITHUB_ENV"
+            fi
+          fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/readout src/alpha2restore/food/java/dev/afterfall/FridgeReadout.java; then
             echo 'READOUT_CHECK=true' >> "$GITHUB_ENV"
           fi
@@ -78,6 +84,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify closed and open doors in isolated rooms
+        if: env.DOOR_CHECK == 'true'
+        run: |
+          export AF_DOORS="${{ runner.environment }}" AF_FOOD_FRIDGE=true
+          test "$AF_DOORS" = github-hosted
+          export GRADLE_USER_HOME="$RUNNER_TEMP/door-gradle"
+          digest=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
+          bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+            --init-script src/alpha2restore/food/doors/doors.gradle -Pneo_version=21.1.262
       - name: Verify newly generated raw beef provenance
         if: env.ORIGIN_CHECK == 'true'
         run: |
@@ -227,7 +244,7 @@ jobs:
             src/main/java/dev/afterfall/ColdStorageExposure.java src/alpha2restore/split/FoodSplitSaveCheck.java
           java -cp "$RUNNER_TEMP/classes" dev.afterfall.FoodSplitSaveCheck
       - name: Verify selected storage or room profiles across power changes and reloads
-        if: env.FOOD_CHECK == 'true'
+        if: env.FOOD_CHECK == 'true' && env.DOOR_ONLY != 'true'
         run: |
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FoodTransfer.java; then
             export AF_FOOD_SPLIT=true

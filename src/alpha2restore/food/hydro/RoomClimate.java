@@ -6,6 +6,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 
 /** Disposable sealed-room trial. Tenths of a degree C, one observation per four server ticks. */
@@ -71,6 +74,10 @@ enum RoomClimate {
     // Only inspect already resident chunks. Shape queries cannot read outside this scan.
     // A missing chunk is unknown, distinct from an observed opening to outdoors.
     static int volume(BarrelBlockEntity unit) {
+        return volume(unit, false);
+    }
+
+    static int volume(BarrelBlockEntity unit, boolean doors) {
         if (unit.isRemoved() || !(unit.getLevel() instanceof ServerLevel level)) return UNKNOWN;
         var source = level.getChunkSource();
         var origin = unit.getBlockPos();
@@ -98,6 +105,15 @@ enum RoomClimate {
                     var tags = other.getPersistentData();
                     if (tags.contains(HEATING.key) || tags.contains(COOLING.key)) return CONFLICT;
                 }
+                if (doors && (block.is(Blocks.OAK_DOOR) || block.is(Blocks.IRON_DOOR))) {
+                    // The other half is in this same loaded column. Never seal across a thin edge.
+                    if (block.getValue(DoorBlock.OPEN)
+                            || block.getValue(DoorBlock.FACING).getAxis() != dir.getAxis()) return 0;
+                    boolean lower = block.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER;
+                    var mate = chunk.getBlockState(lower ? next.above() : next.below());
+                    if (mate != block.cycle(DoorBlock.HALF)) return 0;
+                    continue;
+                }
                 if (block.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, next)) continue;
                 if (!block.isAir() || air.size() == LIMIT) return 0;
                 air.add(next);
@@ -108,11 +124,15 @@ enum RoomClimate {
     }
 
     void sample(BarrelBlockEntity unit) {
+        sample(unit, false);
+    }
+
+    void sample(BarrelBlockEntity unit, boolean doors) {
         var before = read(unit);
         long now = unit.getLevel().getGameTime();
         long elapsed = now - before.through();
         if (elapsed < PERIOD) return;
-        int volume = volume(unit);
+        int volume = volume(unit, doors);
         if (volume < 0) return;
         // One all-or-nothing debit per observation. Preserve the 27-cell profile.
         boolean sealed = volume > 0;

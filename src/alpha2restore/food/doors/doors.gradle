@@ -1,0 +1,36 @@
+rootProject { p ->
+    p.afterEvaluate {
+        if (System.getenv('AF_DOORS') != 'github-hosted' || System.getenv('GITHUB_ACTIONS') != 'true'
+                || p.gradle.startParameter.taskNames != ['runGameTestServer'] || p.neo_version != '21.1.262')
+            throw new GradleException('Expected isolated hosted door check')
+        def root = new File(System.getenv('RUNNER_TEMP'), 'room-doors')
+        def selected = new File(root, 'sources')
+        if (!selected.mkdirs()) throw new GradleException('Expected fresh source directory')
+        p.copy {
+            from('src/alpha2restore/food') {
+                include 'doors/DoorCheck.java', 'hydro/RoomClimate.java', 'java/dev/afterfall/FridgeEnergy.java'
+            }
+            into selected
+        }
+        p.sourceSets.main.java.srcDir('src/gametest/java')
+        p.sourceSets.main.java.srcDir(selected)
+        p.tasks.named('processResources').configure {
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_doors/structure' }
+        }
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runGameTestServer') return
+            def target = new File(root, 'world-run')
+            doFirst {
+                if (!target.mkdirs()) throw new GradleException('Expected new door world')
+                workingDir target
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_doors'
+            }
+            doLast {
+                def log = new File(target, 'logs/latest.log').getText('UTF-8')
+                if (!log.contains('AF_DOORS heat=159 cool=261 spentEach=20 openDebit=0')
+                        || !log.contains('All 1 required tests passed'))
+                    throw new GradleException('Missing door evidence')
+            }
+        }
+    }
+}

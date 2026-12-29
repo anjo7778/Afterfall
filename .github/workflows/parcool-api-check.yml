@@ -1,4 +1,4 @@
-name: ParCool crawl API compatibility
+name: ParCool action eligibility references
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
@@ -23,11 +23,11 @@ jobs:
           from zipfile import ZipFile
           import subprocess
           with ZipFile('parcool.jar') as jar:
-              classes=[n[:-6].replace('/','.') for n in jar.namelist() if n.endswith('.class') and any(k in jar.read(n) for k in [b'InputEvent$Key',b'glfwGetKey',b'key.parcool.crawl',b'keyCrawl',b'KeyMapping',b'InputConstants',b'consumeClick'])]
+              classes=[n[:-6].replace('/','.') for n in jar.namelist() if n.endswith('.class') and any(k in jar.read(n) for k in [b'canStart',b'setDoing',b'onStart',b'setPose',b'setForcedPose']) and ('/impl/' not in n or 'Crawl' in n)]
           assert classes
           out=subprocess.check_output(['javap','-classpath','parcool.jar','-c','-p',*classes],text=True)
           for line in out.splitlines():
-              if line.startswith('Compiled from'): name=line
-              if any(k in line for k in ['InputEvent$Key','glfwGetKey','key.parcool.crawl','keyCrawl','KeyMapping.isDown','InputConstants.isKeyDown','KeyMapping.consumeClick','KeyBindings.Crawl','KeyBindings.CRAWL']):
-                  print("PC API",name,line.split('//')[-1].strip()[:170])
+              if line.startswith('Compiled from'): name=line.split('"')[1]
+              if '//' in line and 'invoke' in line and any(k in line for k in ['canStart','setDoing','onStart','setPose','setForcedPose','isReadyToStart','isEnabled','isCanceled','isExhausted','canDo','isActive','canPerform','isAllowed','isDoing','getStamina','isPossibleToStart','getEnabledActions']):
+                  print("PC eligibility",name,line.split('//')[-1].split('(')[0].split('/')[-1][:100])
           PY

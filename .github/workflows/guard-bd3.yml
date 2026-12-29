@@ -1,0 +1,172 @@
+name: BD3 no-post soldier GameTest
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/guard-bd3.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha5-bd3
+  cancel-in-progress: false
+
+jobs:
+  soldier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: d93b312e00514d43eeb5121feefc315b62c9a75d
+    steps:
+      - name: Require one new public logistics submission
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha5-logistics ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 && "$BEFORE" == "$BASE" ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]{1,28}$ ]]
+          "$JAVA_HOME_21_X64/bin/java" -XshowSettings:properties -version 2>&1 | grep -E '^[ ]+java.specification.version = 21$' >/dev/null
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /gradlew
+            /gradle/wrapper/
+            /gradle.properties
+            /settings.gradle
+            /build.gradle
+            /src/main/
+            /src/gametest/java/dev/afterfall/guard/TestBatchChunks.java
+            /src/alpha5/guard/
+            /src/alpha5/orders/dev/afterfall/SupplyOrders.java
+            /src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+            /src/alpha5/bellduty/dev/afterfall/BellDuty.java
+            /src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+            /src/alpha5/bellguardcheck/dev/afterfall/BellGuardCheck.java
+            /tools/guard-trial.init.gradle
+            /tools/bell-guard-check.init.gradle
+
+      - name: Verify the base, three fixture inputs and wrapper
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$BASE" ]]
+          # One direct child, adding only this workflow and the three reviewed inputs.
+          git diff --no-renames --name-status "$BASE" HEAD | tr '\t' ' ' > "$RUNNER_TEMP/bd3-delta"
+          cmp -s - "$RUNNER_TEMP/bd3-delta" <<'DELTA'
+          A .github/workflows/guard-bd3.yml
+          A src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+          A src/alpha5/bellguardcheck/dev/afterfall/BellGuardCheck.java
+          A tools/bell-guard-check.init.gradle
+          DELTA
+          while read -r blob file; do
+            [[ "$(git rev-parse "HEAD:$file")" == "$blob" && -e "$file" && ! -L "$file" ]]
+          done <<'BASEFILES'
+          8b3b4e3f007bc45ecec2fd40232f4677c49a8014 src/main
+          ff386dd6d438b5b8f9b3fb92058a572a61608d3f src/main/resources/data/afterfall/structure/dispatch.nbt
+          766f55b62dbb54ccc239a5974020e577bdc3a20f src/gametest/java/dev/afterfall/guard/TestBatchChunks.java
+          1e9b791cc6d62585dde04ae51f70067b32216adb src/alpha5/guard
+          1efe573853d805640cc7be699e235d0e35b26270 src/alpha5/orders/dev/afterfall/SupplyOrders.java
+          a96c3774c9ea5540b31fa186cee0be83b9044785 src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+          6227272d1c87a524c84ad0c79ccd236392d302db src/alpha5/bellduty/dev/afterfall/BellDuty.java
+          f742fe3b81c43248e894a57155ff33c6a0c34005 tools/guard-trial.init.gradle
+          d962e47886ba8a741c8e4cbac5c898e3f3f707ec gradle/wrapper
+          23d15a9367071145e9c79bb4ddf879d1fbe78b5d gradlew
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          c964e167df104df1db93893c7a2d665aa26a5f09 build.gradle
+          f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 LICENSE
+          BASEFILES
+          while read -r hash file; do
+            [[ -f "$file" && ! -L "$file" ]]
+            echo "$hash  $file" | sha256sum --check --status
+          done <<'PINS'
+          ce12fd36155cbd55432f7b5babd03eedfd3b783b0b05a1d2563f0ff283cdd084 src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+          06f79848606a3b6e633213eb9a592dfc2ba7bf0c56b735694027e372a8e85ca5 src/alpha5/bellguardcheck/dev/afterfall/BellGuardCheck.java
+          119ba00cc86fcbeb0691db624b14ab02b24f3c46da801306e5b14896e6ccba08 tools/bell-guard-check.init.gradle
+          7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172 gradle/wrapper/gradle-wrapper.jar
+          PINS
+          [[ ! -e build && ! -e run && ! -e .gradle && ! -e mods && ! -e eula.txt ]]
+          printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> gradle/wrapper/gradle-wrapper.properties
+
+      - name: Require one synthetic soldier and two authorized collections
+        timeout-minutes: 20
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted ]]
+          id="bd3-$GITHUB_RUN_ID"
+          work=$(mktemp -d "$RUNNER_TEMP/bd3-XXXXXXXX")
+          mkdir "$work/home"
+          status=0
+          env -i HOME="$work/home" LANG=C.UTF-8 PATH="$JAVA_HOME_21_X64/bin:$PATH" \
+            JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$work/gradle" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" \
+            timeout --kill-after=20s 19m bash ./gradlew \
+            -I tools/guard-trial.init.gradle -I tools/bell-guard-check.init.gradle \
+            --no-daemon --max-workers=1 --no-parallel --no-configuration-cache --no-build-cache --no-scan \
+            --console=plain -Porg.gradle.java.installations.auto-download=false \
+            -Palpha1GameTestCheck "-Palpha5Run=$id" runGameTestServer > "$work/console" 2>&1 || status=$?
+
+          python3 -I - "$status" "$work/console" "build/alpha5/bell-guard-$id" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          def require(ok, category):
+              if not ok:
+                  raise SystemExit("AF5_BD3 FAIL stage=" + category)
+
+          status, output, root = sys.argv[1:]
+          console = Path(output).read_text(errors="replace")
+          path = Path(root) / "logs/latest.log"
+          log = path.read_text(errors="replace") if path.is_file() and not path.is_symlink() else ""
+          both = console + "\n" + log
+          for category, pattern in (
+              ("movement", r"walks without a grant|left the bell"),
+              ("withdrawal", r"moved rounds without a grant"),
+              ("conservation", r"supplied twice|wrong supply|rounds wrong"),
+              ("authority", r"AF5 bell duty:|began without a (grant|depot)|both guards at once"),
+              ("timing", r"too late for this check|\bstuck, (NO_POST|ON_THE_WAY|REVOKED|RESUMED|AT_DEPOT|NEW_GRANT|BEGUN_AGAIN|PATROL)"),
+              ("crash", r"\bFATAL\b|crash report saved|OutOfMemoryError|exception in server tick loop|encountered an unexpected exception|failed to save"),
+              ("compile", r"^> Task :compileJava FAILED|\.java:\d+: error:"),
+              ("test", r"AssertionError|GameTestAssert|[1-9]\d* (required|optional) tests? failed|AF5 resident bell |AF5 guard play |AF5 bell duty PASS"),
+          ):
+              require(not re.search(pattern, both, re.I | re.M), category)
+          require(status not in ("124", "137"), "timeout")
+          require(status == "0" and console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console, "exit")
+          tasks = re.findall(r"^> Task :(\S+)([^\n]*)", console, re.M)
+          for name in ("compileJava", "processResources", "runGameTestServer"):
+              require([tail.strip() for task, tail in tasks if task == name] == [""], "task")
+          require(not any(t in {"runServer", "runClient", "runData", "test", "build", "publish"}
+                          or (t == "jar" and tail.strip() != "SKIPPED") for t, tail in tasks), "extra-task")
+          require(log and list(Path("build/alpha5").glob("*/logs/latest.log")) == [path], "fresh-log")
+          require(not any(p for pat in ("crash-reports/*.txt", "hs_err_pid*", "eula.txt", "build/libs/*.jar",
+                                        "run/*/logs/latest.log", "mods/*.jar") for p in Path(".").rglob(pat)), "output")
+          expected = [
+              "GuardGoal alone is idle without a post",
+              "stopped on the way",
+              "went on with the same grant",
+              "stopped in front of the depot, nothing taken",
+              "a new grant does not revive the old stay",
+              "PASS barrel=14 gun=30",
+          ]
+          prefix = "AF5 bell guard "
+          rows = [s.partition(prefix)[2].rstrip() for s in log.splitlines() if prefix in s]
+          require(log.count("AF5 bell guard") == 6 and rows == expected, "sequence")
+          for text in (log, console):
+              require(re.findall(r"\bAll (\d+) required tests passed\b", text) == ["1"], "summary")
+              require(all(n == "1" for n in re.findall(r"\b(\d+) GAME TESTS? COMPLETE\b", text)), "suite-size")
+          require(log.index(prefix + expected[-1]) < log.index("All 1 required tests passed"), "order")
+          print("AF5_BD3 PASS required=1 markers=6 withdrawals=2x25 barrel=14 gun=30")
+          PY

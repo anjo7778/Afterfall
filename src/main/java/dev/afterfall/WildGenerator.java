@@ -25,8 +25,19 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
     ).apply(b,WildGenerator::new));
     private static final ResourceLocation SALT=ResourceLocation.fromNamespaceAndPath("afterfall","backcountry");
     private final java.util.function.Supplier<List<Holder<Biome>>> palette;
+    private final java.util.function.Supplier<NoiseBasedChunkGenerator> underground;
     WildGenerator(BiomeSource source,Holder<NoiseGeneratorSettings> settings) {
         super(source,settings);
+        // Only the lower strata feed the custom surface. Do not interpolate 240 discarded sky layers.
+        underground=com.google.common.base.Suppliers.memoize(()->{
+            var s=settings.value();
+            var n=s.noiseSettings();
+            if (n.minY()!=-64 || n.height()!=384) return new NoiseBasedChunkGenerator(source,settings);
+            var range=NoiseSettings.create(-64,144,n.noiseSizeHorizontal(),n.noiseSizeVertical());
+            return new NoiseBasedChunkGenerator(source,Holder.direct(new NoiseGeneratorSettings(range,
+                    s.defaultBlock(),s.defaultFluid(),s.noiseRouter(),s.surfaceRule(),s.spawnTarget(),s.seaLevel(),
+                    s.disableMobGeneration(),s.isAquifersEnabled(),s.oreVeinsEnabled(),s.useLegacyRandomSource())));
+        });
         // Registry holders are still unbound while Minecraft decodes world presets.
         palette=com.google.common.base.Suppliers.memoize(()->List.of(Biomes.PLAINS,Biomes.FOREST,
                 Biomes.BIRCH_FOREST,Biomes.STONY_PEAKS,Biomes.SWAMP,Biomes.MEADOW,Biomes.RIVER)
@@ -37,6 +48,11 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
         return new Backcountry(state.getOrCreateRandomFactory(SALT).at(0,0,0).nextLong());
     }
 
+    @Override public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender,RandomState random,
+            StructureManager structures,ChunkAccess chunk) {
+        return underground.get().fillFromNoise(blender,random,structures,chunk);
+    }
+
     @Override public CompletableFuture<ChunkAccess> createBiomes(RandomState state,Blender blender,
             StructureManager structures,ChunkAccess chunk) {
         var map=plan(state);
@@ -44,9 +60,18 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
         var site=map.site(x,z);
         var biome=palette.get().get(site.land().ordinal());
         var river=palette.get().get(6);
-        boolean[] water=new boolean[16];
-        for (int i=0;i<16;i++) water[i]=map.sample(site,x+4*(i&3),z+4*(i>>2)).ground()<63;
-        chunk.fillBiomesFromNoise((a,b,c,s)->water[(a&3)+4*(c&3)]?river:biome,state.sampler());
+        // Pick open vegetation for clearings before decoration instead of growing a forest and removing it.
+        var meadow=palette.get().get(0);
+        int[] mask=new int[16];
+        for (int i=0;i<16;i++) {
+            var col=map.sample(site,x+4*(i&3),z+4*(i>>2));
+            mask[i]=col.ground()<63?1:col.plot() || col.verge()?2:0;
+        }
+        chunk.fillBiomesFromNoise((a,b,c,s)->switch(mask[(a&3)+4*(c&3)]) {
+            case 1 -> river;
+            case 2 -> meadow;
+            default -> biome;
+        },state.sampler());
         return CompletableFuture.completedFuture(chunk);
     }
 
@@ -105,7 +130,8 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
             boolean occupied=false;
             for (var box:protectedAreas) if (box.intersects(x,z,x,z)) { occupied=true; break; }
             if (occupied) continue;
-            for (int dy=1;dy<=20;dy++) {
+            int height=Math.min(20,chunk.getHeight(Heightmap.Types.WORLD_SURFACE,x,z)-y);
+            for (int dy=1;dy<=height;dy++) {
                 p.set(x,y+dy,z);
                 BlockState b=chunk.getBlockState(p);
                 if (b.isAir()) continue;
@@ -114,7 +140,8 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
                         || b.is(Blocks.MUSHROOM_STEM) || c.road()!=Road.NONE && b.canBeReplaced())
                     chunk.setBlockState(p,Blocks.AIR.defaultBlockState(),false);
             }
-            if (c.road()!=Road.NONE && chunk.getBlockEntity(p.set(x,y,z))==null)
+            if (c.road()!=Road.NONE && !(chunk.getBlockState(p.set(x,y,z)).getBlock() instanceof RoadBed)
+                    && chunk.getBlockEntity(p)==null)
                 chunk.setBlockState(p,RoadBed.state(c),false);
             if (c.farm() && (x&3)==0 && (z&3)==0 && chunk.getBlockState(p.set(x,y+1,z)).isAir())
                 chunk.setBlockState(p,Blocks.HAY_BLOCK.defaultBlockState(),false);

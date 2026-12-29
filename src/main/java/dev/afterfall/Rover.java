@@ -125,6 +125,7 @@ final class Rover extends VehicleEntity {
         waypoint=null;
         if (driver!=getFirstPassenger() || !driver.squad.assigned() || Infection.offDuty(driver)
                 || !level().hasChunkAt(BlockPos.containing(goal)) || horizontal(goal)<2.5) return;
+        driver.getNavigation().stop();
         var path=driver.getNavigation().createPath(BlockPos.containing(goal),1);
         if (path==null) return;
         for (int i=0;i<path.getNodeCount();i++) {
@@ -220,7 +221,7 @@ final class Rover extends VehicleEntity {
         double acceleration=(throttle==0?.078:.039)*grip/mass;
         if (onGround()) {
             speed+=Math.clamp(goal-speed,-acceleration,acceleration);
-            speed-=pitch*.023;
+            if (throttle!=0) speed-=pitch*.023;
             speed*=throttle==0?.84:.992;
             speed=Math.clamp(speed,-.5,.95);
             setYRot(getYRot()+(float)(turn*grip*Math.clamp(speed*25,-6,6)));

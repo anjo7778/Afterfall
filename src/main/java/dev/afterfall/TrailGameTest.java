@@ -74,6 +74,16 @@ public final class TrailGameTest {
             h.assertTrue(level.addFreshEntity(car) && driver.startRiding(car),"boarding");
             h.assertTrue(Rover.grip(track,false)>Rover.grip(Blocks.MUD.defaultBlockState(),true)
                     && Rover.grip(track,true)<Rover.grip(track,false),"traction");
+            // The easier direct line is off-road. Navigation should divert to the parallel trail.
+            for (int k=1;k<=4;k++) level.setBlockAndUpdate(base.offset(0,-1,k),Blocks.GRASS_BLOCK.defaultBlockState());
+            var route=driver.getNavigation().createPath(base.offset(0,0,5),0);
+            boolean detour=false;
+            if (route!=null) for (int k=0;k<route.getNodeCount();k++) {
+                var pos=route.getNodePos(k);
+                if (pos.getX()!=base.getX() && level.getBlockState(pos.below()).getBlock() instanceof RoadBed) detour=true;
+            }
+            h.assertTrue(detour,"driver ignored the road");
+            for (int k=1;k<=4;k++) level.setBlockAndUpdate(base.offset(0,-1,k),track);
             car.setOnGround(true);
             car.pilot(driver,car.position().add(0,0,5));
             double start=car.getZ();

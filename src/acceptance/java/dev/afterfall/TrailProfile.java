@@ -15,10 +15,11 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 /** Two disposable, matched moving camera passes in the same hosted client. */
 final class TrailProfile {
-    private enum Phase { MENU, LOADING, READY, PROFILE, SETTLE, LEAVE, REOPEN, CHECK, FINISH, END }
+    private enum Phase { MENU, LOADING, WARMUP, READY, PROFILE, SETTLE, LEAVE, REOPEN, CHECK, FINISH, END }
     private static volatile Phase phase=Phase.MENU;
     private static volatile boolean wild;
     private static long started;
+    private static long moving;
     private static int tick;
     private static String name;
     private static int settle;
@@ -38,6 +39,7 @@ final class TrailProfile {
         } else if (phase==Phase.READY && mc.level!=null && mc.player!=null && mc.screen==null) {
             LogUtils.getLogger().info("AF_ROUTE profile={} readyMs={}",wild?"wild":"normal",(System.nanoTime()-started)/1000000);
             if (!ClientSceneProfile.begin(12)) throw new IllegalStateException("route profile");
+            moving=System.nanoTime();
             phase=Phase.PROFILE;
         } else if (phase==Phase.PROFILE && ClientSceneProfile.finished()) {
             settle=0;
@@ -85,6 +87,9 @@ final class TrailProfile {
                 if (beds<3) throw new IllegalStateException("missing access trail");
             }
             tick=0;
+            phase=Phase.WARMUP;
+        } else if (phase==Phase.WARMUP && ++tick>=120) {
+            tick=0;
             phase=Phase.READY;
         } else if (phase==Phase.SETTLE && ++settle>=120) {
             phase=Phase.LEAVE;
@@ -92,7 +97,8 @@ final class TrailProfile {
             if (!(level.getChunkSource().getGenerator() instanceof WildGenerator)) throw new IllegalStateException("preset lost");
             phase=Phase.FINISH;
         } else if (phase==Phase.PROFILE && ++tick%5==0) {
-            player.connection.teleport(-tick*.95,102,0,90,36);
+            double x=-Math.min(228,(System.nanoTime()-moving)*19e-9);
+            player.connection.teleport(x,102,0,90,36);
         }
     }
 }

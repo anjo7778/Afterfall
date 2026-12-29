@@ -71,16 +71,36 @@ public final class DoorRestart {
         String phase = System.getProperty("afterfall.doorBoot");
         if ("write".equals(phase)) {
             var rooms = new DoorCheck.Room[2];
+            long[] initial = new long[2];
             h.runAtTickTime(20, () -> {
                 rooms[0] = DoorCheck.build(h, A, RoomClimate.HEATING, Blocks.OAK_DOOR, 160, DoorController.heater);
                 rooms[1] = DoorCheck.build(h, B, RoomClimate.COOLING, Blocks.IRON_DOOR, 260, DoorController.cooler);
+                for (int i = 0; i < rooms.length; i++)
+                    initial[i] = rooms[i].mode().read(rooms[i].unit()).through();
+                DoorController.heater.trace("installed", level, rooms[0].unit());
+                DoorController.cooler.trace("installed", level, rooms[1].unit());
+            });
+            h.runAtTickTime(24, () -> {
+                DoorController.heater.trace("period", level, rooms[0].unit());
+                DoorController.cooler.trace("period", level, rooms[1].unit());
             });
             h.runAtTickTime(25, () -> {
-                for (var room : rooms) {
+                DoorController.heater.trace("check", level, rooms[0].unit());
+                DoorController.cooler.trace("check", level, rooms[1].unit());
+                for (int i = 0; i < rooms.length; i++) {
+                    var room = rooms[i];
                     var reading = room.mode().read(room.unit());
-                    h.assertTrue(reading.active() && reading.temperature() ==
-                            (room.mode() == RoomClimate.HEATING ? 162 : 258), "No first automatic debit");
-                    meter(h, room, 10, 0);
+                    var power = FridgeEnergy.read(room.unit());
+                    String label = room.mode().name();
+                    h.assertTrue(reading.through() - initial[i] >= RoomClimate.PERIOD
+                            && reading.through() <= level.getGameTime(), label + " first timestamp missing");
+                    h.assertTrue(reading.active(), label + " first cycle inactive");
+                    h.assertTrue(!power.source(), label + " wrong port");
+                    h.assertTrue(power.spent() == 10, label + " first debit mismatch");
+                    h.assertTrue(power.charge() == 0, label + " first balance mismatch");
+                    h.assertTrue(reading.temperature() == (i == 0 ? 162 : 258), label + " first temperature mismatch");
+                }
+                for (var room : rooms) {
                     room.set(true);
                     room.fill(h);
                     meter(h, room, 10, 10);

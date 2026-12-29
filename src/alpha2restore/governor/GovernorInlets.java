@@ -1,12 +1,10 @@
 package dev.afterfall;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -14,6 +12,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -21,8 +20,20 @@ import net.minecraft.world.phys.HitResult;
 /** Optional Overworld location assignments. Neither machine contents nor governor identity are saved here. */
 public final class GovernorInlets extends SavedData {
     private static final Factory<GovernorInlets> FACTORY = new Factory<>(GovernorInlets::new, GovernorInlets::load);
-    private record Home(UUID site, UUID founder) {}
-    private final Map<BlockPos, Home> links = new HashMap<>();
+    private static final String MARK = "afterfall:governor_inlet_link";
+    private record Claim(UUID site, UUID founder, UUID link) {
+        boolean belongsTo(Office office) {
+            return site.equals(office.site()) && founder.equals(office.founder());
+        }
+
+        boolean matches(ShelterInlet inlet) {
+            // Legacy position-only claims remain reserved until explicitly released.
+            if (link == null) return false;
+            var tag = inlet.getPersistentData();
+            return tag.hasUUID(MARK) && link.equals(tag.getUUID(MARK));
+        }
+    }
+    private final Map<BlockPos, Claim> links = new HashMap<>();
     private boolean valid = true;
 
     private GovernorInlets() {}
@@ -51,7 +62,7 @@ public final class GovernorInlets extends SavedData {
         return current(founder).flatMap(office -> office.report(founder.serverLevel()));
     }
 
-    /** Link only an accessible, in-reach inlet supplied by the server interaction. Unlink affects only the founder's own location metadata. */
+    /** Link a targeted inlet. Release clears only this assignment and its matching machine marker. */
     public static boolean link(ServerPlayer founder, BlockPos pos, boolean assign) {
         var level = founder.serverLevel();
         var office = current(founder).orElse(null);
@@ -91,6 +102,13 @@ public final class GovernorInlets extends SavedData {
                 && AfterfallConfig.ALPHA4_SETTLEMENTS.get() && AfterfallConfig.ALPHA2_UTILITIES.get();
     }
 
+    private static ShelterInlet present(ServerLevel level, BlockPos pos) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return null;
+        var entity = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK);
+        return entity instanceof ShelterInlet inlet && !inlet.isRemoved() && inlet.getLevel() == level ? inlet : null;
+    }
+
     // Internal server context, never accepted from a client. Revalidate even within one tick.
     record Office(UUID site, UUID founder, UUID citizen) {
         private GovernorInlets resolve(ServerLevel level) {
@@ -114,26 +132,41 @@ public final class GovernorInlets extends SavedData {
         Optional<GovernorSupply.Sample> report(ServerLevel level) {
             var ledger = resolve(level);
             if (ledger == null) return Optional.empty();
-            var bindings = new ArrayList<GovernorSupply.Binding>();
-            var key = new Home(site, founder);
-            ledger.links.forEach((pos, home) -> {
-                if (home.equals(key))
-                    bindings.add(new GovernorSupply.Binding(site.toString(), pos, Direction.DOWN));
+            var readings = new HashMap<BlockPos, GovernorSupply.Reading>();
+            // The ledger already enforces one claim per position across all homes.
+            ledger.links.forEach((pos, claim) -> {
+                if (claim.belongsTo(this))
+                    readings.put(pos, GovernorSupply.observe(level, pos, claim::matches));
             });
-            // One map entry per physical location across all homes, including vacant offices.
-            return Optional.of(GovernorSupply.scan(level, site.toString(), bindings));
+            return Optional.of(new GovernorSupply.Sample(level.getGameTime(), readings));
         }
 
         boolean link(ServerLevel level, BlockPos pos, boolean assign) {
             var ledger = resolve(level);
             if (ledger == null) return false;
-            var owner = new Home(site, founder);
+            var claim = ledger.links.get(pos);
             if (assign) {
-                if (ledger.links.containsKey(pos)) return false;
-                var binding = new GovernorSupply.Binding(site.toString(), pos, Direction.DOWN);
-                if (!GovernorSupply.scan(level, site.toString(), java.util.List.of(binding)).complete()) return false;
-                ledger.links.put(pos.immutable(), owner);
-            } else if (!ledger.links.remove(pos, owner)) return false;
+                if (claim != null) return false;
+                var inlet = present(level, pos);
+                if (inlet == null || inlet.getPersistentData().contains(MARK)) return false;
+                var reading = GovernorSupply.observe(level, pos,
+                        current -> current == inlet && !current.getPersistentData().contains(MARK));
+                if (reading.status() != GovernorSupply.Status.LIVE) return false;
+                UUID id = UUID.randomUUID();
+                inlet.getPersistentData().putUUID(MARK, id);
+                inlet.setChanged();
+                ledger.links.put(pos.immutable(), new Claim(site, founder, id));
+            } else {
+                if (claim == null || !claim.belongsTo(this)
+                        || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) return false;
+                var inlet = present(level, pos);
+                if (inlet != null && inlet.getPersistentData().contains(MARK)) {
+                    if (!claim.matches(inlet)) return false;
+                    inlet.getPersistentData().remove(MARK);
+                    inlet.setChanged();
+                }
+                ledger.links.remove(pos);
+            }
             ledger.setDirty();
             return true;
         }
@@ -149,6 +182,7 @@ public final class GovernorInlets extends SavedData {
             row.putLong("Pos", pos.asLong());
             row.putUUID("Home", owner.site());
             row.putUUID("Founder", owner.founder());
+            if (owner.link() != null) row.putUUID("Link", owner.link());
             rows.add(row);
         });
         tag.put("Links", rows);
@@ -164,8 +198,10 @@ public final class GovernorInlets extends SavedData {
         for (var entry : rows) {
             if (!(entry instanceof CompoundTag row) || !row.contains("Pos", Tag.TAG_LONG)
                     || !row.hasUUID("Home") || !row.hasUUID("Founder")
+                    || (row.contains("Link") && !row.hasUUID("Link"))
                     || ledger.links.putIfAbsent(BlockPos.of(row.getLong("Pos")),
-                            new Home(row.getUUID("Home"), row.getUUID("Founder"))) != null) {
+                            new Claim(row.getUUID("Home"), row.getUUID("Founder"),
+                                    row.hasUUID("Link") ? row.getUUID("Link") : null)) != null) {
                 ledger.valid = false;
                 break;
             }

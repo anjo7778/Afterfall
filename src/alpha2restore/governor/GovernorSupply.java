@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -52,12 +53,13 @@ public final class GovernorSupply {
         for (var pos : mine) {
             readings.put(pos, others.contains(pos) ? new Reading(Status.UNKNOWN, 0)
                     : server.getLevel(level.dimension()) != level ? new Reading(Status.STALE, 0)
-                    : observe(level, pos));
+                    : observe(level, pos, inlet -> true));
         }
         return new Sample(level.getGameTime(), readings);
     }
 
-    private static Reading observe(ServerLevel level, BlockPos pos) {
+    // Governor assignments must prove the current machine before consulting its capability.
+    static Reading observe(ServerLevel level, BlockPos pos, Predicate<ShelterInlet> matches) {
         var unknown = new Reading(Status.UNKNOWN, 0);
         if (!AfterfallConfig.ALPHA2_UTILITIES.get() || level.isOutsideBuildHeight(pos)) return unknown;
         var chunks = level.getChunkSource();
@@ -67,6 +69,8 @@ public final class GovernorSupply {
         if (!state.is(ShelterInlet.BLOCK.get()) || ShelterInlet.pure(1).isEmpty()) return unknown;
         var owner = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK);
         if (!(owner instanceof ShelterInlet) || owner.isRemoved() || owner.getLevel() != level) return unknown;
+        var inlet = (ShelterInlet) owner;
+        if (!matches.test(inlet)) return new Reading(Status.STALE, 0);
         // Both faces alias one tank. Resolve its output once, using the already loaded state and owner.
         var port = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, state, owner, Direction.DOWN);
         if (port == null || port.getTanks() != 1) return unknown;
@@ -75,7 +79,7 @@ public final class GovernorSupply {
         if (amount < 0 || amount > port.getTankCapacity(0)
                 || (amount > 0 && !FluidStack.matches(water, ShelterInlet.pure(amount)))) return unknown;
         if (owner.isRemoved() || chunks.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != chunk
-                || chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK) != owner)
+                || chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK) != owner || !matches.test(inlet))
             return new Reading(Status.STALE, 0);
         return new Reading(Status.LIVE, amount);
     }

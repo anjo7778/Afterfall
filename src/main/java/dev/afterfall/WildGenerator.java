@@ -1,0 +1,122 @@
+package dev.afterfall;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.biome.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.*;
+import net.minecraft.world.level.levelgen.*;
+import net.minecraft.world.level.levelgen.blending.Blender;
+import static dev.afterfall.Backcountry.*;
+
+/** Only selected by the Afterfall Backcountry world preset. Never runs on chunk load. */
+public final class WildGenerator extends NoiseBasedChunkGenerator {
+    public static final MapCodec<WildGenerator> WILD=RecordCodecBuilder.mapCodec(b->b.group(
+            BiomeSource.CODEC.fieldOf("biome_source").forGetter(WildGenerator::getBiomeSource),
+            NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(WildGenerator::generatorSettings)
+    ).apply(b,WildGenerator::new));
+    private static final ResourceLocation SALT=ResourceLocation.fromNamespaceAndPath("afterfall","backcountry");
+    private final List<Holder<Biome>> land;
+    private final Holder<Biome> river;
+    WildGenerator(BiomeSource source,Holder<NoiseGeneratorSettings> settings) {
+        super(source,settings);
+        land=List.of(Biomes.PLAINS,Biomes.FOREST,Biomes.BIRCH_FOREST,Biomes.STONY_PEAKS,Biomes.SWAMP,Biomes.MEADOW)
+                .stream().map(k->source.possibleBiomes().stream().filter(h->h.is(k)).findFirst().orElseThrow()).toList();
+        river=source.possibleBiomes().stream().filter(h->h.is(Biomes.RIVER)).findFirst().orElseThrow();
+    }
+    @Override protected MapCodec<? extends ChunkGenerator> codec() { return WILD; }
+    static Backcountry plan(RandomState state) {
+        return new Backcountry(state.getOrCreateRandomFactory(SALT).at(0,0,0).nextLong());
+    }
+
+    @Override public CompletableFuture<ChunkAccess> createBiomes(RandomState state,Blender blender,
+            StructureManager structures,ChunkAccess chunk) {
+        var map=plan(state);
+        int x=chunk.getPos().getMinBlockX(),z=chunk.getPos().getMinBlockZ();
+        var site=map.site(x,z);
+        var biome=land.get(site.land().ordinal());
+        boolean[] water=new boolean[16];
+        for (int i=0;i<16;i++) water[i]=map.sample(site,x+4*(i&3),z+4*(i>>2)).ground()<63;
+        chunk.fillBiomesFromNoise((a,b,c,s)->water[(a&3)+4*(c&3)]?river:biome,state.sampler());
+        return CompletableFuture.completedFuture(chunk);
+    }
+
+    @Override public int getBaseHeight(int x,int z,Heightmap.Types type,LevelHeightAccessor level,RandomState random) {
+        var map=plan(random);
+        var column=map.sample(map.site(x,z),x,z);
+        return 1+((type==Heightmap.Types.OCEAN_FLOOR_WG || type==Heightmap.Types.OCEAN_FLOOR)
+                ?column.surface():column.top());
+    }
+
+    @Override public void buildSurface(WorldGenRegion level,StructureManager structures,RandomState random,ChunkAccess chunk) {
+        super.buildSurface(level,structures,random,chunk);
+        var map=plan(random);
+        int x0=chunk.getPos().getMinBlockX(),z0=chunk.getPos().getMinBlockZ();
+        var site=map.site(x0,z0);
+        var p=new BlockPos.MutableBlockPos();
+        for (int z=z0;z<z0+16;z++) for (int x=x0;x<x0+16;x++) {
+            var col=map.sample(site,x,z);
+            int h=col.ground();
+            int old=chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG,x,z);
+            for (int y=old;y>h;y--) chunk.setBlockState(p.set(x,y,z),Blocks.AIR.defaultBlockState(),false);
+            // Seal shallow holes while keeping deep vanilla noise caves.
+            int base=Math.min(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG,x,z),h-6);
+            for (int y=Math.max(35,base);y<=h;y++) {
+                Block block=y<h-3?Blocks.STONE:y<h?Blocks.DIRT:h<63?Blocks.GRAVEL:
+                        col.farm() && (x&3)!=0?Blocks.COARSE_DIRT:
+                        site.land()==Land.PEAK && h>95?Blocks.STONE:Blocks.GRASS_BLOCK;
+                chunk.setBlockState(p.set(x,y,z),block.defaultBlockState(),false);
+            }
+            for (int y=h+1;y<=63;y++) chunk.setBlockState(p.set(x,y,z),Blocks.WATER.defaultBlockState(),false);
+            if (col.road()!=Road.NONE) {
+                if (col.road()==Road.DECK && ((x&7)==0 || (z&7)==0))
+                    for (int y=h+1;y<col.surface();y++) chunk.setBlockState(p.set(x,y,z),Blocks.OAK_LOG.defaultBlockState(),false);
+                chunk.setBlockState(p.set(x,col.surface(),z),RoadBed.state(col),false);
+            }
+        }
+    }
+
+    @Override public void applyCarvers(WorldGenRegion region,long seed,RandomState state,BiomeManager manager,
+            StructureManager structures,ChunkAccess chunk,GenerationStep.Carving step) {
+        // Noise caves remain. Skip the second ravine/carver pass in this preset.
+    }
+
+    @Override public void applyBiomeDecoration(WorldGenLevel world,ChunkAccess chunk,StructureManager structures) {
+        super.applyBiomeDecoration(world,chunk,structures);
+        var protectedAreas=structures.startsForStructure(chunk.getPos(),s->true).stream()
+                .map(start->start.getBoundingBox()).filter(box->box.maxY()>=60).toList();
+        var map=plan(world.getLevel().getChunkSource().randomState());
+        int x0=chunk.getPos().getMinBlockX(),z0=chunk.getPos().getMinBlockZ();
+        var site=map.site(x0,z0);
+        var p=new BlockPos.MutableBlockPos();
+        for (int z=z0;z<z0+16;z++) for (int x=x0;x<x0+16;x++) {
+            var c=map.sample(site,x,z);
+            if (!c.plot() && !c.verge() && !c.farm()) continue;
+            int y=c.top();
+            boolean occupied=false;
+            for (var box:protectedAreas) if (box.intersects(x,z,x,z)) { occupied=true; break; }
+            if (occupied) continue;
+            for (int dy=1;dy<=20;dy++) {
+                p.set(x,y+dy,z);
+                BlockState b=chunk.getBlockState(p);
+                if (b.isAir()) continue;
+                if (b.is(BlockTags.LEAVES) || b.is(BlockTags.LOGS) || b.is(Blocks.VINE)
+                        || b.is(Blocks.SNOW) || b.is(Blocks.BROWN_MUSHROOM_BLOCK) || b.is(Blocks.RED_MUSHROOM_BLOCK)
+                        || b.is(Blocks.MUSHROOM_STEM) || c.road()!=Road.NONE && b.canBeReplaced())
+                    chunk.setBlockState(p,Blocks.AIR.defaultBlockState(),false);
+            }
+            if (c.road()!=Road.NONE && chunk.getBlockEntity(p.set(x,y,z))==null)
+                chunk.setBlockState(p,RoadBed.state(c),false);
+            if (c.farm() && (x&3)==0 && (z&3)==0 && chunk.getBlockState(p.set(x,y+1,z)).isAir())
+                chunk.setBlockState(p,Blocks.HAY_BLOCK.defaultBlockState(),false);
+        }
+    }
+}

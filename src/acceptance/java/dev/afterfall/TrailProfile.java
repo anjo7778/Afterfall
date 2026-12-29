@@ -1,0 +1,82 @@
+package dev.afterfall;
+
+import com.mojang.logging.LogUtils;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.*;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+/** Two disposable, matched moving camera passes in the same hosted client. */
+final class TrailProfile {
+    private enum Phase { MENU, LOADING, READY, PROFILE, END }
+    private static volatile Phase phase=Phase.MENU;
+    private static volatile boolean wild;
+    private static long started;
+    private static int tick;
+
+    static void client(Minecraft mc) {
+        if (phase==Phase.MENU && mc.screen instanceof TitleScreen title && mc.getSingleplayerServer()==null) {
+            String name="trail-"+UUID.randomUUID();
+            var settings=new LevelSettings(name,GameType.SPECTATOR,false,Difficulty.PEACEFUL,false,
+                    new GameRules(),WorldDataConfiguration.DEFAULT);
+            var key=wild?ResourceKey.create(Registries.WORLD_PRESET,
+                    ResourceLocation.fromNamespaceAndPath("afterfall","backcountry")):WorldPresets.NORMAL;
+            started=System.nanoTime();
+            phase=Phase.LOADING;
+            mc.createWorldOpenFlows().createFreshLevel(name,settings,new WorldOptions(7211L,false,false),
+                    registries->registries.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(key).createWorldDimensions(),title);
+        } else if (phase==Phase.READY && mc.level!=null && mc.player!=null && mc.screen==null) {
+            LogUtils.getLogger().info("AF_ROUTE profile={} readyMs={}",wild?"wild":"normal",(System.nanoTime()-started)/1000000);
+            if (!ClientSceneProfile.begin(12)) throw new IllegalStateException("route profile");
+            phase=Phase.PROFILE;
+        } else if (phase==Phase.PROFILE && ClientSceneProfile.finished()) {
+            phase=Phase.END;
+            mc.level.disconnect();
+            mc.disconnect(new TitleScreen());
+            if (wild) {
+                LogUtils.getLogger().info("AF_ROUTE PASS generated clearings, roads and matched profiles");
+                mc.stop();
+            } else {
+                wild=true;
+                mc.setScreen(new TitleScreen());
+                phase=Phase.MENU;
+            }
+        }
+    }
+
+    static void server(ServerPlayer player) {
+        var level=player.serverLevel();
+        if (phase==Phase.LOADING && player.tickCount>=40) {
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,level.getServer());
+            player.teleportTo(0,102,0);
+            player.connection.teleport(0,102,0,90,36);
+            if (wild) {
+                if (!(level.getChunkSource().getGenerator() instanceof WildGenerator)) throw new IllegalStateException("wrong preset");
+                var plan=WildGenerator.plan(level.getChunkSource().randomState());
+                var s=plan.site(0,0);
+                int beds=0;
+                for (int x=-40;x<=40;x+=8) for (int z=-40;z<=40;z+=8) {
+                    var floor=new BlockPos(x,s.elevation(),z);
+                    if (level.getBlockState(floor).isAir() || !level.getBlockState(floor.above()).getCollisionShape(level,floor.above()).isEmpty())
+                        throw new IllegalStateException("clearing blocked "+floor);
+                }
+                for (int z=-12;z<=12;z++) {
+                    var col=plan.sample(s,-56,z);
+                    if (level.getBlockState(new BlockPos(-56,col.surface(),z)).getBlock() instanceof RoadBed) beds++;
+                }
+                if (beds<3) throw new IllegalStateException("missing access trail");
+            }
+            tick=0;
+            phase=Phase.READY;
+        } else if (phase==Phase.PROFILE && ++tick%5==0) {
+            player.connection.teleport(-tick*.95,102,0,90,36);
+        }
+    }
+}

@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "rise=1": {
+      "model": "afterfall:block/road_track_1"
+    },
+    "rise=2": {
+      "model": "afterfall:block/road_track_2"
+    },
+    "rise=3": {
+      "model": "afterfall:block/road_track_3"
+    },
+    "rise=4": {
+      "model": "afterfall:block/road_track_4"
+    },
+    "rise=5": {
+      "model": "afterfall:block/road_track_5"
+    },
+    "rise=6": {
+      "model": "afterfall:block/road_track_6"
+    },
+    "rise=7": {
+      "model": "afterfall:block/road_track_7"
+    },
+    "rise=8": {
+      "model": "afterfall:block/road_track_8"
+    }
+  }
+}

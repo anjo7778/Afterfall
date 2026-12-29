@@ -46,6 +46,8 @@ final class Survivor extends PathfinderMob {
         builder.define(ROLE, RELIEF);
     }
 
+    @Override protected RoadNavigation createNavigation(Level level) { return new RoadNavigation(this,level); }
+
     int role() { return entityData.get(ROLE); }
     void setRole(int role) { entityData.set(ROLE, role == GUARD || role == MEDIC ? role : RELIEF); }
 

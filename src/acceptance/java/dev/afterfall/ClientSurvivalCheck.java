@@ -38,7 +38,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class ClientSurvivalCheck {
     private static final String WORLD = "afterfall-test-" + UUID.randomUUID();
-    private enum Stage { TITLE, GENERATING, PLAYING, LEAVE, REOPEN, LOADING, PASSED }
+    private enum Stage { TITLE, GENERATING, PLAYING, LEAVE, REOPEN, LOADING, PASSED, TRAILS }
     private static volatile Stage stage = Stage.TITLE;
     private static UUID resident;
     private static Zombie pursuer;
@@ -77,6 +77,7 @@ public final class ClientSurvivalCheck {
         fps = client.getFps();
         if (screenSeen && client.screen instanceof PlateScreen screen) screen.onClose();
         if (client.getOverlay() != null) return;
+        if (stage==Stage.TRAILS) { TrailProfile.client(client); return; }
         if (stage == Stage.PLAYING && !profileStarted) {
             ModelCheck.run(client);
             require(ModList.get().isLoaded("parcool") && ModList.get().isLoaded("sound_physics_remastered"), "movement and audio providers");
@@ -102,7 +103,8 @@ public final class ClientSurvivalCheck {
             client.disconnect(new TitleScreen());
             if (done) {
                 LogUtils.getLogger().info("AF_CLIENT PASS saved and rejoined");
-                client.stop();
+                stage=Stage.TRAILS;
+                client.setScreen(new TitleScreen());
             } else {
                 client.setScreen(new TitleScreen());
             }
@@ -118,6 +120,7 @@ public final class ClientSurvivalCheck {
         MinecraftServer server = event.getServer();
         if (server.isDedicatedServer() || server.getPlayerList().getPlayers().isEmpty()) return;
         var player = server.getPlayerList().getPlayers().getFirst();
+        if (stage==Stage.TRAILS) { TrailProfile.server(player); return; }
         if (player.tickCount < 100) return;
         if (stage == Stage.GENERATING) {
             prepare(player);

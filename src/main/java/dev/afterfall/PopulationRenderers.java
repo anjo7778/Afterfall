@@ -22,6 +22,7 @@ public final class PopulationRenderers {
 
     @SubscribeEvent
     public static void register(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(Population.ROVER.get(),RoverRenderer::new);
         event.registerEntityRenderer(Population.ZOMBIE.get(), InfectedRenderer::new);
         event.registerEntityRenderer(Population.HUMAN.get(), context ->
                 new HumanoidMobRenderer<Survivor, HumanoidModel<Survivor>>(context,

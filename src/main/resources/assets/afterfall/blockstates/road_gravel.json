@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "rise=1": {
+      "model": "afterfall:block/road_gravel_1"
+    },
+    "rise=2": {
+      "model": "afterfall:block/road_gravel_2"
+    },
+    "rise=3": {
+      "model": "afterfall:block/road_gravel_3"
+    },
+    "rise=4": {
+      "model": "afterfall:block/road_gravel_4"
+    },
+    "rise=5": {
+      "model": "afterfall:block/road_gravel_5"
+    },
+    "rise=6": {
+      "model": "afterfall:block/road_gravel_6"
+    },
+    "rise=7": {
+      "model": "afterfall:block/road_gravel_7"
+    },
+    "rise=8": {
+      "model": "afterfall:block/road_gravel_8"
+    }
+  }
+}

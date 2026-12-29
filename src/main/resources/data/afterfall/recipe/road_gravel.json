@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "MMM",
+    " S "
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:gravel"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "afterfall:road_gravel",
+    "count": 6
+  }
+}

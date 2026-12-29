@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IGI",
+    "BMB",
+    "C C"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "B": {
+      "item": "minecraft:iron_block"
+    },
+    "M": {
+      "item": "minecraft:minecart"
+    },
+    "C": {
+      "item": "minecraft:black_wool"
+    }
+  },
+  "result": {
+    "id": "afterfall:pickup",
+    "count": 1
+  }
+}

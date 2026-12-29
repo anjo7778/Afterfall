@@ -46,6 +46,8 @@ public final class Afterfall {
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
         LOOT.register(bus);
         LIGHTS.register(bus);
+        RoadBed.register(bus,ITEMS);
+        Rover.register(ITEMS);
         PlateItem.register(ITEMS);
         Firearm.register(ITEMS);
         ITEMS.register(bus);

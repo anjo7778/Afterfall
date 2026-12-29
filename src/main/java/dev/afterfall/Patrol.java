@@ -43,6 +43,10 @@ final class Patrol {
     }
 
     static boolean pilot(Survivor guard, Vec3 target) {
+        if (guard.getVehicle() instanceof Rover car) {
+            car.pilot(guard,target);
+            return true;
+        }
         if (!(guard.getVehicle() instanceof Boat boat) || boat.getFirstPassenger()!=guard) return false;
         if (!boat.isInWater() || boat.getPassengers().size()!=1 || !boat.level().hasChunkAt(BlockPos.containing(target)))
             return true;

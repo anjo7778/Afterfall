@@ -189,11 +189,11 @@ jobs:
               -Pneo_version=21.1.262 -Palpha2WaterCheck=observeWrite >"$trace" 2>&1 || result=$?
             grep -Eo 'AF_GOV (runner|flush) [^[:cntrl:]]+|observe failed at [^[:cntrl:]]+|error: (cannot find symbol|incompatible types)|Execution failed for task [^ ]+' "$trace" | head -8 || true
             test "$result" -eq 1
-            grep -Fo 'AF_GOV_CUT chunk=flushed ledger=old replacements=1 tickets=0 exit=86' "$trace"
+            grep -Fo 'AF_GOV_CUT ledger=flushed regions=old changed=2 tickets=0 exit=86' "$trace"
             grep -Fo 'finished with non-zero exit value 86' "$trace"
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               -Pneo_version=21.1.262 -Palpha2WaterCheck=observeRead
-            grep -Fo 'AF_GOV PASS observeRead cut=86 stale=1 denied=4 live=650+625 excluded=425 fe=25+25+35+45 tickets=0' build/alpha2-water-check/water-check/observeRead/logs/latest.log
+            grep -Fo 'AF_GOV PASS observeRead ledger-first=86 stale=2 denied=8 live=375+625 excluded=275+0 fe=25+25+35+0 tickets=0' build/alpha2-water-check/water-check/observeRead/logs/latest.log
             exit 0
           fi
           for phase in observeWrite observeRead; do

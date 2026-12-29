@@ -1,0 +1,17 @@
+// GitHub-hosted only. Adds ResidentPermitFacts to a BD9 run with -PresidentPermitEnd=left, to name the part that differs. Belongs BEFORE
+// resident-permit-probe.init.gradle, because resident-permit-reopen.init.gradle wants those two last. Changes no requirement of either.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (providers.gradleProperty('residentPermitEnd').getOrElse('') != 'left') throw new GradleException('Only for -PresidentPermitEnd=left')
+    if (!gradle.startParameter.initScripts*.canonicalFile.contains(new File(rootDir, 'tools/resident-permit-reopen.init.gradle').canonicalFile))
+        throw new GradleException('Only together with resident-permit-reopen.init.gradle')
+
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/residentpermitfacts'
+    }
+    afterEvaluate {
+        int found = sourceSets.main.java.files.count { it.name == 'ResidentPermitFacts.java' }
+        if (found != 1) throw new GradleException("Needs ResidentPermitFacts.java exactly once, found ${found}")
+    }
+}

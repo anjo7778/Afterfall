@@ -1,0 +1,255 @@
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -32,2 +32,132 @@
+-    private static final String WORLD="afterfall-guard-roster";
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final String WORLD="afterfall-bd5-supply";
++    private static volatile int PASS=1;
++    private static volatile int stopping,stopped;
++    private static ResidentBellSupply supply;
++    private static ResidentGuardDuty.Grant grant;
++    private static GuardDepot.Entry receipt;
++    private static BlockPos depot;
++    private static long observed;
++    private static int collections,loads,lastGun,writes;
++    private static Runnable previousWrite;
++    private static void observeWrite() {
++        writes++;
++        previousWrite.run();
++    }
++    private static boolean logistics,finished;
++    private static ServerLevel active;
++    private static SettlementData ledger;
++    private static final String GUN="AfterfallBellSupplyTestGun";
++
++    private static void ownership(ServerLevel l,SettlementData data) {
++        var s=data.settlement(home);
++        require(s!=null && connected.equals(s.owner()) && data.survivors().size()==1
++                && data.memberHome(member)==s && s.queue().isEmpty() && data.depot(s)==null
++                && !data.losses.contains(member) && l.getEntity(member)==first && first.isAlive()
++                && first.role==Responder.Role.POLICE && first.availableForOrders() && !first.onDuty()
++                && first.order()==null && first.getMainHandItem().isEmpty()
++                && grant.equals(ResidentGuardDuty.liveBell(l,member).orElseThrow())
++                && !ResidentGuardDuty.permitsSquad(connected,first),"resident or grant changed");
++    }
++
++    private static List<String> checkpoint() {
++        return List.of(grant.founder().toString(),member.toString(),key.toString(),home.toString(),
++                Long.toString(post.asLong()),Long.toString(bell.asLong()),marker.toString(),
++                Long.toString(depot.asLong()),receipt.request().toString());
++    }
++
++    private static void stock(ServerLevel l,int barrelCount,int hand,int loaded) {
++        require(l.hasChunkAt(depot) && l.getBlockEntity(depot) instanceof
++                net.minecraft.world.level.block.entity.BarrelBlockEntity,"missing loaded barrel");
++        var barrel=(net.minecraft.world.level.block.entity.BarrelBlockEntity)l.getBlockEntity(depot);
++        var tag=first.getPersistentData();
++        int total=barrel.countItem(net.minecraft.world.item.Items.PAPER);
++        int carried=first.getOffhandItem().getCount();
++        require(total==barrelCount && carried==hand && tag.contains(GUN,Tag.TAG_INT)
++                && tag.getInt(GUN)==loaded && total+carried+loaded==69,"unbalanced supply");
++        if(total==64) {
++            require(writes==0 && PASS==1 && receipt==null && collections==0,"restocked before pickup");
++            return;
++        }
++        // One occupied slot. The collector writes the withdrawal, receipt and offhand in that order.
++        require(writes==3,"unexpected collection writes");
++        var rows=GuardGoal.ledger(barrel).save();
++        require(rows.size()==1 && rows.getFirst().collected() && rows.getFirst().count()==25
++                && rows.getFirst().guard().equals(member) && rows.getFirst().ammo().equals("test:bell"),"receipt");
++        if(receipt==null) {
++            require(PASS==1 && collections==0 && hand==25 && loaded==5,"unexpected collection");
++            receipt=rows.getFirst();
++            collections++;
++        }
++        var saved=tag.getCompound(GuardGoal.GUARD);
++        require(receipt.equals(rows.getFirst()) && saved.getLong("depot")==depot.asLong()
++                && !saved.contains("request") && !saved.getBoolean("held") && saved.hasUUID("last")
++                && saved.getUUID("last").equals(receipt.request()),"changed request");
++    }
++
++    private static void supplyTick(ServerLevel l,SettlementData data) throws Exception {
++        if(supply==null) {
++            require(PASS>1 && collections==1,"checkpoint drift");
++            if(l.getEntity(member)==null || !l.isPositionEntityTicking(depot) || !l.hasChunkAt(bell)) return;
++            first=(Responder)l.getEntity(member);
++            require(l!=active && data!=ledger && first.getPersistentData().contains(GuardGoal.GUARD)
++                    && first.goalSelector.getAvailableGoals().stream().noneMatch(g->g.getGoal() instanceof BellGuardGoal),
++                    "reused world or premature guard");
++            ownership(l,data);
++            stock(l,39,PASS==2?25:0,PASS==2?5:30);
++            active=l;
++            ledger=data;
++            supply=ResidentBellSupply.resume(l,first,depot);
++            observed=l.getGameTime();
++            return;
++        }
++        require(active==l && ledger==data && l.getGameTime()==observed+1,"missed tick");
++        observed=l.getGameTime();
++        ownership(l,data);
++        if(PASS==1) {
++            if(!supply.collected()) {
++                stock(l,64,0,5);
++                return;
++            }
++            stock(l,39,25,5);
++            Files.write(IDS,checkpoint(),java.nio.file.StandardOpenOption.CREATE_NEW);
++        } else {
++            int gun=first.getPersistentData().getInt(GUN);
++            if(gun!=lastGun) {
++                require(PASS==2 && loads==0 && lastGun==5 && gun==30,"second or partial load");
++                loads++;
++                lastGun=gun;
++            }
++            stock(l,39,gun==5?25:0,gun);
++            if(!supply.finished()) return;
++            require(loads==1 && gun==30 && Files.readAllLines(IDS).equals(checkpoint()),"lost load");
++        }
++        require(collections==1 && observed==l.getGameTime(),"checkpoint tick");
++        if(PASS<3) supply.leave();
++        else {
++            supply.close();
++            require(l.isEmptyBlock(depot) && first.getOffhandItem().isEmpty()
++                    && !first.getPersistentData().contains(GuardGoal.GUARD)
++                    && !first.getPersistentData().contains(GUN)
++                    && first.goalSelector.getAvailableGoals().stream().noneMatch(g->g.getGoal() instanceof BellGuardGoal)
++                    && logistics==AfterfallConfig.ALPHA5_LOGISTICS.get(),"cleanup");
++            ownership(l,data);
++        }
++        LogUtils.getLogger().info("AF4_BD5 pass={} citizen=1 duty=open withdrawal=25 writes={} receipts=1 loads={} accounted=69",
++                PASS,writes,loads);
++        finished=true;
++    }
++
++    @SubscribeEvent
++    public static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent e) {
++        if(!closing || !done) return;
++        require(e.getServer().overworld()==active && stopping==PASS-1 && stopped==PASS-1
++                && active.getEntity(member)==first && first.isAlive() && first.order()==null
++                && grant.equals(ledger.guards.current(member)) && ledger.survivors().size()==1,"stop identity");
++        if(PASS<3) stock(active,39,PASS==1?25:0,PASS==1?5:30);
++        stopping=PASS;
++    }
++
++    @SubscribeEvent
++    public static void stopped(net.neoforged.neoforge.event.server.ServerStoppedEvent e) {
++        if(closing && stopping==PASS && active.getServer()==e.getServer()) stopped=PASS;
++    }
+@@ -36,1 +166,1 @@
+-    private static boolean closing,initialized;
++    private static volatile boolean closing,initialized;
+@@ -54,1 +184,2 @@
+-        if (mc.getOverlay()!=null) return;
++        if (closing || mc.getOverlay()!=null) return;
++        if (!started && mc.getSingleplayerServer()!=null) return;
+@@ -57,1 +188,3 @@
+-                    "hosted client only");
++                    "hosted client only");
++            require("true".equals(System.getenv("A4_BD5")) && "true".equals(System.getenv("A4_BD2"))
++                    && "github-hosted".equals(System.getenv("AF_FOUNDER_RUNNER")) && PASS>=1 && PASS<=3,"BD5 only");
+@@ -75,1 +208,12 @@
+-            mc.stop();
++            require(stopped==PASS && stopping==PASS,"server ended without checked save");
++            if(PASS==3) { mc.stop(); return; }
++            mc.setScreen(new TitleScreen());
++            supply=null;
++            first=null;
++            connected=null;
++            initialized=false;
++            PASS++;
++            started=false;
++            finished=false;
++            done=false;
++            closing=false;
+@@ -136,1 +280,25 @@
+-    public static void tick(ServerTickEvent.Post event) throws Exception {
++    public static void tick(ServerTickEvent.Post event) throws Exception {
++        if(done || closing) return;
++        boolean normal=false;
++        try {
++            observe(event);
++            normal=true;
++        } finally {
++            if(!normal || (finished && PASS==3)) {
++                try {
++                    if(!normal && supply!=null) supply.close();
++                } finally {
++                    if(previousWrite!=null) GuardGoal.afterWrite=previousWrite;
++                    if(initialized) {
++                        AfterfallConfig.ALPHA4_SETTLEMENTS.set(settlement);
++                        AfterfallConfig.PERSONNEL.set(personnel);
++                        AfterfallConfig.ALPHA1_OUTBREAK.set(outbreak);
++                    }
++                }
++            }
++        }
++        if(finished) done=true;
++    }
++
++    private static void observe(ServerTickEvent.Post event) throws Exception {
++        if(supply!=null) require(connected!=null && started,"founder disconnected mid-supply");
+@@ -141,1 +309,2 @@
+-        if(p==null || p.tickCount<100 || !p.onGround()) return;
++        if(supply!=null) require(p!=null && l.getGameTime()==observed+1,"missing founder tick");
++        if(p==null || p.tickCount<100 || (!initialized && !p.onGround())) return;
+@@ -145,3 +314,6 @@
+-            settlement=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
+-            personnel=AfterfallConfig.PERSONNEL.get();
+-            outbreak=AfterfallConfig.ALPHA1_OUTBREAK.get();
++            if(PASS==1) {
++                logistics=AfterfallConfig.ALPHA5_LOGISTICS.get();
++                settlement=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++                personnel=AfterfallConfig.PERSONNEL.get();
++                outbreak=AfterfallConfig.ALPHA1_OUTBREAK.get();
++            }
+@@ -154,9 +326,1 @@
+-                var lines=Files.readAllLines(IDS);
+-                require(connected.toString().equals(lines.getFirst()),"owner");
+-                member=UUID.fromString(lines.get(1));
+-                key=UUID.fromString(lines.get(2));
+-                home=UUID.fromString(lines.get(3));
+-                post=BlockPos.of(Long.parseLong(lines.get(4)));
+-                bell=BlockPos.of(Long.parseLong(lines.get(5)));
+-                marker=UUID.fromString(lines.get(6));
+-                survivor=UUID.fromString(lines.get(7));
++                require(connected.equals(grant.founder()) && Files.readAllLines(IDS).equals(checkpoint()),"changed IDs");
+@@ -166,1 +330,5 @@
+-        if(PASS==1 && first==null) {
++        if(PASS>1 || first!=null) {
++            supplyTick(l,data);
++            return;
++        }
++        if(PASS==1 && first==null) {
+@@ -193,6 +361,1 @@
+-            snapshots(data,l);
+-            require(ResidentGuardDuty.live(l,member).orElseThrow().id().equals(key),"new grant");
+-            first.order(new SquadOrder(SquadOrder.Mode.HOLD,connected,post));
+-            require(ResidentGuardDuty.live(l,member).isEmpty() && !ResidentGuardDuty.permitsSquad(connected,first),
+-                    "stale instruction must not grant authority");
+-            first.order(null);
++            require(first.order()==null && ResidentGuardDuty.live(l,member).orElseThrow().id().equals(key),"new grant");
+@@ -215,1 +378,23 @@
+-            var saved=data.save(new CompoundTag(),l.registryAccess());
++            if(PASS==1) {
++                require(first.order()==null && first.availableForOrders() && !first.onDuty() && first.getTarget()==null
++                        && first.getOffhandItem().isEmpty() && first.getMainHandItem().isEmpty()
++                        && bound.role()==SettlementRoster.Role.POLICE,"police grant");
++                grant=bound;
++                int dx=bell.getX()-post.getX(), dz=bell.getZ()-post.getZ();
++                boolean alongX=Math.abs(dx)>Math.abs(dz);
++                depot=alongX ? post.south(dz<0?-10:10) : post.east(dx<0?-10:10);
++                require(depot.closerThan(bell,12) && !depot.closerToCenterThan(first.position(),6)
++                        && l.isPositionEntityTicking(depot) && l.isEmptyBlock(depot)
++                        && l.getBlockState(depot.below()).is(Blocks.GRASS_BLOCK),"flat depot");
++                active=l;
++                ledger=data;
++                observed=l.getGameTime();
++                lastGun=5;
++                ownership(l,data);
++                previousWrite=GuardGoal.afterWrite;
++                GuardGoal.afterWrite=ResidentGuardProof::observeWrite;
++                supply=ResidentBellSupply.begin(l,first,depot);
++                stock(l,64,0,5);
++                return;
++            }
++            var saved=data.save(new CompoundTag(),l.registryAccess());

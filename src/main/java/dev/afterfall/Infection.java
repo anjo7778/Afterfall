@@ -207,14 +207,31 @@ final class Infection {
         }
     }
 
+    private static boolean canTurn(AbstractVillager source, ServerLevel level) {
+        return source.isAlive() && source.isAddedToLevel() && source.level() == level
+                && level.getEntity(source.getUUID()) == source && civilian(source)
+                && remaining(source) == 1 && offDuty(source);
+    }
+
     private static void turn(AbstractVillager source, ServerLevel level) {
         // Mob.convertTo can discard the source even when a join listener rejects the replacement.
-        if (!source.isAddedToLevel() || !turning.add(source)) return;
+        if (!canTurn(source, level) || !turning.add(source)) return;
         try {
+            EntityType<? extends Zombie> outcome = source instanceof Villager
+                    ? EntityType.ZOMBIE_VILLAGER : EntityType.ZOMBIE;
+            int[] delay = {0};
+            boolean allowed = EventHooks.canLivingConvert(source, outcome, ticks -> delay[0] = ticks);
+            // A listener may have treated or removed the patient before a replacement exists.
+            if (!canTurn(source, level)) return;
+            if (!allowed) {
+                // The event uses ticks. Retain the last second on a plain veto, never cure or overflow.
+                if (delay[0] > 0) source.getPersistentData().putInt(ACTIVE,
+                        Math.min(ONSET, Math.ceilDiv(delay[0], 20)));
+                return;
+            }
             var district = source instanceof Responder staff ? staff.district()
                     : District.at(source.getBlockX(), source.getBlockZ());
-            Zombie turned = source instanceof Villager ? EntityType.ZOMBIE_VILLAGER.create(level)
-                    : EntityType.ZOMBIE.create(level);
+            Zombie turned = outcome.create(level);
             if (turned == null) return;
             turned.copyPosition(source);
             turned.setBaby(source.isBaby());
@@ -224,8 +241,7 @@ final class Infection {
             turned.setInvulnerable(source.isInvulnerable());
             if (source.isPersistenceRequired()) turned.setPersistenceRequired();
             if (!level.addFreshEntity(turned)) return;
-            if (!turned.isAddedToLevel() || !turned.isAlive() || !source.isAlive()
-                    || !source.isAddedToLevel() || source.level() != level || !offDuty(source)) {
+            if (!turned.isAddedToLevel() || !turned.isAlive() || !canTurn(source, level)) {
                 turned.discard();
                 return;
             }

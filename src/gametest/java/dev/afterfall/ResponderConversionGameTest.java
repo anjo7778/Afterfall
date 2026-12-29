@@ -86,6 +86,59 @@ public final class ResponderConversionGameTest {
                 "rejected or rolled-back replacement lost a civilian or inventory");
     }
 
+    private static Villager checkPre(GameTestHelper h, Responder medic, Villager patient) {
+        var level = h.getLevel();
+        var id = patient.getUUID();
+        int[] counts = new int[3];
+        Consumer<LivingConversionEvent.Pre> pre = event -> {
+            if (event.getEntity() == medic) {
+                h.assertTrue(event.getOutcome() == EntityType.ZOMBIE && ++counts[0] == 1, "nested medic Pre");
+                Infection.second(medic);
+                event.setCanceled(true);
+            } else if (id.equals(event.getEntity().getUUID())) {
+                h.assertTrue(event.getOutcome() == EntityType.ZOMBIE_VILLAGER, "wrong civilian outcome");
+                if (++counts[1] == 1) {
+                    event.setConversionTimer(41); // Retry in three loaded seconds, including across restore.
+                    event.setCanceled(true);
+                } else {
+                    h.assertTrue(Infection.suppress(event.getEntity()), "treatment during Pre rejected");
+                }
+            }
+        };
+        Consumer<EntityJoinLevelEvent> join = event -> {
+            if (event.getLevel() == level && event.getEntity() instanceof Zombie) counts[2]++;
+        };
+        NeoForge.EVENT_BUS.addListener(LivingConversionEvent.Pre.class, pre);
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
+        try {
+            Infection.second(medic);
+            Infection.second(patient);
+            h.assertTrue(counts[0] == 1 && counts[1] == 1 && medic.isAlive() && hasMarker(medic)
+                    && Infection.remaining(medic) == 1 && !medic.onDuty() && patient.isAlive()
+                    && Infection.remaining(patient) == 3, "veto or timer ignored");
+            var saved = patient.saveWithoutId(new CompoundTag());
+            patient.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            var back = EntityType.VILLAGER.create(level);
+            back.load(saved);
+            h.assertTrue(level.addFreshEntity(back) && back.getUUID().equals(id) && Infection.remaining(back) == 3,
+                    "lost conversion delay on restore");
+            Infection.second(back);
+            Infection.second(back);
+            checkPatient(h, back);
+            h.assertTrue(counts[1] == 1 && Infection.reserve(back) == 0, "early retry");
+            Infection.second(back);
+            checkPatient(h, back);
+            h.assertTrue(counts[1] == 2 && counts[2] == 0 && Infection.reserve(back) == Infection.DOSE,
+                    "unexpected admission or lost treatment during Pre");
+            for (int i = 0; i < Infection.DOSE; i++) Infection.second(back);
+            checkPatient(h, back);
+            return back;
+        } finally {
+            NeoForge.EVENT_BUS.unregister(join);
+            NeoForge.EVENT_BUS.unregister(pre);
+        }
+    }
+
     private static void conversion(GameTestHelper h) {
         var level = h.getLevel();
         var local = new BlockPos(4, 1, 4);
@@ -139,7 +192,10 @@ public final class ResponderConversionGameTest {
             medic.setCustomName(Component.literal("Clinic One"));
             medic.setCustomNameVisible(true);
             medic.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.PAPER, 7));
-            var civilian = patient(h);
+            var civilian = checkPre(h, medic, patient(h));
+            h.assertTrue(posts.isEmpty() && civilianPosts.isEmpty() && losses(level, ledger, district) == before,
+                    "conversion denied before admission notified or charged");
+            LogUtils.getLogger().info("AF_TURN PRE medicVeto=1 civilianVeto=1 timerTicks=41 restoredSeconds=3 treated=1 joins=0 posts=0 losses=0");
             int[] vetoes = {0, 0};
             Consumer<EntityJoinLevelEvent> veto = event -> {
                 if (event.getLevel() == level && !event.loadedFromDisk()

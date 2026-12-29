@@ -1,0 +1,42 @@
+name: Alpha 1 single-player district stock through closure
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-stock.yml
+      - tools/alpha1-stock/**
+
+permissions:
+  contents: read
+
+jobs:
+  stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the public stock baseline and Gradle checksums
+        run: |
+          pin() { test "$(git hash-object "src/main/java/dev/afterfall/$1.java")" = "$2"; }
+          pin District f0b0308139d457179ebc78e3eeb12d2d36e41b06
+          pin DistrictService 510f340f1ef62fa4150707f26cec20fb3a010bf2
+          pin RegionalOutbreak d4227b5e13109b3baff076a60d2c8bc1122d53fa
+          pin EmergencyCare 3cb6edc2aec96d46c0164f633ec26827c4e9fc2e
+          pin EmergencyDispatch 5b86a93ee2eb7405571b07c27391ce8e6548862d
+          pin LocalResponders 2aaf1e71171c29ab6f1dc829b867882b186fb045
+          pin Wounds 8992b42076825f2b557f3eb05774147521bd66d2
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Reopen the same disposable world before and after district closure
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          printf "\napply from: 'tools/alpha1-stock/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

@@ -1,0 +1,49 @@
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the dedicated hosted client trial is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def profile = new File(runner, 'illness-client')
+if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
+def water = new File(runner, 'water.jar')
+dependencies {
+    compileOnly files(water)
+    localRuntime files(water)
+}
+sourceSets.main.java.srcDir 'tools/alpha1-illness'
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(10)
+    maxHeapSize = '4G'
+    doFirst {
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\ninfection = true\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def markers = log.readLines().findAll { it.contains('AF_ILL ') }.collect {
+            it.substring(it.indexOf('AF_ILL ') + 7).split(' ')[0]
+        }
+        def cycle = ['DRINK', 'SAVE', 'DISK', 'RESTORED', 'POISON_END', 'CLEAR', 'HEAL']
+        if (markers != ['CREATE'] + cycle + cycle + ['SAVE', 'DISK', 'PASS']
+                || !log.contains('AF_ILL PASS sessions=3 grades=0,1 bottles=2 dosesSpent=1')
+                || log.count('All dimensions are saved') != 3) {
+            throw new GradleException('Missing illness, recovery or shutdown evidence')
+        }
+    }
+}

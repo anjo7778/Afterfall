@@ -1,0 +1,43 @@
+name: Alpha 1 single-player water illness recovery
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-illness.yml
+      - tools/alpha1-illness/**
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the Gradle wrapper and pin the distribution
+        run: |
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the trial provider from Modrinth
+        working-directory: ${{ runner.temp }}
+        run: |
+          version='1.13.0+1.21.1-neoforge'
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            "https://api.modrinth.com/maven/maven/modrinth/thirst-was-taken-2/$version/thirst-was-taken-2-$version.jar" \
+            -o water.jar
+          echo 'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75  water.jar' | sha256sum -c -
+      - name: Follow dirty and murky water illness across two single-player reopens
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          printf "\napply from: 'tools/alpha1-illness/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

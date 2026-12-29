@@ -3,6 +3,7 @@ package dev.afterfall;
 import com.mojang.logging.LogUtils;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -27,8 +28,14 @@ public final class ProvenanceCheck {
                 .withParameter(LootContextParams.THIS_ENTITY, cow)
                 .withParameter(LootContextParams.DAMAGE_SOURCE, level.damageSources().generic())
                 .create(LootContextParamSets.ENTITY);
-        return level.getServer().reloadableRegistries().getLootTable(EntityType.COW.getDefaultLootTable())
+        LogUtils.getLogger().info("AF_ORIGIN_ROLL tick={} dying={} baby={} burning={}",
+                level.getGameTime(), cow.isDeadOrDying(), cow.isBaby(), cow.isOnFire());
+        var result = level.getServer().reloadableRegistries().getLootTable(EntityType.COW.getDefaultLootTable())
                 .getRandomItems(params, 71273L);
+        for (var stack : result)
+            LogUtils.getLogger().info("AF_ORIGIN_OUTPUT tick={} id={} count={} tracked={}",
+                    level.getGameTime(), BuiltInRegistries.ITEM.getKey(stack.getItem()), stack.getCount(), tagged(stack));
+        return result;
     }
 
     private static boolean tagged(ItemStack item) {
@@ -49,13 +56,17 @@ public final class ProvenanceCheck {
         h.assertTrue(baseline.size() == drops.size(), "Changed drop count");
         for (int i = 0; i < drops.size(); i++) {
             var item = drops.get(i);
-            h.assertTrue(item.is(baseline.get(i).getItem()) && item.getCount() == baseline.get(i).getCount()
-                    && tagged(item) == item.is(Items.BEEF), "Wrong output or provenance");
+            var expected = baseline.get(i);
+            h.assertTrue(item.is(expected.getItem()), "Item ID mismatch at " + i);
+            h.assertTrue(item.getCount() == expected.getCount(), "Item count mismatch at " + i);
+            h.assertTrue(tagged(item) == item.is(Items.BEEF), "Provenance mismatch at " + i);
         }
         var meat = drops.stream().filter(s -> s.is(Items.BEEF)).findFirst().orElseThrow();
         var fresh = FridgeAging.read(meat);
-        h.assertTrue(fresh.entryAge() == 0 && fresh.history().equals(ColdStorageExposure.start(birth)),
-                "Wrong initial clock");
+        LogUtils.getLogger().info("AF_ORIGIN_CLOCK birth={} start={} through={} age={}",
+                birth, fresh.history().startTick(), fresh.history().throughTick(), fresh.entryAge());
+        h.assertTrue(fresh.entryAge() == 0, "Wrong initial age");
+        h.assertTrue(fresh.history().equals(ColdStorageExposure.start(birth)), "Wrong initial clock");
         cow.igniteForSeconds(10);
         var cooked = roll(level, cow);
         h.assertTrue(cooked.stream().anyMatch(s -> s.is(Items.COOKED_BEEF))

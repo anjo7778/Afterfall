@@ -1,5 +1,6 @@
 package dev.afterfall;
 
+import com.mojang.logging.LogUtils;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.MapCodec;
@@ -37,6 +38,16 @@ public final class NewBeef extends LootPoolSingletonContainer {
     private static final Set<String> VANILLA = Set.of("minecraft:set_count", "minecraft:furnace_smelt",
             "minecraft:enchanted_count_increase");
 
+    private static void trace(String stage) {
+        if ("github-hosted".equals(System.getenv("AF_ORIGIN")))
+            LogUtils.getLogger().info("AF_ORIGIN_TABLE {}", stage);
+    }
+
+    private static boolean hasFunctions(JsonObject object) {
+        return object.has("functions") && (!object.get("functions").isJsonArray()
+                || object.getAsJsonArray("functions").size() != 0);
+    }
+
     private NewBeef(int weight, int quality, List<LootItemCondition> conditions, List<LootItemFunction> functions) {
         super(weight, quality, conditions, functions);
     }
@@ -59,18 +70,23 @@ public final class NewBeef extends LootPoolSingletonContainer {
                 && cow.getType() == EntityType.COW && cow.isDeadOrDying() && !cow.isBaby()
                 && !cow.isOnFire() && source != null && !source.is(DamageTypeTags.IS_FIRE))
             FridgeAging.enroll(beef, 0, context.getLevel().getGameTime());
+        if ("github-hosted".equals(System.getenv("AF_ORIGIN")))
+            LogUtils.getLogger().info("AF_ORIGIN_ENTRY tick={} source={} fire={} enrolled={}",
+                    context.getLevel().getGameTime(), source != null,
+                    source != null && source.is(DamageTypeTags.IS_FIRE), beef.has(net.minecraft.core.component.DataComponents.CUSTOM_DATA));
         output.accept(beef);
     }
 
     @SubscribeEvent
     public static void loaded(LootTableLoadEvent event) {
         if (!COW.equals(event.getName())) return;
+        trace("cow load");
         var ops = event.getRegistries().createSerializationContext(JsonOps.INSTANCE);
         var original = event.getTable();
         var json = LootTable.DIRECT_CODEC.encodeStart(ops, original).result().orElse(null);
-        if (json == null || !json.isJsonObject()) return;
+        if (json == null || !json.isJsonObject()) { trace("encode failed"); return; }
         var table = json.getAsJsonObject();
-        if (!table.has("pools") || table.has("functions")) return;
+        if (!table.has("pools") || hasFunctions(table)) { trace("table shape"); return; }
         JsonObject target = null;
         for (var value : table.getAsJsonArray("pools")) {
             var pool = value.getAsJsonObject();
@@ -79,23 +95,34 @@ public final class NewBeef extends LootPoolSingletonContainer {
                 var entry = element.getAsJsonObject();
                 if (!entry.has("name") || !entry.get("name").isJsonPrimitive()
                         || !"minecraft:beef".equals(entry.get("name").getAsString())) continue;
-                if (target != null || pool.has("functions") || !"minecraft:item".equals(entry.get("type").getAsString()))
+                if (target != null || hasFunctions(pool) || !"minecraft:item".equals(entry.get("type").getAsString())) {
+                    trace("duplicate, pool functions or non-item");
                     return;
+                }
                 if (entry.has("functions")) for (var function : entry.getAsJsonArray("functions")) {
                     if (!function.isJsonObject() || !function.getAsJsonObject().has("function")
-                            || !VANILLA.contains(function.getAsJsonObject().get("function").getAsString())) return;
+                            || !function.getAsJsonObject().get("function").isJsonPrimitive()) {
+                        trace("function shape");
+                        return;
+                    }
+                    String id = function.getAsJsonObject().get("function").getAsString();
+                    if (!VANILLA.contains(id)) { trace("unsupported " + id); return; }
                 }
                 target = entry;
             }
         }
-        if (target == null) return;
+        if (target == null) { trace("no beef entry"); return; }
         // Keep conditions, rolls, counts, smelting and random sequence exactly as encoded.
         target.remove("name");
         target.addProperty("type", ID.toString());
         var updated = LootTable.DIRECT_CODEC.parse(ops, table).result().orElse(null);
-        if (updated == null || !table.equals(LootTable.DIRECT_CODEC.encodeStart(ops, updated).result().orElse(null)))
+        if (updated == null) { trace("decode failed"); return; }
+        if (!table.equals(LootTable.DIRECT_CODEC.encodeStart(ops, updated).result().orElse(null))) {
+            trace("round trip changed");
             return;
+        }
         if (original.getLootTableId() != null) updated.setLootTableId(original.getLootTableId());
         event.setTable(updated);
+        trace("installed");
     }
 }

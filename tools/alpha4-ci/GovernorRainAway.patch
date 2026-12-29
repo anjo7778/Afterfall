@@ -1,0 +1,77 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-nextplot";
++    private static final String WORLD="afterfall-rainaway";
+@@ -85,1 +85,1 @@
+-                && l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager
++                && (stage==8 || PASS==3 || l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager)
+@@ -130,1 +130,1 @@
+-            require(PASS==2 && s.queue().equals(List.of(ORDER)) && g.rainPlot(s)==null
++            require((PASS>=2 && PASS<=4) && s.queue().equals(List.of(ORDER)) && g.rainPlot(s)==null && d.stone()==0
+@@ -138,1 +138,45 @@
+-            return;
++            if(PASS==2 && paid==0) return;
++            require(office.mode()==Governor.Mode.AUTO && ORDER.id().equals(office.order())
++                    && g.managed(s) && d.worker().orElseThrow().equals(builder) && paid>=1,"assigned shelter");
++            if(PASS==2) {
++                require(paid==1,"second payment before unload");
++                if(stage==6) {
++                    firstOfficer=(Villager)l.getEntity(officer);
++                    firstBuilder=(Villager)l.getEntity(builder);
++                    stage=8;
++                    shrink=true;
++                    return;
++                }
++                if(!absent(l)) return;
++                require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"resident unload");
++                java.nio.file.Files.write(IDS,List.of(Integer.toString(d.prepared()),Long.toString(data.ration(builder).lastTick()),
++                        Integer.toString(s.x()),Integer.toString(s.z())),java.nio.file.StandardOpenOption.APPEND);
++            } else if(PASS==3) {
++                require(absent(l) && paid==1,"loaded or billed while absent");
++                int base=Integer.parseInt(EXPECT.get(7));
++                long tick=data.ration(builder).lastTick();
++                if(observed<0) {
++                    credit=base;
++                    observed=Long.parseLong(EXPECT.get(8));
++                    require(tick==observed && d.prepared()==base,"unearned restart work");
++                }
++                if(tick!=observed) {
++                    require(tick-observed>=Ration.INTERVAL && tick<=now,"ration clock");
++                    observed=tick;
++                    credit++;
++                }
++                require(d.prepared()==credit,"preparation drift");
++                if(credit<base+2) return;
++                java.nio.file.Files.write(IDS,List.of(Integer.toString(credit)),java.nio.file.StandardOpenOption.APPEND);
++            } else {
++                int prepared=Integer.parseInt(EXPECT.get(11));
++                require(paid>=1 && d.prepared()==Math.max(0,prepared-(paid-1)),"lost preparation");
++                if(stage==1) {
++                    require(paid==1 && prepared>=2,"wrong return checkpoint");
++                    LogUtils.getLogger().info("AF_REMOTE resumed prepared={}",prepared);
++                    stage=6;
++                }
++                return;
++            }
++            LogUtils.getLogger().info("AF_REMOTE unloaded={} paid=4 wood=16 residents=2 prepared={}",PASS,d.prepared());
+@@ -140,1 +184,1 @@
+-            require((PASS==3 || stage==6 || stage==7) && office.mode()==Governor.Mode.AUTO && office.order()==null
++            require((PASS==5 || PASS==4 && (stage==6 || stage==7)) && office.mode()==Governor.Mode.AUTO && office.order()==null
+@@ -262,1 +306,1 @@
+-    private static boolean distantPass() { return false; }
++    private static boolean distantPass() { return PASS==3; }
+@@ -317,1 +361,1 @@
+-            if(PASS>1 && (!l.isPositionEntityTicking(player.blockPosition().east(172))
++            if(PASS>1 && PASS!=3 && (!l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -329,1 +373,5 @@
+-                var h=founder.blockPosition().west(10);
++                // Keep the synthetic home outside spawn tickets. Only use the existing ticking area.
++                var center=founder.blockPosition().east(156);
++                require(l.isPositionEntityTicking(center) && l.getBlockState(center.below()).is(Blocks.GRASS_BLOCK),"loaded center");
++                founder.teleportTo(center.getX()+0.5,center.getY(),center.getZ()+0.5);
++                var h=founder.blockPosition().west(10);
+@@ -352,1 +400,1 @@
+-        if(PASS<=3) { weatherTrial(l,now); return; }
++        if(PASS<=5) { weatherTrial(l,now); return; }

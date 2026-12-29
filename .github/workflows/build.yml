@@ -44,7 +44,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  owner-street:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[owner-street]') && github.repository == 'anjo7778/Afterfall'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            src/arrivalcity
+            src/arrivalhost/check
+      - name: Check street and owner against the same synthetic city
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$RUNNER_ARCH" == X64 ]]
+          mkdir "$RUNNER_TEMP/jdk"
+          curl -fsSL --proto '=https' --proto-redir '=https' -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          tar -xzf jdk.tgz -C "$RUNNER_TEMP/jdk" --strip-components=1
+          PATH="$RUNNER_TEMP/jdk/bin:$PATH" RUNNER_ENVIRONMENT="$HOST" bash src/arrivalcity/city-check.sh
+
   alpha3-offline:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[owner-street]')
     runs-on: ubuntu-latest
     permissions:
       contents: read

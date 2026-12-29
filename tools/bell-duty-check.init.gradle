@@ -1,0 +1,47 @@
+// GitHub-hosted only, passed with -I and without another check. runGameTestServer: BellDuty with a made-up authority, and two real chunk
+// unloads. No guard trial, no gun, no barrel, no external mod and no Phase 4 code. Needs -Palpha1GameTestCheck.
+// Starts no client, writes no EULA file and opens no port for players.
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent()) throw new GradleException('Set -Palpha1GameTestCheck')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'packMode', 'taczJar'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check and without a weapon mod')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('').trim()
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+
+    plugins.withId('java-library') {
+        sourceSets.main.java {
+            srcDir 'src/alpha5/bellduty'
+            srcDir 'src/alpha5/belldutycheck'
+            // Only GuardReloadPace, which leaves the server the spare time an unload needs. Its neighbor needs TaCZ.
+            srcDir 'src/alpha5/guardreload'
+            exclude 'dev/afterfall/GuardReloadCheck.java'
+            // This check leaves its setting on.
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/bell-duty-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'world', 'logs'].any { new File(root, it).exists() }) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 bell duty PASS cases=29 unloads=2', 'All 1 required tests passed'].each {
+                    if (!log.contains(it)) throw new GradleException("The run ended without: ${it}")
+                }
+            }
+        }
+    }
+}

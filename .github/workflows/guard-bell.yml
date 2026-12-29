@@ -1,0 +1,31 @@
+name: Check synthetic resident authority across two unloads
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/bellduty*/**'
+      - 'tools/bell-duty-check.init.gradle'
+      - '.github/workflows/guard-bell.yml'
+permissions:
+  contents: read
+jobs:
+  reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check only the isolated bell contract
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          chmod +x gradlew
+          log="$RUNNER_TEMP/bell.log"
+          ./gradlew -I tools/bell-duty-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -Palpha1GameTestCheck "-Palpha5Run=bd1-$GITHUB_RUN_ID" runGameTestServer > "$log" 2>&1 || { grep -E 'error:|symbol:|OutOfMemoryError|AF5 bell|^Caused by:|^> |^FAILURE|required tests failed' "$log" | tail -30; exit 1; }
+          grep -F 'AF5 bell duty PASS cases=29 unloads=2' "$log"
+          grep -F 'All 1 required tests passed' "$log"

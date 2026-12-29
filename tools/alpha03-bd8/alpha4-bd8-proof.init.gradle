@@ -1,0 +1,82 @@
+// One client and one world opening. Load guard-trial second and resident-permit-probe last.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+            || System.getenv('A4_RUNNER') != 'github-hosted' || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted'
+            || System.getenv('A4_BD2') != 'true' || System.getenv('A4_BD8') != 'true' || System.getenv('A4_PASS') != null)
+        throw new GradleException('Requires isolated GitHub-hosted BD8')
+    if (!providers.gradleProperty('taczJar').isPresent() || providers.gradleProperty('alpha1GameTestCheck').isPresent()
+            || providers.gradleProperty('residentBellLive').isPresent() || providers.gradleProperty('residentBellTrip').isPresent()
+            || providers.gradleProperty('residentBellSupply').isPresent()
+            || providers.gradleProperty('residentBellReload').isPresent()
+            || providers.gradleProperty('residentPermitProbe').getOrElse('') != 'runClient')
+        throw new GradleException('Unexpected BD8 profile')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/proof/java'
+    }
+    afterEvaluate {
+        def names = sourceSets.main.java.files.collect { it.name }
+        ['ResidentGuardDuty', 'ResidentGuardProof', 'ResidentBellCheck', 'ResidentBellDuty', 'GuardGoal', 'GunId', 'SupplyPermit',
+         'ResidentBellStop', 'BellGuardGoal', 'TaczGuard', 'TaczGuardWeapon', 'ResidentPermitProbe'].each { type ->
+            if (names.count(type + '.java') != 1) throw new GradleException('BD8 requires exactly one ' + type)
+        }
+        if (['ResidentPermitCheck', 'ResidentSupplyPermit', 'SupplyPermitCheck', 'ResidentBellLink',
+             'ResidentBellGuard', 'ResidentBellOrders', 'ResidentBellTrip', 'ResidentBellSupply',
+             'ResidentBellReload', 'GunIdCheck', 'TaczGuardGameTest', 'KeptReloadWeapon']
+                .any { names.contains(it + '.java') })
+            throw new GradleException('Unexpected BD8 adapter')
+    }
+    gradle.taskGraph.whenReady { graph ->
+        def runs = graph.allTasks.findAll { it.name.startsWith('run') }.collect { it.name }
+        if (runs != ['runClient'] || graph.allTasks.any { it.name in ['jar', 'build', 'test'] })
+            throw new GradleException('Expected only the integrated client trial')
+    }
+    tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    tasks.matching { it.name == 'runClient' }.configureEach { run ->
+        run.doFirst {
+            def world = new File(run.workingDir, 'saves/afterfall-bd8-permit')
+            def ids = new File(System.getenv('RUNNER_TEMP'), 'duty.ids')
+            if (ids.exists() || world.exists() || new File(run.workingDir, 'logs/latest.log').exists())
+                throw new GradleException('Unexpected BD8 checkpoint')
+        }
+        run.doLast {
+            def log = new File(run.workingDir, 'logs/latest.log').getText('UTF-8')
+            def live = 'AF5 resident bell live PASS role=POLICE'
+            def events = log.readLines().collect { line ->
+                def found = line =~ /(?:AF5 resident bell |AF5 bell permit |AF4_BD8 |AF_GUARD ).*$|All dimensions are saved/
+                found.find() ? found.group().trim() : null
+            }.findAll { it != null }
+            def before = [live,
+                'AF5 bell permit begun barrel=120 hand=0 gun=2',
+                'AF5 bell permit vetoed at the depot barrel=120 hand=0 gun=2',
+                'AF5 bell permit approved anew barrel=120 hand=0 gun=2', live,
+                'AF5 bell permit reloading barrel=91 hand=29 gun=2',
+                'AF5 resident bell revoked PASS',
+                'AF5 bell permit revoked barrel=91 hand=29 gun=2',
+                'AF4_BD8 veto=60 renewed=1 sameTick=1 revoked=1 writes=3 receipt=1']
+            def ends = ['AF5 bell permit PASS reload=finished reloads=1 barrel=91 hand=0 gun=31',
+                        'AF5 bell permit PASS reload=stopped reloads=1 barrel=91 hand=29 gun=2']
+            def after = ['AF4_BD8 citizen=1 duty=closed replay=denied accounted=122 restored=1',
+                         'All dimensions are saved', 'AF_GUARD closed pass=1']
+            if (!ends.any { outcome -> events == before + [outcome] + after })
+                throw new GradleException('BD8 event sequence')
+            def ids = new File(System.getenv('RUNNER_TEMP'), 'duty.ids').readLines('UTF-8')
+            if (ids.size() != 11 || ids.toSet().size() != 11)
+                throw new GradleException('BD8 identities')
+            [0, 1, 2, 3, 6, 8, 9, 10].each { i ->
+                if (UUID.fromString(ids[i]).toString() != ids[i]) throw new GradleException('BD8 invalid ID')
+            }
+            [4, 5, 7].each { i ->
+                if (Long.parseLong(ids[i]).toString() != ids[i]) throw new GradleException('BD8 invalid position')
+            }
+            def world = new File(run.workingDir, 'saves/afterfall-bd8-permit')
+            def history = new File(world, 'data/afterfall_deliveries/guard_history')
+            def state = new File(history, ids[1] + '.state')
+            def issued = history.listFiles().findAll { it.name.endsWith('.issued') }
+            def stamp = [ids[2], ids[1], ids[3], ids[0], 'POLICE', 'closed', ids[5], ids[6]].join(' ')
+            if (!new File(world,'level.dat').isFile() || !new File(world,'data/afterfall_settlements.dat').isFile()
+                    || state.getText('UTF-8') != stamp || history.listFiles().size() != 4 || issued.size() != 3
+                    || !issued.any { it.name == ids[2] + '.issued' } || !issued.every { it.isFile() && it.length() == 0 })
+                throw new GradleException('BD8 closed authority')
+        }
+    }
+}

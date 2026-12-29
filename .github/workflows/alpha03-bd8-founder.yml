@@ -1,0 +1,423 @@
+name: Combined BD8 founder revocation during native TaCZ reload
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-client
+  cancel-in-progress: false
+
+jobs:
+  bd8-founder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: 49a30d831c97383d43fa08ee414de330d86ee7b1
+      DONOR: 149ab286b362c11932de0b178baaa4f20867005a
+      PHASE5_REV: fe649659aed8010089cd190e3a3204bab943e287
+      PROBE_REV: 46e37594cacf6c093a54f9ce3caa3fc70d4f52ae
+      HOOK_SHA256: c4576dd292b2180cf60fed5803cd07bef274e03fe34fc9bc78c445a4861d0e38
+      INIT_SHA256: d6beabda6cf97513f3fbd0725d8c9810a53b38ea4f56abd24343641fb9a92a66
+    steps:
+      - name: Require a single GitHub-hosted combined check
+        env:
+          HOST: ${{ runner.environment }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted ]]
+          [[ "$VISIBILITY" == public && ! -v A4_PASS ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          for tool in git python3 curl sha256sum sha512sum tar unzip timeout Xvfb xvfb-run xauth; do
+            command -v "$tool" >/dev/null
+          done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.DONOR }}
+          path: donor
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha4-ci/GovernorGuardDuty.patch
+            /tools/alpha4-ci/GovernorGuardHistory.patch
+            /tools/alpha4-ci/GovernorGuardBell.patch
+            /tools/alpha4-ci/GovernorGuardLoss.patch
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: hook
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-bd8/alpha4-bd8-founder.patch
+            /tools/alpha03-bd8/alpha4-bd8-proof.init.gradle
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PHASE5_REV }}
+          path: screened
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/alpha5/bellduty/dev/afterfall/BellDuty.java
+            /src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+            /src/alpha5/guard/dev/afterfall/GuardDepot.java
+            /src/alpha5/guard/dev/afterfall/GuardDuty.java
+            /src/alpha5/guard/dev/afterfall/GuardGoal.java
+            /src/alpha5/guard/dev/afterfall/GuardTrial.java
+            /src/alpha5/guard/dev/afterfall/GuardWeapon.java
+            /src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+            /src/alpha5/orders/dev/afterfall/SupplyOrders.java
+            /src/alpha5/residentbell/dev/afterfall/ResidentBellDuty.java
+            /src/alpha5/residentbellcheck/dev/afterfall/ResidentBellCheck.java
+            /src/alpha5/residentbellstop/dev/afterfall/ResidentBellStop.java
+            /src/alpha5/guardtacz/dev/afterfall/TaczGuard.java
+            /src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java
+            /tools/guard-trial.init.gradle
+            /src/alpha5/gunid/dev/afterfall/GunId.java
+            /src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PROBE_REV }}
+          path: probe
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/alpha5/residentpermitprobe/dev/afterfall/ResidentPermitProbe.java
+            /tools/resident-permit-probe.init.gradle
+
+      - name: Assemble the pinned single-client fixture
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=revision
+          trap 'echo "AF_BD8 FAIL stage=$stage"' ERR
+          [[ "$(git -C core rev-parse HEAD)" == "$CORE" ]]
+          [[ "$(git -C core rev-parse HEAD:src/main)" == 691a566bf2ac5b04b967c893bac97e6e4234996a ]]
+          [[ "$(git -C core rev-parse HEAD:build.gradle)" == efc3d30fdf9a423076f180b521f7c9a79548c68c ]]
+          [[ "$(git -C core rev-parse HEAD:settings.gradle)" == 3a3e5b92d701e4bfb482e941535126a342c5a729 ]]
+          [[ "$(git -C core rev-parse HEAD:gradle.properties)" == 8c2705e4405a68a600b76690539ba8ec52086dd5 ]]
+          [[ "$(git -C donor rev-parse HEAD)" == "$DONOR" ]]
+          [[ "$(git -C hook rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C screened rev-parse HEAD)" == "$PHASE5_REV" ]]
+          [[ "$(git -C probe rev-parse HEAD)" == "$PROBE_REV" ]]
+          stage=combined-baseline
+          for item in src/main build.gradle settings.gradle gradle.properties; do
+            [[ "$(git -C hook rev-parse "HEAD:$item")" == "$(git -C core rev-parse "HEAD:$item")" ]]
+          done
+          stage=proof-pins
+          inputs="$GITHUB_WORKSPACE/hook/tools/alpha03-bd8"
+          hook="$inputs/alpha4-bd8-founder.patch"
+          init="$inputs/alpha4-bd8-proof.init.gradle"
+          [[ -f "$hook" && ! -L "$hook" && -f "$init" && ! -L "$init" ]]
+          printf '%s  %s\n' "$HOOK_SHA256" "$hook" "$INIT_SHA256" "$init" | sha256sum --check --status
+          stage=main
+          root=$(mktemp -d "$RUNNER_TEMP/permit-proof-XXXXXXXX")
+          mkdir "$root/project" "$root/state" "$root/jdk"
+          git -C core archive HEAD src/main build.gradle settings.gradle gradle.properties | tar -x -C "$root/project"
+          cd "$root/project"
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum > "$root/main.sha256"
+          stage=donor
+          proof=src/main/java/dev/afterfall/ResidentGuardProof.java
+          test ! -e "$proof"
+          while read -r part pin; do
+            file="$GITHUB_WORKSPACE/donor/tools/alpha4-ci/GovernorGuard$part.patch"
+            [[ -f "$file" && ! -L "$file" && "$(git hash-object --no-filters "$file")" == "$pin" ]]
+            git apply --unidiff-zero --include="$proof" "$file"
+          done <<'PARTS'
+          Duty 5a5e5a9f0807807e43d89b4cb788b6bf01b85fc9
+          History 6bfe70ae5ee780b32f3edeb45669473d81535757
+          Bell 1216407ae6745c27772bcbac050ce04313ee0b5a
+          Loss 17fa248e672d9bfd6ce041978f4e6e7ab4905e4b
+          PARTS
+          stage=founder-hook
+          git apply --unidiff-zero --include="$proof" "$hook"
+          grep -Fq 'probe=ResidentPermitProbe.begin(l,first,depot);' "$proof"
+          grep -Fq 'boolean now=probe.reloading();' "$proof"
+          grep -Fq 'probe.revoked();' "$proof"
+          grep -Fq 'boolean complete=probe.observed();' "$proof"
+          grep -Fq 'probe.close();' "$proof"
+          if grep -Eq 'ResidentBell(Check|Guard|Reload)|SupplyPermit[.]connect|A4_PASS' "$proof"; then
+            echo 'AF_BD8 FAIL stage=extra-authority'
+            exit 1
+          fi
+          mkdir -p src/proof/java/dev/afterfall tools
+          mv "$proof" src/proof/java/dev/afterfall/
+          cp "$init" tools/alpha4-bd8-proof.init.gradle
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - "$root/main.sha256"
+          stage=phase5-pins
+          while read -r pin rel; do
+            file="$GITHUB_WORKSPACE/screened/$rel"
+            [[ -f "$file" && ! -L "$file" && ! -e "$rel" ]]
+            [[ "$(git hash-object --no-filters "$file")" == "$pin" ]]
+            mkdir -p "$(dirname "$rel")"
+            cp "$file" "$rel"
+          done <<'SCREENED'
+          6227272d1c87a524c84ad0c79ccd236392d302db src/alpha5/bellduty/dev/afterfall/BellDuty.java
+          7ce11ae8e5afd73987e8e9c13c866150e07869e8 src/alpha5/bellguard/dev/afterfall/BellGuardGoal.java
+          0f1a8061ec57d1bf183d28608959c1d5dc272b1d src/alpha5/guard/dev/afterfall/GuardDepot.java
+          e05fd3877c0c9e79fe6af285225aa52aecc80902 src/alpha5/guard/dev/afterfall/GuardDuty.java
+          082e2d4f6bda7d441c31f050cddb19117874547f src/alpha5/guard/dev/afterfall/GuardGoal.java
+          1efb2a378cfbee53f322d4f3c6833ec5003e54b6 src/alpha5/guard/dev/afterfall/GuardTrial.java
+          0b1d39da01d66d27c953179c1f15d432d8df63f1 src/alpha5/guard/dev/afterfall/GuardWeapon.java
+          a96c3774c9ea5540b31fa186cee0be83b9044785 src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+          1efe573853d805640cc7be699e235d0e35b26270 src/alpha5/orders/dev/afterfall/SupplyOrders.java
+          bb0252160b36bb90c03fdeec57df61143a7c2c85 src/alpha5/residentbell/dev/afterfall/ResidentBellDuty.java
+          353676f3147e05d3d15d9d7c0e22ff682c636d55 src/alpha5/residentbellcheck/dev/afterfall/ResidentBellCheck.java
+          187dd4b6e864dbbd2fe5242302ff330d20a1c4cf src/alpha5/residentbellstop/dev/afterfall/ResidentBellStop.java
+          cb95cebe8596f3689c78fc9d484233e5b6f7341d src/alpha5/guardtacz/dev/afterfall/TaczGuard.java
+          7e6026325001f8f85cf0a538f294e793ec97e083 src/alpha5/guardtacz/dev/afterfall/TaczGuardWeapon.java
+          f742fe3b81c43248e894a57155ff33c6a0c34005 tools/guard-trial.init.gradle
+          f9d7633147d702cd2b26564d72b6fa7980c1f367 src/alpha5/gunid/dev/afterfall/GunId.java
+          cf9102888b5ecbdb7ec3574982747cd61b53fc23 src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+          SCREENED
+          stage=probe-pins
+          while read -r pin rel; do
+            file="$GITHUB_WORKSPACE/probe/$rel"
+            [[ -f "$file" && ! -L "$file" && ! -e "$rel" ]]
+            printf '%s  %s\n' "$pin" "$file" | sha256sum --check --status
+            mkdir -p "$(dirname "$rel")"
+            cp "$file" "$rel"
+          done <<'PROBE'
+          246699ec585ccd50bdec8ceec69d6d9bb20fdf1126c7ffba3f97c324b517e957 src/alpha5/residentpermitprobe/dev/afterfall/ResidentPermitProbe.java
+          a024393e73bd103b2527ce91414e1cb630df31dbf6a1fcae80e08ec3d91055ee tools/resident-permit-probe.init.gradle
+          PROBE
+          [[ "$(find src/alpha5 -type f | wc -l)" -eq 17 ]]
+          [[ "$(find tools -type f | wc -l)" -eq 3 ]]
+          echo "BD8_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Verify the public client toolchain before extraction
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF_BD8 FAIL stage=toolchain"' ERR
+          cd "$BD8_ROOT"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip'
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum --check --status
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+
+      - name: Verify the single TaCZ dependency outside the checkout
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF_BD8 FAIL stage=tacz-pin"' ERR
+          cd "$BD8_ROOT"
+          jar=tacz-neoforge-1.21.1-1.2.0-hotfix2.jar
+          test ! -e "$jar"
+          curl --fail --silent --proto '=https' --max-time 180 --max-filesize 536870912 \
+            "https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/$jar" -o "$jar"
+          echo "f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40  $jar" | sha512sum --check --status
+          chmod 0444 "$jar"
+
+      - name: Verify one founder opening with a depot veto and same-tick revocation
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          AF_FOUNDER_RUNNER: ${{ runner.environment }}
+          A4_BD2: 'true'
+          A4_BD8: 'true'
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          cd "$BD8_ROOT/project"
+          python3 -I - <<'PY'
+          from hashlib import file_digest
+          from pathlib import Path
+          from uuid import UUID
+          import os, re, subprocess, sys
+
+          root = Path(os.environ["BD8_ROOT"])
+          state = root / "state"
+          jar = root / "tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          ids = state / "duty.ids"
+          client = Path("run/client")
+          world = client / "saves/afterfall-bd8-permit"
+          history = world / "data/afterfall_deliveries/guard_history"
+          latest = client / "logs/latest.log"
+          stage = "host"
+
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def regular(path):
+              return path.is_file() and not path.is_symlink() and path.stat().st_size > 0
+
+          def checkpoint():
+              global stage
+              stage = "world"
+              require(world.is_dir() and not world.is_symlink() and list(world.parent.iterdir()) == [world])
+              require(regular(world / "level.dat") and regular(world / "data/afterfall_settlements.dat"))
+              require(any(regular(f) for f in (world/"entities").glob("*.mca")))
+              require(not list(world.rglob("*.dead")) and not list(world.rglob("afterfall-ledger-*.tmp")))
+              stage = "identities"
+              require(regular(ids))
+              owner, member, key, home, post, bell, marker, depot, receipt, gun_id, barrel_id = ids.read_text().splitlines()
+              identities = (owner, member, key, home, marker, receipt, gun_id, barrel_id)
+              require(len(set(identities)) == 8 and all(str(UUID(i)) == i for i in identities))
+              for pos in (post, bell, depot):
+                  require(str(int(pos)) == pos and -(1<<63) <= int(pos) < (1<<63))
+              require(len({post, bell, depot}) == 3)
+              stage = "closed-authority"
+              record = history / (member + ".state")
+              require(regular(record) and record.read_text() == f"{key} {member} {home} {owner} POLICE closed {bell} {marker}")
+              issued = set(history.glob("*.issued"))
+              require(len(issued) == 3 and history/(key+".issued") in issued)
+              require(all(str(UUID(f.stem)) == f.stem and f.is_file() and not f.is_symlink()
+                          and f.stat().st_size == 0 for f in issued))
+              require(set(history.iterdir()) == (issued | {record}))
+
+          def evidence(log):
+              global stage
+              stage = "event-count"
+              events = re.findall(r"(?:AF5 resident bell\b|AF5 bell (?:trip|supply|reload|permit)\b|AF4_BD\d+\b|AF_(?:GUARD_LOSS|GUARD|BELL|DUTY|AUTH|CONTACT)\b)[^\r\n]*|All dimensions are saved", log)
+              require(len(events) == 13)
+              stage = "event-order"
+              live = "AF5 resident bell live PASS role=POLICE"
+              before = [
+                  live,
+                  "AF5 bell permit begun barrel=120 hand=0 gun=2",
+                  "AF5 bell permit vetoed at the depot barrel=120 hand=0 gun=2",
+                  "AF5 bell permit approved anew barrel=120 hand=0 gun=2",
+                  live,
+                  "AF5 bell permit reloading barrel=91 hand=29 gun=2",
+                  "AF5 resident bell revoked PASS",
+                  "AF5 bell permit revoked barrel=91 hand=29 gun=2",
+                  "AF4_BD8 veto=60 renewed=1 sameTick=1 revoked=1 writes=3 receipt=1",
+              ]
+              ends = {
+                  "AF5 bell permit PASS reload=finished reloads=1 barrel=91 hand=0 gun=31": "finished",
+                  "AF5 bell permit PASS reload=stopped reloads=1 barrel=91 hand=29 gun=2": "stopped",
+              }
+              after = [
+                  "AF4_BD8 citizen=1 duty=closed replay=denied accounted=122 restored=1",
+                  "All dimensions are saved",
+                  "AF_GUARD closed pass=1",
+              ]
+              require(events[9] in ends and events == before + [events[9]] + after)
+              stage = "rounds"
+              counts = re.findall(r"barrel=(\d+) hand=(\d+) gun=(\d+)", "\n".join(events))
+              require(len(counts) == 6 and all(sum(map(int, triplet)) == 122 for triplet in counts))
+              return ends[events[9]]
+
+          # Only fixed labels may leave the disposable runner. Match against raw text in memory.
+          def diagnostic(raw, failed):
+              for label, pattern in (
+                  ("jvm-memory", r"OutOfMemoryError"),
+                  ("fixture-profile", r"Unexpected BD8|Requires isolated GitHub-hosted BD8|BD8 requires exactly one|Expected only the integrated client trial|Needs \w+.java exactly once|Leave out \[|Use a fresh run folder"),
+                  ("dependency", r"Could not resolve|Could not download"),
+                  ("compilation", r"\.java:\d+: error:|Compilation failed|cannot find symbol"),
+                  ("initialization", r"Could not compile initialization script|Could not get unknown property|Could not find method|A problem occurred evaluating"),
+                  ("authority", r"AF5 bell duty: the authority failed|AF5 resident bell: |Guard history unavailable|resident or settlement changed|grant changed|duty revived|founder revoke failed|late revoke|revocation replay|closed record|BD8 closed authority"),
+                  ("permit", r"AF5 supply permit: unreadable evidence|initial permit|debit during veto|reservation drift|early renewal|renewal changed assignment|unexpected permit|the old permit lives on|the permit outlives"),
+                  ("collection", r"unobserved withdrawal|duplicate collection|late pickup|changed payment|gear or store changed|not paid"),
+                  ("reload", r"another gun: |the moment was missed|another reload after the revocation|a part of the rounds is loaded|not in the one reload|ended TaCZ's reload"),
+                  ("restoration", r"AF_GUARD 1 (?:cleanup|restore)|another item in "),
+                  ("provider", r"wrong SHA-512|There are other mods already|[Mm]issing .*tacz|NoClassDefFoundError: com/tacz/"),
+                  ("fixture", r"BD8 only|flat depot|missing founder tick|police grant|missed tick|founder disconnected mid-probe|no free place for the depot|BD8 has one opening"),
+                  ("shutdown", r"server ended without checked save|unexpected disconnect|AF_GUARD 1 stop state"),
+                  ("identities", r"BD8 identities|BD8 invalid (?:ID|position)"),
+                  ("event-order", r"BD8 event sequence|Expected \[begun barrel="),
+                  ("probe", r"AF5 bell permit FAILED|AF5 bell reload FAILED|AF5 bell supply FAILED|AF5 bell trip FAILED|AF_GUARD \d+ |The run has: AF5"),
+                  ("saved-data", r"Death marker unavailable|Resident history unreadable|Keeping previous settlement checkpoint|Settlement data unavailable|Error saving|Failed to (?:write|save|load) (?:chunk|level|world|player|entity|data)|Couldn't save"),
+                  ("server", r"\bFATAL\b|Crash report saved|Encountered an unexpected exception|Exception in server tick loop|Error executing task|AssertionError|AuthorityException|^\s*at dev\.afterfall\.(?:ResidentBell|ResidentGuardProof|BellGuardGoal|ResidentPermitProbe|SupplyPermit)"),
+              ):
+                  if not failed and label in ("dependency", "compilation", "initialization", "fixture-profile"):
+                      continue
+                  if re.search(pattern, raw, re.M | re.I):
+                      return label
+              return None
+
+          def integrated():
+              global stage
+              stage = "clean-session"
+              require(not latest.exists() and not latest.is_symlink())
+              env = {k: os.environ[k] for k in ("HOME", "GITHUB_ACTIONS", "GITHUB_REPOSITORY", "A4_RUNNER",
+                                                "AF_FOUNDER_RUNNER", "A4_BD2", "A4_BD8")}
+              env.update(RUNNER_ENVIRONMENT=env["AF_FOUNDER_RUNNER"], JAVA_HOME=str(root/"jdk"),
+                         PATH=str(root/"jdk/bin")+":"+os.environ["PATH"], GRADLE_USER_HOME=str(root/"gradle-home"),
+                         RUNNER_TEMP=str(state), LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null", LANG="C.UTF-8")
+              command = ["timeout", "--kill-after=30s", "25m", "xvfb-run", "-a", "-s",
+                         "-screen 0 1280x720x24", str(root/"gradle-9.2.1/bin/gradle"),
+                         "--no-daemon", "--no-parallel", "--no-configuration-cache", "--no-build-cache",
+                         "--no-scan", "--max-workers=1", "--console=plain",
+                         "-Porg.gradle.java.installations.auto-detect=false",
+                         "-Porg.gradle.java.installations.auto-download=false",
+                         "-Porg.gradle.java.installations.paths="+env["JAVA_HOME"],
+                         "--init-script", "tools/alpha4-bd8-proof.init.gradle", "--init-script", "tools/guard-trial.init.gradle"]
+              command.append("-PtaczJar="+str(jar))
+              command.extend(["--init-script", "tools/resident-permit-probe.init.gradle", "-PresidentPermitProbe=runClient", "runClient"])
+              stage = "client"
+              result = subprocess.run(command, env=env, timeout=1570, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+              console = result.stdout.decode(errors="replace")
+              log = latest.read_text(errors="replace") if regular(latest) else ""
+              category = diagnostic(log+"\n"+console, result.returncode != 0)
+              if category:
+                  stage = category
+                  raise ValueError()
+              if result.returncode in (124, 137):
+                  stage = "timeout"
+              require(result.returncode == 0)
+              stage = "task-scope"
+              require(len(re.findall(r"^> Task :runClient[ \t]*$", console, re.M)) == 1)
+              require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
+              require(not re.search(r"^> Task :(?:runServer|runGameTestServer|test|build|jar)\b", console, re.M))
+              stage = "crash-or-artifact"
+              require(not any(Path(".").rglob("crash-reports/*.txt")) and not any(Path(".").rglob("hs_err_pid*")))
+              require(not list(Path("build/libs").glob("*.jar")))
+              stage = "client-mod"
+              mods = client / "mods"
+              actual = mods / jar.name
+              require(not mods.is_symlink() and regular(actual) and list(mods.glob("*.jar")) == [actual])
+              with actual.open("rb") as src:
+                  require(file_digest(src, "sha512").hexdigest() == "f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40")
+              outcome = evidence(log)
+              checkpoint()
+              return outcome
+
+          try:
+              require(os.environ["A4_RUNNER"] == os.environ["AF_FOUNDER_RUNNER"] == "github-hosted")
+              require(os.environ["A4_BD2"] == os.environ["A4_BD8"] == "true")
+              stage = "fresh-world"
+              client.mkdir(parents=True)
+              require(not world.exists() and not ids.exists())
+              (client/"options.txt").write_text(
+                  "onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n"
+                  "renderDistance:14\nsimulationDistance:13\nenableVsync:false\nmaxFps:30\n")
+              outcome = integrated()
+              print("AF_BD8 OBSERVED reload=" + outcome)
+          except subprocess.TimeoutExpired:
+              print("AF_BD8 FAIL stage=timeout")
+              sys.exit(1)
+          except Exception:
+              print(f"AF_BD8 FAIL stage={stage}")
+              sys.exit(1)
+          PY
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - "$BD8_ROOT/main.sha256" || {
+            echo "AF_BD8 FAIL stage=main-changed"
+            exit 1
+          }
+          echo "AF_BD8 PASS clients=1 openings=1 citizens=1 events=13 veto=60 renewed=1 sameTick=1 revoked=1 duty=closed withdrawals=1 moved=29 writes=3 receipts=1 reloads=1 quiet=100 replay=denied accounted=122 restored=1 saves=1" | tee -a "$GITHUB_STEP_SUMMARY"

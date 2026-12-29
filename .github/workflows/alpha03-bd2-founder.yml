@@ -1,0 +1,278 @@
+name: Combined BD2 founder grant and revoke
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-bd2-founder
+  cancel-in-progress: false
+
+jobs:
+  bd2-founder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: 5a883a0c13c6b1cb614eb4cd32b146441c95aa72
+      CORE: d4c1766a42e702b3c72e9d02d1fc803371742bec
+      DONOR: 149ab286b362c11932de0b178baaa4f20867005a
+      # Replace only with the supervisor-screened public commit in this repository.
+      PHASE5_REV: d93b312e00514d43eeb5121feefc315b62c9a75d
+      HOOK_SHA256: 2282977c6c95ddfd25fdc57721871332ef4d08d8660d1f347736d8a9fc74e09a
+    steps:
+      - name: Require a single GitHub-hosted combined check
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$PHASE5_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "BD2 HOLD pending public revision"; exit 1; }
+          for tool in git python3 curl sha256sum tar unzip timeout Xvfb xvfb-run xauth; do
+            command -v "$tool" >/dev/null
+          done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.DONOR }}
+          path: donor
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha4-ci/GovernorGuardDuty.patch
+            /tools/alpha4-ci/GovernorGuardHistory.patch
+            /tools/alpha4-ci/GovernorGuardBell.patch
+            /tools/alpha4-ci/GovernorGuardLoss.patch
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: hook
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-bd2/alpha4-bd2-founder-hook.patch
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PHASE5_REV }}
+          path: screened
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/resident-bell-check.init.gradle
+            /src/alpha5/bellduty/dev/afterfall/BellDuty.java
+            /**/dev/afterfall/ResidentBellCheck.java
+            /**/dev/afterfall/ResidentBellDuty.java
+
+      - name: Stage only the pinned core, screened check and founder proof
+        run: |
+          set -euo pipefail
+          [[ "$(git -C core rev-list --parents -n 1 HEAD)" == "$CORE $BASE" ]]
+          [[ "$(git -C core rev-parse "$BASE:src/main")" == 04e0963def46de7a4048da160cc65b517ac71cbd ]]
+          [[ "$(git -C core rev-parse HEAD:src/main)" == 691a566bf2ac5b04b967c893bac97e6e4234996a ]]
+          git -C core diff --quiet "$BASE" HEAD -- . ':(exclude)src/main'
+          [[ "$(git -C donor rev-parse HEAD)" == "$DONOR" ]]
+          [[ "$(git -C hook rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C screened rev-parse HEAD)" == "$PHASE5_REV" ]]
+          hook="$GITHUB_WORKSPACE/hook/tools/alpha03-bd2/alpha4-bd2-founder-hook.patch"
+          [[ -f "$hook" && ! -L "$hook" ]]
+          echo "$HOOK_SHA256  $hook" | sha256sum --check --status
+          root=$(mktemp -d "$RUNNER_TEMP/bd2-founder-XXXXXXXX")
+          mkdir "$root/project" "$root/state" "$root/jdk"
+          git -C core archive HEAD src/main build.gradle settings.gradle gradle.properties | tar -x -C "$root/project"
+          cd "$root/project"
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum > "$root/main.sha256"
+          proof=src/main/java/dev/afterfall/ResidentGuardProof.java
+          test ! -e "$proof"
+          while read -r part pin; do
+            file="$GITHUB_WORKSPACE/donor/tools/alpha4-ci/GovernorGuard$part.patch"
+            [[ -f "$file" && ! -L "$file" && "$(git hash-object --no-filters "$file")" == "$pin" ]]
+            git apply --unidiff-zero --include="$proof" "$file"
+          done <<'PARTS'
+          Duty 5a5e5a9f0807807e43d89b4cb788b6bf01b85fc9
+          History 6bfe70ae5ee780b32f3edeb45669473d81535757
+          Bell 1216407ae6745c27772bcbac050ce04313ee0b5a
+          Loss 17fa248e672d9bfd6ce041978f4e6e7ab4905e4b
+          PARTS
+          git apply --unidiff-zero --include="$proof" "$hook"
+          grep -Fq 'ResidentBellCheck.live(l,first)' "$proof"
+          grep -Fq 'ResidentBellCheck.revoked(l,stay)' "$proof"
+          mkdir -p src/proof/java/dev/afterfall
+          mv "$proof" src/proof/java/dev/afterfall/
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - "$root/main.sha256"
+          # Preserve the reviewed relative paths. The init script alone registers the BD2 sources.
+          python3 -I - <<'PY'
+          from pathlib import Path
+          from subprocess import check_output
+          import os, re
+          repo = Path(os.environ["GITHUB_WORKSPACE"]) / "screened"
+          init = "tools/resident-bell-check.init.gradle"
+          wanted = {"BellDuty.java", "ResidentBellCheck.java", "ResidentBellDuty.java"}
+          def git(*args):
+              return check_output(["git", "-C", repo, *args])
+          seen = set()
+          for entry in git("ls-tree", "-rz", "HEAD").split(b"\0"):
+              if not entry:
+                  continue
+              meta, name = entry.decode("utf-8").split("\t", 1)
+              path = Path(name)
+              if name != init and path.name not in wanted:
+                  continue
+              if (name != init and (not re.fullmatch(r"(?:src|tools)/(?:[\w.-]+/)*dev/afterfall/(?:BellDuty|ResidentBellCheck|ResidentBellDuty)\.java", name)
+                                    or name.startswith(("src/main/", "src/proof/")))):
+                  raise SystemExit("BD2 HOLD unexpected source layout")
+              mode, kind, blob = meta.split()
+              if path.name == "BellDuty.java" and (name != "src/alpha5/bellduty/dev/afterfall/BellDuty.java" or blob != "6227272d1c87a524c84ad0c79ccd236392d302db"):
+                  raise SystemExit("BD2 HOLD authority mismatch")
+              if (mode != "100644" or kind != "blob" or path.name in seen or ".." in path.parts
+                      or path.exists() or path.is_symlink()):
+                  raise SystemExit("BD2 HOLD duplicate or unsafe input")
+              seen.add(path.name)
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(git("cat-file", "blob", blob))
+          if seen != (wanted | {Path(init).name}):
+              raise SystemExit("BD2 HOLD missing screened input")
+          PY
+          cat >> build.gradle <<'GRADLE'
+
+          sourceSets.main.java.srcDir 'src/proof/java'
+          tasks.named('jar') { enabled = false }
+          GRADLE
+          echo "BD2_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Verify the public client toolchain before extraction
+        run: |
+          set -euo pipefail
+          cd "$BD2_ROOT"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip'
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum --check --status
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+
+      - name: Require one loaded grant and same-tick founder revocation
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+          AF_FOUNDER_RUNNER: ${{ runner.environment }}
+          A4_BD2: 'true'
+          A4_PASS: '1'
+        run: |
+          set -euo pipefail
+          cd "$BD2_ROOT/project"
+          python3 -I - <<'PY'
+          import os, re, subprocess, sys
+          from pathlib import Path
+          from uuid import UUID
+
+          stage = "host"
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def verify():
+              global stage
+              require(os.environ["A4_RUNNER"] == os.environ["AF_FOUNDER_RUNNER"] == "github-hosted")
+              require(os.environ["A4_PASS"] == "1" and os.environ["A4_BD2"] == "true")
+              root = Path(os.environ["BD2_ROOT"])
+              state = root / "state"
+              client = Path("run/client")
+              client.mkdir(parents=True)
+              world = client / "saves/afterfall-guard-roster"
+              ledger = world / "data/afterfall_settlements.dat"
+              history = world / "data/afterfall_deliveries/guard_history"
+              latest = client / "logs/latest.log"
+              env = {k: os.environ[k] for k in ("HOME", "GITHUB_ACTIONS", "GITHUB_REPOSITORY", "A4_RUNNER",
+                                                "AF_FOUNDER_RUNNER", "A4_PASS", "A4_BD2")}
+              env.update(JAVA_HOME=str(root/"jdk"), PATH=str(root/"jdk/bin")+":"+os.environ["PATH"],
+                         GRADLE_USER_HOME=str(root/"gradle-home"), RUNNER_TEMP=str(state),
+                         LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null", LANG="C.UTF-8")
+              command = ["timeout", "--kill-after=30s", "20m", "xvfb-run", "-a", "-s",
+                         "-screen 0 1280x720x24", str(root/"gradle-9.2.1/bin/gradle"),
+                         "--no-daemon", "--no-parallel", "--no-configuration-cache", "--no-build-cache",
+                         "--no-scan", "--max-workers=1", "--console=plain",
+                         "-Porg.gradle.java.installations.auto-detect=false",
+                         "-Porg.gradle.java.installations.auto-download=false",
+                         "-Porg.gradle.java.installations.paths="+env["JAVA_HOME"],
+                         "--init-script", "tools/resident-bell-check.init.gradle", "-PresidentBellLive=runClient", "runClient"]
+              stage = "client"
+              require(not world.exists() and not latest.exists())
+              (client/"options.txt").write_text(
+                  "onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n"
+                  "renderDistance:14\nsimulationDistance:13\nenableVsync:false\nmaxFps:30\n")
+              result = subprocess.run(command, env=env, timeout=1270, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+              if result.returncode:
+                  print("BD2 exit",result.returncode)
+                  for detail in re.findall(r"OutOfMemoryError|(?:[A-Za-z]+\.java:\d+: error: [^\r\n]{1,90})|AF5 resident bell: [A-Za-z ]{1,70}|BD2 (?:fixture|live mutation|loaded founder revoke|revoked mutation)|cannot find symbol|Could not compile initialization script", result.stdout.decode(errors="replace"))[:8]:
+                      print(detail)
+                  raise ValueError()
+              stage = "client-evidence"
+              console = result.stdout.decode(errors="replace")
+              require(len(re.findall(r"^> Task :runClient[ \t]*$", console, re.M)) == 1)
+              require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
+              require(not re.search(r"^> Task :(?:runServer|runGameTestServer|test|build)\b", console, re.M))
+              log = latest.read_text(errors="replace")
+              require(not re.search(r"\bFATAL\b|Crash report saved|Encountered an unexpected exception|"
+                                    r"Exception in server tick loop|Guard history unavailable|Death marker unavailable|"
+                                    r"Resident history unreadable|Keeping previous settlement checkpoint|Settlement data unavailable|"
+                                    r"Error saving|Failed to (?:write|save|load) (?:chunk|level|world|player|entity|data)|"
+                                    r"Couldn't save|Error executing task|AssertionError|AuthorityException|"
+                                    r"(?:authority|ResidentBell|BD2).*?(?:exception|\bFAIL(?:ED)?\b)|"
+                                    r"(?:Exception|Error).*(?:authority|ResidentBell|BD2)|"
+                                    r"^\s*at dev\.afterfall\.(?:ResidentBell|ResidentGuardProof)", log+"\n"+console, re.I | re.M))
+              require(not any(Path(".").rglob("crash-reports/*.txt")) and not any(Path(".").rglob("hs_err_pid*")))
+              stage = "founder"
+              # The hook returns before the ordinary AF_BELL marker and the guard-loss checkpoint.
+              events = re.findall(r"(?:AF5 resident bell\b|AF4_BD2\b|AF_(?:GUARD_LOSS|GUARD|BELL|DUTY|AUTH|CONTACT)\b)[^\r\n]*|All dimensions are saved", log)
+              require(len(events) == 5 and log.count("AF5 resident bell ") == 2)
+              for marker in ("AF5 resident bell live PASS role=", "AF5 resident bell revoked PASS",
+                             "AF4_BD2 ", "All dimensions are saved", "AF_GUARD closed pass="):
+                  require(log.count(marker) == 1)
+              require(re.fullmatch(r"AF5 resident bell live PASS role=(?:POLICE|police)(?: [^\r\n]*)?", events[0]))
+              require(re.fullmatch(r"AF5 resident bell revoked PASS(?: [^\r\n]*)?", events[1]))
+              require(events[2:] == ["AF4_BD2 founder=true sameTick=true loaded=true revoked=true",
+                                     "All dimensions are saved", "AF_GUARD closed pass=1"])
+              require(not (state/"duty.ids").exists())
+              stage = "closed-grant"
+              require(list(world.parent.iterdir()) == [world] and (world/"level.dat").stat().st_size > 0)
+              require(ledger.stat().st_size > 0 and not list(ledger.parent.glob("afterfall-ledger-*.tmp")))
+              record, = history.glob("*.state")
+              key, member, home, owner, role, status, position, marker = record.read_text().split(" ")
+              require(len({UUID(s) for s in (key, member, home, owner, marker)}) == 5)
+              require(str(UUID(marker)) == marker and str(int(position)) == position)
+              require(record.name == member+".state" and role == "POLICE" and status == "closed")
+              issued = set(history.glob("*.issued"))
+              require(len(issued) == 3 and (history/(key+".issued")) in issued)
+              require(all(f.is_file() and f.stat().st_size == 0 for f in issued))
+              require(set(history.iterdir()) == (issued | {record}))
+              require(not any(world.rglob("*.dead")))
+              require(not list(Path("build/libs").glob("*.jar")))
+
+          try:
+              verify()
+          except Exception:
+              print("AF_BD2 FAIL stage=" + stage)
+              sys.exit(1)
+          PY
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - "$BD2_ROOT/main.sha256"
+          echo "AF_BD2 PASS core=$CORE donor=$DONOR screened=$PHASE5_REV sessions=1 role=POLICE founder=1 live=1 revoked=1 sameTick=1 loaded=1 deaths=0" | tee -a "$GITHUB_STEP_SUMMARY"

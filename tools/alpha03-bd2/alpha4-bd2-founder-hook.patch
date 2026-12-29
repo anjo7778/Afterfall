@@ -1,0 +1,39 @@
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -215,1 +215,35 @@
+-            var saved=data.save(new CompoundTag(),l.registryAccess());
++            // BD2 test overlay only. Use the real founder command before either entity unloads.
++            if ("true".equals(System.getenv("A4_BD2"))) {
++                require(PASS==1 && server.isSingleplayer() && !server.isPublished()
++                        && GovernorCommands.founder(l,connected) && l.getEntity(member)==first
++                        && first.isAlive() && first.availableForOrders() && !first.onDuty()
++                        && bound.role()==SettlementRoster.Role.POLICE && CampGuard.role(first)==bound.role()
++                        && l.hasChunkAt(bell) && bell.closerToCenterThan(first.position(),16),"BD2 fixture");
++                boolean option=AfterfallConfig.ALPHA5_LOGISTICS.get();
++                var before=data.save(new CompoundTag(),l.registryAccess());
++                var stay=ResidentBellCheck.live(l,first);
++                require(stay!=null && bound.equals(stay.grant()) && stay.duty().resident()==first
++                        && option==AfterfallConfig.ALPHA5_LOGISTICS.get()
++                        && before.equals(data.save(new CompoundTag(),l.registryAccess())),"BD2 live mutation");
++                require(run(p,"guard revoke "+key)==1 && data.guards.current(member)==null
++                        && l.getEntity(member)==first && first.isAlive() && first.availableForOrders()
++                        && l.hasChunkAt(bell) && l.getBlockState(bell).is(Blocks.BELL)
++                        && marker.equals(l.getBlockEntity(bell).getPersistentData().getUUID("afterfall_guard_bell_v1")),
++                        "BD2 loaded founder revoke");
++                var after=data.save(new CompoundTag(),l.registryAccess());
++                var savedResident=first.saveWithoutId(new CompoundTag());
++                var target=first.getTarget();
++                ResidentBellCheck.revoked(l,stay);
++                require(ResidentGuardDuty.liveBell(l,member).isEmpty() && l.getEntity(member)==first
++                        && first.isAlive() && first.getTarget()==target
++                        && first.saveWithoutId(new CompoundTag()).equals(savedResident)
++                        && option==AfterfallConfig.ALPHA5_LOGISTICS.get()
++                        && after.equals(data.save(new CompoundTag(),l.registryAccess())),"BD2 revoked mutation");
++                AfterfallConfig.ALPHA4_SETTLEMENTS.set(settlement);
++                AfterfallConfig.PERSONNEL.set(personnel);
++                AfterfallConfig.ALPHA1_OUTBREAK.set(outbreak);
++                LogUtils.getLogger().info("AF4_BD2 founder=true sameTick=true loaded=true revoked=true");
++                done=true;
++                return;
++            }
++            var saved=data.save(new CompoundTag(),l.registryAccess());

@@ -61,6 +61,7 @@ public final class Afterfall {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, InfectedAnatomy::adjust);
         NeoForge.EVENT_BUS.addListener(InfectedAnatomy::recordHit);
         NeoForge.EVENT_BUS.addListener(BloomAnatomy::hit);
+        NeoForge.EVENT_BUS.addListener(PlantAnatomy::hit);
         NeoForge.EVENT_BUS.addListener(CarrionHound::hit);
         NeoForge.EVENT_BUS.addListener(Pallbearer::hit);
         NeoForge.EVENT_BUS.addListener(KnellbackAnatomy::damage);

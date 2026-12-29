@@ -48,6 +48,7 @@ final class BloomGoreProbe {
         p.connection.teleport(X,y,Z-4.13,0,0);
     }
     static void frame(int absolute,ServerPlayer p) {
+        if (ColonyProbe.active()) { ColonyProbe.frame(absolute,p); return; }
         int t=absolute-origin;
         if (t==24) hit(-.69,1.36,3,SAC);
         if (t==36) {
@@ -132,7 +133,7 @@ final class BloomGoreProbe {
             p.setGameMode(GameType.CREATIVE);
             p.connection.teleport(12,y,13,0,0);
         }
-        if (t==518) stage="leave";
+        if (t==518) ColonyProbe.start(absolute,p,plant);
     }
     static void verifyHusk() {
         var entity=net.minecraft.client.Minecraft.getInstance().level.getEntity(plant.getId());

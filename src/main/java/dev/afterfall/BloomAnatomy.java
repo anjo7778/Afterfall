@@ -46,12 +46,12 @@ final class BloomAnatomy {
         var front=Vec3.directionFromRotation(0,b.yBodyRot);
         return b.position().add(left(front).scale(pos.x)).add(0,pos.y,0).add(front.scale(pos.z));
     }
-    private static Vec3 local(Vec3 v,Vec3 front) {
+    static Vec3 local(Vec3 v,Vec3 front) {
         return new Vec3(v.dot(left(front)),v.y,v.dot(front));
     }
     // Test the ray against the visible organs, not just its first contact with the mob box.
     // A sphere at the elbow and several along the shoot cover its bending shaft.
-    private static final class Ray {
+    static final class Ray {
         final Vec3 start,dir;
         double best=Double.POSITIVE_INFINITY;
         int part=STALK;

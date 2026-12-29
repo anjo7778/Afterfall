@@ -1,4 +1,7 @@
 {
+  "entity.afterfall.rattlepod": "Rattlepod",
+  "entity.afterfall.sunveil": "Sunveil",
+  "entity.afterfall.seed_pod": "Seed Pod",
   "entity.afterfall.bloom": "Bloom",
   "item.afterfall.gas_mask": "Gas Mask",
   "message.afterfall.bloom.regrowing": "Bloom recovering  •  Strike the pulsing heart",

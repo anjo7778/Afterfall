@@ -36,6 +36,15 @@ final class Population {
     static final Supplier<EntityType<Infected>> ZOMBIE = TYPES.register("zombie", () ->
             EntityType.Builder.of(Infected::new, MobCategory.MONSTER).sized(0.6F, 1.95F)
                     .clientTrackingRange(8).build("afterfall:zombie"));
+    static final Supplier<EntityType<ColonyPlant>> RATTLEPOD = TYPES.register("rattlepod", () ->
+            EntityType.Builder.of(ColonyPlant::new,MobCategory.MONSTER).sized(1.76F,2.08F)
+                    .clientTrackingRange(8).updateInterval(1).build("afterfall:rattlepod"));
+    static final Supplier<EntityType<ColonyPlant>> SUNVEIL = TYPES.register("sunveil", () ->
+            EntityType.Builder.of(ColonyPlant::new,MobCategory.MONSTER).sized(1.96F,2.94F)
+                    .clientTrackingRange(8).updateInterval(1).build("afterfall:sunveil"));
+    static final Supplier<EntityType<SeedPod>> SEED_POD = TYPES.register("seed_pod", () ->
+            EntityType.Builder.of(SeedPod::new,MobCategory.MISC).sized(.25F,.25F)
+                    .noSave().noSummon().clientTrackingRange(6).updateInterval(1).build("afterfall:seed_pod"));
     static final Supplier<EntityType<Bloom>> BLOOM = TYPES.register("bloom", () ->
             EntityType.Builder.of(Bloom::new,MobCategory.MONSTER).sized(1.94F,2.75F)
                     .clientTrackingRange(8).build("afterfall:bloom"));
@@ -63,7 +72,7 @@ final class Population {
 
     // NaturalSpawner checks that the selected entry is still in the pool by identity.
     private static MobSpawnSettings.SpawnerData pack;
-    private static MobSpawnSettings.SpawnerData solitary, bearer, hounds, bloom;
+    private static MobSpawnSettings.SpawnerData solitary, bearer, hounds, bloom, thicket, flower;
 
     private static void placements(RegisterSpawnPlacementsEvent event) {
         event.register(ZOMBIE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
@@ -77,6 +86,14 @@ final class Population {
                 (type, world, reason, pos, random) -> Pallbearer.habitat(world.getLevel(),pos)
                         && Monster.checkMonsterSpawnRules(type,world,reason,pos,random),
                 RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        for (var plant:java.util.List.of(RATTLEPOD.get(),SUNVEIL.get())) {
+            event.register(plant, SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    (type, world, reason, pos, random) -> ColonyPlant.habitat(world.getLevel(),pos)
+                            && Monster.checkAnyLightMonsterSpawnRules(type,world,reason,pos,random),
+                    RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        }
+        thicket = new MobSpawnSettings.SpawnerData(RATTLEPOD.get(),3,1,2);
+        flower = new MobSpawnSettings.SpawnerData(SUNVEIL.get(),1,1,1);
         event.register(BLOOM.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                 (type, world, reason, pos, random) -> Bloom.habitat(world.getLevel(),pos)
                         && Monster.checkMonsterSpawnRules(type,world,reason,pos,random),
@@ -104,6 +121,10 @@ final class Population {
                 || entry.type == ZOMBIE.get());
         for (int i = entries.size() - 1; i >= 0; i--) event.removeSpawnerData(entries.get(i));
         if (zombieHabitat) event.addSpawnerData(pack);
+        if (zombieHabitat && AfterfallConfig.COLONY_PLANTS.get()) {
+            event.addSpawnerData(thicket);
+            event.addSpawnerData(flower);
+        }
         if (zombieHabitat && AfterfallConfig.BLOOM_ENCOUNTERS.get()) event.addSpawnerData(bloom);
         if (zombieHabitat && AfterfallConfig.HOUND_ENCOUNTERS.get()) event.addSpawnerData(hounds);
         if (zombieHabitat && Pallbearer.encounters()) event.addSpawnerData(bearer);
@@ -112,6 +133,11 @@ final class Population {
 
     private static void attributes(EntityAttributeCreationEvent event) {
         event.put(ZOMBIE.get(), Zombie.createAttributes().build());
+        for (var plant:java.util.List.of(RATTLEPOD.get(),SUNVEIL.get())) {
+            event.put(plant, Monster.createMonsterAttributes()
+                    .add(Attributes.MAX_HEALTH,plant==SUNVEIL.get()?16:12).add(Attributes.MOVEMENT_SPEED,0)
+                    .add(Attributes.KNOCKBACK_RESISTANCE,1).build());
+        }
         event.put(BLOOM.get(), Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH,22).add(Attributes.MOVEMENT_SPEED,0)
                 .add(Attributes.KNOCKBACK_RESISTANCE,1).build());
@@ -136,6 +162,7 @@ final class Population {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof Mob mob)
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         var type = mob.getType();
+        if (mob instanceof ColonyPlant) return;
         if (type == HUMAN.get() || type == ZOMBIE.get() || type == BLOOM.get() || type == HOUND.get() || type == PALLBEARER.get() || type == KNELLBACK.get()) return;
         event.setCanceled(true);
         if (type == EntityType.ZOMBIE || type == EntityType.HUSK || type == EntityType.DROWNED

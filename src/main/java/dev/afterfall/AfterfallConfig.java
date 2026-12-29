@@ -5,6 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class AfterfallConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue ALPHA1_OUTBREAK;
+    public static final ModConfigSpec.BooleanValue COLONY_PLANTS;
     public static final ModConfigSpec.BooleanValue BLOOM_ENCOUNTERS;
     public static final ModConfigSpec.BooleanValue BLOOM_REGENERATION;
     public static final ModConfigSpec.BooleanValue HOUND_ENCOUNTERS;
@@ -29,6 +30,8 @@ public final class AfterfallConfig {
                 .define("alpha1Outbreak", false);
         BLOOM_REGENERATION = builder.comment("Blooms recover from combat until their exposed heart is struck. Lost parts never regrow.")
                 .define("bloomRegeneration", true);
+        COLONY_PLANTS = builder.comment("Outdoor Rattlepods and Sunveils from outbreak day 18. Summons work independently.")
+                .define("colonyPlants", false);
         BLOOM_ENCOUNTERS = builder.comment("Rare solitary Blooms in dark Overworld areas from outbreak day 18. Carry a working gas mask.")
                 .define("bloomEncounters", false);
         HOUND_ENCOUNTERS = builder.comment("Uncommon outdoor Carrion Hounds from outbreak day 14. Weight 6, groups of 2-3. Summons work with this off.")

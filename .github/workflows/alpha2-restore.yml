@@ -16,12 +16,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           fetch-depth: 2
       - name: Select changed storage profiles
         run: |
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor; then
+            test "${{ runner.environment }}" = github-hosted
+            echo 'GOV_CHECK=true' >> "$GITHUB_ENV"
+            if [[ "$(git rev-parse HEAD^)" == "${{ github.event.before }}" ]] &&
+               git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/**' ':!.github/workflows/alpha2-restore.yml' ':!tools/alpha2/water-check.gradle'; then
+              exit 0
+            fi
+          fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/doors; then
             echo 'DOOR_CHECK=true' >> "$GITHUB_ENV"
             if [[ "$(git rev-parse HEAD:src/alpha2restore/food/hydro/RoomClimate.java)" == e964573ba45980998fe6ab7712398fdbcedd9dd1 ]] && git diff --quiet HEAD^ HEAD -- src/alpha2restore/food ':!src/alpha2restore/food/doors/**' ':!src/alpha2restore/food/hydro/RoomClimate.java'; then
@@ -81,6 +89,7 @@ jobs:
             echo 'WATER_CHECK=true' >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-java@v4
+        if: env.GOV_CHECK != 'true'
         with:
           distribution: temurin
           java-version: '21'
@@ -134,7 +143,7 @@ jobs:
           bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
             --init-script src/alpha2restore/food/readout/readout.gradle -Pneo_version=21.1.262
       - name: Fetch pinned publisher releases for this runner only
-        if: env.WATER_CHECK == 'true' || env.AF_INLET_SPLIT == 'true' || env.AF_OWNER == 'true'
+        if: env.GOV_CHECK == 'true' || env.WATER_CHECK == 'true' || env.AF_INLET_SPLIT == 'true' || env.AF_OWNER == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           mkdir providers
@@ -147,6 +156,18 @@ jobs:
           }
           fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
             d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
+      - name: Observe independent inlets across two disposable server boots
+        if: env.GOV_CHECK == 'true'
+        run: |
+          set -euo pipefail
+          test "${{ runner.environment }}" = github-hosted
+          export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/governor-gradle"
+          digest=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
+          for phase in observeWrite observeRead; do
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase"
+          done
       - name: Interrupt integrated owner inventory delivery
         if: env.AF_OWNER == 'true'
         env:

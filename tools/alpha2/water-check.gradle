@@ -3,7 +3,9 @@ import java.security.MessageDigest
 
 // Selected only by the two isolated water checks. No provider on the application classpath.
 def phase = providers.gradleProperty('alpha2WaterCheck').get()
-def phases = ['fill', 'absent', 'restore', 'empty']
+def governor = phase in ['observeWrite', 'observeRead']
+if (governor && System.getenv('GOV_CHECK') != 'true') throw new GradleException('Hosted observation only')
+def phases = governor ? ['observeWrite', 'observeRead'] : ['fill', 'absent', 'restore', 'empty']
 if (System.getenv('AF_INLET_CLAIM') == 'true') phases.add('retired')
 def depot = phase == 'depot'
 if ((!depot && !phases.contains(phase)) || neo_version != '21.1.262' ||
@@ -11,7 +13,7 @@ if ((!depot && !phases.contains(phase)) || neo_version != '21.1.262' ||
         gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') && it != 'alpha2WaterCheck' }) {
     throw new GradleException('Standalone water check required')
 }
-def namespace = depot ? 'afterfall_depot' : 'afterfall_restore'
+def namespace = governor ? 'afterfall_governor' : depot ? 'afterfall_depot' : 'afterfall_restore'
 def root = layout.buildDirectory.dir('water-check').get().asFile
 def profile = new File(root, phase)
 def providersDir = new File(System.getenv('RUNNER_TEMP'), 'providers')
@@ -34,7 +36,7 @@ if (phase != 'absent') {
         sourceSets.main.java.srcDir 'src/alpha2/java'
     }
 }
-sourceSets.main.java.srcDir(depot ? 'src/alpha2depot/java' : 'src/alpha2restore/java')
+sourceSets.main.java.srcDir(governor ? 'src/alpha2restore/governor' : depot ? 'src/alpha2depot/java' : 'src/alpha2restore/java')
 tasks.named('jar') { doFirst { throw new GradleException('No trial packaging') } }
 tasks.named('processResources') {
     from('src/main/resources/data/afterfall/structure/empty.nbt') { into "data/${namespace}/structure" }
@@ -43,7 +45,7 @@ tasks.withType(JavaExec).configureEach {
     if (name != 'runGameTestServer') return
     doFirst {
         if (!profile.mkdirs()) throw new GradleException('Require a fresh profile')
-        if (!depot && phase != 'fill') {
+        if (!depot && phase != phases.first()) {
             def prior = new File(root, phases[phases.indexOf(phase) - 1] + '/world')
             if (!new File(prior, 'level.dat').isFile()) throw new GradleException('Missing previous world')
             project.copy {
@@ -61,7 +63,7 @@ tasks.withType(JavaExec).configureEach {
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
-        def required = depot ? ['AF_DEPOT PASS rejected', 'AF_DEPOT PASS initial=9', 'AF_DEPOT PASS initial=10'] :
+        def required = governor ? ["AF_GOV PASS ${phase} "] : depot ? ['AF_DEPOT PASS rejected', 'AF_DEPOT PASS initial=9', 'AF_DEPOT PASS initial=10'] :
                 ["AF_RESTORE PASS ${phase} "]
         if (!required.every { log.contains(it) } || !log.contains("All ${required.size()} required tests passed")) {
             throw new GradleException("Incomplete ${phase} evidence")

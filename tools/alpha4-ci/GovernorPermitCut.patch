@@ -84,7 +84,7 @@
 +        } else if(rain!=null) player.sendSystemMessage(Component.literal("Rain shelter allowed once at "+rain.x()+", "+rain.y()+", "+rain.z()+". Auto needs rain on a builder, clear access, 8 oak logs and 9 oak planks. /afterfall governor unmark"));
 --- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
 +++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
-@@ -32,1 +32,74 @@
+@@ -32,1 +32,121 @@
 -    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
 +    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
 +    private static final int PASS=SESSION==1?1:2;
@@ -130,7 +130,54 @@
 +        Runtime.getRuntime().halt(86);
 +    }
 +
++    private static void succession(ServerLevel l,long now) {
++        var home=site();
++        var g=data.governors;
++        var d=data.depot(home);
++        require(data.disputed(home) && home.queue().isEmpty() && !data.assigned(home)
++                && d.logs()==8 && d.planks()==9 && d.stone()==0 && home.owner().equals(connected)
++                && !builder.equals(officer) && data.memberHome(builder)==home && data.memberHome(officer)==home
++                && data.survivors().size()==2 && l.getEntity(officer) instanceof Villager old && old.isAlive()
++                && l.getEntity(builder) instanceof Villager next && next.isAlive(),"held citizens and stock");
++        balance(3,5);
++        if(stage==1) {
++            if(SESSION==4) {
++                require(g.office(home).citizen().equals(officer) && g.office(home).mode()==Governor.Mode.PAUSED
++                        && ORDER.equals(g.rainPlot(home)) && command("dismiss")==1,"dismiss with permit");
++            }
++            if(SESSION<=5) {
++                require(g.office(home)==null && g.rainPlot(home)==null && command("status")==0
++                        && command("auto")==0 && command("supply")==0 && data.disputed(home),"vacant hold");
++            }
++            if(SESSION==5) {
++                require(!g.appoint(home,officer,builder,now) && g.office(home)==null
++                        && g.appoint(home,connected,builder,now),"founder succession");
++            }
++            if(SESSION>=5) require(command("status")==1 && command("unmark")==0,"successor status");
++            require(!data.update(home,d,d.change(Construction.Material.OAK_LOG,-1))
++                    && !data.enqueue(home,ORDER) && command("supply")==0 && command("rainplot")==0
++                    && data.depot(home)==d && data.disputed(home),"held stock spent");
++            stage=2;
++        }
++        require(g.rainPlot(home)==null && (SESSION==4?g.office(home)==null:
++                g.office(home).citizen().equals(builder) && g.office(home).mode()==Governor.Mode.ADVISORY
++                && g.office(home).order()==null),"inherited authority");
++        if(now-start<240) return;
++        require(chat.stream().filter(line->line.equals("No governor. Construction supplies are on hold. Use /afterfall build status."))
++                    .count()==(SESSION<=5?1:0)
++                && chat.stream().filter(line->line.startsWith("Governor ") && line.contains("advisory")
++                    && line.contains("Construction supplies are on hold.") && line.contains("/afterfall build status"))
++                    .count()==(SESSION>=5?1:0)
++                && chat.stream().noneMatch(line->line.contains("Rain shelter allowed once") || line.contains("Optional rain shelter"))
++                && chat.stream().anyMatch(line->line.startsWith("Construction paused after an interrupted save."))
++                && (SESSION==4 || chat.contains("No unused rain plot. Supplies remain on hold.")),"vacancy feedback");
++        LogUtils.getLogger().info("AF_OFFICE session={} vacancy={} successor={} hold=true",SESSION,SESSION<=5,SESSION>=5);
++        LogUtils.getLogger().info("AF_PERMIT held={} debit=blocked stock=17 logs=3 planks=5 residents=2",SESSION);
++        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
++        done=true;
++    }
 +    private static void conflict(ServerLevel l,long now) {
++        if("true".equals(System.getenv("A4_SUCCESSION"))) { succession(l,now); return; }
 +        var home=site();
 +        var g=data.governors;
 +        var d=data.depot(home);
@@ -160,14 +207,14 @@
 +        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
 +        done=true;
 +    }
-@@ -33,1 +106,1 @@
+@@ -33,1 +153,1 @@
 -    private static final String WORLD="afterfall-center";
 +    private static final String WORLD="afterfall-permitcut";
-@@ -89,1 +162,2 @@
+@@ -89,1 +209,2 @@
 -        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
 +        if(SESSION>=4) { conflict(l,now); return; }
 +        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
-@@ -110,2 +184,19 @@
+@@ -110,2 +231,19 @@
 -                require(office.mode()==Governor.Mode.PAUSED && d.planks()==9 && founder.blockPosition().equals(plot),
 -                        "restored permit");
 +                require(office.mode()==Governor.Mode.PAUSED,"saved pause");
@@ -189,16 +236,16 @@
 +                    LogUtils.getLogger().info("AF_PERMIT restored fixture occupancy session={}",SESSION);
 +                }
 +                require(founder.blockPosition().equals(plot),"center before Auto");
-@@ -133,1 +224,4 @@
+@@ -133,1 +271,4 @@
 -                stage=6;
 +                require(paid==0 && office.mode()==Governor.Mode.AUTO && !data.assigned(s),"already paid");
 +                proof=DeliveryReceipts.proof(s,d);
 +                if(SESSION==2) cut(l,0);
 +                stage=6;
-@@ -137,1 +231,2 @@
+@@ -137,1 +278,2 @@
 -            return;
 +            if(SESSION==3 && paid==1) cut(l,paid);
 +            return;
-@@ -219,1 +314,1 @@
+@@ -219,1 +361,1 @@
 -            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
 +            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);

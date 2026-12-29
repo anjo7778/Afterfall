@@ -3617,7 +3617,7 @@ jobs:
               fi
             fi
           done
-      - name: Interrupt disposable shelter acceptance before and after its first payment
+      - name: Check disputed supplies through governor vacancy and succession after interrupted payment
         if: needs.scope.outputs.permitcut == 'true'
         working-directory: candidate
         env:
@@ -3643,7 +3643,8 @@ jobs:
           mkdir -p run/client
           world=run/client/saves/afterfall-permitcut
           test ! -e "$world"
-          for pass in 1 2 3 4 5; do
+          export A4_SUCCESSION=true
+          for pass in 1 3 4 5 6; do
             export A4_PASS="$pass"
             printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:14' 'simulationDistance:13' 'enableVsync:false' 'maxFps:30' > run/client/options.txt
             log="$RUNNER_TEMP/permitcut-$pass.log"

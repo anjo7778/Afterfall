@@ -46,7 +46,7 @@ final class BalanceCheck {
         }
     }
 
-    private static void save(GameTestHelper h) {
+    static void save(GameTestHelper h) {
         var level = h.getLevel();
         h.assertTrue(level.getForcedChunks().isEmpty(), "unexpected forced chunks");
         h.assertTrue(level.getServer().saveEverything(true, true, true), "save failed");
@@ -127,13 +127,17 @@ final class BalanceCheck {
         h.assertTrue(level.getForcedChunks().isEmpty(), "forced chunk");
     }
 
-    private static boolean detached(GameTestHelper h) {
+    static boolean detached(GameTestHelper h) {
         for (var pos : List.of(A, B))
             if (h.getLevel().getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null) return false;
         return h.getLevel().getForcedChunks().isEmpty();
     }
 
     static void run(GameTestHelper h) throws IOException {
+        if ("true".equals(System.getenv("AF_PORT_ATTEMPTS"))) {
+            BalanceTransferCheck.run(h);
+            return;
+        }
         var phase = System.getProperty("afterfall.waterCheck");
         boolean write = "observeWrite".equals(phase);
         h.assertTrue(write || "observeRead".equals(phase), "unexpected phase");

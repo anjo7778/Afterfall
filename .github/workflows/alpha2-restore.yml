@@ -180,11 +180,17 @@ jobs:
           fi
           export AF_NATIVE_OFFICE=true
           guard=src/alpha2restore/governor/inlet-balances.patch
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/BalanceCheck.java "$guard"; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/BalanceCheck.java src/alpha2restore/governor/BalanceTransferCheck.java "$guard"; then
             test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
-            git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/BalanceCheck.java' ':!src/alpha2restore/governor/inlet-balances.patch' ':!src/alpha2restore/governor/SplitLinkCheck.java' ':!.github/workflows/alpha2-restore.yml'
+            git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/BalanceCheck.java' ':!src/alpha2restore/governor/BalanceTransferCheck.java' ':!src/alpha2restore/governor/inlet-balances.patch' ':!src/alpha2restore/governor/SplitLinkCheck.java' ':!.github/workflows/alpha2-restore.yml'
             test "$(git hash-object src/main/java/dev/afterfall/ShelterInlet.java)" = eed7c997511dd496ef8b917d2fd0ee80ddce7fc4
             test "$(git hash-object src/alpha2restore/governor/GovernorSupply.java)" = 1a934faf2cf70970a086e5159f4ec01630683f08
+            expected='unknown=8 controls=4 live=1375+625 raw=preserved tickets=0'
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/BalanceTransferCheck.java; then
+              test "$(git hash-object "$guard")" = eff1e09d12e255d05a8b65cf2d6b9faba85cc4a2
+              export AF_PORT_ATTEMPTS=true
+              expected='transfer=blocked disputed=2 feIn=60 fill=40 drain=7+13 raw=preserved tickets=0'
+            fi
             git apply --whitespace=error "$guard"
             export AF_BALANCE_RUNNER="${{ runner.environment }}"
             for phase in observeWrite observeRead; do
@@ -194,7 +200,7 @@ jobs:
                 grep -Eo 'observe failed at [^[:cntrl:]]+|error: [^[:cntrl:]]+|Execution failed for task [^ ]+|IOException: [A-Za-z ]+|IllegalStateException: [A-Za-z ]+' "$trace" | tail -8 || true
                 exit 1
               fi
-              grep -Fo "AF_GOV PASS $phase unknown=8 controls=4 live=1375+625 raw=preserved tickets=0" "build/alpha2-water-check/water-check/$phase/logs/latest.log"
+              grep -Fo "AF_GOV PASS $phase $expected" "build/alpha2-water-check/water-check/$phase/logs/latest.log"
             done
             exit 0
           fi

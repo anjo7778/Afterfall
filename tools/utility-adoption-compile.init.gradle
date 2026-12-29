@@ -1,0 +1,27 @@
+// GitHub-hosted only, passed with -I and without another check, for compileJava only. Compiles tools/utility-adoption.gradle next to the main
+// mod and nothing else of Alpha 5, so a missing production file is an error. Starts no game, no server and no test, and builds no JAR.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck',
+         'alpha1DedicatedCheck', 'alpha1PackagedCheck', 'alpha1Profile', 'packMode', 'cartonAdoption', 'utilityAdoption']
+            .any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+
+    plugins.withId('java-library') {
+        // The very file a build adopts, not a copy of its list.
+        project.apply from: new File(rootDir, 'tools/utility-adoption.gradle')
+        tasks.matching { it.name == 'jar' || it.name.startsWith('run') }.configureEach { enabled = false }
+        tasks.named('compileJava') {
+            doLast {
+                def names = destinationDirectory.get().asFile.toPath().resolve('dev/afterfall').toFile().list() as List
+                def set = ['ReserveBox', 'PackHost', 'PackActions', 'PackWeight', 'PackConfig', 'PackNet', 'PackKeys', 'PackMounts', 'UtilityHost']
+                def missing = set.findAll { !names.contains("${it}.class".toString()) }
+                def extra = ['PackLayer', 'WornGear', 'WornGearHost', 'TrialPacks', 'TaczPackHost', 'FieldMagazine', 'Armory', 'LogisticsTrial']
+                        .findAll { names.contains("${it}.class".toString()) }
+                if (missing || extra) throw new GradleException("AF5 utility adoption: missing=${missing} extra=${extra}")
+                println "AF5 utility adoption: classes=${set.size()} compiled"
+            }
+        }
+    }
+}

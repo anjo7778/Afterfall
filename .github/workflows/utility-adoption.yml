@@ -1,0 +1,27 @@
+name: Compile nine utility host classes UA1
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/utilityadoption/**'
+      - 'tools/utility-adoption*'
+      - '.github/workflows/utility-adoption.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew -I tools/utility-adoption-compile.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain compileJava | tee "$RUNNER_TEMP/compile.log"
+          grep -F 'AF5 utility adoption: classes=9 compiled' "$RUNNER_TEMP/compile.log"

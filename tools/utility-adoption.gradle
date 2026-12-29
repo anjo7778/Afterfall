@@ -1,0 +1,13 @@
+// The opt-in source set for the small carton, reserve_box_1, directly in utility slots. Nothing applies this file by itself. A build that
+// wants it adds: if (providers.gradleProperty('utilityAdoption').isPresent()) apply from: 'tools/utility-adoption.gradle'
+// Use it instead of tools/carton-adoption.gradle, never together. No adapter for pouches, no trial packs, no check, no TaCZ.
+// The build has to install one UtilityHost of its own, see "Adopting the small carton directly in utility slots" in docs/ALPHA5_HANDOFF.md.
+sourceSets.main.java {
+    srcDir 'src/alpha5/packmounts/java'
+    srcDir 'src/alpha5/utilityadoption/java'
+    // Only draws guns on the pack.
+    exclude 'dev/afterfall/PackLayer.java'
+}
+sourceSets.main.resources {
+    srcDir 'src/alpha5/packmounts/resources'
+}

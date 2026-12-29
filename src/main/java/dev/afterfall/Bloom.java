@@ -85,12 +85,12 @@ final class Bloom extends Monster {
         }
     }
     private static final DustParticleOptions GOLD=new DustParticleOptions(new Vector3f(1,.74F,.12F),1.28F);
-    private static final DustParticleOptions LIME=new DustParticleOptions(new Vector3f(.76F,.93F,.21F),1.82F);
-    private static final DustParticleOptions HAZE=new DustParticleOptions(new Vector3f(.56F,.73F,.18F),3.27F);
+    private static final DustParticleOptions LIME=new DustParticleOptions(new Vector3f(.76F,.93F,.21F),1.23F);
+    private static final DustParticleOptions HAZE=new DustParticleOptions(new Vector3f(.56F,.73F,.18F),2.11F);
     private void spores(int t) {
         if (t<0 || t>=END) return;
         boolean active=t>=WARNING;
-        for (int i=0;i<(active?18:3);i++) {
+        for (int i=0;i<(active?16:2);i++) {
             double angle=random.nextDouble()*Math.PI*2;
             double distance=active?(i<5?REACH-.14:Math.sqrt(random.nextDouble())*REACH):.38+random.nextDouble()*.49;
             double height=active?(i<5?.23:random.nextDouble()*1.89+.23):1.58+random.nextDouble()*.94;

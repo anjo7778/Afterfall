@@ -110,10 +110,24 @@ final class BloomRenderer extends MobRenderer<Bloom,BloomRenderer.Model> {
             d.link(OLIVE,b.add(0,0,-.91),c.add(0,0,-.96),.78,.78);
             d.box(WINE,c,2*r,2.14*r,2*r);
             d.box(GILL,c.add(0,-r*.69,0),1.76*r,1.64*r,1.77*r);
+            // Taper the pods into the stalk with pale seams and raised pores on every side.
+            d.box(OLIVE,c.add(0,r*.98,0),1.53*r,.64*r,1.57*r);
+            for(int j=0;j<4;j++) {
+                d.begin(c,0,j*Mth.PI/2,0);
+                d.line(STEM,-r*.69,r*1.36,-r*.58,-r*.88,r*.57,-r*1.04,.71);
+                d.line(OLIVE,-r*.88,r*.57,-r*1.04,-r*.89,-r*.71,-r*1.04,.48);
+                d.box(CRIMSON,0,-r*.13,-r*1.01,1.22*r,1.38*r,.31);
+                d.box(CORAL,0,-r*.41,-r*1.08,1.04*r,.7*r,.27);
+                for(int k=-1;k<=1;k++) {
+                    double px=k*r*.39,py=(k==0?-.34:.08)*r;
+                    d.box(MOUTH,px,py,-r*1.17,.82,1.12,.24);
+                    d.boxLit(0xffc22d,px,py,-r*1.22,.58,.81,.23,LightTexture.FULL_BRIGHT);
+                }
+                d.end();
+            }
             d.box(BONE,c.add(0,-r*1.39,0),1.24*r,.51*r,1.3*r);
             d.box(MOUTH,c.add(0,-r*1.64,0),r,.32*r,r);
-            for(int i=-1;i<=1;i++)
-                d.boxLit(0xffbb33,c.x+i*r*.47,c.y-r*.57+(i==0?.46:0),c.z-r*.91,.77,.92,.48,LightTexture.FULL_BRIGHT);
+            d.boxLit(0xfc9d23,c.x,c.y-r*1.71,c.z,.71*r,.28*r,.71*r,LightTexture.FULL_BRIGHT);
         }
         private void petal(CreatureMesh d,int i) {
             float flutter=.05F*Mth.sin(.11F*time+i*1.59F);

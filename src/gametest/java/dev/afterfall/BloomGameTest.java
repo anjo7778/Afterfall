@@ -112,27 +112,32 @@ public final class BloomGameTest {
     @GameTest(template="empty")
     public static void northGearSockets(GameTestHelper h) {
         var p=h.makeMockServerPlayerInLevel();
-        var gear=new CompoundTag();
-        var persisted=new CompoundTag();
-        persisted.put("AfterfallV3",gear);
-        p.getPersistentData().put("PlayerPersisted",persisted);
-        var face=north("gas_mask");
-        gear.put("i92",face.save(p.registryAccess()));
-        h.assertTrue(GasMask.filter(p)<0,"missing cartridge");
-        var cartridge=north("filter");
-        cartridge.setDamageValue(179);
-        CustomData.update(DataComponents.CUSTOM_DATA,face,t->t.put("afnorth_filter",cartridge.save(p.registryAccess())));
-        gear.put("i92",face.save(p.registryAccess()));
-        h.assertTrue(GasMask.filter(p)==0 && GasMask.filter(p)<0,"face slot consumption and exhaustion");
-        cartridge.setDamageValue(0);
-        var dust=north("dust_mask");
-        CustomData.update(DataComponents.CUSTOM_DATA,dust,t->t.put("afnorth_filter",cartridge.save(p.registryAccess())));
-        gear.put("i92",dust.save(p.registryAccess()));
-        h.assertTrue(GasMask.filter(p)<0,"dust mask counted");
-        var hood=north("sealed_hood");
-        CustomData.update(DataComponents.CUSTOM_DATA,hood,t->t.put("afnorth_filter",cartridge.save(p.registryAccess())));
-        p.setItemSlot(EquipmentSlot.HEAD,hood);
-        h.assertTrue(GasMask.filter(p)==179 && GasMask.filter(p)==178,"hood consumption");
+        try {
+            var gear=new CompoundTag();
+            var persisted=new CompoundTag();
+            persisted.put("AfterfallV3",gear);
+            p.getPersistentData().put("PlayerPersisted",persisted);
+            var face=north("gas_mask");
+            gear.put("i92",face.save(p.registryAccess()));
+            h.assertTrue(GasMask.filter(p)<0,"missing cartridge");
+            var cartridge=north("filter");
+            cartridge.setDamageValue(179);
+            CustomData.update(DataComponents.CUSTOM_DATA,face,t->t.put("afnorth_filter",cartridge.save(p.registryAccess())));
+            gear.put("i92",face.save(p.registryAccess()));
+            h.assertTrue(GasMask.filter(p)==0 && GasMask.filter(p)<0,"face slot consumption and exhaustion");
+            cartridge.setDamageValue(0);
+            var dust=north("dust_mask");
+            CustomData.update(DataComponents.CUSTOM_DATA,dust,t->t.put("afnorth_filter",cartridge.save(p.registryAccess())));
+            gear.put("i92",dust.save(p.registryAccess()));
+            h.assertTrue(GasMask.filter(p)<0,"dust mask counted");
+            var hood=north("sealed_hood");
+            CustomData.update(DataComponents.CUSTOM_DATA,hood,t->t.put("afnorth_filter",cartridge.save(p.registryAccess())));
+            p.setItemSlot(EquipmentSlot.HEAD,hood);
+            h.assertTrue(GasMask.filter(p)==179 && GasMask.filter(p)==178,"hood consumption");
+        } finally {
+            // A mock player left at the world spawn can despawn distant monsters in adjacent tests.
+            p.discard();
+        }
         h.succeed();
     }
 }

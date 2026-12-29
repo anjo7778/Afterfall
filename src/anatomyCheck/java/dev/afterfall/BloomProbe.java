@@ -89,7 +89,7 @@ final class BloomProbe {
         if (t==66) view(p,3.39,1.45,-2.04,0,1.26,-.07);
         if (t==88) shot="56-roots";
         if (t==97) {
-            view(p,-.48,1.65,-3.97,0,1.27,0);
+            view(p,-.24,1.59,-5.46,0,1.22,-.13);
             bare=npc(Survivor.MEDIC,X+2.43,Z-.93,false);
             masked=npc(Survivor.MEDIC,X-2.43,Z-.93,false);
             masked.setItemSlot(EquipmentSlot.HEAD,mask());
@@ -143,7 +143,7 @@ final class BloomProbe {
         if (second<0) { require(a<215,"player detection");return; }
         int b=t-second;
         if (b==30) hud=true;
-        if (b==55) shot="63-protected";
+        if (b==65) shot="63-protected";
         if (b==68) {
             var head=p.getItemBySlot(EquipmentSlot.HEAD);
             require(p.getHealth()==health && !p.hasEffect(MobEffects.WEAKNESS) && head.getDamageValue()==2,"player filtered");

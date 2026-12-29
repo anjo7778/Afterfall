@@ -164,10 +164,7 @@ public final class FieldRescue {
         if (event.getHand()!=InteractionHand.MAIN_HAND || p.isSpectator()) return;
         boolean bandage=p.getMainHandItem().is(Afterfall.BANDAGE.get());
         boolean dragging=p.isShiftKeyDown() && p.getMainHandItem().isEmpty() && p.getOffhandItem().isEmpty();
-        if (p.level().isClientSide) {
-            if (bandage && !p.getCooldowns().isOnCooldown(Afterfall.BANDAGE.get())) p.startUsingItem(event.getHand());
-            return;
-        }
+        if (p.level().isClientSide) return;
         if (!bandage && !dragging) { status(p,"hint"); return; }
         if (p.isUsingItem() || bandage && p.getCooldowns().isOnCooldown(Afterfall.BANDAGE.get())
                 || !begin(p,patient,dragging)) { status(p,"unavailable"); return; }

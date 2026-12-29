@@ -14,6 +14,8 @@ For parkour and sound, use **NeoForge 21.1.248** and the [field operations profi
 
 Only Afterfall infected and human survivors appear as mobs. Players, armor stands, dropped items and vehicles that are not mobs remain available. Infected use custom strain models and hunt survivors and players. Villages keep their buildings. Their resident spawns become relief workers or medics, and iron golem spawns become guards. Survivors use the Afterfall squad models and have no villager trades. Patrol, treatment, alarms, shelter and infection use these NPCs.
 
+See [Field rescue](docs/FIELD_RESCUE.md) for dragging and reviving survivors and players with field bandages.
+
 See [Infected and armor](docs/INFECTED.md) for the roster and progression. The [native injury and ragdoll preview](docs/ANATOMY.md) covers activation, affected models and test scenarios.
 
 ## Try the Alpha 1 preview

@@ -39,7 +39,7 @@ jobs:
           path: build/libs/*.jar
           if-no-files-found: error
       - name: Play and reload the anatomy test world
-        if: github.ref == 'refs/heads/codex/afterfall-anatomy-29'
+        if: "!cancelled() && steps.compile.outcome == 'success' && github.ref == 'refs/heads/codex/afterfall-anatomy-29'"
         timeout-minutes: 10
         run: |
           set -euo pipefail

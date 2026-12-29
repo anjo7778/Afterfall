@@ -13,13 +13,12 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /**
  * Only compiled for the disposable GameTestServer. Some random placements
  * leave edge fixtures waiting to start while the rest of the batch finishes.
- * Hold a one-chunk margin around the test runner's own tickets for this run.
+ * Hold a one-chunk margin around the test runner's own tickets for each batch.
  */
 @EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class TestBatchChunks {
     private static final Set<ChunkPos> added = new HashSet<>();
     private static int started = -1;
-    private static boolean padded;
 
     private TestBatchChunks() {}
 
@@ -32,12 +31,15 @@ public final class TestBatchChunks {
         if (tick - started > 4000) {
             throw new IllegalStateException("AF_TEST_CHUNKS still incomplete after 4000 ticks, margin=" + added.size());
         }
-        if (padded) return;
         var level = server.overworld();
-        var centers = level.getForcedChunks().toLongArray();
+        // GameTestRunner clears all forced chunks at the end of every 50-test batch.
+        // Never expand our own padding while the current batch still owns its tickets.
+        var forced = level.getForcedChunks();
+        if (!added.isEmpty() && added.stream().allMatch(chunk -> forced.contains(chunk.toLong()))) return;
+        added.clear();
+        var centers = forced.toLongArray();
         if (centers.length == 0) return;
         if (centers.length > 100) throw new IllegalStateException("Unexpected test region size");
-        padded = true;
         Set<ChunkPos> margin = new HashSet<>();
         for (long packed : centers) {
             ChunkPos center = new ChunkPos(packed);
@@ -59,7 +61,6 @@ public final class TestBatchChunks {
         if (!(event.getServer() instanceof GameTestServer server)) return;
         for (var chunk : added) server.overworld().setChunkForced(chunk.x, chunk.z, false);
         added.clear();
-        padded = false;
         started = -1;
     }
 }

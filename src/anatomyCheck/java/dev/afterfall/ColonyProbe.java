@@ -22,6 +22,9 @@ final class ColonyProbe {
     private static volatile int podMask,sunMask;
     static boolean active() { return origin>=0; }
     static void start(int absolute,ServerPlayer player,Bloom old) {
+        // This test greenhouse hosted a carbine fight immediately before this scene.
+        for (var orb:level.getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
+                old.getBoundingBox().inflate(5))) orb.discard();
         old.discard();
         origin=absolute;
         player.setGameMode(GameType.SPECTATOR);
@@ -51,7 +54,7 @@ final class ColonyProbe {
         if (t==79) view(player,3.72,1.75,-2.84,2.94,1.46,1.27);
         if (t==106) shot="79-sunveil";
         if (t==114) {
-            view(player,3.22,1.56,-3.66,0,1.23,-.67);
+            view(player,6.33,1.46,-3.68,0,1.04,-3.23);
             target=npc(Survivor.MEDIC,X,Z-6.6,false);
             startHP=target.getHealth();
             pod.setNoAi(false);
@@ -66,6 +69,10 @@ final class ColonyProbe {
         }
         if (a==18) {
             require(!level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4)).isEmpty(),"no live projectile");
+        }
+        if (a==22) {
+            var pods=level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(6));
+            require(pods.size()==1 && pods.getFirst().getZ()<Z-2.4,"seed flight");
             shot="81-launch";
         }
         if (a==32) {
@@ -171,14 +178,21 @@ final class ColonyProbe {
             view(player,-2.41,1.15,-3.13,-1.98,.94,0);
         }
         if (n==403) hit(pod,2);
+        if (n==408) {
+            player.setGameMode(GameType.CREATIVE);
+            player.connection.teleport(pod.getX(),y,Z-4.44,0,0);
+        }
         if (n==426) {
-            hit(pod,BULB);
-            require(pod.isDeadOrDying(),"heart kill");
+            shoot(player,pod,.27,0);
+            require(pod.isDeadOrDying() && pod.lost(BULB),"carbine missed root heart "+pod.wounds());
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,net.minecraft.world.item.ItemStack.EMPTY);
+            player.setGameMode(GameType.SPECTATOR);
+            view(player,-3.17,1.31,-3.23,-2.08,.74,-.21);
             podMask=pod.wounds();
             log("COLONY HEART PASS sun="+sunMask+" pod="+podMask);
-            shot="93-heart";
         }
-        if (n==434) view(player,-2.12,3.97,-4.52,-.94,.21,-.56);
+        if (n==439) shot="93-heart";
+        if (n==448) view(player,-2.12,3.97,-4.52,-.94,.21,-.56);
         if (n==471) {
             require(sun.deathTime>24 && pod.deathTime>24,"death animation");
             shot="94-remains";

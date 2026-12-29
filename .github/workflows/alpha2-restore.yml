@@ -156,16 +156,29 @@ jobs:
           }
           fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
             d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
-      - name: Observe saved governor assignments across two disposable server boots
+      - name: Verify selected governor observation in a disposable world
         if: env.GOV_CHECK == 'true'
         run: |
           set -euo pipefail
           test "${{ runner.environment }}" = github-hosted
           export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/governor-gradle"
           bash src/alpha2restore/governor/settlement-source.sh
-          export AF_NATIVE_OFFICE=true
           digest=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
           printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/founder &&
+             git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/founder/**' ':!.github/workflows/alpha2-restore.yml'; then
+            test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
+            export AF_FOUNDER_RUNNER="${{ runner.environment }}" LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+            trace="$RUNNER_TEMP/founder-trace"
+            if ! xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 \
+                --init-script src/alpha2restore/governor/founder/founder.gradle -Pneo_version=21.1.262 >"$trace" 2>&1; then
+              grep -Eo 'AF_FOUNDER_FAIL [a-z-]+|Execution failed for task [^ ]+|error: (cannot find symbol|incompatible types)' "$trace" | head -5 || true
+              exit 1
+            fi
+            grep -Fo 'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25' "$RUNNER_TEMP/founder-client/logs/latest.log"
+            exit 0
+          fi
+          export AF_NATIVE_OFFICE=true
           for phase in observeWrite observeRead; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase"

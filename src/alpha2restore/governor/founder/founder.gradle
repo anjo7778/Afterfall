@@ -1,0 +1,55 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.time.Duration
+
+// Independent opt-in profile. No GameTest, acceptance, recruitment or interaction drivers.
+rootProject { p ->
+    p.afterEvaluate {
+        if (System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted' || System.getenv('GITHUB_ACTIONS') != 'true'
+                || p.gradle.startParameter.taskNames != ['runClient'] || p.neo_version != '21.1.262'
+                || p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') })
+            throw new GradleException('Expected standalone hosted founder client')
+        def temp = new File(System.getenv('RUNNER_TEMP'))
+        def selected = new File(temp, 'founder-sources')
+        def profile = new File(temp, 'founder-client')
+        if (!selected.mkdirs() || !profile.mkdirs()) throw new GradleException('Fresh directories required')
+        p.copy {
+            from('src/alpha2restore/governor') {
+                include 'GovernorInlets.java', 'GovernorSupply.java', 'founder/FounderInletCheck.java'
+            }
+            into selected
+        }
+        p.sourceSets.main.java.srcDir(selected)
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(8)
+            doFirst {
+                def jar = new File(temp, 'providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar')
+                if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() !=
+                        'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
+                    throw new GradleException('Unexpected provider')
+                def mods = new File(profile, 'mods')
+                def config = new File(profile, 'config')
+                if (!mods.mkdir() || !config.mkdir()) throw new GradleException('Reused client')
+                Files.copy(jar.toPath(), new File(mods, jar.name).toPath())
+                new File(config, 'afterfall-common.toml').text = 'alpha2Utilities=true\nalpha4Settlements=true\n'
+                new File(profile, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+                workingDir profile
+            }
+            doLast {
+                def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+                def mark = 'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25'
+                if (log.count(mark) != 1 || log.contains('AF_FOUNDER_FAIL'))
+                    throw new GradleException('Missing or invalid founder evidence')
+            }
+        }
+    }
+}

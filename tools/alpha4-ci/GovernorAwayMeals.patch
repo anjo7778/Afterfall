@@ -1,0 +1,60 @@
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -141,1 +141,17 @@
+-    void tick(ServerLevel l) {
++    // Called immediately before the resident's due ration step. Never take over a live haul.
++    void feedAway(ServerLevel level, Settlement s, UUID id, long now) {
++        var w = get(s);
++        if (w == null || w.trip != null || w.count(Good.BREAD) == 0 || !data.mutable(s)
++                || data.disputed(s) || data.camps.bread(s) != 0 || data.memberHome(id) != s) return;
++        var food = data.ration(id);
++        if (food == null || !food.unloaded() || food.bread() != 0 || data.canWorkAway(id)
++                || now - food.lastTick() < Ration.INTERVAL || level.getEntity(id) != null) return;
++        var office = data.governors.office(s);
++        if (office == null || office.mode() != Governor.Mode.AUTO || data.civilianHome(office.citizen()) != s
++                || !GovernorCommands.founder(level, s.owner()) || level.getEntity(office.citizen()) != null
++                || !GovernorCommands.available(level, data, s, office.citizen())
++                || level.hasChunkAt(w.pickup) || level.hasChunkAt(w.drop)) return;
++        transfer(s, w, Good.BREAD, now);
++    }
++
++    void tick(ServerLevel l) {
+--- a/src/main/java/dev/afterfall/CampLife.java
++++ b/src/main/java/dev/afterfall/CampLife.java
+@@ -222,1 +222,2 @@
+-                boolean distant = assigned && (!data.governors.managed(site) || GovernorCommands.permitted(level, data, site))
++                if (independent) data.warehouse.feedAway(level, site, id, now);
++                boolean distant = assigned && (!data.governors.managed(site) || GovernorCommands.permitted(level, data, site))
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-rationreturn";
++    private static final String WORLD="afterfall-awaymeals";
+@@ -35,1 +35,1 @@
+-    private static int meals,prevA=-1,prevB=-1,previous=8,pickups,drops;
++    private static int meals,prevA=-1,prevB=-1,previous=6,pickups,drops;
+@@ -212,1 +212,1 @@
+-                    && stock==8 && w.trip==null && !data.assigned(s) && d.stone()==3 && d.prepared()==0
++                    && stock+held==8 && pantry==0 && (authorized || stock==8) && w.trip==null && !data.assigned(s) && d.stone()==3 && d.prepared()==0
+@@ -220,1 +220,1 @@
+-            if(PASS==1 && (a<20 || b<20)) return;
++            if(PASS==1 && (a<24 || b<24)) return;
+@@ -227,1 +227,3 @@
+-            if(PASS==2 && now-absentSince<220) return;
++            if(PASS==2 && stock!=6) { require(now-absentSince<440,"no remote ration"); return; }
++            require(held==(PASS==1?0:2) && data.ration(officer).bread()==data.ration(builder).bread()
++                    && !l.hasChunkAt(w.pickup) && !l.hasChunkAt(w.drop),"ration split");
+@@ -229,1 +231,1 @@
+-            LogUtils.getLogger().info("AF_FOOD away={} hungry=2 reserve=8 pantry=0 paid=0",PASS);
++            LogUtils.getLogger().info("AF_AWAYMEAL pass={} stock={} held={} paid=0",PASS,stock,held);
+@@ -237,1 +239,2 @@
+-            if(w.trip!=null) {
++            if(now==start) require(held==2 && stock==6 && pantry==0,"missing saved rations");
++            if(w.trip!=null) {
+@@ -254,1 +257,1 @@
+-            require(pickups==drops+(moving!=null?1:0) && drops+stock==8,"double debit");
++            require(pickups==drops+(moving!=null?1:0) && drops+stock==6,"double debit");
+@@ -260,1 +263,2 @@
+-            require(drops>=2 && meals>=2 && command("paused")==1,"automatic resumption");
++            if(drops<2) return;
++            require(drops>=2 && meals>=2 && command("paused")==1,"automatic resumption");

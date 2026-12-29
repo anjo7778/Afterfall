@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.afterfall.shotprobe",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["InvestigationMixin", "PaidPostMixin"],
+  "injectors": {"defaultRequire": 1}
+}

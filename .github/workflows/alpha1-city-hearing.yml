@@ -1,0 +1,58 @@
+name: Alpha 1 packaged hearing in ZCT
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-city-hearing.yml
+      - tools/alpha1-city-hearing/**
+
+permissions:
+  contents: read
+
+jobs:
+  city:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: suite
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: core
+          ref: ffcba550dd00ccc6fbb6271c71daa86fbe42cd16
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Assemble the public combined core with one native listener
+        working-directory: core
+        run: |
+          python3 ../suite/tools/alpha1-city-hearing/assemble.py
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - name: Fetch and verify ZCT Cities 0.58.0, TaCZ 1.2.0-hotfix2 and LesRaisins 0.4.4 on the runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar -o zct.jar
+          echo '3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  zct.jar' | sha256sum --check
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum --check
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar -o lrtactical.jar
+          echo 'f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a  lrtactical.jar' | sha512sum --check
+      - name: Load packaged jar in a fresh ZCT city
+        working-directory: core
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          xvfb-run -a bash gradlew runClient --no-daemon --no-parallel --max-workers=1 --no-configuration-cache -Pneo_version=21.1.262
+          sha256sum build/libs/afterfall-city.jar

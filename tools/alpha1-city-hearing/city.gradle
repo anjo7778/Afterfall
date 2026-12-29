@@ -1,0 +1,84 @@
+import java.nio.file.Files
+import java.time.Duration
+import java.util.jar.JarFile
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Require the isolated hosted city client')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def toolsDir = file('../suite/tools/alpha1-city-hearing')
+def profile = new File(runner, 'packaged-city')
+if (!profile.mkdir()) throw new GradleException('Require a fresh world')
+dependencies {
+    compileOnly files(new File(runner, 'tacz.jar'))
+    localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
+}
+def gameplay = tasks.named('jar', Jar) {
+    archiveFileName = 'afterfall-city.jar'
+    exclude '**/*GameTest.class', '**/*GameTest$*.class'
+}
+def compileObserver = tasks.register('compileCityObserver', JavaCompile) {
+    source new File(toolsDir, 'CityHearing.java')
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+    javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+    destinationDirectory = layout.buildDirectory.dir('city-observer/classes')
+}
+def observer = tasks.register('cityObserverJar', Jar) {
+    from compileObserver
+    from new File(toolsDir, 'check')
+    archiveFileName = 'city-observer.jar'
+    destinationDirectory = layout.buildDirectory.dir('city-observer')
+}
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    dependsOn gameplay, observer
+    maxHeapSize = '5G'
+    timeout = Duration.ofMinutes(23)
+    doFirst {
+        def artifact = gameplay.get().archiveFile.get().asFile
+        new JarFile(artifact).withCloseable { jar ->
+            def names = jar.entries().collect { it.name }
+            def prefix = 'dev/afterfall/'
+            def required = ['NativeHearing', 'Investigation', 'PaidNoise', 'shotprobe/InvestigationMixin',
+                            'shotprobe/PaidPostMixin'].collect { prefix + it + '.class' }
+            required.add('afterfall.hearing.mixins.json')
+            if (required.any { names.count(it) != 1 } || names.any { it =~ /(?:NativeCheck|HiddenProof|BreakProof|UnloadProof|FootProof|RouteTrace|CityHearing|ShotListener|GameTest).*\.class$/ }) {
+                throw new GradleException('Missing hearing feature or development classes in game package')
+            }
+        }
+        def mods = new File(profile, 'mods')
+        mods.mkdirs()
+        [artifact, observer.get().archiveFile.get().asFile].each { f ->
+            Files.copy(f.toPath(), new File(mods, f.name).toPath())
+        }
+        classpath = classpath.minus(sourceSets.main.output)
+        environment 'MOD_CLASSES', ''
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n[nativeHearing]\nenabled = true\nsearchTicks = 40\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:7
+simulationDistance:7
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def proof = log.readLines().findAll { it.contains('AF_URBAN ') }.collect {
+            it.substring(it.indexOf('AF_URBAN ') + 9).split(' ')[0]
+        }
+        if (proof != ['CITY', 'RETURN', 'COOLDOWN', 'EXPIRE', 'PASS'] || log.count('All dimensions are saved') != 1 ||
+                log.contains('AF_HIDDEN ') || log.contains('AF_NATIVE ') || log.contains('AF_BREAK ') ||
+                !log.readLines().any { it.contains('afterfall-city.jar') && it.contains('mods folder locator') }) {
+            throw new GradleException('Incomplete city or package evidence')
+        }
+    }
+}

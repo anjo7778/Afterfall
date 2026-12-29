@@ -55,3 +55,32 @@ jobs:
           fi
           test "$(grep -Fc 'AF_BREAD PASS reopens=6 deposited=65 returned=1 eaten=1 pantry=63 personal=1 reserved=0 replay=0' "$report")" = 1
           echo "Public core $GITHUB_SHA passed $count required tests. Full client and save verification remain separate." >> "$GITHUB_STEP_SUMMARY"
+  daylight-wiring:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[daylight-wiring]') && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 3e3cb7c5ca9ed18d1011e082a626ac16848a4fd9
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: suite
+          sparse-checkout: tools/alpha1-daylight-wiring
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check both staged daylight packages
+        working-directory: core
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'cd221350c26db892a64eff72f0018a35ed42e881d96aadae5a655fadc1f59c62  ../suite/tools/alpha1-daylight-wiring/verify.py' | sha256sum -c -
+          python3 -I ../suite/tools/alpha1-daylight-wiring/verify.py

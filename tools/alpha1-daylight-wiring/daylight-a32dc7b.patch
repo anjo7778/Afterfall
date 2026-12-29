@@ -1,0 +1,607 @@
+diff --git a/build.gradle b/build.gradle
+--- a/build.gradle
++++ b/build.gradle
+@@ -219,6 +219,10 @@
+     from('LICENSE') { into 'META-INF' }
+ }
+ 
++if (providers.gradleProperty('alpha1Daylight').getOrElse('false') in ['', 'true']) {
++    apply from: 'src/daylight/daylight.gradle'
++}
++
+ if (providers.gradleProperty('alpha4RestartCheck').isPresent()) {
+     apply from: 'tools/alpha4-restart.gradle'
+ }
+diff --git a/src/main/java/dev/afterfall/AfterfallConfig.java b/src/main/java/dev/afterfall/AfterfallConfig.java
+--- a/src/main/java/dev/afterfall/AfterfallConfig.java
++++ b/src/main/java/dev/afterfall/AfterfallConfig.java
+@@ -5,6 +5,7 @@
+ public final class AfterfallConfig {
+     public static final ModConfigSpec SPEC;
+     public static final ModConfigSpec.BooleanValue ALPHA1_OUTBREAK;
++    static final ModConfigSpec.BooleanValue PREFER_REACHABLE_DAYLIGHT;
+     public static final ModConfigSpec.IntValue FATIGUE_MINUTES;
+     public static final ModConfigSpec.BooleanValue INFECTION;
+     public static final ModConfigSpec.BooleanValue PERSONNEL;
+@@ -18,6 +19,9 @@
+         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+         builder.comment("Unfinished alphas stay off. Save data uses SaveVersion.CURRENT and is not a config toggle.");
+         ALPHA1_OUTBREAK = builder.define("alpha1Outbreak", false);
++        PREFER_REACHABLE_DAYLIGHT = builder
++                .comment("In a daylight build with alpha1Outbreak enabled, prefer a short walking route for daytime zombies.")
++                .define("preferReachableDaylight", false);
+         PERSONNEL = builder.comment("Staff inhabited village bells once per district with alpha1Outbreak enabled.")
+                 .define("emergencyPersonnel", false);
+         INFECTION = builder.comment("Enable infection and field suppressants with alpha1Outbreak. Disabled with Contagion.")
+diff --git a/src/daylight/daylight.gradle b/src/daylight/daylight.gradle
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6430d687a9bffd6fdc1d5e231e637bcbf01f8f7
+--- /dev/null
++++ b/src/daylight/daylight.gradle
+@@ -0,0 +1,35 @@
++// Optional single-player source set. The normal build and existing integrations stay unchanged.
++if (!providers.gradleProperty('alpha1Daylight').isPresent()) return
++sourceSets.main.java.srcDir 'src/daylight/java'
++sourceSets.main.resources.srcDir 'src/daylight/resources'
++tasks.named('compileJava') {
++    doFirst {
++        if (!source.matching { include '**/OutbreakDay.java' }.isEmpty()) {
++            throw new GradleException('Select only one daylight scheduler')
++        }
++    }
++}
++tasks.named('processResources') {
++    filesMatching('META-INF/neoforge.mods.toml') {
++        // TOML table headers can be indented or followed by a comment.
++        filter { line ->
++            line ==~ /\s*\[\[\s*mods\s*\]\]\s*(?:#.*)?/ ?
++                    '[[mixins]]\nconfig="afterfall.daylight.json"\n\n' + line : line
++        }
++    }
++}
++
++// A packaged scheduler without both mixins produces burning, vanilla-looking arrivals.
++tasks.named('jar', Jar) {
++    doLast {
++        new java.util.jar.JarFile(archiveFile.get().asFile).withCloseable { jar ->
++            def metadata = jar.getInputStream(jar.getJarEntry('META-INF/neoforge.mods.toml')).getText('UTF-8')
++            def classes = ['DaylightCycle', 'DaylightAdmission', 'DaylightChoice', 'client/OutbreakDetails', 'client/OutbreakLook',
++                           'daylight/SunSensitivity', 'daylight/ZombieSkin']
++            if (metadata.count('afterfall.daylight.json') != 1 || !jar.getJarEntry('afterfall.daylight.json')
++                    || classes.any { !jar.getJarEntry('dev/afterfall/' + it + '.class') }) {
++                throw new GradleException('Incomplete or duplicate daylight package')
++            }
++        }
++    }
++}
+diff --git a/src/daylight/java/dev/afterfall/DaylightChoice.java b/src/daylight/java/dev/afterfall/DaylightChoice.java
+new file mode 100644
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/DaylightChoice.java
+@@ -0,0 +1,68 @@
++package dev.afterfall;
++
++import java.util.Set;
++import net.minecraft.core.BlockPos;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.entity.monster.Zombie;
++import net.minecraft.world.level.PathNavigationRegion;
++import net.minecraft.world.level.pathfinder.PathFinder;
++import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
++
++/** Bounded trial ranking. Only the final pick reaches the existing admission gate. */
++final class DaylightChoice {
++    private final BlockPos observer;
++    private Zombie selected;
++    private int remaining = 3;
++    private boolean decided;
++
++    static DaylightChoice forObserver(BlockPos observer) {
++        return AfterfallConfig.PREFER_REACHABLE_DAYLIGHT.get() ? new DaylightChoice(observer) : null;
++    }
++
++    private DaylightChoice(BlockPos observer) {
++        this.observer = observer.immutable();
++    }
++
++    // Keep the original first choice if no short walking route is proven in the same sampling budget.
++    boolean consider(ServerLevel world, Zombie candidate) {
++        if (decided) throw new IllegalStateException("Daylight choice is complete");
++        if (selected == null) selected = candidate;
++        remaining--;
++        if (reaches(world, candidate)) {
++            selected = candidate;
++            decided = true;
++        } else if (remaining == 0) {
++            decided = true;
++        }
++        return decided;
++    }
++
++    boolean finish(DaylightAdmission cycle) {
++        decided = true;
++        var result = selected;
++        selected = null;
++        return result != null && cycle.admit(result);
++    }
++
++    private boolean reaches(ServerLevel world, Zombie mob) {
++        var from = mob.blockPosition();
++        var lo = new BlockPos(Math.min(from.getX(), observer.getX()) - 6, Math.min(from.getY(), observer.getY()) - 6,
++                Math.min(from.getZ(), observer.getZ()) - 6);
++        var hi = new BlockPos(Math.max(from.getX(), observer.getX()) + 6, Math.max(from.getY(), observer.getY()) + 6,
++                Math.max(from.getZ(), observer.getZ()) + 6);
++        if (!world.hasChunksAt(lo, hi)) return false;
++        var region = new PathNavigationRegion(world, lo, hi);
++        var path = new PathFinder(new WalkNodeEvaluator(), 160).findPath(
++                region, mob, Set.of(observer), 72, 1, 1);
++        if (path == null || !path.canReach() || path.getNodeCount() < 2 || !path.getNodePos(0).equals(from)
++                || path.getNodePos(path.getNodeCount() - 1).distManhattan(observer) > 1) return false;
++        for (int i = 0; i < path.getNodeCount(); i++) {
++            var node = path.getNodePos(i);
++            if (node.getX() < lo.getX() || node.getX() > hi.getX()
++                    || node.getY() < lo.getY() || node.getY() >= hi.getY()
++                    || node.getZ() < lo.getZ() || node.getZ() > hi.getZ() || !region.getFluidState(node).isEmpty()
++                    || !region.getFluidState(node.above()).isEmpty()) return false;
++        }
++        return true;
++    }
++}
+diff --git a/src/daylight/java/dev/afterfall/DaylightCycle.java b/src/daylight/java/dev/afterfall/DaylightCycle.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c15ef053e580792219b4a4e485096187c13802a
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/DaylightCycle.java
+@@ -0,0 +1,80 @@
++package dev.afterfall;
++
++import net.minecraft.core.BlockPos;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.world.Difficulty;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.monster.Zombie;
++import net.minecraft.world.level.GameRules;
++import net.minecraft.world.level.LightLayer;
++import net.minecraft.world.level.levelgen.Heightmap;
++import net.neoforged.bus.api.SubscribeEvent;
++import net.neoforged.fml.common.EventBusSubscriber;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++
++/** Optional integrated-world provider. Never add this listener to a build with another day spawner. */
++@EventBusSubscriber(modid = Afterfall.MOD_ID)
++public final class DaylightCycle {
++    private DaylightCycle() {}
++
++    public static boolean enabled(ServerLevel world) {
++        var server = world.getServer();
++        return !server.isDedicatedServer() && !server.isPublished() && world == server.overworld()
++                && AfterfallConfig.ALPHA1_OUTBREAK.get();
++    }
++
++    @SubscribeEvent
++    public static void tick(ServerTickEvent.Post event) {
++        var world = event.getServer().overworld();
++        if (world.getGameTime() % 100 != 0 || !enabled(world) || !world.isDay()
++                || world.getDifficulty() == Difficulty.PEACEFUL
++                || !world.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) return;
++        for (var player : world.players()) {
++            if (!player.isAlive() || player.isSpectator() || player.tickCount < 20
++                    || !event.getServer().isSingleplayerOwner(player.getGameProfile())) continue;
++            offer(world, player);
++            return;
++        }
++    }
++
++    // Use an explicit spawn cycle. Normal dark-surface rules and mob walk scores stay untouched.
++    private static void offer(ServerLevel world, ServerPlayer player) {
++        var cycle = new DaylightAdmission(world, player.getBoundingBox());
++        if (!cycle.available()) return;
++        var ranking = DaylightChoice.forObserver(player.blockPosition());
++        var random = world.getRandom();
++        double phase = random.nextDouble() * 2 * Math.PI;
++        for (int i = 0; i < 12; i++) {
++            // Sample around the observer instead of repeatedly testing the same blocked street corner.
++            double angle = phase + i * Math.PI / 6;
++            int radius = 28 + random.nextInt(18);
++            var column = BlockPos.containing(player.getX() + radius * Math.cos(angle), player.getY(),
++                    player.getZ() + radius * Math.sin(angle));
++            if (!world.hasChunksAt(column.offset(-1, 0, -1), column.offset(1, 0, 1))) continue;
++            var site = world.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
++            if (!eligible(world, player, site)) continue;
++            var zombie = EntityType.ZOMBIE.create(world);
++            if (zombie == null) return;
++            zombie.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, random.nextFloat() * 360, 0);
++            if (!world.noCollision(zombie) || !zombie.checkSpawnObstruction(world)) continue;
++            if (ranking == null) {
++                if (cycle.admit(zombie) || !cycle.available()) return;
++            } else if (ranking.consider(world, zombie)) {
++                break;
++            }
++        }
++        // One finalization at most in preference mode. A veto or late cap cannot trigger a second choice.
++        if (ranking != null) ranking.finish(cycle);
++    }
++
++    private static boolean eligible(ServerLevel world, ServerPlayer player, BlockPos site) {
++        var floor = site.below();
++        return Math.abs(site.getY() - player.getY()) <= 12 && !site.closerToCenterThan(player.position(), 24)
++                && world.getWorldBorder().isWithinBounds(site) && world.isPositionEntityTicking(site)
++                && !world.isOutsideBuildHeight(site.above()) && world.canSeeSky(site)
++                && world.getBrightness(LightLayer.BLOCK, site) == 0 && !world.isVillage(site)
++                && world.getFluidState(site).isEmpty() && world.getFluidState(site.above()).isEmpty()
++                && world.getBlockState(floor).isValidSpawn(world, floor, EntityType.ZOMBIE);
++    }
++}
+diff --git a/src/daylight/java/dev/afterfall/client/OutbreakLook.java b/src/daylight/java/dev/afterfall/client/OutbreakLook.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4eb880f1582745bebbcadd401d1a9c765da19069
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/client/OutbreakLook.java
+@@ -0,0 +1,135 @@
++package dev.afterfall.client;
++
++import com.mojang.blaze3d.platform.NativeImage;
++import dev.afterfall.AfterfallConfig;
++import java.util.Random;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.renderer.texture.DynamicTexture;
++import net.minecraft.resources.ResourceLocation;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.monster.Zombie;
++
++/** Zombie-only palette from Afterfall's character models on the standard biped UV layout. */
++public final class OutbreakLook {
++    private static final int[] SKIN = {0x77736a, 0x8b8375, 0xa39781, 0x716962};
++    private static final int[] COAT = {
++        0x9b3e34, 0xc5a068, 0x445b74, 0x556959, 0x575f40, 0x484f5d, 0x7b7650, 0x676643,
++        0x267e7e, 0xe0e2dc, 0x4986aa, 0x713e59, 0x243657, 0x364767, 0x354865, 0x425465,
++        0xe36b29, 0xb72c27, 0xd0a84e, 0xe9773e, 0x6e4249, 0x31333d, 0x55525b, 0x607481,
++        0x556d7c, 0x483d36, 0x57705c, 0x86522f, 0x917942, 0x723b39, 0x30616b, 0x50515d
++    };
++    private static final int[] HAIR = {
++        0x201d23, 0x3e2921, 0x6a3b2a, 0x9c5634, 0xcfa364, 0x85766a, 0x332d30, 0xc6b5a4,
++        0x252028, 0x623e31, 0x36211e, 0x3c3432, 0x8b5538, 0xa7532b, 0x472826, 0x302326,
++        0x4b3731, 0x493137, 0x735445, 0x9b7955
++    };
++    private static final int[] DENIM = {0x31333d, 0x383b40, 0x464b51, 0x323846};
++    private static final ResourceLocation[] KEYS = new ResourceLocation[128];
++    static {
++        for (int i = 0; i < KEYS.length; i++) KEYS[i] = ResourceLocation.fromNamespaceAndPath(
++                "afterfall", "runtime/outbreak/" + i);
++    }
++
++    private OutbreakLook() {}
++    record Style(int slot, int hair, int cut) {}
++
++    private static final java.util.LinkedHashMap<java.util.UUID, Style> LOOKS = new java.util.LinkedHashMap<>();
++
++    static Style style(Zombie zombie) {
++        var key = zombie.getUUID();
++        var cached = LOOKS.get(key);
++        if (cached != null) return cached;
++        if (LOOKS.size() >= 96) LOOKS.pollFirstEntry();
++        int id = 12 + Math.floorMod(key.hashCode(), 1 << 20);
++        var rng = new Random(934871L * id + 181L);
++        rng.nextBoolean(); // Body build in the original wardrobe.
++        int tone = rng.nextInt(16) % 4;
++        int job = rng.nextInt(12);
++        int role = job < 9 ? switch (job % 4) {
++            case 0 -> 0;
++            case 1 -> 5;
++            case 2 -> 6;
++            default -> 7;
++        } : 1 + rng.nextInt(4);
++        int outfit = 4 * role + rng.nextInt(4);
++        int cut = rng.nextInt(40);
++        var style = new Style(tone * 32 + outfit, HAIR[rng.nextInt(HAIR.length)], cut);
++        LOOKS.put(key, style);
++        return style;
++    }
++
++    static boolean active(Zombie zombie) {
++        var mc = Minecraft.getInstance();
++        var server = mc.getSingleplayerServer();
++        return zombie.getType() == EntityType.ZOMBIE && !zombie.isBaby() && !zombie.isInvisible()
++                && server != null && !server.isPublished() && mc.level == zombie.level()
++                && zombie.level().dimension() == net.minecraft.world.level.Level.OVERWORLD
++                && AfterfallConfig.ALPHA1_OUTBREAK.get();
++    }
++
++    public static ResourceLocation texture(Zombie mob, ResourceLocation fallback) {
++        if (!active(mob)) return fallback;
++        var style = style(mob);
++        return resolve(style) ? KEYS[style.slot()] : fallback;
++    }
++
++    static ResourceLocation key(Style style) {
++        return KEYS[style.slot()];
++    }
++
++    // A resource reload may evict a generated texture. A cached key alone does not prove residency.
++    static boolean resolve(Style style) {
++        var manager = Minecraft.getInstance().getTextureManager();
++        var key = key(style);
++        if (manager.getTexture(key, null) instanceof DynamicTexture d && d.getPixels() != null
++                && d.getPixels().getWidth() == 64 && d.getPixels().getHeight() == 64) return true;
++        var texture = new DynamicTexture(paint(style.slot()));
++        manager.register(key, texture);
++        return manager.getTexture(key, null) == texture;
++    }
++
++    private static int shade(int rgb, int percent) {
++        return (rgb >> 16) * percent / 100 << 16 | (rgb >> 8 & 255) * percent / 100 << 8
++                | (rgb & 255) * percent / 100;
++    }
++
++    private static void fill(NativeImage image, int x, int y, int w, int h, int rgb) {
++        int abgr = 0xff000000 | (rgb & 255) << 16 | rgb & 0xff00 | rgb >> 16;
++        for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) image.setPixelRGBA(i, j, abgr);
++    }
++
++    private static NativeImage paint(int slot) {
++        var image = new NativeImage(64, 64, true);
++        int tone = slot / 32, skin = SKIN[tone], coat = shade(COAT[slot % 32], 73), pants = DENIM[tone];
++        int seam = shade(coat, 63);
++        fill(image, 0, 0, 32, 16, skin);
++        fill(image, 0, 0, 32, 3, 0x392f30);
++        fill(image, 0, 8, 32, 1, 0x392f30);
++        for (int x : new int[]{9, 13}) {
++            fill(image, x, 10, 2, 2, 0x514343);
++            fill(image, x, 11, 2, 1, 0xb6b2a6);
++            fill(image, x, 12, 1, 1, 0x59444a);
++        }
++        fill(image, 11, 13, 2, 2, 0x301e22);
++        fill(image, 11, 13, 1, 1, 0xc6b39b);
++        fill(image, 14, 14, 1, 2, 0x652421);
++        fill(image, 0, 16, 64, 16, coat);
++        fill(image, 0, 16, 16, 16, pants);
++        fill(image, 0, 29, 16, 3, 0x29262a);
++        fill(image, 16, 29, 24, 2, 0x302b2a);
++        fill(image, 23, 29, 2, 1, 0xad9e87);
++        fill(image, 23, 20, 1, 9, seam);
++        for (int x : new int[]{20, 25}) {
++            fill(image, x, 25, 3, 3, seam);
++            fill(image, x, 25, 3, 1, coat);
++        }
++        fill(image, 40, 27, 16, 5, skin);
++        fill(image, 40, 26, 16, 1, seam);
++        var stain = new Random(7919L * slot);
++        for (int i = 0; i < 10; i++) fill(image, 20 + stain.nextInt(5), 21 + stain.nextInt(6),
++                1, 1, i % 3 == 0 ? 0x67342e : 0x4e2828);
++        // Lower half is a neutral swatch for the coloured 3D detail layer.
++        fill(image, 0, 32, 64, 32, 0xffffff);
++        return image;
++    }
++}
+diff --git a/src/daylight/java/dev/afterfall/client/OutbreakDetails.java b/src/daylight/java/dev/afterfall/client/OutbreakDetails.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..65a0aeba464d58962e890d3adb9f4ee32594987b
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/client/OutbreakDetails.java
+@@ -0,0 +1,104 @@
++package dev.afterfall.client;
++
++import com.mojang.blaze3d.vertex.PoseStack;
++import com.mojang.blaze3d.vertex.VertexConsumer;
++import dev.afterfall.Afterfall;
++import net.minecraft.client.model.ZombieModel;
++import net.minecraft.client.model.geom.ModelPart;
++import net.minecraft.client.model.geom.PartPose;
++import net.minecraft.client.model.geom.builders.CubeListBuilder;
++import net.minecraft.client.model.geom.builders.LayerDefinition;
++import net.minecraft.client.model.geom.builders.MeshDefinition;
++import net.minecraft.client.renderer.MultiBufferSource;
++import net.minecraft.client.renderer.RenderType;
++import net.minecraft.client.renderer.entity.LivingEntityRenderer;
++import net.minecraft.client.renderer.entity.ZombieRenderer;
++import net.minecraft.client.renderer.entity.layers.RenderLayer;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.EquipmentSlot;
++import net.minecraft.world.entity.monster.Zombie;
++import net.neoforged.api.distmarker.Dist;
++import net.neoforged.bus.api.SubscribeEvent;
++import net.neoforged.fml.common.EventBusSubscriber;
++import net.neoforged.neoforge.client.event.EntityRenderersEvent;
++
++/** Public zombie details follow the existing biped pose without cancelling the renderer or hiding gear. */
++@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
++public final class OutbreakDetails extends RenderLayer<Zombie, ZombieModel<Zombie>> {
++    private final ModelPart hair, fringe, longHair, cap, badge, brows, eyes, jaw, collar, pockets;
++
++    @SubscribeEvent
++    public static void attach(EntityRenderersEvent.AddLayers event) {
++        Object candidate = event.getRenderer(EntityType.ZOMBIE);
++        if (candidate instanceof ZombieRenderer renderer) {
++            renderer.addLayer(new OutbreakDetails(renderer));
++        }
++    }
++
++    private static CubeListBuilder part() {
++        return CubeListBuilder.create().texOffs(0, 32);
++    }
++
++    private static ModelPart bake(CubeListBuilder shape) {
++        var mesh = new MeshDefinition();
++        mesh.getRoot().addOrReplaceChild("detail", shape, PartPose.ZERO);
++        return LayerDefinition.create(mesh, 64, 64).bakeRoot().getChild("detail");
++    }
++
++    private OutbreakDetails(ZombieRenderer renderer) {
++        super(renderer);
++        hair = bake(part().addBox(-4.24f, -8.69f, -4.27f, 8.48f, 2.17f, 8.54f)
++                .addBox(-3.9f, -7.17f, 3.51f, 7.8f, 5.84f, 1.5f));
++        fringe = bake(part().addBox(-3.8f, -7.2f, -4.5f, 2.8f, 2.7f, .65f)
++                .addBox(-1.4f, -7.1f, -4.4f, 2.2f, 1.34f, .61f));
++        longHair = bake(part().addBox(-4.34f, -6.7f, -.9f, .76f, 7.4f, 5.58f)
++                .addBox(3.58f, -6.7f, -.9f, .76f, 7.4f, 5.58f));
++        cap = bake(part().addBox(-4.6f, -9.05f, -4.6f, 9.2f, 2.77f, 9.2f)
++                .addBox(-4.37f, -6.34f, -6.4f, 8.74f, .42f, 2.14f));
++        badge = bake(part().addBox(-.7f, -8.52f, -4.74f, 1.4f, 1.76f, .28f));
++        brows = bake(part().addBox(-2.95f, -5.08f, -4.18f, 2.23f, .28f, .24f)
++                .addBox(.72f, -5.08f, -4.18f, 2.23f, .28f, .24f));
++        eyes = bake(part().addBox(-2.72f, -4.38f, -4.13f, 1.7f, .75f, .23f)
++                .addBox(1.02f, -4.38f, -4.13f, 1.7f, .75f, .23f));
++        jaw = bake(part().addBox(-.94f, -2.18f, -4.23f, 1.88f, 1.18f, .27f));
++        collar = bake(part().addBox(-3.82f, -.18f, -2.5f, 2.8f, 1.63f, .77f)
++                .addBox(1.02f, -.18f, -2.5f, 2.8f, 1.63f, .77f));
++        pockets = bake(part().addBox(-3.6f, 6.37f, -2.75f, 2.2f, 2.3f, .86f)
++                .addBox(1.4f, 6.37f, -2.75f, 2.2f, 2.3f, .86f));
++    }
++
++    @Override
++    public void render(PoseStack pose, MultiBufferSource buffers, int light, Zombie z, float swing,
++            float amount, float partial, float age, float yaw, float pitch) {
++        if (!OutbreakLook.active(z)) return;
++        var look = OutbreakLook.style(z);
++        if (!OutbreakLook.resolve(look)) return;
++        int job = (look.slot() % 32) / 4;
++        int overlay = LivingEntityRenderer.getOverlayCoords(z, 0);
++        VertexConsumer v = buffers.getBuffer(RenderType.entityCutoutNoCull(OutbreakLook.key(look)));
++        pose.pushPose();
++        getParentModel().head.translateAndRotate(pose);
++        if (z.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
++            if (job == 3 || job == 4) {
++                cap.render(pose, v, light, overlay, job == 3 ? 0xff20314b : 0xffe97e26);
++                badge.render(pose, v, light, overlay, 0xffe5c573);
++            } else {
++                int shade = 0xff000000 | look.hair();
++                hair.render(pose, v, light, overlay, shade);
++                if (look.cut() % 4 != 0) fringe.render(pose, v, light, overlay, shade);
++                if (look.cut() >= 24) longHair.render(pose, v, light, overlay, shade);
++            }
++        }
++        brows.render(pose, v, light, overlay, 0xff231e24);
++        eyes.render(pose, v, light, overlay, 0xffe9e2ce);
++        jaw.render(pose, v, light, overlay, 0xff301e22);
++        pose.popPose();
++        if (z.getItemBySlot(EquipmentSlot.CHEST).isEmpty()) {
++            pose.pushPose();
++            getParentModel().body.translateAndRotate(pose);
++            collar.render(pose, v, light, overlay, 0xff554e47);
++            pockets.render(pose, v, light, overlay, 0xff343738);
++            pose.popPose();
++        }
++    }
++}
+diff --git a/src/daylight/java/dev/afterfall/daylight/SunSensitivity.java b/src/daylight/java/dev/afterfall/daylight/SunSensitivity.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..334a2950273ce83efd0072493e28933cfa53436e
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/daylight/SunSensitivity.java
+@@ -0,0 +1,20 @@
++package dev.afterfall.daylight;
++
++import com.llamalad7.mixinextras.injector.ModifyReturnValue;
++import dev.afterfall.DaylightCycle;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.entity.EntityType;
++import net.minecraft.world.entity.monster.Zombie;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++
++@Mixin(Zombie.class)
++abstract class SunSensitivity {
++    @ModifyReturnValue(method = "isSunSensitive", at = @At("RETURN"), require = 1)
++    private boolean afterfall$daylight(boolean original) {
++        Zombie mob = (Zombie) (Object) this;
++        if (original && (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.ZOMBIE_VILLAGER)
++                && mob.level() instanceof ServerLevel world && DaylightCycle.enabled(world)) return false;
++        return original;
++    }
++}
+diff --git a/src/daylight/java/dev/afterfall/daylight/ZombieSkin.java b/src/daylight/java/dev/afterfall/daylight/ZombieSkin.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5db5fe6d3110ea4dd1027af7489a745b033a638
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/daylight/ZombieSkin.java
+@@ -0,0 +1,18 @@
++package dev.afterfall.daylight;
++
++import com.llamalad7.mixinextras.injector.ModifyReturnValue;
++import dev.afterfall.client.OutbreakLook;
++import net.minecraft.client.renderer.entity.AbstractZombieRenderer;
++import net.minecraft.resources.ResourceLocation;
++import net.minecraft.world.entity.monster.Zombie;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++
++@Mixin(AbstractZombieRenderer.class)
++abstract class ZombieSkin {
++    @ModifyReturnValue(method = "getTextureLocation(Lnet/minecraft/world/entity/monster/Zombie;)Lnet/minecraft/resources/ResourceLocation;",
++            at = @At("RETURN"), require = 1)
++    private ResourceLocation afterfall$look(ResourceLocation original, Zombie zombie) {
++        return OutbreakLook.texture(zombie, original);
++    }
++}
+diff --git a/src/daylight/resources/afterfall.daylight.json b/src/daylight/resources/afterfall.daylight.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..e64ee39e5b3ab099cfea60c3d17e1584a130f4a3
+--- /dev/null
++++ b/src/daylight/resources/afterfall.daylight.json
+@@ -0,0 +1,8 @@
++{
++  "required": true,
++  "minVersion": "0.8",
++  "package": "dev.afterfall.daylight",
++  "compatibilityLevel": "JAVA_21",
++  "mixins": ["SunSensitivity"],
++  "client": ["ZombieSkin"]
++}
+diff --git a/src/daylight/java/dev/afterfall/DaylightAdmission.java b/src/daylight/java/dev/afterfall/DaylightAdmission.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2f998663a35ef098e7851cd3f041b027c1b4fe9
+--- /dev/null
++++ b/src/daylight/java/dev/afterfall/DaylightAdmission.java
+@@ -0,0 +1,51 @@
++package dev.afterfall;
++
++import java.util.ArrayList;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.MobSpawnType;
++import net.minecraft.world.entity.monster.Zombie;
++import net.minecraft.world.level.entity.EntityTypeTest;
++import net.minecraft.world.phys.AABB;
++import net.neoforged.neoforge.event.EventHooks;
++
++/** One synchronous daytime spawn cycle. The caller selects and validates each site. */
++final class DaylightAdmission {
++    private static final int TOTAL = 24;
++    private static final int EXPOSED = 6;
++    private final ServerLevel world;
++    private final AABB area;
++    private boolean closed;
++
++    DaylightAdmission(ServerLevel world, AABB observer) {
++        this.world = world;
++        area = observer.inflate(64, 32, 64);
++    }
++
++    boolean available() {
++        return !closed && belowLimits();
++    }
++
++    private boolean belowLimits() {
++        var nearby = new ArrayList<Zombie>(TOTAL);
++        world.getEntities(EntityTypeTest.forClass(Zombie.class), area, Entity::isAlive, nearby, TOTAL);
++        if (nearby.size() >= TOTAL) return false;
++        int exposed = 0;
++        for (var mob : nearby) {
++            if (world.canSeeSky(mob.blockPosition()) && ++exposed >= EXPOSED) return false;
++        }
++        return true;
++    }
++
++    boolean admit(Zombie candidate) {
++        if (!available() || candidate.level() != world || !candidate.isAlive() || candidate.isAddedToLevel()) return false;
++        closed = true; // Prevent reentrant offers from initialization and join listeners.
++        EventHooks.finalizeMobSpawn(candidate, world, world.getCurrentDifficultyAt(candidate.blockPosition()),
++                MobSpawnType.NATURAL, null);
++        // A listener may have filled the last place. Skipping initialization alone is not a spawn veto.
++        if (!belowLimits()) return false;
++        if (world.addFreshEntity(candidate)) return true;
++        closed = false;
++        return false;
++    }
++}

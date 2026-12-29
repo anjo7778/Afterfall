@@ -11,6 +11,25 @@ tasks.named('compileJava') {
 }
 tasks.named('processResources') {
     filesMatching('META-INF/neoforge.mods.toml') {
-        filter { line -> line == '[[mods]]' ? '[[mixins]]\nconfig="afterfall.daylight.json"\n\n[[mods]]' : line }
+        // TOML table headers can be indented or followed by a comment.
+        filter { line ->
+            line ==~ /\s*\[\[\s*mods\s*\]\]\s*(?:#.*)?/ ?
+                    '[[mixins]]\nconfig="afterfall.daylight.json"\n\n' + line : line
+        }
+    }
+}
+
+// A packaged scheduler without both mixins produces burning, vanilla-looking arrivals.
+tasks.named('jar', Jar) {
+    doLast {
+        new java.util.jar.JarFile(archiveFile.get().asFile).withCloseable { jar ->
+            def metadata = jar.getInputStream(jar.getJarEntry('META-INF/neoforge.mods.toml')).getText('UTF-8')
+            def classes = ['DaylightCycle', 'DaylightAdmission', 'client/OutbreakDetails', 'client/OutbreakLook',
+                           'daylight/SunSensitivity', 'daylight/ZombieSkin']
+            if (metadata.count('afterfall.daylight.json') != 1 || !jar.getJarEntry('afterfall.daylight.json')
+                    || classes.any { !jar.getJarEntry('dev/afterfall/' + it + '.class') }) {
+                throw new GradleException('Incomplete or duplicate daylight package')
+            }
+        }
     }
 }

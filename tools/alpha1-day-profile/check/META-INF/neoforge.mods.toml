@@ -1,0 +1,16 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="af_day_profile"
+version="1.0.0"
+displayName="Afterfall daylight profile observation"
+description="Disposable single-player observation only."
+
+[[dependencies.af_day_profile]]
+modId="afterfall"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

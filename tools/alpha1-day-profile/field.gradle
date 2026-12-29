@@ -1,0 +1,73 @@
+import java.nio.file.Files
+import java.time.Duration
+
+def mode = providers.gradleProperty('dayProfile').get()
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']
+        || !(mode in ['absent', 'enabled']) || !providers.gradleProperty('alpha1Daylight').isPresent()) {
+    throw new GradleException('Require the isolated hosted daylight client')
+}
+def toolsDir = file('tools/alpha1-day-profile')
+def profile = new File(System.getenv('RUNNER_TEMP'), 'day-' + mode)
+if (!profile.mkdir()) throw new GradleException('Expected a new profile')
+def gameplay = tasks.named('jar', Jar) {
+    archiveFileName = 'afterfall-day.jar'
+    exclude '**/*GameTest.class', '**/*GameTest$*.class'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+def compileObserver = tasks.register('compileDayObserver', JavaCompile) {
+    source new File(toolsDir, 'DayProfile.java')
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+    javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+    destinationDirectory = layout.buildDirectory.dir('profile-observer/classes')
+}
+def observer = tasks.register('profileObserverJar', Jar) {
+    from compileObserver
+    from new File(toolsDir, 'check')
+    archiveFileName = 'profile-observer.jar'
+    destinationDirectory = layout.buildDirectory.dir('profile-observer')
+}
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    dependsOn gameplay, observer
+    systemProperty 'observer.expected', mode
+    maxHeapSize = '5G'
+    timeout = Duration.ofMinutes(12)
+    doFirst {
+        def mods = new File(profile, 'mods')
+        mods.mkdirs()
+        [gameplay, observer].each { task ->
+            def f = task.get().archiveFile.get().asFile
+            Files.copy(f.toPath(), new File(mods, f.name).toPath())
+        }
+        classpath = classpath.minus(sourceSets.main.output)
+        environment 'MOD_CLASSES', ''
+        if (mode == 'enabled') {
+            new File(profile, 'config').mkdirs()
+            new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+        }
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:7
+simulationDistance:7
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (log.count('AF_FIELD BOOT ' + mode + ' ') != 1 || log.count('AF_FIELD PASS ' + mode + ' ') != 1
+                || log.contains('AF_FIELD ERROR') || log.count('All dimensions are saved') != 1
+                || (mode == 'enabled') != log.contains('AF_FIELD ADMIT ')
+                || !log.readLines().any { it.contains('afterfall-day.jar') && it.contains('mods folder locator') }) {
+            throw new GradleException('Incomplete profile or package evidence')
+        }
+    }
+}

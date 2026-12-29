@@ -25,7 +25,8 @@ final class GuardHistory {
     }
 
     private static String stamp(ResidentGuardDuty.Grant g,boolean revoked) {
-        return g.id()+" "+g.member()+" "+g.home()+" "+g.founder()+" "+g.role()+" "+(revoked ? "closed":"open");
+        String base=g.id()+" "+g.member()+" "+g.home()+" "+g.founder()+" "+g.role()+" "+(revoked ? "closed":"open");
+        return g.bell()==null ? base : base+" "+g.bell().pos().asLong()+" "+g.bell().identity();
     }
 
     boolean confirms(ResidentGuardDuty.Grant g) {
@@ -51,9 +52,11 @@ final class GuardHistory {
                     if(!name.equals(member+".state") || Files.size(file)>256) throw new IOException();
                     String row=Files.readString(file);
                     String[] v=row.split(" ");
-                    if(v.length!=6) throw new IOException();
+                    if(v.length!=6 && v.length!=8) throw new IOException();
+                    var bell=v.length==6 ? null : new ResidentGuardDuty.Bell(
+                            net.minecraft.core.BlockPos.of(Long.parseLong(v[6])),UUID.fromString(v[7]));
                     var g=new ResidentGuardDuty.Grant(UUID.fromString(v[0]),UUID.fromString(v[2]),
-                            UUID.fromString(v[3]),member,SettlementRoster.Role.valueOf(v[4]));
+                            UUID.fromString(v[3]),member,SettlementRoster.Role.valueOf(v[4]),bell);
                     if(!stamp(g,v[5].equals("closed")).equals(row) || !Files.isRegularFile(root.resolve(g.id()+".issued")))
                         throw new IOException();
                     latest.put(member,row);

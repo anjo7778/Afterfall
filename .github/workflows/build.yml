@@ -40,6 +40,11 @@ jobs:
           required = {"carryingCourierKeepsOneLoafThroughMealsAndOneDrop", "collectingCourierAlreadyOwnsTheLastLoaf", "noCourierLeavesTheLastLoafAvailable", "refusedDepositPreservesBothStockAndTrip"}
           if len(food) != 4 or {c.get("name").removesuffix("()") for c in food} != required or any(c.find(tag) is not None for c in food for tag in ("failure","error","skipped")):
               raise SystemExit("Incomplete courier reservation evidence")
+          for suite, count in (("ResidentGuardPersistenceTest",8), ("GuardBellHistoryTest",2)):
+              rows = ET.parse("build/test-results/test/TEST-dev.afterfall."+suite+".xml").findall("testcase")
+              if len(rows)!=count or len({r.get("name") for r in rows})!=count or any(r.find(t) is not None for r in rows for t in ("error","failure","skipped")):
+                  raise SystemExit("Missing or failed guard checks "+suite)
+              print(suite, "passed", count)
           print("Bread reservation cases passed: 4")
           PY
       - name: Require the public GameTest baseline

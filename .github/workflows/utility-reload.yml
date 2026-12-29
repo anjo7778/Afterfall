@@ -1,12 +1,12 @@
-name: Check synthetic resource isolation and interrupted TaCZ reloads
+name: Verify TaCZ ammunition through single-player exits
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
     paths:
       - '.github/workflows/utility-reload.yml'
       - 'tools/utility-refill*.gradle'
-      - 'tools/utility-reload-check.init.gradle'
-      - 'src/alpha5/utilityreloadcheck/**'
+      - 'tools/utility-leave-check.init.gradle'
+      - 'src/alpha5/utilityleavecheck/**'
 permissions:
   contents: read
 jobs:
@@ -31,29 +31,19 @@ jobs:
             printf '%s\n' '{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/paper"}}' > "$root/afterfall/models/item/reserve_box_$n.json"
           done
           printf '%s\n' '{"trial.placeholder":"Synthetic test only"}' > "$root/afterfall_packmounts/lang/en_us.json"
-      - name: Check ordinary build isolation
-        timeout-minutes: 15
-        run: |
-          chmod +x gradlew
-          ./gradlew -I tools/utility-refill-compile.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -PutilityRefillSet=off compileJava
-      - name: Verify opt-in utility sources
-        timeout-minutes: 15
+      - name: Leave and reopen during a refill and two native reloads
         run: |
           set -euo pipefail
+          chmod +x gradlew
           git apply tools/held-refill-identity.patch
           git apply tools/held-refill-menu.patch
           git apply tools/external-swap.patch
-          ./gradlew -I tools/utility-refill-compile.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -PutilityRefillSet=on compileJava
-      - name: Check interrupted reload with pinned TaCZ
-        timeout-minutes: 17
-        run: |
-          set -euo pipefail
           jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
           curl --proto '=https' --proto-redir '=https' -fsSL --max-time 100 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o "$jar"
           echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
           status=0
-          ./gradlew -I tools/utility-reload-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=ur1-$GITHUB_RUN_ID" -Palpha1GameTestCheck "-PtaczJar=$jar" runGameTestServer > "$RUNNER_TEMP/ur.log" 2>&1 || status=$?
+          LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null xvfb-run -a ./gradlew -I tools/utility-leave-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=ul1-$GITHUB_RUN_ID" "-PtaczJar=$jar" runClient > "$RUNNER_TEMP/ur.log" 2>&1 || status=$?
           grep -A10 '^FAILURE' "$RUNNER_TEMP/ur.log" || true
           grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$RUNNER_TEMP/ur.log" | tail -60 || true
           test "$status" = 0
-          grep -F 'All 4 required tests passed' "$RUNNER_TEMP/ur.log"
+          grep -F 'AF5 utility leave PASS ' "$RUNNER_TEMP/ur.log"

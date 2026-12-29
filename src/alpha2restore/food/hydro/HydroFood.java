@@ -183,6 +183,10 @@ public final class HydroFood {
     }
 
     private void run(String phase) {
+        if ("true".equals(System.getenv("AF_ROOM_HEAT"))) {
+            new HeatingCheck(h, this).run(phase);
+            return;
+        }
         if (FridgeEnergy.LIVE) {
             new LiveHydro(h, this, phase).run();
             return;

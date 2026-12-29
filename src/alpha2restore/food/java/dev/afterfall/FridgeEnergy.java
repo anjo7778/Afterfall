@@ -93,6 +93,11 @@ public final class FridgeEnergy implements IEnergyStorage {
 
     // Only the compressor may debit its buffer. Partial charge survives an outage.
     static boolean cool(BarrelBlockEntity cabinet) {
+        return spendCycle(cabinet);
+    }
+
+    // The opt-in heater and compressor use the same receive-only trial port and cycle cost.
+    static boolean spendCycle(BarrelBlockEntity cabinet) {
         var state = read(cabinet);
         if (state.source) throw new IllegalStateException("Not a compressor");
         if (state.charge < COST) return false;

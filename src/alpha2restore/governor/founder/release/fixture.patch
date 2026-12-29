@@ -1,0 +1,68 @@
+diff --git a/src/alpha2restore/governor/founder/FounderInletCheck.java b/src/alpha2restore/governor/founder/FounderInletCheck.java
+--- a/src/alpha2restore/governor/founder/FounderInletCheck.java
++++ b/src/alpha2restore/governor/founder/FounderInletCheck.java
+@@ -105,6 +105,5 @@
+             mc.disconnect(new TitleScreen());
+             if (BOOT == 3) {
+-                LogUtils.getLogger().info("AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25"
+-                        + " boots=3 remote=625 remoteFE=50 detached=40 successor=1 reassigned=1 former=denied");
++                LogUtils.getLogger().info("AF_FOUNDER_PASS release-guard boots=3 water=375 fe=25");
+             } else {
+                 LogUtils.getLogger().info("AF_FOUNDER_CLOSED boot={} water=375 fe=25", BOOT);
+@@ -144,5 +143,6 @@
+         require(level.setBlockAndUpdate(pos, ShelterInlet.BLOCK.get().defaultBlockState())
+                 && GovernorInlets.targets(founder, pos), "target");
+-        machine = (ShelterInlet) level.getBlockEntity(pos);
++        ReleaseCheck.controls(founder, pos);
++        machine = (ShelterInlet) level.getBlockEntity(pos);
+         require(machine != null && machine.receiveEnergy(400, false) == 400 && machine.importPure(375) == 375,
+                 "seed");
+@@ -413,10 +413,9 @@
+             require(AfterfallConfig.ALPHA2_UTILITIES.get() && AfterfallConfig.ALPHA4_SETTLEMENTS.get(), "flags");
+             if (BOOT == 1) setup(level);
+-            else restored(level);
+-            far = distantPos();
+-        }
+-        require(founder == player, "continuity");
+-        if (BOOT == 1) firstSession(level);
+-        else afterRestart(level);
++            else pos = BlockPos.of(Long.parseLong(Files.readString(POSITION)));
++        }
++        require(founder == player, "continuity");
++        ReleaseCheck.run(founder, pos, BOOT);
++        done = true;
+     }
+ }
+diff --git a/src/alpha2restore/governor/founder/founder.gradle b/src/alpha2restore/governor/founder/founder.gradle
+--- a/src/alpha2restore/governor/founder/founder.gradle
++++ b/src/alpha2restore/governor/founder/founder.gradle
+@@ -17,5 +17,5 @@
+         p.copy {
+             from('src/alpha2restore/governor') {
+-                include 'GovernorInlets.java', 'GovernorSupply.java', 'founder/FounderInletCheck.java'
++                include 'GovernorInlets.java', 'GovernorSupply.java', 'founder/FounderInletCheck.java', 'founder/release/ReleaseCheck.java'
+             }
+             into selected
+@@ -54,8 +54,18 @@
+                 def verifyBoot = { int boot ->
+                     def log = latest.getText('UTF-8')
+-                    def mark = boot == 3 ?
+-                            'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25 boots=3 remote=625 remoteFE=50 detached=40 successor=1 reassigned=1 former=denied' :
+-                            "AF_FOUNDER_CLOSED boot=${boot} water=375 fe=25"
+-                    if (log.count(mark.toString()) != 1 || log.contains('AF_FOUNDER_FAIL')
++                    def mark = boot == 3 ?
++                            'AF_FOUNDER_PASS release-guard boots=3 water=375 fe=25' :
++                            "AF_FOUNDER_CLOSED boot=${boot} water=375 fe=25"
++                    def expected = ['AF_RELEASE controls=matched,removed,unmarked immediate=fresh',
++                            'AF_RELEASE unavailable=unknown release=denied assign=denied pending=live',
++                            'AF_RELEASE restart=held water=375 fe=25'][boot - 1]
++                    def base = new File(profile, 'original-ledger.dat')
++                    def ledger = new File(world, 'data/afterfall_governor_inlets.dat')
++                    if (log.count(expected) != 1 || !base.isFile() || !ledger.isFile()
++                            || Files.mismatch(base.toPath(), ledger.toPath()) != -1
++                            || base.lastModified() != ledger.lastModified())
++                        throw new GradleException("AF_FOUNDER_FAIL checkpoint-boot-${boot}")
++                    println expected
++                    if (log.count(mark.toString()) != 1 || log.contains('AF_FOUNDER_FAIL')
+                             || !new File(profile, 'inlet-position.txt').isFile()
+                             || !['level.dat', 'data/afterfall_settlements.dat', 'data/afterfall_governor_inlets.dat']

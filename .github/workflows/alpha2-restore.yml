@@ -168,14 +168,29 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/founder &&
              git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/founder/**' ':!.github/workflows/alpha2-restore.yml'; then
             test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
+            expected='AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25'
+            trial=src/alpha2restore/governor
+            release="$trial/founder/release"
+            if ! git diff --quiet HEAD^ HEAD -- "$release"; then
+              git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/founder/release/**' ':!.github/workflows/alpha2-restore.yml'
+              test "$(git hash-object "$trial/GovernorInlets.java")" = a6f7018061fa58d2677e0be44ee7879384ba4e77
+              test "$(git hash-object "$trial/GovernorSupply.java")" = 1a934faf2cf70970a086e5159f4ec01630683f08
+              test "$(git hash-object "$trial/founder/FounderInletCheck.java")" = 323458f56f02c9ef641a68396a883dbe3d6094cf
+              test "$(git hash-object "$trial/founder/founder.gradle")" = cc7e5f6bdd4b1efead77eecdef8a8712fc1a8d0c
+              test "$(git hash-object src/main/java/dev/afterfall/ShelterInlet.java)" = eed7c997511dd496ef8b917d2fd0ee80ddce7fc4
+              git apply --whitespace=error "$release/guard.patch" "$release/fixture.patch"
+              echo "aa47304787856debc586ff5fe410a084da668c93851c420aaeb3425b33dc9d66  $trial/GovernorInlets.java" | sha256sum --check --strict
+              expected='AF_FOUNDER_PASS release-guard boots=3 water=375 fe=25'
+            fi
             export AF_FOUNDER_RUNNER="${{ runner.environment }}" LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
             trace="$RUNNER_TEMP/founder-trace"
             if ! xvfb-run -a bash gradlew runClient --no-daemon --no-configuration-cache --max-workers=2 \
                 --init-script src/alpha2restore/governor/founder/founder.gradle -Pneo_version=21.1.262 >"$trace" 2>&1; then
-              grep -Eo 'AF_FOUNDER_FAIL [a-z-]+|Execution failed for task [^ ]+|error: (cannot find symbol|incompatible types)' "$trace" | head -5 || true
+              grep -Eo 'AF_RELEASE [a-z0-9=, ]+|AF_FOUNDER_FAIL [a-z-]+|Execution failed for task [^ ]+|error: (cannot find symbol|incompatible types)' "$trace" | head -5 || true
               exit 1
             fi
-            grep -Fo 'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25' "$RUNNER_TEMP/founder-client/logs/latest.log"
+            grep -Eo 'AF_RELEASE [a-z0-9=, ]+' "$trace" || true
+            grep -Fo "$expected" "$RUNNER_TEMP/founder-client/logs/latest.log"
             exit 0
           fi
           export AF_NATIVE_OFFICE=true

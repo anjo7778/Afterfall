@@ -1,0 +1,13 @@
+// The opt-in source set for the small carried carton, reserve_box_1, in equipped equipment. Nothing applies this file by itself. A build
+// that wants it adds: if (providers.gradleProperty('cartonAdoption').isPresent()) apply from: 'tools/carton-adoption.gradle'
+// It holds only production files that have passed PM1 to PM3 and WB1. No trial packs, no check, no mock login, no field magazine, no TaCZ.
+// The build still has to install one PackHost of its own, see "Adopting the small carton" in docs/ALPHA5_HANDOFF.md.
+sourceSets.main.java {
+    srcDir 'src/alpha5/packmounts/java'
+    srcDir 'src/alpha5/worngear/java'
+    // Only draws guns on the pack. A build that also wants the gun mounts leaves this line out.
+    exclude 'dev/afterfall/PackLayer.java'
+}
+sourceSets.main.resources {
+    srcDir 'src/alpha5/packmounts/resources'
+}

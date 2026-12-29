@@ -15,7 +15,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder("afterfall_doors")
 public final class DoorCheck {
-    private record Room(BarrelBlockEntity unit, RoomClimate mode, net.minecraft.world.level.block.Block door) {
+    record Room(BarrelBlockEntity unit, RoomClimate mode, net.minecraft.world.level.block.Block door) {
         void set(boolean open) {
             var pos = unit.getBlockPos().south(2);
             var state = door.defaultBlockState().setValue(DoorBlock.FACING, Direction.SOUTH)
@@ -44,8 +44,12 @@ public final class DoorCheck {
     }
 
     private static Room build(GameTestHelper h, int x, RoomClimate mode, net.minecraft.world.level.block.Block door, int temp) {
+        return build(h, h.absolutePos(new BlockPos(x, 2, 2)), mode, door, temp, Blocks.BARREL);
+    }
+
+    static Room build(GameTestHelper h, BlockPos pos, RoomClimate mode, net.minecraft.world.level.block.Block door,
+                      int temp, net.minecraft.world.level.block.Block controller) {
         var level = h.getLevel();
-        var pos = h.absolutePos(new BlockPos(x, 2, 2));
         for (int y = 0; y <= 1; y++) {
             var cell = pos.south().above(y);
             level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
@@ -55,7 +59,7 @@ public final class DoorCheck {
         level.setBlockAndUpdate(pos.south().below(), Blocks.GLASS.defaultBlockState());
         level.setBlockAndUpdate(pos.south().above(2), Blocks.GLASS.defaultBlockState());
         level.setBlockAndUpdate(pos.south(2).below(), Blocks.STONE.defaultBlockState());
-        level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
+        level.setBlockAndUpdate(pos, controller.defaultBlockState());
         var unit = (BarrelBlockEntity) level.getBlockEntity(pos);
         FridgeEnergy.install(unit, false);
         mode.start(unit, temp);

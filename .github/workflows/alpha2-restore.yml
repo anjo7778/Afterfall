@@ -93,8 +93,16 @@ jobs:
           digest=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
-          bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
-            --init-script src/alpha2restore/food/doors/doors.gradle -Pneo_version=21.1.262
+          door_check() {
+            bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+              --init-script src/alpha2restore/food/doors/doors.gradle -Pneo_version=21.1.262 "$@"
+          }
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/doors/DoorController.java src/alpha2restore/food/doors/DoorRestart.java; then
+            door_check -PdoorBoot=write
+            door_check -PdoorBoot=read
+          else
+            door_check
+          fi
       - name: Verify newly generated raw beef provenance
         if: env.ORIGIN_CHECK == 'true'
         run: |

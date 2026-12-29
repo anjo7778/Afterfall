@@ -4,10 +4,14 @@ rootProject { p ->
                 || p.gradle.startParameter.taskNames != ['runGameTestServer'] || p.neo_version != '21.1.262')
             throw new GradleException('Expected isolated hosted door check')
         def root = new File(System.getenv('RUNNER_TEMP'), 'room-doors')
-        def selected = new File(root, 'sources')
+        def phase = p.findProperty('doorBoot')
+        if (phase && !(phase in ['write', 'read'])) throw new GradleException('Invalid door phase')
+        def namespace = phase ? 'afterfall_doors_restart' : 'afterfall_doors'
+        def selected = new File(root, phase ? "sources-${phase}" : 'sources')
         if (!selected.mkdirs()) throw new GradleException('Expected fresh source directory')
         p.copy {
             from('src/alpha2restore/food') {
+                if (phase) include 'doors/DoorController.java', 'doors/DoorRestart.java'
                 include 'doors/DoorCheck.java', 'hydro/RoomClimate.java', 'java/dev/afterfall/FridgeEnergy.java'
             }
             into selected
@@ -15,19 +19,22 @@ rootProject { p ->
         p.sourceSets.main.java.srcDir('src/gametest/java')
         p.sourceSets.main.java.srcDir(selected)
         p.tasks.named('processResources').configure {
-            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_doors/structure' }
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into "data/${namespace}/structure" }
         }
         p.tasks.withType(JavaExec).configureEach {
             if (name != 'runGameTestServer') return
             def target = new File(root, 'world-run')
+            def metadata = new File(target, 'world/level.dat')
             doFirst {
-                if (!target.mkdirs()) throw new GradleException('Expected new door world')
+                if (phase == 'read' ? !metadata.isFile() : !target.mkdirs()) throw new GradleException('Wrong door world phase')
                 workingDir target
-                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_doors'
+                systemProperty 'neoforge.enabledGameTestNamespaces', namespace
+                if (phase) systemProperty 'afterfall.doorBoot', phase
             }
             doLast {
                 def log = new File(target, 'logs/latest.log').getText('UTF-8')
-                if (!log.contains('AF_DOORS heat=159 cool=261 spentEach=20 openDebit=0')
+                def marker = phase ? "AF_DOOR_BOOT ${phase} controllers=2" : 'AF_DOORS heat=159 cool=261 spentEach=20 openDebit=0'
+                if ((phase && !metadata.isFile()) || !log.contains(marker)
                         || !log.contains('All 1 required tests passed'))
                     throw new GradleException('Missing door evidence')
             }

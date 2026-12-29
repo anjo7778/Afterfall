@@ -1,0 +1,113 @@
+// GitHub-hosted only, passed with -I and without another check. Starts the client in a new folder next to the real TaCZ 1.2.0-hotfix2
+// and ParCool 4.0.1.6, the same screened file and parameters as in tools/mobility-check.init.gradle. No bow and no sprint mod.
+// CrawlCheck creates its own single-player world there. The mods are compiled against and never packaged, and their settings stay at
+// their own defaults. Writes no EULA file, because a single-player world does not ask for one, opens no port and sends no input
+// through the operating system.
+import java.security.MessageDigest
+import java.time.Duration
+import java.util.zip.ZipFile
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck',
+         'alpha1DedicatedCheck', 'alpha1Profile'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def text = { String name -> providers.gradleProperty(name).getOrElse('').trim() }
+    def id = text('alpha5Run')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+
+    def verified = { String name, String path, String expected ->
+        def file = new File(path)
+        if (!file.isAbsolute() || !file.isFile() || !file.name.endsWith('.jar')) throw new GradleException("${name}: no staged JAR")
+        if (file.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath()))
+            throw new GradleException("${name}: keep the JAR outside the checkout")
+        if (!(expected ==~ /[0-9a-f]{128}/)) throw new GradleException("${name}: set its SHA-512")
+        def digest = MessageDigest.getInstance('SHA-512')
+        file.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+        if (digest.digest().encodeHex().toString() != expected) throw new GradleException("${name}: wrong SHA-512")
+        file
+    }
+    def taczJar = verified('taczJar', text('taczJar'), 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+            '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40')
+    if (taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar') throw new GradleException('Wrong name of the TaCZ JAR')
+    def parcoolJar = verified('parcool', text('parcoolJar'), text('parcoolSha512'))
+
+    // Only what ParCool itself asks for, as <path>,<path> and <hash>,<hash>. Usually empty.
+    def list = { String name -> text(name).split(',').collect { it.trim() }.findAll { it } }
+    def paths = list('libraryJars'), hashes = list('librarySha512')
+    if (paths.size() != hashes.size()) throw new GradleException('Every library needs its SHA-512')
+    def libraries = [paths, hashes].transpose().collect { verified('library', it[0], it[1]) }
+    def staged = [taczJar, parcoolJar, *libraries]
+    if (staged*.name.toSet().size() != staged.size()) throw new GradleException('Two JARs have the same name')
+
+    // The right file under the right name, so that a mix-up ends here.
+    def zip = new ZipFile(parcoolJar)
+    def found = []
+    try {
+        def entry = zip.getEntry('META-INF/neoforge.mods.toml')
+        if (entry == null || entry.size > (1 << 20)) throw new GradleException('parcool: not a NeoForge mod')
+        def section = ''
+        zip.getInputStream(entry).getText('UTF-8').eachLine { line ->
+            def table = line =~ /^\s*(\[\[?[^\]]+\]\]?)\s*(#.*)?$/
+            if (table.matches()) section = table.group(1).replaceAll(/\s/, '')
+            def value = line =~ /^\s*modId\s*=\s*["']([a-z][a-z0-9_]{1,63})["'].*$/
+            if (section == '[[mods]]' && value.matches()) found << value.group(1)
+        }
+    } finally {
+        zip.close()
+    }
+    if (found != ['parcool']) throw new GradleException("parcool: found ${found} in the JAR")
+
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(staged) }
+        sourceSets.main.java { srcDir 'src/alpha5/crawlcheck' }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/crawl-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
+                    throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from staged; into new File(root, 'mods') }
+                new File(root, 'config').mkdirs()
+                new File(root, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+                // The same as in the earlier client checks. No key is changed.
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                // The defaults that ParCool wrote for itself. They may say why it refuses, and whether the key switches on and off.
+                def folder = new File(root, 'config')
+                folder.eachFileRecurse { file ->
+                    if (file.isFile() && file.path.toLowerCase().contains('parcool') && file.name.endsWith('.toml')) {
+                        logger.lifecycle("AF5 crawl config ${folder.toPath().relativize(file.toPath())}")
+                        file.getText('UTF-8').readLines().findAll { it =~ /(?i)^\s*\[|crawl|control|active|enable|permission|stamina/ }.take(200)
+                                .each { logger.lifecycle("  ${it.trim()}") }
+                    }
+                }
+                def lines = new File(root, 'logs/latest.log').getText('UTF-8').readLines().findAll { it.contains('AF5 crawl ') }
+                def result = lines.find { it.contains('AF5 crawl good=') }
+                if (result == null) throw new GradleException('The client ended without a result')
+                ['mod tacz ', 'mod parcool ', 'key key.parcool.crawl ', 'way HAND_STILL good=', 'way GUN_STILL good=',
+                 'way GUN_BUTTON good=true ', 'PASS '].each { wanted ->
+                    if (!lines.any { it.contains("AF5 crawl ${wanted}") })
+                        throw new GradleException("Not passed, no line: ${wanted}. ${result}")
+                }
+            }
+        }
+    }
+}

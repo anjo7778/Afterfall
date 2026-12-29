@@ -1,0 +1,65 @@
+// BD4 only. Add before guard-trial. Use the Phase 5 trip script last on pass 1 only.
+rootProject {
+    def session = System.getenv('A4_PASS')
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+            || System.getenv('A4_RUNNER') != 'github-hosted' || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted'
+            || System.getenv('A4_BD2') != 'true' || System.getenv('A4_BD4') != 'true' || !(session in ['1', '2']))
+        throw new GradleException('Requires isolated GitHub-hosted BD4')
+    if (providers.gradleProperty('taczJar').isPresent() || providers.gradleProperty('alpha1GameTestCheck').isPresent()
+            || providers.gradleProperty('residentBellLive').isPresent()
+            || providers.gradleProperty('residentBellTrip').getOrElse('') != (session == '1' ? 'runClient' : ''))
+        throw new GradleException('Unexpected BD4 profile')
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/proof/java'
+        // Session two still compiles the exact same proof, without running the departure-only postcheck again.
+        if (session == '2') {
+            ['bellduty', 'residentbell', 'residentbellcheck', 'bellguard', 'residentbellguard',
+             'residentbellstop', 'residentbelltrip'].each { part ->
+                sourceSets.main.java.srcDir("src/alpha5/" + part)
+            }
+        }
+    }
+    afterEvaluate {
+        def names = sourceSets.main.java.files.collect { it.name }
+        ['ResidentGuardDuty', 'ResidentGuardProof', 'ResidentBellCheck', 'ResidentBellGuard', 'GuardGoal',
+         'ResidentBellStop', 'BellGuardGoal', 'ResidentBellTrip'].each { type ->
+            if (names.count(type + '.java') != 1) throw new GradleException('BD4 requires exactly one ' + type)
+        }
+        if (names.contains('ResidentBellOrders.java')) throw new GradleException('Withdrawn adapter')
+    }
+    gradle.taskGraph.whenReady { graph ->
+        def runs = graph.allTasks.findAll { it.name.startsWith('run') }.collect { it.name }
+        if (runs != ['runClient'] || graph.allTasks.any { it.name in ['jar', 'build', 'test'] })
+            throw new GradleException('Expected only the integrated client trial')
+    }
+    tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    tasks.matching { it.name == 'runClient' }.configureEach { run ->
+        run.doFirst {
+            def world = new File(run.workingDir, 'saves/afterfall-bd4-orders')
+            def ids = new File(System.getenv('RUNNER_TEMP'), 'duty.ids')
+            if (new File(run.workingDir, 'logs/latest.log').exists()) throw new GradleException('Expected fresh BD4 log')
+            if (session == '1' ? (ids.exists() || world.exists()) :
+                    (!ids.isFile() || ids.readLines('UTF-8').size() != 10 || !new File(world,'level.dat').isFile()))
+                throw new GradleException('Unexpected BD4 checkpoint')
+        }
+        run.doLast {
+            def log = new File(run.workingDir, 'logs/latest.log').getText('UTF-8')
+            def first = session == '1'
+            def events = ['AF5 bell trip begun', 'AF5 bell trip on the way', 'AF4_BD4 moving=true follow=denied',
+                          'AF5 resident bell revoked PASS', 'AF5 bell trip revoked',
+                          'AF4_BD4 revoked=true stopped=true issuedSameTick=true distance=',
+                          'AF5 bell trip order started in tick ', 'AF5 bell trip PASS barrel=64 collected=0 ticks=']
+            def closed = ['AF4_BD4 pass=' + session + ' follow=true rebound=false citizens=1 depotRemoved=true',
+                          'All dimensions are saved', 'AF_GUARD closed pass=' + session]
+            if (log.contains('AF5 bell trip FAILED') || log.contains('AF5 bell duty: the authority failed')
+                    || log.count('AF5 resident bell live PASS role=POLICE') != (first ? 2 : 0)
+                    || (!first && (log.contains('AF5 bell trip ') || events.any { log.contains(it) })))
+                throw new GradleException('BD4 unexpected trip or failed authority')
+            int previous = -1
+            ((first ? events : []) + closed).each { event ->
+                if (log.count(event) != 1 || log.indexOf(event) <= previous) throw new GradleException('BD4 event ' + event)
+                previous = log.indexOf(event)
+            }
+        }
+    }
+}

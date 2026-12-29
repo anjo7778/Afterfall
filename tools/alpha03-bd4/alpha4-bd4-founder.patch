@@ -1,0 +1,193 @@
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -32,1 +32,91 @@
+-    private static final String WORLD="afterfall-guard-roster";
++    private static final String WORLD="afterfall-bd4-orders";
++    private static BlockPos depot,anchor,leader;
++    private static long observed;
++    private static int followTicks;
++    private static double followStart;
++    private static net.minecraft.world.phys.Vec3 previous;
++    private static ResidentGuardDuty.Grant grant;
++    private static ResidentBellTrip trip;
++    private static boolean finished,logistics,tracked;
++
++    private static void closed(ServerLevel l, SettlementData data) throws Exception {
++        var root=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
++        String expected=key+" "+member+" "+home+" "+connected+" POLICE closed "+bell.asLong()+" "+marker;
++        require(Files.readString(root.resolve("data/afterfall_deliveries/guard_history/"+member+".state"))
++                .equals(expected),"closed record");
++        require(data.guards.current(member)==null && ResidentGuardDuty.liveBell(l,member).isEmpty()
++                && ResidentGuardDuty.permitsSquad(connected,first)
++                && key.equals(ResidentGuardDuty.revision(first)),"revocation lost");
++    }
++
++    private static void orders(ServerLevel l,ServerPlayer p,SettlementData data) throws Exception {
++        if(PASS==2 && first==null) {
++            if(l.getEntity(member)==null || !l.isPositionEntityTicking(depot) || !l.hasChunkAt(bell)) return;
++            first=(Responder)l.getEntity(member);
++        }
++        var site=data.settlement(home);
++        require(site!=null && connected.equals(site.owner()) && data.survivors().size()==1
++                && data.memberHome(member)==site && !data.losses.contains(member)
++                && site.queue().isEmpty() && data.depot(site)==null && l.getEntity(member)==first
++                && first.isAlive() && first.role==Responder.Role.POLICE && first.availableForOrders()
++                && SettlementData.canCommand(connected,first) && l.isPositionEntityTicking(first.blockPosition())
++                && l.hasChunkAt(bell) && l.getBlockState(bell).is(Blocks.BELL)
++                && marker.equals(l.getBlockEntity(bell).getPersistentData().getUUID("afterfall_guard_bell_v1")),
++                "identity or membership");
++        require(first.getOffhandItem().isEmpty() && first.getMainHandItem().isEmpty()
++                && first.getTarget()==null && p.blockPosition().equals(leader),"hands, target or founder changed");
++        var here=first.position();
++        if(previous!=null) require(l.getGameTime()==observed+1 && here.distanceToSqr(previous)<=1,"missed tick or jump");
++        previous=here;
++        observed=l.getGameTime();
++        var nav=first.getNavigation();
++        if(PASS==1 && anchor==null) {
++            require(grant.equals(ResidentGuardDuty.liveBell(l,member).orElseThrow()) && first.order()==null,
++                    "grant lost during departure");
++            if(!trip.walking()) return;
++            var path=nav.getPath();
++            followStart=here.distanceTo(p.position());
++            require(followStart>=8 && followStart<=16 && path!=null && !nav.isDone()
++                    && !ResidentGuardDuty.permitsSquad(connected,first)
++                    && run(p,"squad follow")==0 && first.order()==null
++                    && nav.getPath()==path && !nav.isDone()
++                    && grant.equals(ResidentGuardDuty.liveBell(l,member).orElseThrow()),"order bypass");
++            LogUtils.getLogger().info("AF4_BD4 moving=true follow=denied");
++            require(run(p,"guard revoke "+key)==1,"founder revoke");
++            trip.revoked();
++            require(nav.isDone() && first.order()==null && first.position().equals(here),"goal still active");
++            closed(l,data);
++            anchor=first.blockPosition();
++            require(run(p,"squad follow")==1
++                    && new SquadOrder(SquadOrder.Mode.FOLLOW,connected,anchor,key).equals(first.order())
++                    && l.getGameTime()==observed,"follow after revoke");
++            LogUtils.getLogger().info("AF4_BD4 revoked=true stopped=true issuedSameTick=true distance={}",followStart);
++            return;
++        }
++        var expected=new SquadOrder(SquadOrder.Mode.FOLLOW,connected,anchor,key);
++        require(expected.equals(first.order()) && data.guards.current(member)==null
++                && ResidentGuardDuty.liveBell(l,member).isEmpty(),"lost order or new grant");
++        if(++followTicks==1) {
++            closed(l,data);
++            require(run(p,"guard bind "+key)==0 && run(p,"guard revoke "+key)==0
++                    && expected.equals(first.order()),"stale duty");
++        }
++        double range=here.distanceTo(p.position());
++        if(PASS==1) {
++            if(!nav.isDone() && nav.getTargetPos()!=null && nav.getTargetPos().closerThan(leader,2)
++                    && range<=followStart-0.75) tracked=true;
++            if(!trip.followed()) return;
++            require(tracked && range<=followStart-3 && followTicks>=40,"missing approach");
++            Files.write(IDS,List.of(connected.toString(),member.toString(),key.toString(),home.toString(),
++                    Long.toString(post.asLong()),Long.toString(bell.asLong()),marker.toString(),
++                    Long.toString(depot.asLong()),Long.toString(anchor.asLong()),Long.toString(leader.asLong())),
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++        } else {
++            require(trip==null && l.isEmptyBlock(depot) && !first.getPersistentData().contains(GuardGoal.GUARD)
++                    && first.goalSelector.getAvailableGoals().stream().noneMatch(g->g.getGoal() instanceof BellGuardGoal),
++                    "trip revived on reopen");
++            if(followTicks<40 || range>2.5) return;
++        }
++        closed(l,data);
++        finished=true;
++    }
+@@ -55,1 +145,4 @@
+-                    "hosted client only");
++                    "hosted client only");
++            require("true".equals(System.getenv("A4_BD4")) && "true".equals(System.getenv("A4_BD2"))
++                    && "github-hosted".equals(System.getenv("AF_FOUNDER_RUNNER")) && (PASS==1 || PASS==2),
++                    "wrong trial");
+@@ -135,1 +228,35 @@
+-    public static void tick(ServerTickEvent.Post event) throws Exception {
++    public static void tick(ServerTickEvent.Post event) throws Exception {
++        if(done) return;
++        boolean normal=false;
++        try {
++            observe(event);
++            normal=true;
++        } finally {
++            if(!normal || finished) {
++                try {
++                    if(trip!=null) trip.close();
++                    if(normal) {
++                        require(AfterfallConfig.ALPHA5_LOGISTICS.get()==logistics
++                                && event.getServer().overworld().isEmptyBlock(depot)
++                                && !first.getPersistentData().contains(GuardGoal.GUARD)
++                                && first.getOffhandItem().isEmpty() && first.getMainHandItem().isEmpty()
++                                && new SquadOrder(SquadOrder.Mode.FOLLOW,connected,anchor,key).equals(first.order()),
++                                "cleanup changed order or left depot");
++                    }
++                } finally {
++                    if(initialized) {
++                        AfterfallConfig.ALPHA4_SETTLEMENTS.set(settlement);
++                        AfterfallConfig.PERSONNEL.set(personnel);
++                        AfterfallConfig.ALPHA1_OUTBREAK.set(outbreak);
++                    }
++                }
++            }
++        }
++        if(finished) {
++            LogUtils.getLogger().info("AF4_BD4 pass={} follow=true rebound=false citizens=1 depotRemoved=true",PASS);
++            done=true;
++        }
++    }
++
++    private static void observe(ServerTickEvent.Post event) throws Exception {
++        if(trip!=null) require(connected!=null && started,"founder disconnected mid-trip");
+@@ -140,1 +267,2 @@
+-        if(p==null || p.tickCount<100 || !p.onGround()) return;
++        if(trip!=null) require(p!=null && l.getGameTime()==observed+1,"missing founder tick");
++        if(p==null || p.tickCount<100 || (!initialized && !p.onGround())) return;
+@@ -144,1 +272,2 @@
+-            settlement=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++            logistics=AfterfallConfig.ALPHA5_LOGISTICS.get();
++            settlement=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
+@@ -162,1 +291,4 @@
+-                survivor=UUID.fromString(lines.get(7));
++                require(lines.size()==10,"checkpoint size");
++                depot=BlockPos.of(Long.parseLong(lines.get(7)));
++                anchor=BlockPos.of(Long.parseLong(lines.get(8)));
++                leader=BlockPos.of(Long.parseLong(lines.get(9)));
+@@ -166,1 +298,5 @@
+-        if(PASS==1 && first==null) {
++        if(PASS==2 || first!=null) {
++            orders(l,p,data);
++            return;
++        }
++        if(PASS==1 && first==null) {
+@@ -193,6 +329,1 @@
+-            snapshots(data,l);
+-            require(ResidentGuardDuty.live(l,member).orElseThrow().id().equals(key),"new grant");
+-            first.order(new SquadOrder(SquadOrder.Mode.HOLD,connected,post));
+-            require(ResidentGuardDuty.live(l,member).isEmpty() && !ResidentGuardDuty.permitsSquad(connected,first),
+-                    "stale instruction must not grant authority");
+-            first.order(null);
++            require(first.order()==null && ResidentGuardDuty.live(l,member).orElseThrow().id().equals(key),"new grant");
+@@ -215,1 +346,24 @@
+-            var saved=data.save(new CompoundTag(),l.registryAccess());
++            if(PASS==1) {
++                require(first.order()==null && first.availableForOrders() && !first.onDuty() && first.getTarget()==null
++                        && first.getOffhandItem().isEmpty() && first.getMainHandItem().isEmpty()
++                        && bound.role()==SettlementRoster.Role.POLICE,"police grant");
++                grant=bound;
++                int dx=bell.getX()-post.getX(), dz=bell.getZ()-post.getZ();
++                boolean alongX=Math.abs(dx)>Math.abs(dz);
++                depot=alongX ? post.south(dz<0?-10:10) : post.east(dx<0?-10:10);
++                leader=alongX ? post.east(dx<0?9:-9) : post.south(dz<0?9:-9);
++                require(depot.closerThan(bell,12) && !depot.closerToCenterThan(first.position(),6)
++                        && l.isPositionEntityTicking(depot) && l.isEmptyBlock(depot)
++                        && l.getBlockState(depot.below()).is(Blocks.GRASS_BLOCK)
++                        && l.isPositionEntityTicking(leader) && l.isEmptyBlock(leader) && l.isEmptyBlock(leader.above())
++                        && l.getBlockState(leader.below()).is(Blocks.GRASS_BLOCK),"flat fixture");
++                // Last founder staging, before any trip. The officer always moves under native AI.
++                p.teleportTo(leader.getX()+0.5,leader.getY(),leader.getZ()+0.5);
++                previous=first.position();
++                observed=l.getGameTime();
++                trip=ResidentBellTrip.begin(l,first,depot);
++                require(previous.equals(first.position()) && first.order()==null && p.blockPosition().equals(leader)
++                        && bound.equals(ResidentGuardDuty.liveBell(l,member).orElseThrow()),"setup changed duty");
++                return;
++            }
++            var saved=data.save(new CompoundTag(),l.registryAccess());

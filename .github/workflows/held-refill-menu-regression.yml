@@ -1,0 +1,51 @@
+name: Check HR2 against HR1 PM1 and UH1
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/packmounts/java/**'
+      - 'src/alpha5/packmounts/trial/**'
+      - 'src/alpha5/heldrefillcheck/**'
+      - 'tools/held-refill-check.init.gradle'
+      - 'tools/held-refill-menu.patch'
+      - '.github/workflows/held-refill-menu-regression.yml'
+permissions:
+  contents: read
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 34
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Apply candidate in hosted checkout only
+        run: git apply --check tools/held-refill-identity.patch && git apply tools/held-refill-identity.patch && git apply --check tools/held-refill-menu.patch && git apply tools/held-refill-menu.patch
+      - name: Run 11 isolated conservation tests
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          status=0
+          ./gradlew -I tools/pack-mounts.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=hpm-$GITHUB_RUN_ID" -PpackMode=fixture -Palpha1GameTestCheck runGameTestServer > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 pack|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -60 || true
+          test "$status" = 0
+          grep -F 'All 11 required tests passed' "$RUNNER_TEMP/trial.log"
+      - name: Run 4 utility host checks
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          status=0
+          ./gradlew -I tools/utility-host-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=huh-$GITHUB_RUN_ID" -Palpha1GameTestCheck runGameTestServer > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 utility host|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -60 || true
+          test "$status" = 0
+          grep -F 'All 4 required tests passed' "$RUNNER_TEMP/trial.log"
+      - name: Verify held slot swaps still cancel
+        run: |
+          set -euo pipefail
+          ./gradlew -I tools/held-refill-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -Palpha1GameTestCheck -PheldRefill=candidate "-Palpha5Run=hr2reg-$GITHUB_RUN_ID" runGameTestServer | grep -E 'AF5 held refill|All 2 required tests passed|BUILD FAILED'

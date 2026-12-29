@@ -7,7 +7,7 @@ rootProject { p ->
                           'src/alpha2restore/split/preservation', 'src/alpha2restore/food/readout',
                           'src/alpha2restore/food/provenance'])
             p.sourceSets.main.java.srcDir(path)
-        p.sourceSets.main.java.exclude('**/ReadoutCheck.java')
+        p.sourceSets.main.java.exclude('**/ReadoutCheck.java', '**/ProvenanceCheck.java')
         p.tasks.named('processResources').configure {
             from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_provenance/structure' }
         }
@@ -21,8 +21,8 @@ rootProject { p ->
             }
             doLast {
                 def log = new File(target, 'logs/latest.log').getText('UTF-8')
-                if (!log.contains('AF_ORIGIN new=') || !log.contains('All 1 required tests passed'))
-                    throw new GradleException('Missing origin evidence')
+                if (!log.contains('AF_PICKUP exact=3') || !log.contains('All 1 required tests passed'))
+                    throw new GradleException('Missing pickup evidence')
             }
         }
     }

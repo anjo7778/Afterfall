@@ -1,0 +1,41 @@
+name: Verify held magazine replacement HR1
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'src/alpha5/packmounts/java/**'
+      - 'src/alpha5/packmounts/trial/**'
+      - 'src/alpha5/heldrefillcheck/**'
+      - 'tools/held-refill-check.init.gradle'
+      - 'tools/held-refill-identity.patch'
+      - '.github/workflows/held-refill.yml'
+permissions:
+  contents: read
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compare held refill before and after the patch
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          for mode in baseline candidate; do
+            if [[ "$mode" == candidate ]]; then
+              git apply --check tools/held-refill-identity.patch
+              git apply tools/held-refill-identity.patch
+            fi
+            log="$RUNNER_TEMP/$mode.log"
+            status=0
+            ./gradlew -I tools/held-refill-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=hr1-$mode-$GITHUB_RUN_ID" "-PheldRefill=$mode" -Palpha1GameTestCheck runGameTestServer > "$log" 2>&1 || status=$?
+            grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 held refill|Exception in thread' "$log" | tail -60 || true
+            test "$status" = 0
+            grep -F 'All 2 required tests passed' "$log"
+          done

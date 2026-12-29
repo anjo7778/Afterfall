@@ -21,10 +21,14 @@ final class ResidualCut {
     }
 
     private static void requireDisposableBoot(GameTestHelper h) {
+        requireDisposableBoot(h, "settle");
+    }
+
+    private static void requireDisposableBoot(GameTestHelper h, String phase) {
         var level = h.getLevel();
         var server = level.getServer();
-        var root = Path.of(System.getenv("RUNNER_TEMP"), "depot-restart", "settle", "world");
-        if (!ENABLED || !ResidualLimit.ENABLED || !"settle".equals(System.getProperty("afterfall.depotBoot"))
+        var root = Path.of(System.getenv("RUNNER_TEMP"), "depot-restart", phase, "world");
+        if (!ENABLED || !ResidualLimit.ENABLED || !phase.equals(System.getProperty("afterfall.depotBoot"))
                 || !"true".equals(System.getenv("GITHUB_ACTIONS"))
                 || !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
                 || !(server instanceof GameTestServer) || level != server.overworld()
@@ -32,8 +36,21 @@ final class ResidualCut {
             throw new IllegalStateException("Unexpected interruption target");
     }
 
+    static void checkpointAck(GameTestHelper h) {
+        if (!ResidualAck.ENABLED) throw new IllegalStateException("Wrong interruption");
+        requireDisposableBoot(h, "release");
+        saveWithoutTickets(h);
+        System.err.println("AF_ACK crash repairs=2 revoked=2 ack=0 exit=89");
+        System.err.flush();
+        Runtime.getRuntime().halt(89);
+    }
+
     static void checkpoint(GameTestHelper h) {
         requireDisposableBoot(h);
+        saveWithoutTickets(h);
+    }
+
+    private static void saveWithoutTickets(GameTestHelper h) {
         var level = h.getLevel();
         // A hard stop skips finish() and ServerStoppingEvent. Do not persist this
         // boot's forced test region as the next boot's initial ticket set.

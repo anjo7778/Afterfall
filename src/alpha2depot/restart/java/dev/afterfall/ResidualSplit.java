@@ -90,6 +90,7 @@ final class ResidualSplit {
 
     private boolean reconcile() {
         if (!consistent() || applied(source) == applied(target)) return false;
+        if (ResidualAck.ENABLED && !ResidualAck.matches(h, target, "pending")) return false;
         apply(applied(source) ? target : source);
         return true;
     }
@@ -100,10 +101,25 @@ final class ResidualSplit {
         ResidualReplacement.check(h, source, target, debit);
     }
 
+    private void copied(boolean debit) {
+        ResidualReplacement.check(h, source, target, debit);
+        audit(debit, !debit);
+        h.assertTrue(ResidualAck.matches(h, target, "revoked") && !reconcile(), "Copied receipt accepted");
+        ResidualReplacement.check(h, source, target, debit);
+    }
+
+    private void confirm(String state) {
+        audit(true, true);
+        h.assertTrue(ResidualAck.matches(h, target, state) && !reconcile(), "Duplicate reconciliation");
+        audit(true, true);
+    }
+
     static void run(GameTestHelper h, String phase) {
         var debit = new ResidualSplit(h, 3);
         var credit = new ResidualSplit(h, 19);
-        var pairs = new ResidualSplit[]{debit, credit};
+        var left = ResidualAck.ENABLED ? new ResidualSplit(h, 35) : null;
+        var right = ResidualAck.ENABLED ? new ResidualSplit(h, 51) : null;
+        var pairs = ResidualAck.ENABLED ? new ResidualSplit[]{debit, credit, left, right} : new ResidualSplit[]{debit, credit};
         if (phase.equals("block")) for (var pair : pairs) pair.seed();
         h.runAtTickTime(100, () -> {
             switch (phase) {
@@ -111,6 +127,7 @@ final class ResidualSplit {
                     for (var pair : pairs) {
                         pair.tanks.put(pair.source, ReclamationTanks.marked(RESIDUAL, 7973));
                         pair.tanks.put(pair.target, ReclamationTanks.marked(RESIDUAL, 27));
+                        if (ResidualAck.ENABLED) ResidualAck.issue(h, pair.target);
                         pair.audit(false, false);
                         h.assertTrue(!pair.reconcile(), "Unstarted transfer replayed");
                     }
@@ -121,7 +138,15 @@ final class ResidualSplit {
                     credit.apply(credit.target);
                     debit.audit(true, false);
                     credit.audit(false, true);
+                    if (ResidualAck.ENABLED) {
+                        left.apply(left.source);
+                        right.apply(right.target);
+                    }
                     ResidualCut.checkpoint(h);
+                    if (ResidualAck.ENABLED) {
+                        left.apply(left.target);
+                        right.apply(right.source);
+                    }
                     debit.apply(debit.target);
                     credit.apply(credit.source);
                     for (var pair : pairs) pair.audit(true, true);
@@ -131,6 +156,22 @@ final class ResidualSplit {
                     debit.audit(true, false);
                     credit.audit(false, true);
                     LogUtils.getLogger().info("AF_SPLIT restored debit=7972+27 credit=7973+28");
+                    if (ResidualAck.ENABLED) {
+                        left.audit(true, false);
+                        right.audit(false, true);
+                        ResidualAck.mark(h, left.target, "revoked");
+                        ResidualAck.mark(h, right.target, "revoked");
+                        LaundryCut.flush(h);
+                        ResidualAck.copy(h, left.target, 27);
+                        ResidualAck.copy(h, right.target, 28);
+                        left.copied(true);
+                        right.copied(false);
+                        h.assertTrue(debit.reconcile() && credit.reconcile(), "Missing legitimate step");
+                        debit.confirm("pending");
+                        credit.confirm("pending");
+                        ResidualCut.checkpointAck(h);
+                        break;
+                    }
                     if (ResidualReplacement.ENABLED) {
                         ResidualReplacement.swap(h, debit.target, 27);
                         ResidualReplacement.swap(h, credit.target, 28);
@@ -145,6 +186,15 @@ final class ResidualSplit {
                     }
                 }
                 case "verify" -> {
+                    if (ResidualAck.ENABLED) {
+                        left.copied(true);
+                        right.copied(false);
+                        debit.confirm("pending");
+                        credit.confirm("pending");
+                        ResidualAck.mark(h, debit.target, "ack");
+                        ResidualAck.mark(h, credit.target, "ack");
+                        break;
+                    }
                     if (ResidualReplacement.ENABLED) {
                         debit.held(true);
                         credit.held(false);
@@ -157,6 +207,20 @@ final class ResidualSplit {
         });
         h.runAtTickTime(940, () -> {
             boolean done = !phase.equals("block");
+            if (ResidualAck.ENABLED) {
+                if (done) {
+                    left.copied(true);
+                    right.copied(false);
+                    debit.confirm("ack");
+                    credit.confirm("ack");
+                    LogUtils.getLogger().info("AF_ACK PASS verify held=2 settled=2 each=8000 replays=0");
+                } else {
+                    for (var pair : pairs) pair.audit(false, false);
+                    LogUtils.getLogger().info("AF_ACK PASS block pairs=4 each=8000");
+                }
+                DepotRestartGameTest.finish(h, phase);
+                return;
+            }
             if (done && ResidualReplacement.ENABLED) {
                 debit.held(true);
                 credit.held(false);

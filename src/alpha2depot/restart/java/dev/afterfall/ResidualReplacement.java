@@ -50,7 +50,7 @@ final class ResidualReplacement {
         var old = original.getUUID(ResidualSplit.KEY);
         var next = witness.getUUID(NEXT);
         h.assertTrue(!next.equals(old) && witness.getUUID(ResidualSplit.KEY).equals(old)
-                && replacement.getUUID(ResidualSplit.KEY).equals(next), "Job changed");
+                && replacement.getUUID(ResidualSplit.KEY).equals(ResidualAck.ENABLED ? old : next), "Job changed");
         for (var tag : new net.minecraft.nbt.CompoundTag[]{original, witness, replacement})
             h.assertTrue(tag.getLong("TrialFrom") == source.asLong() && tag.getLong("TrialTo") == target.asLong()
                     && tag.contains(ResidualSplit.DONE, 1)

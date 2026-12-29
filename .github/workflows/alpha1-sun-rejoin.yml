@@ -1,0 +1,44 @@
+name: Alpha 1 daylight UUID and population through chunk reload and save
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-sun-rejoin.yml
+      - tools/alpha1-sun-rejoin/**
+
+permissions:
+  contents: read
+
+jobs:
+  sunlight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify public source pins and Gradle checksums
+        run: |
+          mkdir "$RUNNER_TEMP/sun-helpers"
+          take() {
+            test "$(git hash-object "tools/alpha1-zct/$1.java")" = "$2"
+            cp "tools/alpha1-zct/$1.java" "$RUNNER_TEMP/sun-helpers/"
+          }
+          test "$(git hash-object src/main/java/dev/afterfall/DaylightAdmission.java)" = e2f998663a35ef098e7851cd3f041b027c1b4fe9
+          take CityStreet b982304b3024bca49c2d635070783d35a4bdef55
+          take CityBend 2708e1d671bec6cd619c1d56f29e68e569827b7e
+          take CityPursuit 510a30ef309a89dee2caf7419968a66862f54390
+          take StreetSunMixin fbcf6b2096817325504df6e0ad2347e40870916e
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Create, save and reopen a single-player world on a virtual display
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          printf "\napply from: 'tools/alpha1-sun-rejoin/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

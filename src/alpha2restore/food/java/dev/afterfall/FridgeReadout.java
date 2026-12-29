@@ -16,6 +16,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 @EventBusSubscriber(modid = Afterfall.MOD_ID)
 public final class FridgeReadout {
     private static final String KEY = "message.afterfall.fridge.";
+    private static final net.minecraft.resources.ResourceLocation FRIDGE =
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Afterfall.MOD_ID, "fridge");
     // Read-only contract for the existing opt-in v1 sensor and lot. No sampling or FE registration.
     private static final String SENSOR = "afterfall:trial_fridge_v1";
     private static final String LOT = "afterfall:trial_food_v1";
@@ -32,6 +34,8 @@ public final class FridgeReadout {
     }
 
     static Component summary(BarrelBlockEntity cabinet) {
+        if (!FRIDGE.equals(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(
+                cabinet.getBlockState().getBlock()))) return null;
         var data = cabinet.getPersistentData();
         if (!data.contains(SENSOR)) return null;
         var sensor = data.getLongArray(SENSOR);

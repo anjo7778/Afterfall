@@ -78,10 +78,13 @@ public final class ReadoutCheck {
         var level = h.getLevel();
         var pos = h.absolutePos(BlockPos.ZERO);
         level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
-        var store = (BarrelBlockEntity) level.getBlockEntity(pos);
-        h.assertTrue(FridgeReadout.summary(store) == null, "Ordinary barrel should be silent");
+        var ordinary = (BarrelBlockEntity) level.getBlockEntity(pos);
+        var display = pos.above();
+        level.setBlockAndUpdate(display, FridgeBlock.INSTANCE.defaultBlockState());
+        var store = (BarrelBlockEntity) level.getBlockEntity(display);
+        h.assertTrue(FridgeReadout.summary(ordinary) == null, "Ordinary barrel should be silent");
         h.runAtTickTime(4, () -> {
-            interact(h, store, null);
+            interact(h, ordinary, null);
             long now = level.getGameTime();
             new FridgeAging.Sensor(now, 40).save(store);
             expect(h, store, "Fridge 4.0 \u00b0C \u00b7 Cold | Empty");
@@ -108,6 +111,71 @@ public final class ReadoutCheck {
             expect(h, store, "Fridge 2.0 \u00b0C \u00b7 Cold | 6 uncertain | 4 untracked");
             new FridgeAging.Sensor(level.getGameTime(), 999).save(store);
             expect(h, store, "Fridge reading unavailable");
+        });
+        h.runAtTickTime(7, () -> producer(h, pos.above(2)));
+    }
+
+    private static void producer(GameTestHelper h, BlockPos pos) {
+        var level = h.getLevel();
+        var block = FridgeBlock.INSTANCE;
+        var state = block.defaultBlockState();
+        level.setBlockAndUpdate(pos, state);
+        var store = (BarrelBlockEntity) level.getBlockEntity(pos);
+        block.setPlacedBy(level, pos, state, new Reader(level), new ItemStack(block));
+        var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
+        var input = level.getCapability(energy, pos, Direction.NORTH);
+        long start = level.getGameTime();
+        h.assertTrue(input != null && input.getEnergyStored() == 0 && !input.canExtract()
+                && level.getCapability(energy, pos, Direction.SOUTH) == null
+                && FridgeAging.sensor(store).temperature() == 80, "Expected warm empty receiver");
+        var known = new ItemStack(Items.BEEF, 3);
+        FridgeAging.enroll(known, 40, start - 4);
+        store.setItem(0, known);
+        var unknown = new ItemStack(Items.BEEF, 2);
+        store.setItem(3, unknown.copy());
+        h.assertTrue(input.receiveEnergy(10, true) == 10 && input.getEnergyStored() == 0
+                && input.receiveEnergy(9, false) == 9, "Input preview or partial receipt");
+
+        for (int i = 0; i < 20; i++) {
+            int paid = i;
+            h.runAtTickTime(10 + i, () -> {
+                var meter = FridgeEnergy.read(store);
+                h.assertTrue(meter.spent() == paid * 10 && meter.charge() == (paid == 0 ? 9 : 0)
+                        && FridgeAging.sensor(store).temperature() == 80 - paid * 2, "Wrong cooling " + paid);
+                h.assertTrue(input.receiveEnergy(10, false) == (paid == 0 ? 1 : 10), "Wrong refill");
+            });
+        }
+        h.runAtTickTime(30, () -> {
+            var meter = FridgeEnergy.read(store);
+            var lot = FridgeAging.read(store.getItem(0));
+            var sensor = FridgeAging.sensor(store);
+            h.assertTrue(sensor.temperature() == 40 && meter.spent() == 200 && meter.charge() == 0
+                    && lot.entryAge() == 40 && lot.history().unknownTicks() == 4
+                    && lot.history().throughTick() == sensor.tick() && lot.history().coldTicks() == 1
+                    && ItemStack.matches(unknown, store.getItem(3)), "Wrong cold record or fabricated freshness");
+            var player = new Reader(level);
+            player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 1.5);
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.SOUTH, pos, false);
+            level.getBlockState(pos).useWithoutItem(level, player, hit);
+            h.assertTrue(player.containerMenu instanceof ChestMenu, "Missing fridge inventory");
+            player.closeContainer();
+            h.assertTrue(player.messages == 1 && player.last.endsWith("4.0 \u00b0C \u00b7 Cold | 3 within limit | 2 untracked")
+                    && meter.equals(FridgeEnergy.read(store)) && sensor.equals(FridgeAging.sensor(store))
+                    && lot.equals(FridgeAging.read(store.getItem(0))), "Close changed records or showed wrong summary");
+            com.mojang.logging.LogUtils.getLogger().info("AF_PRODUCER {} spent={} gap={}", player.last,
+                    meter.spent(), lot.history().unknownTicks());
+        });
+        h.runAtTickTime(31, () -> {
+            h.assertTrue(FridgeAging.sensor(store).temperature() == 42 && FridgeEnergy.read(store).spent() == 200
+                    && FridgeAging.read(store.getItem(0)).history().coldTicks() == 1, "Free cooling without FE");
+            store.clearContent();
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
+            var ordinary = (BarrelBlockEntity) level.getBlockEntity(pos);
+            h.assertTrue(!input.canReceive() && input.receiveEnergy(10, false) == 0
+                    && level.getCapability(energy, pos, Direction.NORTH) == null
+                    && FridgeReadout.summary(ordinary) == null, "Receiver leaked to replacement");
+            com.mojang.logging.LogUtils.getLogger().info("AF_PRODUCER warm=42 replacement=silent");
             h.succeed();
         });
     }

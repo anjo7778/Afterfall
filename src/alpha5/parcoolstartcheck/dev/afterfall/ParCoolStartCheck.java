@@ -422,6 +422,8 @@ public final class ParCoolStartCheck {
         var active = new TreeSet<String>();
         if (ability == null) return new Side(false, player.getPose(), player.isSprinting(), player.onGround(), active, answers);
         var action = ability.get(ParCoolActions.CRAWL);
+        answers.put("crawlLearned", Boolean.toString(ability.learned(ParCoolActions.CRAWL)));
+        answers.put("crawlPermitted", Boolean.toString(ability.permit(ParCoolActions.CRAWL)));
         Object[] about = {action, constant(crawlField())};
         ask(answers, "ability.", ability, true, about);
         ask(answers, "crawl.", action, false, about);

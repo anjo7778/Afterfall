@@ -1,4 +1,4 @@
-name: ParCool crawl eligibility diagnostic
+name: ParCool crawl-only starter skill
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
@@ -31,8 +31,11 @@ jobs:
           chmod +x gradlew
           status=0
           export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
-          xvfb-run -a ./gradlew -I tools/parcool-start-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=pc5-$GITHUB_RUN_ID"  -Pneo_version=21.1.265 "-PparcoolJar=$RUNNER_TEMP/parcool.jar" -PparcoolSha512=297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501 runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          xvfb-run -a ./gradlew -I tools/parcool-start-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=pc6-$GITHUB_RUN_ID"  -Pneo_version=21.1.265 "-PparcoolJar=$RUNNER_TEMP/parcool.jar" -PparcoolSha512=297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501 runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
           grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
           grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 parcool start|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -140 || true
           test "$status" = 0
           grep -F 'AF5 parcool start ANSWERED' "$RUNNER_TEMP/trial.log"
+          for way in STILL MOVING SHARED_MOVING; do
+            grep -E "AF5 parcool start way $way result=CRAWLS .*up=true" "$RUNNER_TEMP/trial.log"
+          done

@@ -1,7 +1,7 @@
 // GitHub-hosted only, passed with -I and without another check. Starts the client in a new folder next to ParCool 4.0.1.6 alone, the
 // same screened file and parameters as in tools/parcool-key-check.init.gradle. ParCoolStartCheck creates its own single-player world
 // there and only listens where the crawl stops between its key and its start. ParCool is compiled against and never packaged, and its
-// settings stay at their own defaults. Writes no EULA file, because a single-player world does not ask for one, opens no port and sends
+// only action.parcool.crawl.need_learning is changed. Writes no EULA file, because a single-player world does not ask for one, opens no port and sends
 // no input through the operating system. Green means that every way has an answer, not that ParCool crawls.
 import java.security.MessageDigest
 import java.time.Duration
@@ -56,7 +56,8 @@ rootProject {
                 project.copy { from staged; into new File(root, 'mods') }
                 new File(root, 'config').mkdirs()
                 new File(root, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
-                // The same as in the earlier client checks. No key is changed.
+                // Fresh single-player fixture only. Leave the global skill tree and all other actions at defaults.
+                new File(root, 'config/parcool-server.toml').text = '[action.parcool.crawl]\nneed_learning = false\n'
                 new File(root, 'options.txt').text = '''onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false

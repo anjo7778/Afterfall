@@ -1,0 +1,13 @@
+// Used only by tools/alpha3-explore-change.sh, together with the unchanged alpha3-explore.init.gradle. Adds a watcher that only reads.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/blockchange/java'
+        def watcher = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/BlockChangeWatch.class').get().asFile
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            doFirst {
+                if (!watcher.isFile()) throw new GradleException('BlockChangeWatch was not compiled')
+            }
+        }
+    }
+}

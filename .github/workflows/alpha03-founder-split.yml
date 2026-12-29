@@ -1,0 +1,128 @@
+name: Combined founder water split
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-client
+  cancel-in-progress: false
+
+jobs:
+  founder-split:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: d4c1766a42e702b3c72e9d02d1fc803371742bec
+    steps:
+      - name: Require a public combined push on a hosted runner
+        env:
+          HOST: ${{ runner.environment }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$VISIBILITY" == public ]]
+          [[ "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          for cmd in git curl sha256sum sha512sum tar unzip cmp timeout Xvfb xvfb-run xauth; do command -v "$cmd" >/dev/null; done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: packet
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-founder-split/adapter.patch
+            /tools/alpha03-founder-split/disposable-inlet.patch
+            /tools/alpha03-founder-split/FounderSplitProof.java
+            /tools/alpha03-founder-split/founder-split.gradle
+
+      - name: Verify the public inputs and run five sequential private Survival sessions
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$(git -C core rev-parse HEAD)" == "$CORE" ]]
+          [[ "$(git -C core rev-parse HEAD:src/main)" == 691a566bf2ac5b04b967c893bac97e6e4234996a ]]
+          [[ "$(git -C packet rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          root=$(mktemp -d "$RUNNER_TEMP/founder-XXXXXXXX")
+          src="$root/af-founder-inputs"
+          mkdir "$src" "$root/jdk" "$root/providers" "$root/home"
+          while read -r hash file; do
+            entry="tools/alpha03-founder-split/$file"
+            [[ "$(git -C packet ls-tree HEAD -- "$entry")" == "100644 blob "* ]]
+            git -C packet show "HEAD:$entry" > "$src/$file"
+            echo "$hash  $src/$file" | sha256sum --check --status
+          done <<'PINS'
+          13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934 adapter.patch
+          52c690791eba843242379529d86be5dd078f7143615e799a957cd812506657ed disposable-inlet.patch
+          ab30234f5a06b6bb403fca8ce823956582c19f17f3d91e01fe7d3c0c8b79af47 FounderSplitProof.java
+          fbf8f363329578ea249be26cd6adcfeb02e7a7c02f0da9087afd1242dd8861c1 founder-split.gradle
+          PINS
+
+          cd "$root"
+          fetch() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 \
+              -A 'Afterfall-alpha03/1.0 (github.com/anjo7778/Afterfall)' -o "$1" "$2"
+            echo "$3  $1" | sha256sum --check --status
+          }
+          fetch jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          fetch gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          jar='providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar'
+          fetch "$jar" 'https://cdn.modrinth.com/data/juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar' \
+            ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75
+          echo "d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a  $jar" | sha512sum --check --status
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+
+          cd "$GITHUB_WORKSPACE/core"
+          marks=('first=375+900' 'public-link=650+625' 'replacement=1075+625'
+                 'split=2 vacancy=denied successor=checked'
+                 'reopened=2 live=375+625 excluded=275+425 energy=25+25+35+45 prior=denied')
+          for boot in 1 2 3 4 5; do
+            trace="$root/boot-$boot.txt"
+            if ! env -i HOME="$root/home" LANG=C.UTF-8 PATH="$root/jdk/bin:$PATH" JAVA_HOME="$root/jdk" \
+              GRADLE_USER_HOME="$root/gradle-home" RUNNER_TEMP="$root" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+              RUNNER_ENVIRONMENT="$HOST" AF_FOUNDER_RUNNER="$HOST" AF_SPLIT_BOOT="$boot" \
+              LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
+              timeout --kill-after=30s 25m xvfb-run -a -s '-screen 0 1280x720x24' "$root/gradle-9.2.1/bin/gradle" \
+              --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+              -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+              "-Porg.gradle.java.installations.paths=$root/jdk" -Pneo_version=21.1.262 \
+              --init-script "$src/founder-split.gradle" runClient </dev/null >"$trace" 2>&1; then
+              reason=client
+              if grep -Fq 'AF_SPLIT_FAIL' "$trace"; then reason=proof
+              elif grep -Fq ':compileJava FAILED' "$trace"; then reason=compile
+              elif grep -Fq 'Could not resolve' "$trace"; then reason=dependency
+              fi
+              echo "AF_SPLIT_HOLD boot=$boot category=$reason"
+              exit 1
+            fi
+            mark="${marks[boot-1]}"
+            expected="AF_SPLIT_VERIFIED boot=$boot $mark"
+            file="$root/af-founder-split/pass-$boot/verified"
+            if [[ ! -f "$file" || -L "$file" || "$(grep -Fxc "$expected" "$trace")" != 1 ]] ||
+               ! printf '%s' "$mark" | cmp -s - "$file"; then
+              echo "AF_SPLIT_HOLD boot=$boot category=evidence"
+              exit 1
+            fi
+            echo "$expected"
+          done

@@ -1,0 +1,149 @@
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.security.MessageDigest
+import java.time.Duration
+import org.gradle.api.tasks.JavaExec
+
+// Disposable profile only. It never invokes a task, fetches a mod or edits the checkout.
+rootProject { p ->
+    p.afterEvaluate {
+        def bootText = System.getenv('AF_SPLIT_BOOT')
+        def stop = { String why -> throw new GradleException("AF_SPLIT_FAIL " + why) }
+        if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+                || System.getenv('AF_FOUNDER_RUNNER') != 'github-hosted' || !(bootText ==~ /[1-5]/)
+                || p.gradle.startParameter.taskNames != ['runClient'] || p.neo_version != '21.1.262'
+                || p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') })
+            stop('profile')
+        int boot = bootText.toInteger()
+        def temp = new File(System.getenv('RUNNER_TEMP')).canonicalFile
+        def input = new File(temp, 'af-founder-inputs')
+        def root = new File(temp, 'af-founder-split')
+        def profile = new File(root, "pass-${boot}")
+        def selected = new File(root, "src-${boot}")
+        def regular = { File f ->
+            if (f.absoluteFile != f.canonicalFile || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS))
+                stop('input')
+            f
+        }
+        def pin = { File f, String expected ->
+            if (MessageDigest.getInstance('SHA-256').digest(regular(f).bytes).encodeHex().toString() != expected)
+                stop('fingerprint')
+            f
+        }
+        def gitRead = { List args ->
+            def process = new ProcessBuilder(['git', '--no-optional-locks', '--no-pager'] + args)
+                    .directory(p.rootDir).start()
+            def output = process.inputStream.getText('UTF-8').trim()
+            if (process.waitFor() != 0) stop('base-read')
+            output
+        }
+        if (gitRead(['rev-parse','HEAD']) != 'd4c1766a42e702b3c72e9d02d1fc803371742bec'
+                || gitRead(['rev-parse','HEAD:src/main']) != '691a566bf2ac5b04b967c893bac97e6e4234996a'
+                || gitRead(['status','--porcelain','--ignored','--untracked-files=all','--',
+                            'src','build.gradle','settings.gradle','gradle.properties','gradle','gradlew']))
+            stop('base')
+        if (boot == 1 && !root.mkdir()) stop('reused-root')
+        if (root != root.canonicalFile || !root.isDirectory() || !profile.mkdir() || !selected.mkdir())
+            stop('reused-profile')
+        def previous = { int n -> new File(root, "pass-${n}") }
+        def world = { int n -> new File(previous(n), 'saves/founder-split') }
+        def ledger = 'data/afterfall_governor_inlets.dat'
+        def sites = 'data/afterfall_settlements.dat'
+        def provider = pin(new File(temp, 'providers/ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar'),
+                'ba7b4e0efb021a522ebdb3624e2f47b42fe58fbd063ca66e0fd95fa042c24e75')
+        def adapter = pin(new File(input, 'adapter.patch'),
+                '13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934')
+        def inlet = pin(new File(input, 'disposable-inlet.patch'),
+                '52c690791eba843242379529d86be5dd078f7143615e799a957cd812506657ed')
+        def proof = pin(new File(input, 'FounderSplitProof.java'),
+                'ab30234f5a06b6bb403fca8ce823956582c19f17f3d91e01fe7d3c0c8b79af47')
+        // Extract only three pinned new-file hunks. Nothing from the Phase 2 tree is added wholesale.
+        def extract = { File patch, String path, int count, String digest ->
+            def lines = patch.readLines('UTF-8')
+            int first = lines.indexOf('+++ b/' + path)
+            if (first < 1 || lines[first - 1] != '--- /dev/null'
+                    || lines[first + 1] != "@@ -0,0 +1,${count} @@") stop('header')
+            def content = lines.subList(first + 2, first + 2 + count)
+            if (!content.every { it.startsWith('+') }) stop('hunk')
+            def dest = new File(selected, new File(path).name)
+            dest.setText(content.collect { it.substring(1) }.join('\n') + '\n', 'UTF-8')
+            pin(dest, digest)
+        }
+        extract(adapter, 'src/alpha2restore/governor/GovernorInlets.java', 211,
+                '152c810d7559a30f0977b5a9f5fe729883b248e7080dc7f22aaeac8925440af1')
+        extract(adapter, 'src/alpha2restore/governor/GovernorSupply.java', 86,
+                'f8c69b7ff4855ea832a37c5f9d8887b13a025c24d08b4a6a79882d05c89ac0f1')
+        extract(inlet, 'src/main/java/dev/afterfall/ShelterInlet.java', 169,
+                'f1c682f8fb866a8dd306868ef209d2cdee987ebd11ffaa8fd76c2b5dd208b421')
+        def original = pin(p.file('src/main/java/dev/afterfall/Afterfall.java'),
+                'c339b2ee265fa763a7b30cd56e8ef1a58f813a2bb3cc4970eb2411ba1081506a')
+        def entry = new File(selected, 'Afterfall.java')
+        def items = '        ITEMS.register(bus);'
+        entry.setText(original.getText('UTF-8').replace(items,
+                '        ShelterInlet.register(bus, ITEMS);\n' + items), 'UTF-8')
+        pin(entry, '027156810b0c0b0c2afcf43b732ce599a0ca5314640704716c41a806b29940a6')
+        Files.copy(proof.toPath(), new File(selected, proof.name).toPath())
+        p.sourceSets.main.java.exclude { details -> details.file.absoluteFile == original.absoluteFile }
+        p.sourceSets.main.java.srcDir(selected)
+        p.tasks.named('jar').configure { doFirst { stop('packaging') } }
+        def marks = ['first=375+900', 'public-link=650+625', 'replacement=1075+625',
+                     'split=2 vacancy=denied successor=checked',
+                     'reopened=2 live=375+625 excluded=275+425 energy=25+25+35+45 prior=denied']
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(6)
+            doFirst {
+                def mods = new File(profile, 'mods')
+                if (!mods.mkdir()) stop('mods')
+                Files.copy(provider.toPath(), new File(mods, provider.name).toPath())
+                new File(profile, 'options.txt').setText('onboardAccessibility:false\ntutorialStep:none\n' +
+                        'pauseOnLostFocus:false\nrenderDistance:8\nsimulationDistance:5\nenableVsync:false\nmaxFps:30\n', 'UTF-8')
+                if (boot > 1) {
+                    int prev = boot - 1
+                    if (regular(new File(previous(prev), 'verified')).getText('UTF-8') != marks[prev - 1])
+                        stop('prior-evidence')
+                    def lines = regular(new File(previous(1), 'slots')).readLines('UTF-8')
+                    if (lines.size() != 4 || lines[2] == lines[3]
+                            || !lines.drop(2).every { it ==~ /r\.-?\d+\.-?\d+\.mca/ }) stop('regions')
+                    def near = 'region/' + lines[2]
+                    def far = 'region/' + lines[3]
+                    if (world(boot).exists() || !world(prev).isDirectory()) stop('world')
+                    p.copy {
+                        from(world(prev))
+                        into(world(boot))
+                        exclude('session.lock')
+                        if (boot == 4) exclude(near, ledger)
+                    }
+                    // Only intact closed snapshots. Never write through an old world or a hard link.
+                    for (def file : ['level.dat', sites, ledger, near, far]) {
+                        int source = boot == 4 && file == near ? 1 : boot == 4 && file == ledger ? 2 : prev
+                        def src = regular(new File(world(source), file)).toPath()
+                        def dest = new File(world(boot), file)
+                        if (source != prev) {
+                            if (Files.mismatch(src, regular(new File(world(prev), file)).toPath()) == -1)
+                                stop('indistinct-checkpoints')
+                            Files.copy(src, dest.toPath())
+                        }
+                        if (Files.mismatch(src, regular(dest).toPath()) != -1 || Files.isSameFile(src, dest.toPath()))
+                            stop('copy')
+                    }
+                    if (new File(world(boot), 'session.lock').exists()) stop('lock')
+                }
+                workingDir profile
+            }
+            doLast {
+                def log = regular(new File(profile, 'logs/latest.log')).getText('UTF-8')
+                def mark = marks[boot - 1]
+                if (log.count("AF_SPLIT_OK boot=${boot} founder=connected ${mark}".toString()) != 1
+                        || log.count("AF_SPLIT_CLOSED boot=${boot}".toString()) != 1
+                        || log.contains('AF_SPLIT_FAIL')) stop('markers')
+                for (def file : ['level.dat', sites, ledger])
+                    if (!regular(new File(world(boot), file)).length()) stop('missing-save')
+                if (boot >= 4 && Files.mismatch(new File(world(2), ledger).toPath(),
+                        new File(world(boot), ledger).toPath()) != -1) stop('changed-claims')
+                new File(profile, 'verified').setText(mark, 'UTF-8')
+                p.logger.lifecycle("AF_SPLIT_VERIFIED boot=${boot} ${mark}")
+            }
+        }
+    }
+}

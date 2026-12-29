@@ -56,7 +56,7 @@ final class FridgeAging {
         var before = sensor(store);
         long now = level.getGameTime();
         if (now <= before.tick()) return;
-        boolean cooling = level.hasNeighborSignal(store.getBlockPos());
+        boolean cooling = FridgeEnergy.cool(store);
         int temp = Math.clamp(before.temperature() + (cooling ? -2 : 2), 20, 80);
         observe(store, now, temp);
         new Sensor(now, temp).save(store);

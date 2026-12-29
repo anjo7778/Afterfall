@@ -212,7 +212,7 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/TransitFoodTransfer.java; then
             export AF_FOOD_TRANSIT=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FridgeAging.java src/alpha2restore/food/java/dev/afterfall/FridgeGameCheck.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FridgeAging.java src/alpha2restore/food/java/dev/afterfall/FridgeGameCheck.java src/alpha2restore/food/java/dev/afterfall/FridgeEnergy.java; then
             test "${{ runner.environment }}" = github-hosted
             export AF_FOOD_FRIDGE=true
             export GRADLE_USER_HOME="$RUNNER_TEMP/fridge-gradle"

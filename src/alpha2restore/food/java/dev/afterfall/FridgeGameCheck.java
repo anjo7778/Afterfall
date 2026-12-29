@@ -39,7 +39,9 @@ final class FridgeGameCheck {
             for (var pos : new BlockPos[]{A, B}) {
                 h.assertTrue(level.isEmptyBlock(pos) && level.isEmptyBlock(pos.north()), "Dirty site");
                 level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
-                level.setBlockAndUpdate(pos.north(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+                level.setBlockAndUpdate(pos.north(), Blocks.BARREL.defaultBlockState());
+                FridgeEnergy.install(store(pos), false);
+                FridgeEnergy.install(store(pos.north()), true);
             }
             h.runAtTickTime(10, () -> {
                 start = level.getGameTime();
@@ -53,14 +55,22 @@ final class FridgeGameCheck {
             for (int i = 1; i <= 80; i++) {
                 int tick = i;
                 h.runAtTickTime(10 + i, () -> {
-                    sample();
+                    sample(tick <= 20 ? 10 : tick <= 39 ? 2 : 0);
+                    int delivered = tick <= 20 ? tick * 10 : 200 + 2 * (Math.min(tick, 39) - 20);
+                    balance(A, delivered - delivered % 10, delivered % 10);
+                    balance(B, tick * 10, 0);
                     if (tick == 20) {
                         move(3, 0);
                         check(A, 0, 4, 20, 0);
                         check(B, 0, 3, 20, 0);
-                        level.removeBlock(A.north(), false);
                     }
-                    if (tick == 30) check(A, 0, 4, 30, 0);
+                    if (tick == 36) check(A, 0, 4, 36, 0);
+                    if (tick == 39) {
+                        check(A, 0, 4, 36, 3);
+                        check(B, 0, 3, 39, 0);
+                        h.assertTrue(FridgeAging.sensor(store(A)).temperature() == 46, "Brownout temperature");
+                        LogUtils.getLogger().info("AF_FE brownout A=230+8 B=390+0 tempA=46");
+                    }
                     if (tick == 80) {
                         outage();
                         finish(phase);
@@ -80,21 +90,23 @@ final class FridgeGameCheck {
                 outage();
                 gap = level.getGameTime() - prior.throughTick();
                 h.assertTrue(gap >= 19, "Missing restart gap");
-                level.setBlockAndUpdate(A.north(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+                balance(A, 230, 8);
                 h.assertTrue(FridgeAging.read(store(A).getItem(0)).history().equals(prior), "Reset at power on");
             });
             for (int i = 1; i <= 60; i++) {
                 int tick = i;
                 h.runAtTickTime(delay + i, () -> {
-                    sample();
+                    sample(10);
+                    balance(A, 230 + tick * 10, 0);
+                    balance(B, 800 + tick * 10, 0);
                     if (tick == 19) {
-                        check(A, 0, 4, 30, 69);
+                        check(A, 0, 4, 36, 63);
                         check(B, 0, 3, 99, 0);
                     }
                     if (tick == 20) {
-                        check(A, 0, 4, 31, 69);
+                        check(A, 0, 4, 37, 63);
                         move(1, 1);
-                        check(B, 1, 1, 31, 69);
+                        check(B, 1, 1, 37, 63);
                     }
                     if (tick == 60) {
                         restored();
@@ -113,12 +125,44 @@ final class FridgeGameCheck {
         } else throw new IllegalArgumentException(phase);
     }
 
-    private void sample() {
+    // Synthetic cable limit. Resolve both sided capabilities anew after every reload.
+    private void supply(BlockPos pos, int limit) {
+        var level = h.getLevel();
+        var energy = Capabilities.EnergyStorage.BLOCK;
+        var source = level.getCapability(energy, pos.north(), Direction.SOUTH);
+        var input = level.getCapability(energy, pos, Direction.NORTH);
+        h.assertTrue(source != null && input != null && source.canExtract() && !source.canReceive()
+                && input.canReceive() && !input.canExtract()
+                && level.getCapability(energy, pos, Direction.DOWN) == null, "Wrong FE ports");
+        int before = source.getEnergyStored();
+        int held = input.getEnergyStored();
+        int offered = source.extractEnergy(limit, true);
+        int accepted = input.receiveEnergy(offered, true);
+        h.assertTrue(offered == limit && accepted == Math.min(limit, 10 - held)
+                && source.getEnergyStored() == before && input.getEnergyStored() == held
+                && input.extractEnergy(10, false) == 0 && source.receiveEnergy(10, false) == 0, "FE preview");
+        int sent = source.extractEnergy(accepted, false);
+        h.assertTrue(sent == accepted && input.receiveEnergy(sent, false) == sent
+                && source.getEnergyStored() == before - sent && input.getEnergyStored() == held + sent,
+                "FE transfer mismatch");
+    }
+
+    private void balance(BlockPos pos, int spent, int held) {
+        var source = FridgeEnergy.read(store(pos.north()));
+        var sink = FridgeEnergy.read(store(pos));
+        h.assertTrue(source.source() && !sink.source() && sink.spent() == spent && sink.charge() == held
+                && source.charge() + held + spent == 1600, "FE balance " + pos + " " + source + " " + sink);
+    }
+
+    private void sample(int limit) {
         for (var pos : new BlockPos[]{A, B}) {
+            supply(pos, pos.equals(A) ? limit : 10);
             FridgeAging.sample(store(pos));
             var first = FridgeAging.sensor(store(pos));
+            var meter = FridgeEnergy.read(store(pos));
             FridgeAging.sample(store(pos));
-            h.assertTrue(first.equals(FridgeAging.sensor(store(pos))), "Duplicate thermal step");
+            h.assertTrue(first.equals(FridgeAging.sensor(store(pos))) && meter.equals(FridgeEnergy.read(store(pos))),
+                    "Duplicate thermal step or FE charge");
         }
     }
 
@@ -130,26 +174,30 @@ final class FridgeGameCheck {
     }
 
     private void outage() {
-        cabinets(false, 80, start + 80);
-        check(A, 0, 4, 30, 50);
+        balance(A, 230, 8);
+        balance(B, 800, 0);
+        cabinets(80, start + 80);
+        check(A, 0, 4, 36, 44);
         check(B, 0, 3, 80, 0);
         emptyFrom(1);
     }
 
     private void restored() {
-        cabinets(true, 20, start + 140 + gap);
-        check(A, 0, 3, 71, 69);
+        balance(A, 830, 0);
+        balance(B, 1400, 0);
+        cabinets(20, start + 140 + gap);
+        check(A, 0, 3, 77, 63);
         check(B, 0, 3, 140, 0);
-        check(B, 1, 1, 71, 69);
+        check(B, 1, 1, 77, 63);
         var probe = port(B).extractItem(1, 1, true);
         h.assertTrue(ItemStack.matches(probe, port(B).insertItem(0, probe, true))
                 && port(A).insertItem(0, probe, true).isEmpty(), "History merge mismatch");
         emptyFrom(2);
     }
 
-    private void cabinets(boolean powered, int temp, long tick) {
+    private void cabinets(int temp, long tick) {
         var level = h.getLevel();
-        h.assertTrue(level.hasNeighborSignal(A) == powered && level.hasNeighborSignal(B)
+        h.assertTrue(!level.hasNeighborSignal(A) && !level.hasNeighborSignal(B)
                 && FridgeAging.sensor(store(A)).equals(new FridgeAging.Sensor(tick, temp))
                 && FridgeAging.sensor(store(B)).equals(new FridgeAging.Sensor(tick, 20))
                 && level.getEntitiesOfClass(ItemEntity.class, new AABB(A).inflate(6)).isEmpty(), "Cabinet or spill");
@@ -176,6 +224,9 @@ final class FridgeGameCheck {
 
     private void finish(String phase) {
         var level = h.getLevel();
+        LogUtils.getLogger().info("AF_FE {} sourceA={} A={} sourceB={} B={}", phase,
+                FridgeEnergy.read(store(A.north())).charge(), FridgeEnergy.read(store(A)),
+                FridgeEnergy.read(store(B.north())).charge(), FridgeEnergy.read(store(B)));
         level.setChunkForced(A.getX() >> 4, A.getZ() >> 4, false);
         level.getServer().saveEverything(true, true, true);
         LogUtils.getLogger().info("AF_FOOD PASS {} fridge stock=7 drops=0 gap={} A={} B={}", phase, gap,

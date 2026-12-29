@@ -230,7 +230,7 @@
 +            }
 +            return;
 +        } else {
-+            require((PASS==3 || stage==6) && office.mode()==Governor.Mode.AUTO && office.order()==null
++            require((PASS==3 || stage==6 || stage==7) && office.mode()==Governor.Mode.AUTO && office.order()==null
 +                    && g.rainPlot(s)==null && d==null && !data.assigned(s),"repeat or incomplete");
 +            if(stage!=7) { stage=7; start=now; rain(l,true); }
 +            if(now-start<420) return;

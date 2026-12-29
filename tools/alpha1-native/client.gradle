@@ -7,7 +7,8 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
 }
 def footOnly = providers.gradleProperty('footOnly').isPresent()
 def breakOnly = providers.gradleProperty('breakOnly').isPresent()
-if (footOnly && breakOnly) throw new GradleException('Select one proof')
+def unloadOnly = providers.gradleProperty('unloadOnly').isPresent()
+if ([footOnly, breakOnly, unloadOnly].count(true) > 1) throw new GradleException('Select one proof')
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def profile = new File(runner, 'native-awareness')
 if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
@@ -23,10 +24,11 @@ tasks.withType(JavaExec).configureEach {
     timeout = Duration.ofMinutes(10)
     systemProperty 'afterfall.footOnly', footOnly.toString()
     systemProperty 'afterfall.breakOnly', breakOnly.toString()
+    systemProperty 'afterfall.unloadOnly', unloadOnly.toString()
     maxHeapSize = '4G'
     doFirst {
         new File(profile, 'config').mkdirs()
-        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n[nativeHearing]\nenabled = true\nsearchTicks = 20\n'
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n[nativeHearing]\nenabled = true\nsearchTicks = ' + (unloadOnly ? '40' : '20') + '\n'
         new File(profile, 'options.txt').text = '''version:3955
 onboardAccessibility:false
 tutorialStep:none
@@ -41,6 +43,17 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (unloadOnly) {
+            def marks = ['EDGE reports=1 paths=0 changedChunks=0', 'LEFT activeBefore=1 activeAfter=0',
+                         'RESTORED disk=1 sameUUID=true newInstance=true quietTicks=65',
+                         'PASS shots=0 reports=3 routes=2 expired=1']
+            if (marks.any { log.count('AF_UNLOAD ' + it) != 1 } || log.contains('AF_UNLOAD ERROR') ||
+                    log.contains('AF_NATIVE ERROR') || log.contains('AF_BREAK ') || log.contains('AF_NATIVE CASE ') ||
+                    log.contains('AF_STEP ') || log.count('All dimensions are saved') != 1) {
+                throw new GradleException('Missing isolated hearing unload evidence')
+            }
+            return
+        }
         if (breakOnly) {
             if (log.count('AF_BREAK CASE ') != 15 || log.count('AF_BREAK PASS shots=0 routes=7 expired=5') != 1 ||
                     log.count('AF_BREAK ORDINARY same=true active=true expired=5') != 1 ||

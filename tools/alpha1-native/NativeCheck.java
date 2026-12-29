@@ -81,6 +81,7 @@ public final class NativeCheck {
         boolean dry() { return this == PLAYER_EMPTY || this == GUARD_EMPTY; }
     }
 
+    private static final boolean UNLOAD_ONLY = Boolean.getBoolean("afterfall.unloadOnly");
     private static final boolean BREAK_ONLY = Boolean.getBoolean("afterfall.breakOnly");
     private static final boolean FOOT_ONLY = Boolean.getBoolean("afterfall.footOnly");
     private static volatile Stage stage = Stage.TITLE;
@@ -101,8 +102,9 @@ public final class NativeCheck {
     static int count(NativeHearing.Cue cue) { return totals.getOrDefault(cue, 0); }
     static int routeCount() { return routes; }
     static int expiryCount() { return expired; }
-    static void routed(Zombie mob) { if (mob == listener) routes++; }
-    static void expired(Zombie mob) { if (mob == listener) expired++; }
+    private static boolean tracked(Zombie mob) { return UNLOAD_ONLY ? UnloadProof.tracks(mob) : mob == listener; }
+    static void routed(Zombie mob) { if (tracked(mob)) routes++; }
+    static void expired(Zombie mob) { if (tracked(mob)) expired++; }
 
     private static void check(boolean ok, String reason) {
         if (!ok) throw new IllegalStateException("AF_NATIVE ERROR " + stage + " " + sample + " age=" + age + " " + reason);
@@ -127,6 +129,13 @@ public final class NativeCheck {
             stage = Stage.CLOSED;
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
+            if (UNLOAD_ONLY) {
+                check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0 && count(NativeHearing.Cue.BREAK) == 3
+                        && routes == 2 && expired == 1, "unexpected unload totals");
+                LogUtils.getLogger().info("AF_UNLOAD PASS shots=0 reports=3 routes=2 expired=1");
+                mc.stop();
+                return;
+            }
             if (BREAK_ONLY) {
                 check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0, "unexpected gunfire");
                 LogUtils.getLogger().info("AF_BREAK PASS shots=0 routes={} expired={}", routes, expired);
@@ -376,7 +385,12 @@ public final class NativeCheck {
         var level = event.getServer().overworld();
         if (level.players().isEmpty()) return;
         var player = level.players().getFirst();
-        check(level.players().size() == 1 && level.getSeed() == 7221L && ++age < (BREAK_ONLY ? 700 : 450), "deadline or wrong world");
+        check(level.players().size() == 1 && level.getSeed() == 7221L && ++age < (UNLOAD_ONLY ? 1800 : BREAK_ONLY ? 700 : 450),
+                "deadline or wrong world");
+        if (UNLOAD_ONLY) {
+            if (UnloadProof.tick(level, player)) stage = Stage.QUIT;
+            return;
+        }
         if (stage == Stage.START) {
             if (player.tickCount >= 100 && player.onGround()) setup(level, player);
             return;

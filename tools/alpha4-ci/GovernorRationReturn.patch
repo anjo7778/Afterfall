@@ -1,0 +1,139 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,5 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-rationreturn";
++    private static boolean closing,authorized;
++    private static int meals,prevA=-1,prevB=-1,previous=8,pickups,drops;
++    private static UUID moving; private static String tripSnapshot;
++    private static final SupplyWarehouse.Good FOOD=SupplyWarehouse.Good.BREAD;
+@@ -97,1 +101,3 @@
+-        } else if (done) {
++        } else if (done) {
++            if(closing) return;
++            closing=true;
+@@ -121,3 +127,2 @@
+-                SettlementRoster.Personality.BOLD) && data.recruit(v.getUUID(),SITE)
+-                && data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"recruit");
+-        for (int i=1;i<14;i++) require(data.supply(founder.getUUID(),v.getUUID(),l.getGameTime()),"initial meals");
++                SettlementRoster.Personality.BOLD) && data.recruit(v.getUUID(),SITE),"recruit");
++        data.enroll(v.getUUID(),l.getGameTime());
+@@ -142,1 +147,1 @@
+-    private static boolean distantPass() { return PASS==2 || PASS==4; }
++    private static boolean distantPass() { return PASS==2; }
+@@ -174,1 +179,95 @@
+-    private static boolean delivered;
++    private static boolean delivered;
++
++    private static int hunger(UUID id) {
++        return data.survivors().stream().filter(v->v.id().equals(id)).findFirst().orElseThrow().needs().hunger();
++    }
++
++    private static void rationReturn(ServerLevel l,long now) throws java.io.IOException {
++        var s=site();
++        var g=data.governors;
++        var w=data.warehouse.get(s);
++        var d=data.depot(s);
++        var office=g.office(s);
++        int a=hunger(officer),b=hunger(builder), stock=w.count(FOOD);
++        var evidence=IDS.resolveSibling("meal-count");
++        if(PASS==4 && prevA<0) {
++            var saved=java.nio.file.Files.readAllLines(evidence);
++            meals=Integer.parseInt(saved.get(0));
++            previous=Integer.parseInt(saved.get(1)); tripSnapshot=saved.get(2);
++            require(stock==previous && java.util.Objects.toString(w.trip).equals(saved.get(2)),"paused trip changed");
++        }
++        if(a<prevA) { require(prevA-a==16,"officer meal"); meals++; }
++        if(b<prevB) { require(prevB-b==16,"builder meal"); meals++; }
++        prevA=a;
++        prevB=b;
++        int pantry=data.camps.bread(s);
++        int held=data.ration(officer).bread()+data.ration(builder).bread();
++        require(now-start<6200 && s.owner().equals(connected) && !data.disputed(s)
++                && office.citizen().equals(officer) && data.memberHome(officer)==s && data.memberHome(builder)==s
++                && data.survivors().size()==2 && stock+pantry+held+meals==8 && stock>=0 && pantry<=2
++                && founder.blockPosition().distSqr(new BlockPos(s.x(),ORDER.y(),s.z()))>128*128,
++                "accounting "+stock+" "+pantry+" "+held+" "+meals+" hunger "+a+" "+b);
++        if(PASS<=2) {
++            require(office.mode()==(authorized?Governor.Mode.AUTO:Governor.Mode.PAUSED)
++                    && stock==8 && w.trip==null && !data.assigned(s) && d.stone()==3 && d.prepared()==0
++                    && s.queue().equals(List.of(ORDER)) && Construction.completed(s)==0,"premature work");
++            if(!absent(l)) { require(PASS==1 && absentSince<0,"forced load"); return; }
++            if(absentSince<0) {
++                if(PASS==1) require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                        && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
++                absentSince=now;
++            }
++            if(PASS==1 && (a<20 || b<20)) return;
++            require(a>=20 && b>=20 && !data.canWorkAway(officer) && !data.canWorkAway(builder),"not hungry");
++            if(PASS==2 && !authorized) {
++                require(!g.setMode(s,builder,Governor.Mode.AUTO) && command("auto")==1 && absent(l),"authority");
++                authorized=true;
++                return;
++            }
++            if(PASS==2 && now-absentSince<220) return;
++            checkReceipts(l,ORDER,0,0,0);
++            LogUtils.getLogger().info("AF_FOOD away={} hungry=2 reserve=8 pantry=0 paid=0",PASS);
++            save(0);
++            return;
++        }
++        require(l.getEntity(officer) instanceof Villager && l.getEntity(builder) instanceof Villager
++                && office.mode()==(PASS==3?Governor.Mode.AUTO:Governor.Mode.PAUSED),"return");
++        int paid=s.queue().isEmpty()?3:Construction.completed(s);
++        if(PASS==3) {
++            if(w.trip!=null) {
++                var t=w.trip;
++                require(t.good()==FOOD && t.order()==null && data.memberHome(t.carrier())==s,"wrong request");
++                if(t.carrying() && moving==null) {
++                    require(w.pickup.closerToCenterThan(l.getEntity(t.carrier()).position(),2.5),"pickup");
++                    moving=t.carrier();
++                    pickups++;
++                }
++                if(moving!=null) require(t.carrying() && moving.equals(t.carrier()),"cargo drift");
++            }
++            if(stock!=previous) {
++                require(stock==previous-1 && moving!=null && w.trip==null
++                        && w.drop.closerToCenterThan(l.getEntity(moving).position(),2.5),"unproven drop");
++                previous=stock;
++                moving=null;
++                drops++;
++            }
++            require(pickups==drops+(moving!=null?1:0) && drops+stock==8,"double debit");
++            if(paid<3) {
++                require(s.queue().equals(List.of(ORDER)) && d.stone()==3-paid && d.prepared()==0,"work balance");
++                if(paid>0 || data.assigned(s)) require(meals>=2,"hungry work");
++                return;
++            }
++            require(drops>=2 && meals>=2 && command("paused")==1,"automatic resumption");
++            java.nio.file.Files.write(evidence,List.of(Integer.toString(meals),Integer.toString(stock),
++                    java.util.Objects.toString(w.trip)));
++            LogUtils.getLogger().info("AF_FOOD delivered={} meals={} held={} pantry={} stock={}",drops,meals,held,pantry,stock);
++        } else {
++            require(stock==previous && java.util.Objects.toString(w.trip).equals(tripSnapshot),
++                    "paused debit");
++            if(now-start<220) return;
++        }
++        require(d==null && s.queue().isEmpty() && !g.managed(s),"unfinished");
++        check(l,ORDER,3,0,3);
++        LogUtils.getLogger().info("AF_FOOD end={} accounted=8 paid=3 living=2",PASS);
++        save(3);
++    }
+@@ -227,6 +326,8 @@
+-                require(data.enqueue(site(),ORDER) && data.enqueue(site(),NEXT) && data.update(site(),null,
+-                        new Depot(h.getX(),h.getY(),h.getZ(),3,8,9,Optional.empty(),false))
+-                        && data.governors.appoint(site(),connected,officer,now) && command("paused")==1
+-                        && data.warehouse.mark(site(),connected,h.north(12))
+-                        && data.warehouse.reserve(site(),connected,PLANK),"reserve one plank");
+-                stage=1;
++                require(data.enqueue(site(),ORDER) && data.update(site(),null,
++                        new Depot(h.getX(),h.getY(),h.getZ(),3,0,0,Optional.empty(),false))
++                        && data.governors.appoint(site(),connected,officer,now) && command("paused")==1
++                        && data.warehouse.mark(site(),connected,h.north(12)),"setup");
++                for(int i=0;i<8;i++) require(data.deposit(site(),connected,now)
++                        && data.warehouse.reserve(site(),connected,FOOD),"reserve");
++                carrier=officer;
++                withdrawView(l);
+@@ -249,1 +350,2 @@
+-        var s=site();
++        if(PASS<=4) { rationReturn(l,now); return; }
++        var s=site();

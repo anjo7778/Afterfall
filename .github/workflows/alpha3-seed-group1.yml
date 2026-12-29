@@ -1,0 +1,112 @@
+name: ZCT arrival preflight group 1
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-zct-arrival-group-1
+  cancel-in-progress: false
+
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: e5363d62d2d7d8f08a2d6cf4c0fc18f18c55ee20
+    steps:
+      - name: Require the first dedicated Phase 3 push
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha3-zct ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" == "$BASE" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          for tool in git curl tar python3 timeout Xvfb xvfb-run xauth sha256sum; do command -v "$tool" >/dev/null; done
+          python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /src/arrivalcity/java/dev/afreach/ResidentStreet.java
+            /src/arrivalhost/java/dev/afreach/ArrivalHost.java
+            /tools/alpha3/vehicle_profile.py
+            /tools/alpha3-city-encounter.sh
+            /gradlew
+            /gradle/wrapper/
+            /build.gradle
+            /gradle.properties
+            /settings.gradle
+            /LICENSE
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: reviewed
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/arrivalseed/java/dev/afreach/SeedPreflight.java
+            /src/arrivalseed/arrival-seed.init.gradle
+            /src/arrivalseed/arrival-seed.sh
+            /tools/alpha3/arrival_seed_check.py
+            /tools/alpha3/test_arrival_seed.py
+            /tools/alpha3/seed_group1.py
+
+      - name: Check the two revisions and stage only verified inputs
+        run: |
+          set -euo pipefail
+          [[ "$(git -C reviewed rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C reviewed show -s --format=%P HEAD)" == "$BASE" ]]
+          [[ "$(git -C base rev-parse HEAD)" == "$BASE" && "$(git -C base rev-parse HEAD:src/main)" == 8b3b4e3f007bc45ecec2fd40232f4677c49a8014 ]]
+          [[ "$(git -C base rev-parse HEAD:gradle/wrapper)" == d962e47886ba8a741c8e4cbac5c898e3f3f707ec ]]
+          sha256sum --check --status <<'BASEFILES'
+          f2cb77c683fe8d14af6f8a04179663e1c4d46f4be4404bc2c3d237585f32c3d9  base/src/arrivalhost/java/dev/afreach/ArrivalHost.java
+          40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0  base/src/arrivalcity/java/dev/afreach/ResidentStreet.java
+          245b49fe3664ce2e5c8802676071878ccc932bb74ad630a3c64ba5b3700624f8  base/tools/alpha3/vehicle_profile.py
+          b9c0f3052c721d05ba79edf4cced627078e6115e58e49d1bc2aadb2b7e7b3fc0  base/tools/alpha3-city-encounter.sh
+          7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  base/gradle/wrapper/gradle-wrapper.jar
+          BASEFILES
+          stage=$(mktemp -d "$RUNNER_TEMP/seed-group1-XXXXXXXX")
+          mkdir "$stage/game" "$stage/home" "$stage/jdk"
+          git -C base archive HEAD src/main src/arrivalcity/java/dev/afreach/ResidentStreet.java \
+            src/arrivalhost/java/dev/afreach/ArrivalHost.java tools/alpha3/vehicle_profile.py tools/alpha3-city-encounter.sh \
+            gradlew gradle/wrapper build.gradle gradle.properties settings.gradle LICENSE | tar -xf - -C "$stage/game"
+          while read -r hash file; do
+            [[ -f "reviewed/$file" && ! -L "reviewed/$file" && ! -e "$stage/game/$file" ]]
+            install -D -m 0644 "reviewed/$file" "$stage/game/$file"
+            echo "$hash  $stage/game/$file" | sha256sum --check --status
+          done <<'FIXTURE'
+          56947b62f0035481401728faa372a3f6f4c53c68d844bf59c6288f7f78815b14 src/arrivalseed/java/dev/afreach/SeedPreflight.java
+          6aaecd989d93907fef725328d4b3c89efd21d068e8ac5361a3617d4cbd17d51e src/arrivalseed/arrival-seed.init.gradle
+          eff3f0ed64be624d5d9cceaf3ac6cb84ca338584cc9eb04013d77b147e441484 src/arrivalseed/arrival-seed.sh
+          ea4d250f8b9fdf144bd5348b9548b93c9ec44f2bcdcac28bdd803ee01f44db2c tools/alpha3/arrival_seed_check.py
+          82d233c77052be2957d9c5c47baece57f0dbba8eae5a050ffe5a420c57251660 tools/alpha3/test_arrival_seed.py
+          cad970a80e7855804b81ac2900ee10e072299b3d3b59ba67a81ebd1a2e823431 tools/alpha3/seed_group1.py
+          FIXTURE
+          printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
+            'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  $stage/jdk.tgz" | sha256sum --check --status
+          tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
+          echo "STAGE=$stage" >> "$GITHUB_ENV"
+
+      - name: Survey only seeds 1001 through 1010 once in order
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          cd "$STAGE/game"
+          env -i HOME="$STAGE/home" JAVA_HOME="$STAGE/jdk" PATH="$STAGE/jdk/bin:$PATH" \
+            GRADLE_USER_HOME="$STAGE/gradle" LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            timeout --kill-after=30s 142m python3 -I -B tools/alpha3/seed_group1.py

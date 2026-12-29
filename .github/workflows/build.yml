@@ -69,8 +69,13 @@ jobs:
           tar -xzf jdk.tgz -C "$RUNNER_TEMP/jdk" --strip-components=1
           PATH="$RUNNER_TEMP/jdk/bin:$PATH" RUNNER_ENVIRONMENT="$HOST" bash src/arrivalcity/city-check.sh
 
+  seed-group1:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && github.event.before == 'e5363d62d2d7d8f08a2d6cf4c0fc18f18c55ee20' && github.event.head_commit.message == '[seed-group1] Screen natural street arrivals on new seeds' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/alpha3-seed-group1.yml
   alpha3-offline:
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[owner-street]')
+    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[owner-street]') && !contains(github.event.head_commit.message, '[seed-group1]'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

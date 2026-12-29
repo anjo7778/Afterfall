@@ -1,0 +1,43 @@
+import java.time.Duration
+
+// Used only by arrival-seed.sh, once for each seed. build.gradle and all submitted sources stay unchanged. No data pack is added.
+rootProject { project ->
+    project.afterEvaluate {
+        def seed = project.providers.gradleProperty('arrivalSeed').getOrElse('')
+        if (!(seed ==~ /[1-9][0-9]{0,8}/) || seed == '3770') throw new GradleException('Set -ParrivalSeed to a seed other than 3770')
+        ['src/arrivalcity/java', 'src/arrivalseed/java'].each { project.sourceSets.main.java.srcDir it }
+        project.tasks.named('compileJava') {
+            doFirst {
+                def names = project.sourceSets.main.java.files.collect { it.name }
+                if (names.count('ResidentStreet.java') != 1) throw new GradleException('Expected one ResidentStreet')
+                ['ArrivalHost.java', 'ArrivalObserver.java', 'CalvaleHost.java'].each { other ->
+                    if (names.contains(other)) throw new GradleException("${other} makes or watches another world")
+                }
+            }
+        }
+        def gameDir = project.layout.buildDirectory.dir('arrivalSeed').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(11)
+            maxHeapSize = '5G' // As in the gun trials.
+            systemProperty 'afterfall.preflightSeed', seed
+            doFirst {
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                if (new File(gameDir, "saves/zct-seed-${seed}").exists()) throw new GradleException('Refusing to reuse a world')
+                new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:8
+simulationDistance:8
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

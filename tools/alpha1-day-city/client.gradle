@@ -15,7 +15,10 @@ sourceSets.main.java.srcDir 'tools/alpha1-day-city'
 runs.client.workingDirectory profile
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
+    def sites = providers.gradleProperty('daySites').isPresent()
     def worldSkins = providers.gradleProperty('worldSkins').isPresent()
+    if (sites && worldSkins) throw new GradleException('Select one observation')
+    systemProperty 'afterfall.daySites', sites
     systemProperty 'afterfall.worldSkins', worldSkins
     timeout = Duration.ofMinutes(20)
     maxHeapSize = '5G'
@@ -37,6 +40,16 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (sites) {
+            if (log.count('AF_SITE HISTORY ') != 2 || log.count('AF_SITE TARGET ') != 1
+                    || log.count('AF_SITE SAMPLE ') != 1 || log.count('AF_SITE PASS') != 1
+                    || log.count('AF_SITE ROUTE ') != log.count('AF_ADD tick=')
+                    || !log.contains('AF_SITE LIVE ') || log.contains('AF_DAY ERROR')
+                    || log.count('All dimensions are saved') != 1 || log.contains('AF_LOOK DRAW')) {
+                throw new GradleException('Incomplete daytime site observations')
+            }
+            return
+        }
         if (worldSkins) {
             def events = log.readLines().findAll { it.contains('AF_MODEL ') }.collect {
                 it.substring(it.indexOf('AF_MODEL ') + 9).split(' ')[0]

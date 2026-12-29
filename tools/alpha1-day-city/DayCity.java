@@ -49,6 +49,7 @@ public final class DayCity {
     private static BlockPos site;
     private static Zombie watched, restored;
     private static final java.util.ArrayList<Zombie> added = new java.util.ArrayList<>();
+    private static final boolean SITES = Boolean.getBoolean("afterfall.daySites");
     static final boolean WORLD_ONLY = Boolean.getBoolean("afterfall.worldSkins");
     private static int ticks, bright, disk, capped, lastAge, totalBright;
     private static long lastJoin = -1, lastTime;
@@ -82,7 +83,8 @@ public final class DayCity {
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
             if (finish) {
-                if (WORLD_ONLY) LogUtils.getLogger().info("AF_MODEL PASS disk={} previews=0", disk);
+                if (SITES) LogUtils.getLogger().info("AF_SITE PASS");
+                else if (WORLD_ONLY) LogUtils.getLogger().info("AF_MODEL PASS disk={} previews=0", disk);
                 else LogUtils.getLogger().info("AF_DAY PASS disk={} spawns={} protected={}", disk, fresh.size(), totalBright);
                 mc.stop();
             } else mc.setScreen(new TitleScreen());
@@ -150,12 +152,14 @@ public final class DayCity {
                 && world.getDayTime() == 6000 && world.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                 && !event.getServer().isPublished() && ++ticks < 2400, "session or deadline");
         if (stage == Stage.OFF) {
-            if (ticks < (WORLD_ONLY ? 30 : 220)) return;
+            if (ticks < (WORLD_ONLY || SITES ? 30 : 220)) return;
+            if (SITES && !world.hasChunksAt(STREET.offset(-68, 0, -68), STREET.offset(68, 0, 68))) return;
             check(fresh.isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                     && world.getBlockEntity(SHOP) instanceof RandomizableContainerBlockEntity box
                     && box.getLootTable() != null && box.getLootTable().location().toString()
                             .equals("zct:tier/common/shop"), "unexpected city or off-state admission");
             LogUtils.getLogger().info("AF_DAY OFF city=Calvale ticks={} scheduled=0", ticks);
+            if (SITES) DaySites.baseline(world, p.blockPosition());
             AfterfallConfig.ALPHA1_OUTBREAK.set(true);
             stage = Stage.LIVE;
             return;
@@ -167,6 +171,10 @@ public final class DayCity {
             check(local.size() <= 24 && open <= 6, "too many zombies");
             LogUtils.getLogger().info("AF_ADD tick={} uuid={} pos={} nearby={} exposed={}", world.getGameTime(),
                     z.getUUID(), z.blockPosition(), local.size(), open);
+            if (SITES) {
+                DaySites.arrival(world, p.blockPosition(), z, local.size(), open);
+                continue;
+            }
             if (WORLD_ONLY) continue;
             if (stage != Stage.LIVE || watched != null || z.isBaby() || z.isPassenger()
                     || !z.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || z.getHealth() != z.getMaxHealth()) continue;
@@ -180,6 +188,13 @@ public final class DayCity {
             DayFrame.request("FIRST", identity);
         }
         added.clear();
+        if (SITES) {
+            if (fresh.size() >= 6 || ticks >= 1230) {
+                DaySites.finish(fresh.size());
+                stage = Stage.EXIT;
+            }
+            return;
+        }
         if (WORLD_ONLY) {
             if (stage == Stage.LIVE) {
                 watched = DayWorld.choose(world, fresh);

@@ -285,7 +285,7 @@ public final class RescueGameTest {
             target.hurt(target.damageSources().genericKill(),50);
             var bodies=h.getLevel().getEntitiesOfClass(Remains.class,target.getBoundingBox().inflate(2),
                     r->r.look().getUUID("source").equals(target.getUUID()));
-            h.assertTrue(bodies.size()==1,"missing or duplicate player remains");
+            h.assertTrue(bodies.size()==1,"player remains count="+bodies.size());
             var r=bodies.getFirst();
             h.assertTrue(r.look().contains("player") && !r.look().toString().contains("diamond"),"copied inventory");
             p.setItemInHand(MAIN,ItemStack.EMPTY);

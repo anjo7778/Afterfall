@@ -49,7 +49,10 @@ public final class AnatomyProbe {
     c.options.keyShift.setDown(t>=890 && t<962 || t>=1240 && t<1318);
     var view= t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 ?
         net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
-    if(c.options.getCameraType()!=view)c.options.setCameraType(view);
+    if(c.options.getCameraType()!=view){
+      c.options.setCameraType(view);
+      c.options.fov().set(view==net.minecraft.client.CameraType.FIRST_PERSON?70:49);
+    }
     c.options.keyDown.setDown(t>=912 && t<952 || t>=1262 && t<1309);
     c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042 || t>=1250 && t<1257);
   }
@@ -354,7 +357,7 @@ public final class AnatomyProbe {
    if(t==894)p.connection.teleport(0,y,12,0,26);
    if(t==911)log("rescue start drag="+FieldRescue.assisting(p,medic)+" shift="+p.isShiftKeyDown()+" gap="+p.distanceTo(medic));
    if(t==914)p.connection.teleport(0,y,p.getZ(),0,41);
-   if(t==929)p.connection.teleport(0,y,p.getZ(),69,23);
+   if(t==929)p.connection.teleport(0,y,p.getZ(),88,35);
    if(t==936)shot="12-drag";
    if(t==941)p.connection.teleport(p.getX(),y,p.getZ(),0,41);
    if(t==957){
@@ -364,7 +367,7 @@ public final class AnatomyProbe {
    if(t==974){
      require(!FieldRescue.busy(medic),"release");
      p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(Afterfall.BANDAGE.get(),2));
-     p.connection.teleport(0,y,medic.getZ()-2.2,0,31);
+     p.connection.teleport(medic.getX(),y,medic.getZ()-2.2,0,31);
    }
    if(t==1016){
      log("bandaging="+FieldRescue.treating(p)+" used="+p.getTicksUsingItem());
@@ -373,7 +376,7 @@ public final class AnatomyProbe {
    }
    if(t==1050){
      require(!FieldRescue.down(medic) && medic.getHealth()>=6 && p.getMainHandItem().getCount()==1,"revival");
-     p.connection.teleport(0,y,medic.getZ()-3,0,10);
+     p.connection.teleport(medic.getX(),y,medic.getZ()-3,0,10);
    }
    if(t==1063)shot="14-revived";
    if(t==1085){
@@ -422,7 +425,7 @@ public final class AnatomyProbe {
      require(Remains.holding(p) && dragged.grip()==p.getId(),"corpse interact");
      p.connection.teleport(0,y,15,0,32);
    }
-   if(t==1285)p.connection.teleport(0,y,p.getZ(),68,22);
+   if(t==1285)p.connection.teleport(0,y,p.getZ(),88,33);
    if(t==1292)shot="16-corpse";
    if(t==1299)p.connection.teleport(p.getX(),y,p.getZ(),0,38);
    if(t==1313){

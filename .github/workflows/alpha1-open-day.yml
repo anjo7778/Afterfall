@@ -1,0 +1,56 @@
+name: Alpha 1 open terrain daylight
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-open-day.yml
+      - tools/alpha1-open-day/**
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: >-
+      github.repository == 'anjo7778/Afterfall' && github.run_attempt == 1 &&
+      github.event.before == '2173862dc0e5c6073cb7ea264c1c70860797dbcc' &&
+      github.event.head_commit.message == '[open-day] Observe the packaged daytime selector in ordinary terrain'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require the isolated GitHub-hosted runner
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          test "$HOST" = github-hosted
+          test "$GITHUB_REF" = refs/heads/codex/ci-alpha1-checks
+          test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: suite
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha1-open-day/
+            /tools/alpha1-daylight-live/SunQuery.java
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a
+          path: core
+          persist-credentials: false
+      - name: Verify the runner and JDK before starting one integrated session
+        working-directory: core
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          echo '4c5971fca3012f43738b282d28c53ff2e82e0f3f158ed02f630bd1b0aa96f141  ../suite/tools/alpha1-open-day/observe.py' | sha256sum --check --status
+          stage="$(mktemp -d "$RUNNER_TEMP/open-XXXXXX")"
+          mkdir "$stage/jdk" "$stage/home"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
+            'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  $stage/jdk.tgz" | sha256sum --check --status
+          tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
+          env -i HOME="$stage/home" JAVA_HOME="$stage/jdk" PATH="$stage/jdk/bin:$PATH" LANG=C.UTF-8 \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" RUNNER_OS="$RUNNER_OS" RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            python3 -I -B ../suite/tools/alpha1-open-day/observe.py

@@ -2,6 +2,11 @@ name: NeoForge build
 on: [push, pull_request]
 jobs:
   build:
+    # Only this pinned observer push uses its own packaged client job.
+    if: >-
+      github.event_name != 'push' || github.ref != 'refs/heads/codex/ci-alpha1-checks' ||
+      github.event.before != '2173862dc0e5c6073cb7ea264c1c70860797dbcc' ||
+      github.event.head_commit.message != '[open-day] Observe the packaged daytime selector in ordinary terrain'
     runs-on: ubuntu-latest
     permissions:
       contents: read

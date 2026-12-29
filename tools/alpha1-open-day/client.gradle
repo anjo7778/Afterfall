@@ -1,0 +1,63 @@
+import java.nio.file.Files
+import java.time.Duration
+
+def root = new File(System.getenv('RUNNER_TEMP'), 'alpha1-open-day')
+def probe = new File(root, 'observer')
+def profile = new File(root, 'profile')
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REPOSITORY') != 'anjo7778/Afterfall'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || projectDir.canonicalFile != new File(root, 'game').canonicalFile
+        || neo_version != '21.1.262' || providers.gradleProperty('alpha1Daylight').orNull != 'true'
+        || gradle.startParameter.taskNames != ['runClient'] || gradle.startParameter.maxWorkerCount != 1) {
+    throw new GradleException('Require one fresh hosted daytime observation')
+}
+
+def gameMain = sourceSets.main
+def observer = sourceSets.create('openObserver') {
+    java.setSrcDirs([probe])
+    java.include 'OpenDay.java', 'SunQuery.java'
+    resources.setSrcDirs([new File(probe, 'resources')])
+    compileClasspath = gameMain.compileClasspath + gameMain.output
+}
+tasks.named(observer.compileJavaTaskName, JavaCompile) {
+    javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
+    options.compilerArgs.add('-proc:none')
+    doFirst {
+        if (source.files.collect { it.name }.sort() != ['OpenDay.java', 'SunQuery.java'])
+            throw new GradleException('Observer source set changed')
+    }
+}
+def gameplay = tasks.named('jar', Jar)
+def watch = tasks.register('openObserverJar', Jar) {
+    dependsOn gameplay, tasks.named(observer.classesTaskName)
+    from observer.output
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    archiveFileName = 'observer.jar'
+    destinationDirectory = layout.buildDirectory.dir('openObserver')
+}
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    dependsOn watch
+    timeout = Duration.ofMinutes(12)
+    maxHeapSize = '4G'
+    doFirst {
+        def mods = new File(profile, 'mods')
+        if (new File(profile, 'saves').exists() || new File(profile, 'logs/latest.log').exists()
+                || mods.listFiles().length != 0 || workingDir.canonicalFile != profile.canonicalFile)
+            throw new GradleException('Unexpected client state')
+        def loose = project.sourceSets.main.output + project.sourceSets.openObserver.output
+        classpath = classpath.minus(loose)
+        environment 'MOD_CLASSES', ''
+        if (!Collections.disjoint(classpath.files, loose.files)
+                || classpath.files.any { it.isDirectory() && (new File(it,'dev/afterfall').exists() || new File(it,'dev/afreach').exists()) }
+                || allJvmArgs.any { it.startsWith('-Dafterfall.preferReachableDaylight') })
+            throw new GradleException('Expected packaged gameplay and observer')
+        Files.copy(gameplay.get().archiveFile.get().asFile.toPath(), new File(mods, 'afterfall-day.jar').toPath())
+        Files.copy(watch.get().archiveFile.get().asFile.toPath(), new File(mods, 'observer.jar').toPath())
+    }
+    doLast {
+        if (executionResult.get().exitValue != 0) throw new GradleException('Client exit failed')
+    }
+}

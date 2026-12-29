@@ -49,6 +49,7 @@ public final class DayCity {
     private static BlockPos site;
     private static Zombie watched, restored;
     private static final java.util.ArrayList<Zombie> added = new java.util.ArrayList<>();
+    private static final boolean REACH = Boolean.getBoolean("afterfall.cityReach");
     private static final boolean SITES = Boolean.getBoolean("afterfall.daySites");
     static final boolean WORLD_ONLY = Boolean.getBoolean("afterfall.worldSkins");
     private static int ticks, bright, disk, capped, lastAge, totalBright;
@@ -83,7 +84,8 @@ public final class DayCity {
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
             if (finish) {
-                if (SITES) LogUtils.getLogger().info("AF_SITE PASS");
+                if (REACH) LogUtils.getLogger().info("AF_REACH END");
+                else if (SITES) LogUtils.getLogger().info("AF_SITE PASS");
                 else if (WORLD_ONLY) LogUtils.getLogger().info("AF_MODEL PASS disk={} previews=0", disk);
                 else LogUtils.getLogger().info("AF_DAY PASS disk={} spawns={} protected={}", disk, fresh.size(), totalBright);
                 mc.stop();
@@ -152,13 +154,18 @@ public final class DayCity {
                 && world.getDayTime() == 6000 && world.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                 && !event.getServer().isPublished() && ++ticks < 2400, "session or deadline");
         if (stage == Stage.OFF) {
-            if (ticks < (WORLD_ONLY || SITES ? 30 : 220)) return;
-            if (SITES && !world.hasChunksAt(STREET.offset(-68, 0, -68), STREET.offset(68, 0, 68))) return;
+            if (ticks < (WORLD_ONLY || SITES || REACH ? 30 : 220)) return;
+            if ((SITES || REACH) && !world.hasChunksAt(STREET.offset(-68, 0, -68), STREET.offset(68, 0, 68))) return;
             check(fresh.isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                     && world.getBlockEntity(SHOP) instanceof RandomizableContainerBlockEntity box
                     && box.getLootTable() != null && box.getLootTable().location().toString()
                             .equals("zct:tier/common/shop"), "unexpected city or off-state admission");
             LogUtils.getLogger().info("AF_DAY OFF city=Calvale ticks={} scheduled=0", ticks);
+            if (REACH) {
+                CityReach.observe(world);
+                stage = Stage.EXIT;
+                return;
+            }
             if (SITES) DaySites.baseline(world, p.blockPosition());
             AfterfallConfig.ALPHA1_OUTBREAK.set(true);
             stage = Stage.LIVE;

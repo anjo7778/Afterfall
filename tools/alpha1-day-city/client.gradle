@@ -15,9 +15,11 @@ sourceSets.main.java.srcDir 'tools/alpha1-day-city'
 runs.client.workingDirectory profile
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
+    def reach = providers.gradleProperty('cityReach').isPresent()
     def sites = providers.gradleProperty('daySites').isPresent()
     def worldSkins = providers.gradleProperty('worldSkins').isPresent()
-    if (sites && worldSkins) throw new GradleException('Select one observation')
+    systemProperty 'afterfall.cityReach', reach
+    if ((sites && worldSkins) || (reach && (sites || worldSkins))) throw new GradleException('Select one observation')
     systemProperty 'afterfall.daySites', sites
     systemProperty 'afterfall.worldSkins', worldSkins
     timeout = Duration.ofMinutes(20)
@@ -40,6 +42,14 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (reach) {
+            def required = ['AF_REACH plus11 ', 'AF_REACH plus9 ', 'AF_REACH CITY sites=2 goals=4 admissions=0',
+                            'AF_REACH END', 'All dimensions are saved']
+            if (required.any { log.count(it) != 1 } || log.contains('AF_ADD tick=') || log.contains('AF_DAY ERROR')) {
+                throw new GradleException('Incomplete city reach observations')
+            }
+            return
+        }
         if (sites) {
             if (log.count('AF_SITE HISTORY ') != 2 || log.count('AF_SITE TARGET ') != 1
                     || log.count('AF_SITE SAMPLE ') != 1 || log.count('AF_SITE PASS') != 1

@@ -1,0 +1,58 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-explore.sh. build.gradle and the submitted checks stay unchanged. No data pack is added.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the exploration check without -P${it}")
+            }
+        }
+        def part = project.providers.gradleProperty('alpha3ExplorePart').getOrElse('')
+        if (!(part in ['1', '2', '3'])) throw new GradleException('Use -Palpha3ExplorePart=1, =2 or =3')
+        def derived = project.layout.buildDirectory.dir('alpha3-explore/java').get().asFile
+        if (!new File(derived, 'dev/afterfall/GunCityCheck.java').isFile()) {
+            throw new GradleException('Run explore_check.py prepare first')
+        }
+        project.sourceSets.main.java.srcDir derived
+        project.sourceSets.main.java.srcDir 'src/entitylife/java' // Only reads.
+        def gameDir = project.layout.buildDirectory.dir('alpha3Explore').get().asFile
+        def fixtures = ['GunCityCheck', 'EntityLifeWatch'].collect {
+            project.layout.buildDirectory.file("classes/java/main/dev/afterfall/${it}.class").get().asFile
+        }
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(25)
+            maxHeapSize = '5G' // As in the gun trials.
+            systemProperty 'afterfall.gunPart', part
+            systemProperty 'afterfall.growthPart', part // Read by the watcher.
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!fixtures.every { it.isFile() }) throw new GradleException('GunCityCheck or EntityLifeWatch was not compiled')
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                def copies = [1, 2, 3].findAll { new File(gameDir, "copies/${it}/level.dat").isFile() }
+                def used = ['saves', 'copies', 'live'].findAll { new File(gameDir, it).exists() }
+                if (part == '1' ? !used.isEmpty() : used.size() != 3 || copies != (1..<part.toInteger()).toList()) {
+                    throw new GradleException("Wrong worlds for part ${part}. Start from a new checkout.")
+                }
+                if (part == '1') {
+                    // The stops are chosen for a view distance of 4.
+                    new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+                }
+            }
+        }
+    }
+}

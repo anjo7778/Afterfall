@@ -36,7 +36,7 @@ public final class InfectedDebris extends Particle {
     private static final ModelPart CUBE = cube();
     private final boolean arm,large;
     private boolean paw;
-    private int knellPiece=-1, morsel;
+    private int knellPiece=-1, bloomPiece=-1, morsel;
     private InfectedAnatomy.Part fragment;
     private final float heading;
     private final int sleeve, skin;
@@ -110,6 +110,71 @@ public final class InfectedDebris extends Particle {
             for (int i=0; i<(part.destroyed(state) ? 7 : 3); i++)
                 level.addParticle(red, point.x, point.y, point.z, level.random.nextGaussian()*.16,
                         level.random.nextFloat()*.25, level.random.nextGaussian()*.16);
+        }
+    }
+
+    @SubscribeEvent public static void observeBloom(EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof Bloom b) || !(b.level() instanceof ClientLevel level)) return;
+        int old=b.lastClientWounds,now=b.wounds();
+        b.lastClientWounds=now;
+        var mc=Minecraft.getInstance();
+        if (old<0 || b.isInvisible() || !AfterfallConfig.GORE_DETAILS.get()
+                || mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(b.position())>40*40) return;
+        var front=Vec3.directionFromRotation(0,b.yBodyRot);
+        if (b.deathTime==18) pool(level,b.position().add(front.scale(.63)));
+        int added=now&~old;
+        if (added==0 && b.deathTime!=6) return;
+        if (b.deathTime==6) added|=1<<BloomAnatomy.STALK;
+        for (int part=0;part<BloomAnatomy.COUNT;part++) {
+            if (!BloomAnatomy.lost(added,part)) continue;
+            var point=BloomAnatomy.toWorld(b,BloomAnatomy.localCenter(part,b.opening(0),b.getHealth()/b.getMaxHealth()));
+            Vec3 out=point.subtract(b.position()).multiply(1,0,1).normalize();
+            boolean pod=part>=BloomAnatomy.SAC && part<BloomAnatomy.VINE;
+            boolean vine=part>=BloomAnatomy.VINE && part<BloomAnatomy.ROOT;
+            boolean organ=part==BloomAnatomy.HEART || part==BloomAnatomy.STALK;
+            for(int i=0;i<(organ?4:pod?2:1);i++) {
+                var piece=new InfectedDebris(level,point,out.scale(.83).add(level.random.nextGaussian()*.38,0,level.random.nextGaussian()*.38),false,null);
+                piece.bloomPiece=part;
+                piece.morsel=vine && !BloomAnatomy.lost(old,part-3)?1:0;
+                piece.lifetime=252; piece.yd=.095+level.random.nextDouble()*.119;
+                piece.setSize(.19F,.12F);
+                mc.particleEngine.add(piece);
+            }
+            for(int i=0;i<(organ||pod?25:11);i++) {
+                Vec3 v=out.scale(.15).add(level.random.nextGaussian()*.102,level.random.nextDouble()*.38-.06,
+                        level.random.nextGaussian()*.102);
+                var drop=new Spray(level,point,v);
+                drop.ichor=pod?i%4!=0:vine && i%2==0;
+                drop.plant=true;
+                mc.particleEngine.add(drop);
+            }
+        }
+    }
+    private void bloomPiece(CreatureMesh d) {
+        if (bloomPiece<BloomAnatomy.SAC) {
+            d.box(0x821734,0,0,0,4.45,7.23,1.81);
+            d.box(0xcc3232,0,-1.63,.31,5.39,4.14,1.54);
+            d.box(0xed6642,0,-3.69,0,3.89,1.49,1.7);
+            d.box(0xffcf8a,0,-4.71,0,1.67,1.04,1.21);
+            d.line(0x521025,0,3.62,1.01,0,-2.33,1.16,.75);
+            d.line(0xb81e33,1.08,3,0,1.41,5.01,.5,.68);
+        } else if (bloomPiece<BloomAnatomy.VINE) {
+            d.box(0x751227,0,0,0,3.34,3.71,1.66);
+            d.box(0xe1a42b,.11,0,.72,2.03,2.71,.93);
+            d.box(0xeda24a,.86,-2.3,.18,1.52,1.31,1.31);
+        } else if (bloomPiece<BloomAnatomy.HEART) {
+            d.line(0x45412b,-1.17,-4.67,0,.7,.22,0,2.49);
+            d.line(0x68713b,.7,.22,0,-1.02,4.56,0,2.16);
+            d.box(0x95142b,-1.1,-4.94,0,2.31,1.35,2.21);
+            d.line(0xda5251,-1.6,-5.14,0,-2.33,-6.53,.44,.77);
+            if (morsel!=0) {
+                d.box(0x80142a,-1.02,5.84,0,4.1,4.81,4.1);
+                d.box(0xe79124,-1.02,8.23,0,3.41,1.12,3.41);
+            }
+        } else {
+            d.box(0x84122b,0,0,0,2.36,2.67,1.79);
+            d.line(0xdb4544,-.91,-1.58,.54,1.06,.61,1.31,1.12);
+            d.line(0xea8973,.81,.41,.81,.19,2.2,.23,.64);
         }
     }
 
@@ -253,7 +318,7 @@ public final class InfectedDebris extends Particle {
     @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
 
     @Override public void render(VertexConsumer unused, Camera camera, float partial) {
-        if (knellPiece>=0 && !AfterfallConfig.GORE_DETAILS.get()) return;
+        if ((knellPiece>=0 || bloomPiece>=0) && !AfterfallConfig.GORE_DETAILS.get()) return;
         var eye = camera.getPosition();
         var pose = new PoseStack();
         pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+(fragment==null && morsel==0?.13:.06), Mth.lerp(partial,zo,z)-eye.z);
@@ -264,6 +329,11 @@ public final class InfectedDebris extends Particle {
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         var buffer = buffers.getBuffer(MAT);
         int light = getLightColor(partial);
+        if (bloomPiece>=0) {
+            bloomPiece(new CreatureMesh(CUBE,pose,buffer,light,OverlayTexture.NO_OVERLAY,-1));
+            buffers.endBatch(MAT);
+            return;
+        }
         if (knellPiece>=0) {
             knellPiece(pose,buffer,light);
             buffers.endBatch(MAT);
@@ -335,6 +405,7 @@ public final class InfectedDebris extends Particle {
     private static final class Spray extends Particle {
         private static final ParticleGroup MAX_DROPS=new ParticleGroup(128);
         private final float width,angle;
+        private boolean plant,ichor;
         private net.minecraft.core.Direction surface;
         private net.minecraft.core.BlockPos block;
 
@@ -387,16 +458,16 @@ public final class InfectedDebris extends Particle {
             if (surface==null) {
                 pose.mulPose(Axis.YP.rotationDegrees(angle));
                 pose.mulPose(Axis.XP.rotationDegrees(age*27));
-                segment(pose,buffer,light,0xae1d2e,0,size,size*1.85F);
+                segment(pose,buffer,light,ichor?0xeaae29:plant?0x690f26:0xae1d2e,0,size,size*(plant?2.27F:1.85F));
             } else {
                 pose.mulPose(surface.getRotation());
                 pose.mulPose(Axis.YP.rotationDegrees(angle));
                 pose.scale(size,1,size);
-                segment(pose,buffer,light,age<55?0x97132a:0x5f1021,0,2.65F,.058F);
+                segment(pose,buffer,light,ichor?0xe3a81d:plant?0x620d24:age<55?0x97132a:0x5f1021,0,plant?3.19F:2.65F,.058F);
                 pose.translate(.099,.001,.062);
-                segment(pose,buffer,light,0x781120,0,1.49F,.068F);
+                segment(pose,buffer,light,ichor?0xffcb34:0x781120,0,1.49F,.068F);
                 pose.translate(-.265,.001,-.18);
-                segment(pose,buffer,light,0x5c1022,0,.79F,.063F);
+                segment(pose,buffer,light,ichor?0xc9801d:0x5c1022,0,.79F,.063F);
             }
             buffers.endBatch(MAT);
         }

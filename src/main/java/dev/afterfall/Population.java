@@ -37,7 +37,7 @@ final class Population {
             EntityType.Builder.of(Infected::new, MobCategory.MONSTER).sized(0.6F, 1.95F)
                     .clientTrackingRange(8).build("afterfall:zombie"));
     static final Supplier<EntityType<Bloom>> BLOOM = TYPES.register("bloom", () ->
-            EntityType.Builder.of(Bloom::new,MobCategory.MONSTER).sized(1.48F,2.55F)
+            EntityType.Builder.of(Bloom::new,MobCategory.MONSTER).sized(1.94F,2.75F)
                     .clientTrackingRange(8).build("afterfall:bloom"));
     static final Supplier<EntityType<CarrionHound>> HOUND = TYPES.register("carrion_hound", () ->
             EntityType.Builder.of(CarrionHound::new,MobCategory.MONSTER).sized(1.38F,1.48F)

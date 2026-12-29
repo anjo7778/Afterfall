@@ -6,6 +6,7 @@ public final class AfterfallConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue ALPHA1_OUTBREAK;
     public static final ModConfigSpec.BooleanValue BLOOM_ENCOUNTERS;
+    public static final ModConfigSpec.BooleanValue BLOOM_REGENERATION;
     public static final ModConfigSpec.BooleanValue HOUND_ENCOUNTERS;
     public static final ModConfigSpec.BooleanValue PALLBEARER_ENCOUNTERS;
     public static final ModConfigSpec.BooleanValue KNELLBACK_ENCOUNTERS;
@@ -26,6 +27,8 @@ public final class AfterfallConfig {
         builder.comment("Unfinished alphas stay off. Save data uses SaveVersion.CURRENT and is not a config toggle.");
         ALPHA1_OUTBREAK = builder.comment("Fresh worlds only. Removes other mobs including saved pets and replaces village residents. Back up first. Restart after changing.")
                 .define("alpha1Outbreak", false);
+        BLOOM_REGENERATION = builder.comment("Blooms recover from combat until their exposed heart is struck. Lost parts never regrow.")
+                .define("bloomRegeneration", true);
         BLOOM_ENCOUNTERS = builder.comment("Rare solitary Blooms in dark Overworld areas from outbreak day 18. Carry a working gas mask.")
                 .define("bloomEncounters", false);
         HOUND_ENCOUNTERS = builder.comment("Uncommon outdoor Carrion Hounds from outbreak day 14. Weight 6, groups of 2-3. Summons work with this off.")

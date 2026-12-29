@@ -2,6 +2,9 @@ package dev.afterfall;
 
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.Mth;
+import static dev.afterfall.BloomAnatomy.*;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.DustParticleOptions;
 import org.joml.Vector3f;
@@ -26,17 +29,76 @@ final class Bloom extends Monster {
     static final int WARNING=40, END=140, RESET=280;
     static final double REACH=5;
     private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Bloom.class,EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Integer> WOUNDS=SynchedEntityData.defineId(Bloom.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> PRIED=SynchedEntityData.defineId(Bloom.class,EntityDataSerializers.LONG);
+    private static final String KEY="afterfall:BloomWounds";
+    private int recovery;
+    int lastClientWounds=-1;
     private static final WeakHashMap<LivingEntity,Long> lastPulse=new WeakHashMap<>();
 
     Bloom(EntityType<? extends Bloom> type,Level level) { super(type,level); }
     @Override protected void defineSynchedData(SynchedEntityData.Builder b) {
         super.defineSynchedData(b);
         b.define(START,-1L);
+        b.define(WOUNDS,0);
+        b.define(PRIED,-1L);
     }
     @Override protected SoundEvent getHurtSound(DamageSource src) { return SoundEvents.MOSS_BREAK; }
     @Override protected SoundEvent getDeathSound() { return SoundEvents.SPORE_BLOSSOM_BREAK; }
     @Override public boolean isPushable() { return false; }
     @Override public int getMaxSpawnClusterSize() { return 1; }
+
+    int wounds() { return entityData.get(WOUNDS); }
+    void wounds(int w) { entityData.set(WOUNDS,w&MASK); }
+    boolean regenerates() { return AfterfallConfig.BLOOM_REGENERATION.get() && !lost(wounds(),HEART); }
+    int sacs() { return pods(wounds()); }
+    double radius() { return sacs()==0?0:REACH-(3-sacs()); }
+    float opening(float partial) {
+        int step=elapsed();
+        float t=step+partial;
+        float f=step<0?0:Mth.clamp(Math.min(t/WARNING,(END+19-t)/19F),0,1);
+        long forced=entityData.get(PRIED);
+        if (forced>=0) f=Math.max(f,Mth.clamp((level().getGameTime()-forced+partial)/10F,0,1));
+        return f*f*(3-2*f);
+    }
+    boolean exposed() { return !lost(wounds(),HEART) && opening(0)>=.75F; }
+    void struck() {
+        recovery=40;
+        updateCrown();
+    }
+    private void updateCrown() {
+        boolean force=lost(wounds(),HEART) || Integer.bitCount(wounds()&255)>=2
+                || sacs()==0 || getHealth()<=getMaxHealth()*.5F;
+        if (force!=(entityData.get(PRIED)>=0))
+            entityData.set(PRIED,force?level().getGameTime():-1L);
+        if (sacs()==0 && elapsed()>=0) entityData.set(START,-1L);
+    }
+    @Override public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putInt(KEY,wounds());
+        tag.putInt("afterfall:BloomRecovery",recovery);
+    }
+    @Override public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        wounds(tag.getInt(KEY));
+        recovery=Mth.clamp(tag.getInt("afterfall:BloomRecovery"),0,40);
+        updateCrown();
+    }
+    // Keep the fallen plant attached to its roots for twelve seconds. No second death or duplicate drops.
+    @Override protected void tickDeath() {
+        if (deathTime<239) deathTime++;
+        else super.tickDeath();
+    }
+    private void recover() {
+        updateCrown();
+        if (exposed() && tickCount%20==0) playSound(SoundEvents.WARDEN_HEARTBEAT,.55F,1.24F);
+        if (!regenerates() || getHealth()>=getMaxHealth() || isOnFire()) return;
+        if (recovery>0 && --recovery>0) return;
+        heal(2);
+        recovery=20;
+        if (level() instanceof ServerLevel s) s.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+                getX(),getY()+1.1,getZ(),5,.32,.39,.32,.005);
+    }
 
     static boolean habitat(ServerLevel level,BlockPos pos) {
         if (!AfterfallConfig.ALPHA1_OUTBREAK.get() || !AfterfallConfig.BLOOM_ENCOUNTERS.get()
@@ -67,9 +129,9 @@ final class Bloom extends Monster {
         return triggered;
     }
     void pulse() {
-        if (level().isClientSide || !isAlive() || isRemoved()) return;
+        if (level().isClientSide || !isAlive() || isRemoved() || sacs()==0) return;
         long time=level().getGameTime();
-        for (var actor:level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(REACH),a->reaches(a,REACH))) {
+        for (var actor:level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(radius()),a->reaches(a,radius()))) {
             // Overlapping clouds count as one exposure per second for each person.
             Long previous=lastPulse.get(actor);
             if (previous!=null && time-previous<20) continue;
@@ -88,11 +150,11 @@ final class Bloom extends Monster {
     private static final DustParticleOptions LIME=new DustParticleOptions(new Vector3f(.76F,.93F,.21F),1.23F);
     private static final DustParticleOptions HAZE=new DustParticleOptions(new Vector3f(.56F,.73F,.18F),2.11F);
     private void spores(int t) {
-        if (t<0 || t>=END) return;
+        if (t<0 || t>=END || sacs()==0) return;
         boolean active=t>=WARNING;
-        for (int i=0;i<(active?16:2);i++) {
+        for (int i=0;i<(active?4+4*sacs():2);i++) {
             double angle=random.nextDouble()*Math.PI*2;
-            double distance=active?(i<5?REACH-.14:Math.sqrt(random.nextDouble())*REACH):.38+random.nextDouble()*.49;
+            double distance=active?(i<5?radius()-.14:Math.sqrt(random.nextDouble())*radius()):.38+random.nextDouble()*.49;
             double height=active?(i<5?.23:random.nextDouble()*1.89+.23):1.58+random.nextDouble()*.94;
             double dx=Math.sin(angle),dz=Math.cos(angle);
             Vec3 at=position().add(distance*dx,height,distance*dz);
@@ -104,8 +166,9 @@ final class Bloom extends Monster {
         super.tick();
         if (!isAlive()) return;
         if (level().isClientSide) { spores(elapsed()); return; }
+        recover();
         int t=elapsed();
-        if (isNoAi() || t>=RESET) {
+        if (isNoAi() || sacs()==0 || t>=RESET) {
             if (t>=0) entityData.set(START,-1L);
             return;
         }

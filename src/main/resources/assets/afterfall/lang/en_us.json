@@ -1,6 +1,9 @@
 {
   "entity.afterfall.bloom": "Bloom",
   "item.afterfall.gas_mask": "Gas Mask",
+  "message.afterfall.bloom.regrowing": "Bloom recovering  •  Strike the pulsing heart",
+  "message.afterfall.bloom.heart": "Heart ruptured  •  Regeneration stopped",
+  "message.afterfall.bloom.sac": "Spore sac lost  •  %s of 3 remaining",
   "message.afterfall.bloom.warn": "Bloom opening  •  Equip a gas mask or get behind cover",
   "message.afterfall.bloom.safe": "Spores filtered  •  %s charges left",
   "message.afterfall.bloom.empty": "Last charge used  •  Leave the spore cloud",

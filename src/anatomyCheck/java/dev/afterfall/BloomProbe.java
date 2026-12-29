@@ -71,7 +71,7 @@ final class BloomProbe {
             if(i%4==1) put(x,2,z,Blocks.OAK_LEAVES);
         }
     }
-    private static void view(ServerPlayer p,double x,double h,double z,double tx,double th,double tz) {
+    static void view(ServerPlayer p,double x,double h,double z,double tx,double th,double tz) {
         PallbearerProbe.view(p,X+x,h,Z+z,X+tx,th,Z+tz);
     }
     private static Bloom bloom() { return spawn(Population.BLOOM.get().create(level),X,Z,true); }
@@ -84,6 +84,7 @@ final class BloomProbe {
         plant=bloom();
     }
     static void frame(int absolute,ServerPlayer p) {
+        if (BloomGoreProbe.active()) { BloomGoreProbe.frame(absolute,p); return; }
         int t=absolute-origin;
         if (t==57) shot="55-bloom";
         if (t==66) view(p,3.39,1.45,-2.04,0,1.26,-.07);
@@ -186,10 +187,11 @@ final class BloomProbe {
             p.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);
             p.connection.teleport(12,y,13,0,0);
         }
-        if (b==238) stage="leave";
+        if (b==223) BloomGoreProbe.start(absolute,p,plant);
     }
     static void reload() {
         require(level.getEntity(saved) instanceof Bloom b && b.elapsed()<0,"stale cloud after rejoin");
+        BloomGoreProbe.reload(saved);
         log("BLOOM RELOAD PASS");
     }
 }

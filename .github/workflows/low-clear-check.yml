@@ -4,6 +4,8 @@ on:
     branches: [codex/ci-alpha5-logistics]
     paths:
       - 'src/alpha5/lowclearcheck/dev/afterfall/LowClearCheck.java'
+      - 'src/alpha5/pronecheck/parcool/dev/afterfall/ProneRival.java'
+      - 'tools/low-clear-check.init.gradle'
       - '.github/workflows/low-clear-check.yml'
 permissions:
   contents: read
@@ -34,7 +36,7 @@ jobs:
           chmod +x gradlew
           status=0
           export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
-          xvfb-run -a ./gradlew -I tools/low-clear-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -Pneo_version=21.1.262 -PparcoolConfig=config/parcool-server.toml "-Palpha5Run=lc1-$GITHUB_RUN_ID"  "-PtaczJar=$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar" "-PparcoolJar=$RUNNER_TEMP/parcool.jar" -PparcoolSha512=297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501 runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          xvfb-run -a ./gradlew -I tools/low-clear-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -Pneo_version=21.1.262 -PparcoolConfig=config/parcool-server.toml "-Palpha5Run=lc2-$GITHUB_RUN_ID"  "-PtaczJar=$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar" "-PparcoolJar=$RUNNER_TEMP/parcool.jar" -PparcoolSha512=297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501 runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
           grep -A6 'Failed to load options' "$RUNNER_TEMP/trial.log" || true
           grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
           grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|Mod ID:|requires .*version|Missing or unsupported|Failure message:|AF5 clear|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -60 || true

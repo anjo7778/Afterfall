@@ -112,9 +112,9 @@ public final class AfterfallRagdoll {
         double side = (actor.getId() % 2 == 0 ? 1 : -1);
         Vec3 velocity = local(actor.getDeltaMovement());
         if (velocity.length() > 5) velocity = velocity.normalize().scale(5);
-        Vec3 force = velocity.add(.29*side, -.08, prone ? -.45 : velocity.z < -.3 ? -1.55 : 1.55);
+        Vec3 force = velocity.add(.29*side, -.08, prone ? -.45 : velocity.z < -.3 ? -1.85 : 1.85);
         neck = new Point(prone ? new Vec3(0,19,-5) : new Vec3(0,.2,-1), force, 2.6);
-        pelvis = new Point(prone ? new Vec3(0,21,7) : new Vec3(0,12,0), force.scale(.54), 2.35);
+        pelvis = new Point(prone ? new Vec3(0,21,7) : new Vec3(0,12,0), force.scale(.38), 2.35);
         skull = new Point(neck.pos.add(0,prone ? 0 : -4,prone ? -4 : 0), force.scale(1.12), npc ? 4.65 : 4);
         for (int i=0; i<2; i++) {
             int sign = 2*i-1;
@@ -124,7 +124,7 @@ public final class AfterfallRagdoll {
             }
             if (!(i==0 ? RIGHT_LEG : LEFT_LEG).destroyed(wounds))
                 feet[i] = new Point(new Vec3(sign*2.3,floor-2,prone ? 17 : sign*.85),
-                        velocity.scale(.26).add(sign*.16,0,0),2);
+                        velocity.scale(.26).add(sign*.31,0,0),2);
         }
     }
 
@@ -179,6 +179,15 @@ public final class AfterfallRagdoll {
         b.next = b.next.subtract(correction.scale(1-weight));
     }
 
+    // A minimum neck-to-ankle distance limits the angle between the spine and thigh.
+    // Without this unilateral constraint, a planted foot can fold the chest into the knees.
+    private void hipLimit(Point foot, Vec3 offset) {
+        if (foot == null) return;
+        double minSqr = 12*12 + legLength*legLength + 24*legLength*.5; // cos(60 degrees)
+        if (foot.next.subtract(neck.next).subtract(offset).lengthSqr() < minSqr)
+            link(neck,foot,offset,Math.sqrt(minSqr),.34);
+    }
+
     private void step() {
         neck.predict();
         pelvis.predict();
@@ -192,7 +201,9 @@ public final class AfterfallRagdoll {
             for (int i=0; i<2; i++) {
                 int side = i*2-1;
                 link(neck,hands[i],down.scale(2).add(side*armSpan,0,0),9,.17);
-                link(pelvis,feet[i],new Vec3(side*2,0,0),legLength,.19);
+                Vec3 hipOffset = new Vec3(side*2,0,0);
+                link(pelvis,feet[i],hipOffset,legLength,.19);
+                hipLimit(feet[i],hipOffset);
             }
         }
         double motion = neck.commit()+pelvis.commit()+skull.commit();
@@ -231,9 +242,11 @@ public final class AfterfallRagdoll {
             if (actor instanceof Survivor) {
                 arm.getChild("elbow").xRot = -.08F;
                 leg.getChild("knee").xRot = .04F;
-                model.head.getChild("eyes").visible = false;
-                model.head.getChild("closed").visible = true;
             }
+        }
+        if (actor instanceof Survivor) {
+            model.head.getChild("eyes").visible = false;
+            model.head.getChild("closed").visible = true;
         }
         model.renderToBuffer(pose,buffers.getBuffer(model.renderType(texture)),light,OverlayTexture.NO_OVERLAY,-1);
         for (var layer : layers) if (layer instanceof HumanoidArmorLayer || layer instanceof PlateLayer)

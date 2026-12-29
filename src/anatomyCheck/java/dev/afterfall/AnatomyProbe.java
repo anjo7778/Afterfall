@@ -81,6 +81,16 @@ public final class AnatomyProbe {
         log("ragdoll "+mob.getType()+" removed="+mob.isRemoved()+" neck="+neck+" hip="+hip+" floor="+floor);
         require(mob.isRemoved() && neck.y>floor-8 && neck.y<floor && hip.y>floor-8 && hip.y<floor
              && Math.abs(neck.distanceTo(hip)-12)<1.0,"ragdoll ground or torso constraint");
+        var feet=(Object[])read(body,"feet");
+        for(int i=0;i<feet.length;i++){
+          var ankle=(net.minecraft.world.phys.Vec3)read(feet[i],"pos");
+          var leg=ankle.subtract(hip).add(i==0?2:-2,0,0);
+          double cosine=leg.normalize().dot(hip.subtract(neck).normalize());
+          log("hip alignment "+mob.getType()+" side="+i+" cosine="+cosine);
+          require(cosine>.2,"torso folded over leg");
+        }
+        var hands=(Object[])read(body,"hands");
+        require(hands[0]!=null && (hands[1]==null)==(mob instanceof Infected),"severed arm reappeared");
         human|=mob instanceof Survivor;
         infected|=mob instanceof Infected;
       }
@@ -257,13 +267,19 @@ public final class AnatomyProbe {
      medic.setCustomName(net.minecraft.network.chat.Component.literal("Roxy"));
      b=zombie(Strain.WALKER,.95,13.4,false);
    }
-   if(t==625){hit(b,-.23,1.31,10);shot="08-standing";}
+   if(t==625)hit(b,-.23,1.31,10);
+   if(t==642)shot="08-standing";
    if(t==650){
      hit(b,0,1.76,22);
      medic.hurt(level.damageSources().generic(),40);
      require(medic.isDeadOrDying() && b.isDeadOrDying(),"lethal hits");
    }
    if(t==658)shot="08-falling";
+   if(t==680){
+     p.getAbilities().flying=true;
+     p.onUpdateAbilities();
+     p.connection.teleport(.55,y+2,10.7,9,44);
+   }
    if(t==707)shot="09-rest";
    if(t==800)shot="10-clear";
    if(t==825)stage="leave";

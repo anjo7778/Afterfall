@@ -12,9 +12,9 @@ For parkour and sound, use **NeoForge 21.1.248** and the [field operations profi
 
 **Use a fresh world or a backup copy.** Enabling alpha1Outbreak filters every dimension, including mobs loaded from disk. Existing animals, pets, bosses and other mobs can disappear permanently on save. Turning the option off does not restore them. Keep this profile separate from ordinary worlds.
 
-Only Afterfall infected and human survivors appear as mobs. Players, armor stands, dropped items and vehicles that are not mobs remain available. Infected use the zombie model and hunt survivors and players. Villages keep their buildings. Their resident spawns become relief workers or medics, and iron golem spawns become guards. NPCs use human skins and have no villager trades. Patrol, treatment, alarms, shelter and infection use these NPCs.
+Only Afterfall infected and human survivors appear as mobs. Players, armor stands, dropped items and vehicles that are not mobs remain available. Infected use custom strain models and hunt survivors and players. Villages keep their buildings. Their resident spawns become relief workers or medics, and iron golem spawns become guards. Survivors use the Afterfall squad models and have no villager trades. Patrol, treatment, alarms, shelter and infection use these NPCs.
 
-See [Infected and armor](docs/INFECTED.md) for the roster and progression.
+See [Infected and armor](docs/INFECTED.md) for the roster and progression. The [native injury and ragdoll preview](docs/ANATOMY.md) covers activation, affected models and test scenarios.
 
 ## Try the Alpha 1 preview
 

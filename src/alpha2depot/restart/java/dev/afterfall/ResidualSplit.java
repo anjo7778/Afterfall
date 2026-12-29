@@ -108,6 +108,15 @@ final class ResidualSplit {
         ResidualReplacement.check(h, source, target, debit);
     }
 
+    private void fault(boolean debit, boolean missing, boolean inject) {
+        audit(debit, !debit);
+        if (inject) ResidualFault.inject(h, target, missing);
+        ResidualFault.check(h, target, missing);
+        h.assertTrue(!reconcile(), "Faulty authorization allowed settlement");
+        audit(debit, !debit);
+        ResidualFault.check(h, target, missing);
+    }
+
     private void confirm(String state) {
         audit(true, true);
         h.assertTrue(ResidualAck.matches(h, target, state) && !reconcile(), "Duplicate reconciliation");
@@ -159,6 +168,14 @@ final class ResidualSplit {
                     if (ResidualAck.ENABLED) {
                         left.audit(true, false);
                         right.audit(false, true);
+                        if (ResidualFault.ENABLED) {
+                            debit.fault(true, true, true);
+                            credit.fault(false, true, true);
+                            left.fault(true, false, true);
+                            right.fault(false, false, true);
+                            ResidualCut.checkpointAck(h);
+                            break;
+                        }
                         ResidualAck.mark(h, left.target, "revoked");
                         ResidualAck.mark(h, right.target, "revoked");
                         LaundryCut.flush(h);
@@ -186,6 +203,13 @@ final class ResidualSplit {
                     }
                 }
                 case "acknowledge", "verify" -> {
+                    if (ResidualFault.ENABLED) {
+                        debit.fault(true, true, false);
+                        credit.fault(false, true, false);
+                        left.fault(true, false, false);
+                        right.fault(false, false, false);
+                        break;
+                    }
                     if (ResidualAck.ENABLED) {
                         left.copied(true);
                         right.copied(false);
@@ -221,7 +245,13 @@ final class ResidualSplit {
         h.runAtTickTime(940, () -> {
             boolean done = !phase.equals("block");
             if (ResidualAck.ENABLED) {
-                if (done) {
+                if (done && ResidualFault.ENABLED) {
+                    debit.fault(true, true, false);
+                    credit.fault(false, true, false);
+                    left.fault(true, false, false);
+                    right.fault(false, false, false);
+                    LogUtils.getLogger().info("AF_FAULT PASS missing=2 corrupt=2 held=4 debit=7972+27 credit=7973+28 replays=0");
+                } else if (done) {
                     left.copied(true);
                     right.copied(false);
                     debit.confirm("ack");

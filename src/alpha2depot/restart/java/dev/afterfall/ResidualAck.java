@@ -30,7 +30,9 @@ final class ResidualAck {
                 || level.getBlockEntity(p) == null) return false;
         var record = book.getPersistentData();
         var tag = level.getBlockEntity(p).getPersistentData();
-        return state.equals(record.getString(STATE)) && record.hasUUID(ResidualSplit.KEY)
+        return record.contains("TrialTo", net.minecraft.nbt.Tag.TAG_LONG)
+                && record.contains("TrialFrom", net.minecraft.nbt.Tag.TAG_LONG)
+                && state.equals(record.getString(STATE)) && record.hasUUID(ResidualSplit.KEY)
                 && tag.hasUUID(ResidualSplit.KEY) && record.getUUID(ResidualSplit.KEY).equals(tag.getUUID(ResidualSplit.KEY))
                 && record.getLong("TrialTo") == p.asLong() && record.getLong("TrialFrom") == tag.getLong("TrialFrom");
     }

@@ -122,6 +122,9 @@ jobs:
             export AF_WASH_RACE=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
+          elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualFault.java; then
+            phases="block settle release verify"
+            export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true AF_RESIDUAL_SPLIT=true AF_RESIDUAL_ACK=true AF_RESIDUAL_FAULT=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualAck.java; then
             phases="block settle release acknowledge verify"
             export AF_DURABLE_ACK=true
@@ -239,7 +242,11 @@ jobs:
                 exit 1
               fi
               grep -F 'AF_SPLIT restored debit=7972+27 credit=7973+28' "$acklog"
-              grep -F 'AF_ACK crash repairs=2 revoked=2 ack=0 exit=89' "$acklog"
+              if [[ "${AF_RESIDUAL_FAULT:-}" == true ]]; then
+                grep -F 'AF_FAULT crash missing=2 corrupt=2 repairs=0 exit=89' "$acklog"
+              else
+                grep -F 'AF_ACK crash repairs=2 revoked=2 ack=0 exit=89' "$acklog"
+              fi
               grep -F 'non-zero exit value 89' "$acklog"
               continue
             fi
@@ -418,6 +425,9 @@ jobs:
             for phase in release verify; do
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
+          elif [[ "${AF_RESIDUAL_FAULT:-}" == true ]]; then
+            grep -F "AF_ACK PASS block pairs=4 each=8000" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
+            grep -F "AF_FAULT PASS missing=2 corrupt=2 held=4 debit=7972+27 credit=7973+28 replays=0" "$RUNNER_TEMP/depot-restart/verify/logs/latest.log"
           elif [[ "${AF_RESIDUAL_ACK:-}" == true ]]; then
             grep -F "AF_DURABLE restored acknowledged=2 revoked=2 pending=0" "$RUNNER_TEMP/depot-restart/verify/logs/latest.log"
             grep -F "AF_ACK PASS block pairs=4 each=8000" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"

@@ -49,7 +49,8 @@ final class ResidualCut {
         if (!ResidualAck.ENABLED) throw new IllegalStateException("Wrong interruption");
         requireDisposableBoot(h, "release");
         saveWithoutTickets(h);
-        System.err.println("AF_ACK crash repairs=2 revoked=2 ack=0 exit=89");
+        if (ResidualFault.ENABLED) System.err.println("AF_FAULT crash missing=2 corrupt=2 repairs=0 exit=89");
+        else System.err.println("AF_ACK crash repairs=2 revoked=2 ack=0 exit=89");
         System.err.flush();
         Runtime.getRuntime().halt(89);
     }

@@ -30,7 +30,7 @@ final class HoundProbe {
     private static int hunger;
     private static boolean pulled;
     private static boolean encounters;
-    private static final BlockPos.MutableBlockPos clearing=new BlockPos.MutableBlockPos();
+    private static BlockPos clearing;
     private static boolean spawnable() {
         var random=net.minecraft.util.RandomSource.create(82176);
         for (int i=0;i<128;i++) if (net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(
@@ -101,29 +101,34 @@ final class HoundProbe {
     static void frame(int absolute,ServerPlayer p) {
         int t=absolute-origin;
         if (t==52) shot="44-hound";
-        if (t==60) view(p,1.15,1.24,-2.61,0,1.12,-.86);
+        if (t==60) view(p,1.15,1.24,-2.76,0,1.05,-.86);
         if (t==79) shot="45-jaws";
         if (t==87) view(p,-3.11,.98,-.25,0,.79,-.04);
         if (t==106) shot="46-profile";
         if (t==110) {
-            clearing.set(X-37,y,Z);
-            level.getChunkAt(clearing);
+            // The test road is one block above the natural grass outside the set.
+            clearing=level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    new BlockPos(X-37,y,Z));
+            require(level.isEmptyBlock(clearing) && level.getBlockState(clearing.below())
+                    .isValidSpawn(level,clearing.below(),Population.HOUND.get()),"missing ground "+clearing);
+            log("HOUND clearing "+clearing+" on "+level.getBlockState(clearing.below()));
             encounters=AfterfallConfig.HOUND_ENCOUNTERS.get();
             AfterfallConfig.HOUND_ENCOUNTERS.set(true);
             level.setDayTime(12*24000L+18000);
         }
         if (t==113) {
-            require(!spawnable(),"early encounter");
+            require(!CarrionHound.habitat(level,clearing) && !spawnable(),"early encounter");
             level.setDayTime(13*24000L+18000);
         }
         if (t==116) {
+            require(CarrionHound.habitat(level,clearing),"day 14 habitat "+clearing+" time="+level.getDayTime());
             require(spawnable(),"day 14 placement "+clearing+" dark="+level.getSkyDarken());
             ash=dog(-2.04,1.04,1,58,false);
             coal=dog(2.15,.69,2,68,false);
             view(p,-.58,1.08,-4.59,0,.83,.19);
         }
         if (t==119) {
-            require(!spawnable(),"pack cap exceeded");
+            require(!CarrionHound.habitat(level,clearing) && !spawnable(),"pack cap exceeded");
             AfterfallConfig.HOUND_ENCOUNTERS.set(encounters);
             log("HOUND SPAWN PASS day 13 blocked, day 14 eligible, cap 3 blocked");
         }

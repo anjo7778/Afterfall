@@ -70,6 +70,8 @@ public final class RimNavigation {
             }
         }
         verifyGap();
+        CrowdControls.run(h, deck);
+        verifyGap();
         target = EntityType.VILLAGER.create(level);
         target.setNoAi(true);
         target.setSilent(true);
@@ -224,6 +226,9 @@ public final class RimNavigation {
                         t.lane, t.targeted, t.following, t.near, t.mob.getX() - deck.getX(), t.closeContact);
             }
             RimTrace.closestApproach();
+            LogUtils.getLogger().info("AF_RIM PRESSURE guarded={} beforeCrossing=true", CrowdEdge.limited);
+            h.assertTrue(CrowdEdge.limited > 0, "no edge pressure during live group trial");
+            CrowdEdge.limited = 0;
             h.assertTrue(peakTargeted >= 4 && peakPursuit >= 3 && peakRim >= 3 && approaching >= 4 && nodeSamples > 0,
                     "too little independent activity at rim");
             open();
@@ -237,6 +242,8 @@ public final class RimNavigation {
             h.assertTrue(across >= 3 && peakBridge >= 3, "no active group crossing");
             team.forEach(t -> t.trace.report(false));
             h.assertTrue(team.stream().filter(t -> t.trace.active()).count() >= 4, "missing movement evidence");
+            h.assertTrue(CrowdEdge.limited == 0, "interference on full-width crossing");
+            CrowdEdge.enabled = false;
             RimTrace.clear();
             LogUtils.getLogger().info("AF_RIM PASS tracked={} unsafeNodes=0 departures=0 hurt=0", team.size());
             team.forEach(t -> t.mob.discard());

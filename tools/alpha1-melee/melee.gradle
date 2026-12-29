@@ -1,0 +1,32 @@
+import java.nio.file.Files
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
+    throw new GradleException('Only the isolated hosted melee job is supported')
+}
+sourceSets.main.java {
+    srcDir 'tools/alpha1-melee'
+    srcDir 'src/gametest/java'
+    exclude '**/*GameTest.java', '**/guard/*Test.java'
+}
+tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    timeout = Duration.ofMinutes(4)
+    doFirst {
+        workingDir Files.createTempDirectory(new File(System.getenv('RUNNER_TEMP')).toPath(), 'melee-').toFile()
+    }
+    doLast {
+        def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
+        def proof = ['AF_MELEE PASS cases=6 distinctPairs=2 duplicateMatches=0',
+                     'All 1 required tests passed', 'Game test server shutting down', 'All dimensions are saved']
+        for (def phase : ['AF_MELEE HIT ', 'AF_MELEE FINAL ']) {
+            if (lines.count { it.contains(phase) } != 6) throw new GradleException("Missing ${phase} results")
+        }
+        for (def marker : proof) {
+            if (lines.count { it.contains(marker) } != 1) throw new GradleException("Expected one ${marker}")
+        }
+    }
+}

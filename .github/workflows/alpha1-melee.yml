@@ -1,0 +1,33 @@
+name: Alpha 1 villager lethal melee boundary
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-melee.yml
+      - tools/alpha1-melee/**
+
+permissions:
+  contents: read
+
+jobs:
+  melee:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Verify the Gradle wrapper and pin the distribution
+        run: |
+          test "$(git hash-object src/main/java/dev/afterfall/Infection.java)" = a19f677a42d5cd528cbb7c7d79c8e0498115502f
+          test "$(git hash-object src/main/java/dev/afterfall/EmergencyCare.java)" = 3cb6edc2aec96d46c0164f633ec26827c4e9fc2e
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Observe original and outcome presence during lethal zombie attacks
+        run: |
+          printf "\napply from: 'tools/alpha1-melee/melee.gradle'\n" >> build.gradle
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runGameTestServer

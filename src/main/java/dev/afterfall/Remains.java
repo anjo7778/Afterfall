@@ -56,6 +56,10 @@ public final class Remains extends Entity {
                 || actor.isInvisible() || actor.isBaby()
                 || !(actor instanceof Infected || actor instanceof Survivor || actor instanceof Player)) return;
         var nearby=level.getEntitiesOfClass(Remains.class,actor.getBoundingBox().inflate(32));
+        // Player.die can forward to LivingEntity.die and publish the same death twice.
+        if (nearby.stream().anyMatch(r->r.look().getInt("id")==actor.getId()
+                && r.look().getLong("born")==level.getGameTime()
+                && r.look().getUUID("source").equals(actor.getUUID()))) return;
         if (nearby.size()>=12) {
             var oldest=nearby.stream().filter(r->r.helper==null)
                     .max(java.util.Comparator.comparingInt(r->r.tickCount)).orElse(null);

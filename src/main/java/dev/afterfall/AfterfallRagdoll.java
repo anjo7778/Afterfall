@@ -103,17 +103,17 @@ public final class AfterfallRagdoll {
     }
 
     static void brace(HumanoidModel<?> model,boolean medic) {
-        float reach=medic?6.3F:4.9F;
+        float reach=medic?5.3F:3.6F;
         model.body.setPos(0,medic?5.6F:3.65F,-reach);
         model.body.setRotation(medic?.83F:.68F,0,0);
-        model.head.setPos(0,medic?5.9F:4.15F,-reach-1.15F);
-        model.head.setRotation(.68F,0,0);
+        model.head.setPos(0,medic?5.9F:4.15F,-reach-.45F);
+        model.head.setRotation(.53F,0,0);
         model.hat.copyFrom(model.head);
         for (int sign:new int[]{-1,1}) {
             var arm=sign<0?model.rightArm:model.leftArm;
             var leg=sign<0?model.rightLeg:model.leftLeg;
-            arm.setPos(sign*5,medic?7.16F:5.52F,-reach+1);
-            arm.setRotation(medic?-.44F:-.7F,0,sign*.12F);
+            arm.setPos(sign*5,medic?7.16F:5.52F,-reach+.5F);
+            arm.setRotation(medic?-.49F:-.81F,0,-sign*.055F);
             arm.getChild("elbow").setRotation(-.26F,0,0);
             leg.setPos(sign*2,12.6F,3.5F);
             leg.xRot=leg.xRot*.55F-.25F;

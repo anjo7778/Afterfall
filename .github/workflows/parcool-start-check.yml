@@ -1,0 +1,38 @@
+name: ParCool crawl eligibility diagnostic
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - 'tools/parcool-start-check.init.gradle'
+      - 'src/alpha5/parcoolstartcheck/dev/afterfall/ParCoolStartCheck.java'
+      - '.github/workflows/parcool-start-check.yml'
+permissions:
+  contents: read
+jobs:
+  conservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run isolated client
+        run: |
+          set -euo pipefail
+          (
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 100 'https://cdn.modrinth.com/data/Fsvx2bdR/versions/EGZXUNjA/ParCool-1.21.1-4.0.1.6.jar' -o parcool.jar
+          echo '297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501  parcool.jar' | sha512sum -c -
+          )
+          chmod +x gradlew
+          status=0
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          xvfb-run -a ./gradlew -I tools/parcool-start-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=pc5-$GITHUB_RUN_ID"  -Pneo_version=21.1.265 "-PparcoolJar=$RUNNER_TEMP/parcool.jar" -PparcoolSha512=297a3d861a8889c1dd63c91daa68825700db8f9bc6c490a804b61080e91df33a52370567c5e2b1fc1d2cad21828f1092c0036ba5ac7c4d256542447f629e0501 runClient > "$RUNNER_TEMP/trial.log" 2>&1 || status=$?
+          grep -A10 '^FAILURE' "$RUNNER_TEMP/trial.log" || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 parcool start|Exception in thread' "$RUNNER_TEMP/trial.log" | tail -140 || true
+          test "$status" = 0
+          grep -F 'AF5 parcool start ANSWERED' "$RUNNER_TEMP/trial.log"

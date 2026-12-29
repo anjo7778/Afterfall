@@ -17,6 +17,7 @@ final class HorrorProbe {
         if (t==1) {
             level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,server);
             level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,server);
+            level.getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false,server);
             level.setDayTime(6000);
             y=-59;
             for (int x=-10;x<=10;x++) for (int z=-7;z<=10;z++) {
@@ -33,7 +34,7 @@ final class HorrorProbe {
         }
         if (t==25) zombie(Strain.WALKER,0,2.2,false);
         if (t==60) shot="walker";
-        if (t==78) { clear(); zombie(Strain.SCREAMER,0,1.6,false); }
+        if (t==78) { clear(); zombie(Strain.SCREAMER,0,1.98,false); }
         if (t==108) shot="screamer";
         if (t==128) { clear(); zombie(Strain.STALKER,0,2.3,false); }
         if (t==158) shot="stalker";
@@ -56,8 +57,10 @@ final class HorrorProbe {
             require(beast.state()==Knellback.WARN && hp==p.getHealth(),"early hit");
             shot="warning";
         }
+        if (t>=264 && t<=302 && t%5==0)
+            log("charge "+t+" state="+beast.state()+" pos="+beast.position()+" player="+p.position()+" hp="+p.getHealth());
         if (t==302) {
-            require(beast.state()==Knellback.RECOVER && p.getHealth()<hp,"charge missed");
+            require(beast.state()==Knellback.RECOVER && p.getHealth()<hp,"charge missed at "+beast.position()+" hp="+p.getHealth());
             hp=p.getHealth();
             p.gameEvent(GameEvent.PROJECTILE_SHOOT);
         }
@@ -67,8 +70,8 @@ final class HorrorProbe {
             clear();
             p.setGameMode(GameType.CREATIVE);
             p.connection.teleport(0,y,0,0,10);
-            zombie(Strain.WALKER,.95,3.9,false);
-            spawn(Population.KNELLBACK.get().create(level),-.72,4,false);
+            zombie(Strain.WALKER,.84,3.35,false);
+            spawn(Population.KNELLBACK.get().create(level),-.66,3.4,false);
         }
         if (t==375) shot="pair";
         if (t==405) {

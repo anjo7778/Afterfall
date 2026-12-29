@@ -65,7 +65,12 @@ final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.M
                     d.box(RIDGE, kneeX,kneeY,kneeZ, 3.8F,4.3F,4);
                     d.link(DARK, kneeX,kneeY,kneeZ, footX,footY,footZ, 1.85F);
                     d.link(HORN, kneeX+s*.56F,kneeY,kneeZ, footX+s*.6F,footY-5,footZ, 1.25F);
-                    d.box(IVORY, footX,footY,footZ-.9F, 1.7F,1.8F,3.6F);
+                    d.box(HORN, footX,footY,footZ-.9F, 1.7F,1.8F,3.6F);
+                    d.link(IVORY, footX,footY-.3F,footZ-2,footX-s*.9F,footY+.47F,footZ-3.7F,.79F);
+                    if (i<0) {
+                        d.link(HORN,kneeX,kneeY,kneeZ,kneeX+s*1.7F,kneeY-2,kneeZ-3,2.2F);
+                        d.link(IVORY,kneeX+s*1.7F,kneeY-2,kneeZ-3,kneeX+s*2,kneeY-1,kneeZ-6,1.1F);
+                    }
                 }
             }
             pose.pushPose();
@@ -104,14 +109,19 @@ final class KnellbackRenderer extends MobRenderer<Knellback, KnellbackRenderer.M
             d.box(HORN,0,-2,-5, 9,6,5);
             d.box(IVORY,0,-2,-7, 6,6,4);
             d.box(IVORY,0,-.6F,-9, 3.5F,5,2);
-            d.box(DARK,0,2,-5.9F, 7,3,5);
+            d.box(DARK,0,2,-5.9F, 7,4,5);
+            d.box(0x53172b,0,3+flare,-8.15F,6,4+flare*2,1);
             for (int i=-2;i<=2;i++) {
                 float h = 3.6F-Math.abs(i)*.65F+flare*2+.25F*breath;
-                d.box(flare>0 ? FLAME : COPPER,i*1.31F,1+h/2,-8.58F, .73F,h,.72F);
+                d.box(flare>0 ? FLAME : COPPER,i*1.14F,1+h/2,-8.84F, .55F,h,.72F);
+                d.link(IVORY,i*1.08F,1,-9.3F,i*.87F,2.36F+Math.abs(i)*.57F,-9.8F,.67F);
             }
+            d.box(HIDE,0,5+flare*2,-7.1F,6.7F,1.18F,4);
             for (int s=-1;s<=1;s+=2) {
                 d.link(IVORY,s*4,-2,-5,s*4.3F,4,-7,1.65F);
-                d.link(HORN,s*4.3F,4,-7,s*3,5+flare,-10,1.1F);
+                d.link(HORN,s*4.3F,4,-7,s*3,5+flare*2,-10,1.1F);
+                d.link(IVORY,s*3,5+flare*2,-10,s*2.3F,3.23F+flare*2,-11,1);
+                d.link(HORN,s*3.75F,-3,-5,s*1.6F,-1.66F,-9.3F,.86F);
             }
             pose.popPose();
         }

@@ -57,6 +57,8 @@ public final class AnatomyProbe {
     c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042 || t>=1250 && t<1257);
   }
   if(stage.equals("title") && c.screen instanceof TitleScreen title){
+    if ("1".equals(System.getenv("AF_HORROR")))
+      org.lwjgl.glfw.GLFW.glfwSetWindowSize(c.getWindow().getWindow(),800,1000);
     stage="play"; gore=ModList.get().isLoaded("activeragdoll");
     log("START gore="+gore+" world="+WORLD);
     c.options.hideGui=true;

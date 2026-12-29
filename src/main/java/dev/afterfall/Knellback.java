@@ -82,7 +82,7 @@ final class Knellback extends Monster {
     }
 
     private void recover() {
-        getNavigation().stop();
+        getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0);
         mark = null;
         entityData.set(STATE, RECOVER);
         remaining = REST_TIME;
@@ -110,7 +110,7 @@ final class Knellback extends Monster {
                 if (--remaining > 0) return;
                 entityData.set(STATE, RUSH);
                 remaining = BURST;
-                getNavigation().moveTo(mark.x, mark.y, mark.z, 1.42);
+                getMoveControl().setWantedPosition(mark.x, getY(), mark.z, 1.42);
             }
             case RUSH -> {
                 var victim = touching();
@@ -118,8 +118,11 @@ final class Knellback extends Monster {
                     swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                     doHurtTarget(victim);
                     recover();
-                } else if (--remaining <= 0 || getNavigation().isDone() || distanceToSqr(mark) < 1) {
+                } else if (--remaining <= 0 || horizontalCollision || distanceToSqr(mark) < 1) {
                     recover();
+                } else {
+                    // Aim at the sound itself. A wide mob's navigation node can end short of contact.
+                    getMoveControl().setWantedPosition(mark.x, getY(), mark.z, 1.42);
                 }
             }
             case RECOVER -> {

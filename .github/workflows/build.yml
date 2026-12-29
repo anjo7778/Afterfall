@@ -65,7 +65,7 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 543 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 561 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   prior-night-report:
@@ -89,10 +89,10 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run view 52515643372 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
-      - name: Review mine ownership in the preserved street report
+        run: gh run view 52525812297 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
+      - name: Reconcile prior site and surrounding terrain reports
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
-        run: python -B tools/alpha3/tile_owner.py log "$RUNNER_TEMP/calvale.txt"
+        run: python -B tools/alpha3/city_reconcile.py "$RUNNER_TEMP/calvale.txt"
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')
@@ -111,9 +111,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify player storage and city continuity through unload and restart
+      - name: Verify Afterfall persistence alongside ZCT and the gun profile
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           chmod +x gradlew
-          bash tools/alpha3-city-home.sh
+          bash tools/alpha3-gun-state.sh

@@ -1,0 +1,49 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-gun-state.sh. build.gradle and the submitted checks stay unchanged. No data pack is added.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck', 'alpha3ExplorePart', 'alpha3HomePart'].each {
+            if (project.providers.gradleProperty(it).isPresent()) throw new GradleException("Run the state check without -P${it}")
+        }
+        project.sourceSets.main.java.srcDir project.layout.buildDirectory.dir('alpha3-gun-state/java').get().asFile
+        def stateDir = project.layout.buildDirectory.dir('alpha3GunState').get().asFile
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.runs.client.workingDirectory stateDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(40)
+            maxHeapSize = '5G' // As in the gun trials.
+            systemProperty 'afterfall.gunPart', '1' // Read by the molotov trial, which acts only on loot that a click rolls.
+            doFirst {
+                def built = { new File(classes, "${it}.class").isFile() }
+                if (!['CityStateCheck', 'BloodPackReload'].every(built)) throw new GradleException('Run gun_state_check.py prepare first')
+                if (built('GunCityCheck')) throw new GradleException('A fixture of another check is still there')
+                def jars = (new File(stateDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                if (['saves', 'copies', 'live', 'state'].any { new File(stateDir, it).exists() }) {
+                    throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                }
+                // The same switches and options as in alpha3-state.init.gradle.
+                def config = new File(stateDir, 'config')
+                config.mkdirs()
+                new File(config, 'afterfall-common.toml').text = '''alpha1Outbreak = true
+infection = true
+emergencyPersonnel = false
+'''
+                new File(stateDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

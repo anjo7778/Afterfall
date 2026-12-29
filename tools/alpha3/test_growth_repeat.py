@@ -3,7 +3,9 @@ from contextlib import redirect_stdout
 from importlib.util import find_spec
 from io import StringIO
 from pathlib import Path
+import re
 import unittest
+from unittest.mock import patch
 
 import growth_check
 import growth_repeat
@@ -16,6 +18,11 @@ OLD, SAME, VARIES, ALONE = control.OLD_PLACE, control.NEW_PLACE, (3244, -44, -19
 GROWN = {OLD: SENSOR, SAME: CATALYST, VARIES: SENSOR}
 SECOND = {SAME: CATALYST, VARIES: SHRIEKER}
 REPORT = "--- Whole world against grown world\nFAIL Whole against grown: Block entity at (1, -40, 1): something"
+
+
+def printed(text):
+    """The positions in the printed list. Its lines start with two spaces and hold nothing else."""
+    return {tuple(map(int, pos.split(","))) for line in re.findall(r"^  (-?\d+,.*)$", text, re.M) for pos in line.split()}
 
 
 @unittest.skipUnless(find_spec("nbtlib"), "nbtlib required to build synthetic saves")
@@ -41,10 +48,12 @@ class GrowthRepeatTest(unittest.TestCase):
 
     def assert_result(self, expected, *texts, code=0):
         with redirect_stdout(StringIO()) as out:
-            found = growth_repeat.main([str(self.root), str(self.root / "report.txt"), "--exit", str(code)])
+            found = growth_repeat.main([str(self.root), str(self.root / "report.txt"), "--exit", str(code),
+                                        "--list", str(self.root / "blocks.tsv")])
         self.assertEqual(expected, found, out.getvalue())
         for text in (*texts, "there is no waiver for sculk"):
             self.assertIn(text, out.getvalue())
+        return out.getvalue()
 
     def test_each_place_gets_its_reason(self):
         self.build()
@@ -58,7 +67,44 @@ class GrowthRepeatTest(unittest.TestCase):
 
     def test_place_that_only_the_grown_world_has_stays_open(self):
         self.build({**GROWN, ALONE: SENSOR, (3247, 70, -1915): "minecraft:chest"})
-        self.assert_result(3, f"SCULK OPEN {ALONE}", "1 of 4 sculk places stay open", "OTHER OPEN (3247, 70, -1915)")
+        self.assert_result(3, f"SCULK OPEN {ALONE}", "1 of 4 sculk places stay open",
+                           "LIST OPEN 1x first stone, second stone, grown chest, before the restart stone at carvers\n"
+                           "  3247,70,-1915\n")
+
+    def test_open_place_of_another_block_is_never_a_clean_result(self):
+        self.build({**GROWN, (3247, 70, -1915): "minecraft:andesite"})
+        self.assert_result(3, "0 of 3 sculk places stay open, and 1 of 1 other places")
+
+    def test_1766_open_places_as_in_run_52436717238_are_all_counted_and_kept(self):
+        kinds = ["minecraft:andesite"] * 1000 + ["minecraft:tuff"] * 700 + ["minecraft:bricks"] * 66
+        many = {(3232 + i % 16, 64 + i // 256, -1920 + i // 16 % 16): kind for i, kind in enumerate(kinds)}
+        twin = (3215, 70, -1910)  # Only the second whole world has it.
+        self.build({**GROWN, **many}, {**SECOND, twin: "minecraft:granite"})
+        texts = ("0 of 3 sculk places stay open, and 1766 of 1766 other places", "All other blocks by reason {'OPEN': 1766}",
+                 "CHUNK (202, -120) OPEN 1766: {'Y 48 to 159': 1766}", "OPEN KIND 66x minecraft:stone to minecraft:bricks",
+                 "Open kinds 3 with 1766 places, shown 3 with 1766", "COMPLETE LIST blocks.tsv: 1770 places")
+        full = self.assert_result(3, *texts, "Printed 1770 of 1770 places. 0 are only in the complete list")
+        self.assertNotIn("INCOMPLETE", full)
+        data = (self.root / "blocks.tsv").read_bytes()
+        rows = [line.split("\t") for line in data.decode("utf8").splitlines()]
+        self.assertEqual(list(growth_repeat.COLUMNS), rows[0])
+        found = {tuple(map(int, row[:3])): row[3:] for row in rows[1:]}
+        self.assertEqual((1770, 1770), (len(rows) - 1, len(found)))
+        self.assertEqual({**many, OLD: SENSOR, SAME: CATALYST, VARIES: SENSOR, twin: "minecraft:stone"},
+                         {pos: row[3] for pos, row in found.items()})
+        self.assertEqual(set(many), {pos for pos, row in found.items() if row[0] == growth_repeat.OPEN})
+        self.assertEqual(growth_repeat.TWIN, found[twin][0])
+        self.assertEqual(found.keys(), printed(full))
+
+        # A smaller limit shortens the printed list only. Every count, the file and the exit stay the same.
+        with patch.object(growth_repeat, "MAX_LIST", 5000):
+            short = self.assert_result(3, *texts)
+        self.assertEqual(data, (self.root / "blocks.tsv").read_bytes())
+        shown = printed(short)
+        self.assertTrue(set() < shown < found.keys())
+        self.assertIn(f"Printed {len(shown)} of 1770 places. {1770 - len(shown)} are only in the complete list", short)
+        self.assertLessEqual(shown, set(many))  # Open places come first.
+        self.assertLess(len(short), len(full))
 
     def test_save_before_the_restart_proves_only_sculk_that_was_there(self):
         self.build({**GROWN, ALONE: SENSOR}, before={OLD: SENSOR, ALONE: SENSOR})
@@ -95,11 +141,25 @@ class GrowthRepeatTest(unittest.TestCase):
 
 
 class GrowthRepeatFilesTest(unittest.TestCase):
+    def test_printed_report_stays_small_for_any_number_of_places(self):
+        # Every block of 25 sections, with many kinds. No save is needed.
+        rows = {(3184 + x, y, -1984 + z): (growth_repeat.OPEN, "minecraft:stone", "minecraft:stone", f"some:block_{x * z % 500}",
+                                          "minecraft:air", "minecraft:carvers")
+                for x in range(80) for y in range(16) for z in range(80)}
+        with redirect_stdout(StringIO()) as out:
+            growth_repeat.print_rows(rows)
+        text = out.getvalue()
+        self.assertLess(len(text), growth_repeat.MAX_LIST + 20_000)
+        shown = len(printed(text))
+        self.assertIn("All places by reason {'OPEN': 102400} total 102400", text)
+        self.assertIn(f"Printed {shown} of 102400 places. {102400 - shown} are only in the complete list", text)
+        self.assertEqual(102400, sum(int(count) for count in re.findall(r"^CHUNK \(.*\) OPEN (\d+):", text, re.M)))
+
     def test_strict_check_runs_first_and_its_exit_wins(self):
         script = (TOOLS / "alpha3-growth-repeat.sh").read_text(encoding="utf8")
         order = [script.index(text) for text in (
             "!= github-hosted", "bash tools/alpha3-growth-complete.sh", 'mv "$root/saves/zct-whole"', "-Palpha3GrowthPart=3",
-            "growth_repeat.py \"$root\"", 'if [[ $game != 0 ]]; then exit "$game"; fi\nexit "$result"')]
+            "growth_repeat.py \"$root\"", "--list build/alpha3-growth-repeat-blocks.tsv", 'if [[ $game != 0 ]]; then exit "$game"; fi\nexit "$result"')]
         self.assertEqual(sorted(order), order)
         for name in ("growth_check.py", "growth_pairs.py", "fresh_pair_check.py"):
             self.assertNotIn("growth_repeat", (TOOLS / "alpha3" / name).read_text(encoding="utf8"))

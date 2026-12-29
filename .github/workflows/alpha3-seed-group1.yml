@@ -1,4 +1,4 @@
-name: ZCT arrival preflight group 1
+name: ZCT arrival diagnostic seed 1002
 on:
   workflow_call:
 
@@ -11,14 +11,14 @@ concurrency:
 jobs:
   survey:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
     env:
-      BASE: e5363d62d2d7d8f08a2d6cf4c0fc18f18c55ee20
+      BASE: e09d4e3008aa5bd0354826a843340a1b83b95790
     steps:
-      - name: Require the first dedicated Phase 3 push
+      - name: Require the first dedicated seed 1002 diagnostic push
         env:
           HOST: ${{ runner.environment }}
           BEFORE: ${{ github.event.before }}
@@ -66,6 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git -C reviewed rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C reviewed show -s --format=%P HEAD)" == "$BASE" ]]
+          # All five signed-off fixture inputs must still be the exact base blobs.
+          git -C reviewed diff --quiet --no-renames "$BASE" HEAD -- src/arrivalseed tools/alpha3/arrival_seed_check.py tools/alpha3/test_arrival_seed.py
           [[ "$(git -C base rev-parse HEAD)" == "$BASE" && "$(git -C base rev-parse HEAD:src/main)" == 8b3b4e3f007bc45ecec2fd40232f4677c49a8014 ]]
           [[ "$(git -C base rev-parse HEAD:gradle/wrapper)" == d962e47886ba8a741c8e4cbac5c898e3f3f707ec ]]
           sha256sum --check --status <<'BASEFILES'
@@ -90,7 +92,7 @@ jobs:
           eff3f0ed64be624d5d9cceaf3ac6cb84ca338584cc9eb04013d77b147e441484 src/arrivalseed/arrival-seed.sh
           ea4d250f8b9fdf144bd5348b9548b93c9ec44f2bcdcac28bdd803ee01f44db2c tools/alpha3/arrival_seed_check.py
           82d233c77052be2957d9c5c47baece57f0dbba8eae5a050ffe5a420c57251660 tools/alpha3/test_arrival_seed.py
-          cad970a80e7855804b81ac2900ee10e072299b3d3b59ba67a81ebd1a2e823431 tools/alpha3/seed_group1.py
+          cc9161339ac288cad2e71577d8421df09311a92930481f8d0c161a0eaf882e99 tools/alpha3/seed_group1.py
           FIXTURE
           printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
           curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
@@ -99,7 +101,7 @@ jobs:
           tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
           echo "STAGE=$stage" >> "$GITHUB_ENV"
 
-      - name: Survey only seeds 1001 through 1010 once in order
+      - name: Diagnose seed 1002 once with screened evidence
         env:
           HOST: ${{ runner.environment }}
         run: |
@@ -109,4 +111,4 @@ jobs:
             GRADLE_USER_HOME="$STAGE/gradle" LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
-            timeout --kill-after=30s 142m python3 -I -B tools/alpha3/seed_group1.py
+            timeout --kill-after=30s 24m python3 -I -B tools/alpha3/seed_group1.py

@@ -1,5 +1,6 @@
-"""One hosted group. The original batch launcher and reporting CLI are never invoked."""
+"""One hosted diagnostic. No group ranking or replay."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -7,9 +8,8 @@ import runpy
 import shutil
 import subprocess
 import sys
-from fractions import Fraction
 
-SEEDS = range(1001, 1011)
+SEED = 1002
 ROOT = Path("build/arrivalSeed")
 PROFILE = Path("build/seed-imports")
 INIT = "src/arrivalseed/arrival-seed.init.gradle"
@@ -81,28 +81,66 @@ def stage():
 
 
 def evidence(log, seed, judge):
+    global phase
+    phase = "evidence_counts"
     marker = "AF_SEED "
     rows = [s.partition(marker)[2].strip() for s in log.splitlines() if marker in s]
-    require(len(rows) == log.count("AF_SEED") == 4)
-    require(rows[0] == f"start seed={seed} neoforge=21.1.262" and rows[-1] == f"done seed={seed}")
-    arrival = re.fullmatch(rf"arrival seed={seed} x=(-?\d+) y=-?\d+ z=(-?\d+) spawn=(-?\d+),-?\d+,(-?\d+) radius=10", rows[1])
-    require(arrival)
-    x, z, sx, sz = map(int, arrival.groups())
-    require(max(abs(x-sx), abs(z-sz)) <= 10)
     save = "All dimensions are saved"
-    require(log.count(save) == 1 and log.index(marker + rows[2]) < log.index(save) < log.index(marker + rows[-1]))
+    diagnostics["counts"] = {
+        "markers": log.count("AF_SEED"), "rows": len(rows), "saves": log.count(save),
+        **{name: log.count(marker + name) for name in ("start", "arrival", "result", "done")},
+        **{key: log.count(marker + "result=" + key) for key in ("measured", "no_city", "incomplete")},
+    }
+    # Observe only a unique bounded numeric radius, even when another gate fails first.
+    arrivals = [r for r in rows if r.startswith("arrival ")]
+    if len(arrivals) == 1:
+        values = re.findall(r"(?:^| )radius=([^ ]*)", arrivals[0])
+        if len(values) == 1 and re.fullmatch(r"-?[0-9]{1,10}", values[0]):
+            value = int(values[0])
+            if -(2**31) <= value < 2**31:
+                diagnostics["radius"] = value
+    require(len(rows) == log.count("AF_SEED") == 4)
+    phase = "evidence_order"
+    require(rows[0].startswith("start ") and rows[1].startswith("arrival ")
+            and rows[2].startswith("result=") and rows[3].startswith("done "))
+    phase = "start_seed"
+    require(rows[0].startswith(f"start seed={seed} "))
+    phase = "loader"
+    require(rows[0] == f"start seed={seed} neoforge=21.1.262")
+    phase = "done_seed"
+    require(rows[-1] == f"done seed={seed}")
+    phase = "arrival_seed"
+    require(rows[1].startswith(f"arrival seed={seed} "))
+    phase = "arrival_format"
+    arrival = re.fullmatch(rf"arrival seed={seed} x=(-?\d+) y=-?\d+ z=(-?\d+) spawn=(-?\d+),-?\d+,(-?\d+) radius=(\S+)", rows[1])
+    require(arrival)
+    phase = "radius"
+    require(arrival[5] == "10" and diagnostics["radius"] == 10)
+    phase = "spawn_offset"
+    x, z, sx, sz = map(int, arrival.groups()[:4])
+    require(max(abs(x-sx), abs(z-sz)) <= 10)
+    phase = "save_count"
+    require(log.count(save) == 1)
+    phase = "save_order"
+    require(log.index(marker + rows[2]) < log.index(save) < log.index(marker + rows[-1]))
+    phase = "judge"
     kind, _, share = judge(log, seed, 0)
     if rows[2] == "result=no_city":
+        phase = "no_city_kind"
         require(kind == "none")
         return "no_city", 0, 0, 0
     if re.fullmatch(r"result=incomplete why=(?:not_loaded|player_moved_or_chunks_forced|chunk_unloaded)", rows[2]):
+        phase = "incomplete_kind"
         require(kind == "incomplete")
         return "incomplete", 0, 0, 0
     measured = re.fullmatch(r"result=measured possible=(\d+) fit=(\d+) actual=(true|false) without_city=(\d+) site=(.+)", rows[2])
+    phase = "measurement_format"
     require(measured)
+    phase = "measurement_bounds"
     possible, fit, actual, refused, site = measured.groups()
     possible, fit = int(possible), int(fit)
     require(0 <= fit <= possible <= 441 and int(refused) <= 8281 * 12)
+    phase = "site"
     if actual == "true":
         require(re.fullmatch(r"Site\[x=-?\d+, y=-?\d+, z=-?\d+, heading=[XZ], city=\["
                              r"zct_cities:[a-z0-9._/-]+@-?\d+(?:, zct_cities:[a-z0-9._/-]+@-?\d+)*\]\]", site))
@@ -110,6 +148,7 @@ def evidence(log, seed, judge):
         require(site == "null")
     if not possible or (actual == "true" and not fit):
         return "incomplete", fit, possible, int(actual == "true")
+    phase = "judge_share"
     require(kind == ("street" if fit else "none") and share == fit / possible)
     return kind, fit, possible, int(actual == "true")
 
@@ -117,7 +156,7 @@ def evidence(log, seed, judge):
 def run_one(seed, judge):
     global phase
     phase = "fresh"
-    require(seed in SEEDS and not ROOT.exists())
+    require(seed == SEED and not ROOT.exists())
     # Create a durable per-job claim before launch. Each finished client keeps its own entire directory.
     claim = Path(f"build/attempt-{seed}")
     claim.mkdir()
@@ -139,8 +178,7 @@ def run_one(seed, judge):
     require(re.findall(r"^> Task :runClient\b(.*)$", console, re.M) == [""])
     require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
     require(not re.search(r"^> Task :(runServer|runGameTestServer|runData|test|publish|build)\b", console, re.M))
-    if seed == SEEDS.start:
-        require(len(re.findall(r"^> Task :compileJava\s*$", console, re.M)) == 1)
+    require(len(re.findall(r"^> Task :compileJava\s*$", console, re.M)) == 1)
     phase = "world"
     world = ROOT / "saves" / f"zct-seed-{seed}"
     require(list(world.parent.iterdir()) == [world] and not world.is_symlink())
@@ -161,35 +199,53 @@ def run_one(seed, judge):
                           log + "\n" + console))
     phase = "evidence"
     row = evidence(log, seed, judge)
+    phase = "rename"
     ROOT.rename(claim/"profile")
     return row
+
+
+def report(status, exc=None):
+    # Never format an exception, a frame, or any piece of a log.
+    lines = {"runner": [], "checker": []}
+    if exc is not None:
+        frame = exc.__traceback__
+        while frame:
+            code = frame.tb_frame.f_code
+            if code is evidence.__code__:
+                lines["runner"].append(frame.tb_lineno)
+            elif Path(code.co_filename).name == "arrival_seed_check.py":
+                lines["checker"].append(frame.tb_lineno)
+            frame = frame.tb_next
+    allowed = (ValueError, KeyError, IndexError, TypeError, AttributeError, UnicodeDecodeError,
+               OverflowError, RuntimeError, AssertionError, SystemExit, PermissionError, OSError,
+               FileNotFoundError, FileExistsError, NotADirectoryError, IsADirectoryError,
+               subprocess.CalledProcessError, subprocess.TimeoutExpired, re.error)
+    name = None if exc is None else type(exc).__name__ if type(exc) in allowed else "Other"
+    summary = dict(diagnostics, stage=phase, exception=name, parser_lines=lines)
+    print(f"AF3_GROUP1 {status} seed={current} " + json.dumps(summary, separators=(",", ":")), flush=True)
 
 
 def main():
     global current, phase
     judge = stage()
-    candidates = []
-    for current in SEEDS:
-        kind, fit, possible, actual = run_one(current, judge)
-        print(f"AF3_GROUP1 seed={current} status={kind} fit={fit} possible={possible} actual={actual}", flush=True)
-        if kind == "incomplete":
-            print(f"AF3_GROUP1 INCOMPLETE code=2 seed={current}")
-            return 2
-        if fit:
-            candidates.append((Fraction(fit, possible), -current, fit, possible))
-    if candidates:
-        _, negative, fit, possible = max(candidates)
-        print(f"AF3_GROUP1 CANDIDATE code=0 completed=10 seed={-negative} fit={fit} possible={possible}")
-    else:
-        print("AF3_GROUP1 NO_CANDIDATE code=3 completed=10")
+    current = SEED
+    kind, fit, possible, actual = run_one(current, judge)
+    diagnostics.update(fit=fit, possible=possible, actual=actual)
+    if kind == "incomplete":
+        phase = "incomplete"
+        report("INCOMPLETE code=2")
+        return 2
+    phase = "complete"
+    report("DIAGNOSTIC_COMPLETE")
     return 0
 
 
 if __name__ == "__main__":
     current, phase = 0, "preflight"
+    diagnostics = {"radius": None, "counts": {}}
     try:
         result = main()
-    except (Exception, SystemExit):
-        print(f"AF3_GROUP1 FAILED code=1 seed={current} stage={phase}")
+    except (Exception, SystemExit) as exc:
+        report("FAILED code=1", exc)
         result = 1
     sys.exit(result)

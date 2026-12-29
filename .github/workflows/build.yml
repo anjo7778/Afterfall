@@ -16,8 +16,11 @@ jobs:
   bd2-none:
     if: github.event_name == 'push' && github.event.before == '806a62ccd2335d29b1c9075a5f756b1cefd48213' && github.event.head_commit.message == '[bd2-none] Check four residents without guard grants' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd2-none.yml
+  arrival:
+    if: github.event_name == 'push' && github.event.before == '8cb55d4d058c7563ba3dbfd1b54aba2e1c0e34eb' && github.event.head_commit.message == '[arrival] Observe daylight zombie admissions near the first ZCT owner' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-arrival.yml
   core:
-    if: github.event_name != 'push' || github.event.before != 'd3007ee6408762e42037a261ee13ca2484ba6d71' || github.event.head_commit.message != '[bd2-evidence] Separate temporary paths from guard diagnostics'
+    if: github.event_name != 'push' || github.event.before != '8cb55d4d058c7563ba3dbfd1b54aba2e1c0e34eb' || github.event.head_commit.message != '[arrival] Observe daylight zombie admissions near the first ZCT owner'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

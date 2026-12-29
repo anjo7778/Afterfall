@@ -1,0 +1,103 @@
+name: Actual first arrival daylight observation
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-arrival
+  cancel-in-progress: false
+
+jobs:
+  arrival:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: 1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a
+      HOST_REV: e5363d62d2d7d8f08a2d6cf4c0fc18f18c55ee20
+      OBSERVER_REV: 2173862dc0e5c6073cb7ea264c1c70860797dbcc
+      # Only the supervisor can fill this after reviewing Phase 1's arrival.gradle.
+      OBSERVER_PACKAGE_SHA256: 43e81cd84b47b43fe2b81aabbb52ebc4ce8995e8f61a5f040a05a8cfcc960560
+      QA_SHA256: 98716eb03810c4c516712cdc7942869595bb99c6a3379720884f2d3f8dc9d4a8
+    steps:
+      - name: Require approved public pins and one hosted combined push
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$HOST_REV" == e5363d62d2d7d8f08a2d6cf4c0fc18f18c55ee20 && "$OBSERVER_REV" == 2173862dc0e5c6073cb7ea264c1c70860797dbcc ]]
+          [[ "$OBSERVER_PACKAGE_SHA256" == 43e81cd84b47b43fe2b81aabbb52ebc4ce8995e8f61a5f040a05a8cfcc960560 ]]
+          for tool in git curl tar python3 timeout Xvfb xvfb-run xauth sha256sum; do
+            command -v "$tool" >/dev/null
+          done
+          python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+          test ! -e "$RUNNER_TEMP/alpha1-arrival"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-arrival/observe.py
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /LICENSE
+            /gradle/wrapper/
+            /gradlew
+            /gradle.properties
+            /build.gradle
+            /settings.gradle
+            /tools/alpha1-daylight-wiring/verify.py
+            /tools/alpha1-daylight-wiring/daylight-a32dc7b.patch
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.HOST_REV }}
+          path: host
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/arrivalhost/java/dev/afreach/ArrivalHost.java
+            /src/arrivalcity/java/dev/afreach/ResidentStreet.java
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.OBSERVER_REV }}
+          path: observer
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /runner-sources.json
+            /tools/alpha1-arrival-observer/ArrivalHandoff.java
+            /tools/alpha1-arrival-observer/ArrivalObserver.java
+            /tools/alpha1-arrival-observer/arrival.gradle
+            /tools/alpha1-arrival-observer/observer.mods.toml
+            /tools/alpha1-arrival-observer/afreach.observe.json
+            /tools/alpha1-arrival-observer/arrival_evidence.py
+            /tools/alpha1-calvale-observer/street_evidence.py
+            /tools/alpha1-daylight-live/SunQuery.java
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Assess a single fresh integrated arrival
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          runner=qa/tools/alpha03-arrival/observe.py
+          [[ "$HOST" == github-hosted && -f "$runner" && ! -L "$runner" ]]
+          echo "$QA_SHA256  $runner" | sha256sum --check --status
+          RUNNER_ENVIRONMENT="$HOST" python3 -I "$runner"

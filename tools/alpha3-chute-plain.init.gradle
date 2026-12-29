@@ -1,0 +1,13 @@
+// Used only by tools/alpha3-chute-plain.sh, always AFTER -I tools/alpha3-chute-guard.init.gradle.
+// Compiles the copy with the plain chute in place of the frozen check. Everything else is the setup of the accepted trial.
+rootProject { project ->
+    project.afterEvaluate {
+        def java = project.sourceSets.main.java
+        def name = 'dev/afterfall/ChuteJumpCheck.java'
+        def derived = project.file('build/alpha3-chute-plain-fixture/java')
+        if (!new File(derived, name).isFile()) throw new GradleException('Run chute_plain.py prepare first')
+        def frozen = java.srcDirs.findAll { new File(it, name).isFile() }
+        if (frozen.size() != 1) throw new GradleException("Expected the frozen chute check once, found ${frozen}")
+        java.setSrcDirs(java.srcDirs.findAll { !(it in frozen) } + [derived])
+    }
+}

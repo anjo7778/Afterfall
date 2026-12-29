@@ -184,6 +184,10 @@ public final class HydroFood {
 
     private void run(String phase) {
         String climate = System.getenv("AF_ROOM_CLIMATE");
+        if ("BOUNDS".equals(climate)) {
+            new RoomBounds(h, this).run(phase);
+            return;
+        }
         if (climate != null) {
             new RoomCheck(h, this, RoomClimate.valueOf(climate)).run(phase);
             return;

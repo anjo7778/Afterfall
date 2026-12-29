@@ -98,10 +98,16 @@ public final class FridgeEnergy implements IEnergyStorage {
 
     // The opt-in heater and compressor use the same receive-only trial port and cycle cost.
     static boolean spendCycle(BarrelBlockEntity cabinet) {
+        return spendCycles(cabinet, 1);
+    }
+
+    static boolean spendCycles(BarrelBlockEntity cabinet, int cycles) {
+        if (cycles < 1) throw new IllegalArgumentException("Invalid cycle count");
+        int cost = Math.multiplyExact(COST, cycles);
         var state = read(cabinet);
-        if (state.source) throw new IllegalStateException("Not a compressor");
-        if (state.charge < COST) return false;
-        new State(false, state.charge - COST, Math.addExact(state.spent, COST)).save(cabinet);
+        if (state.source) throw new IllegalStateException("Expected a receive-only unit");
+        if (state.charge < cost) return false;
+        new State(false, state.charge - cost, Math.addExact(state.spent, cost)).save(cabinet);
         return true;
     }
 }

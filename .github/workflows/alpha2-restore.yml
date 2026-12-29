@@ -239,8 +239,12 @@ jobs:
             printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
           fi
           phases="outage return verify"
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/RoomClimate.java src/alpha2restore/food/hydro/RoomCheck.java; then
-            for mode in COOLING HEATING; do
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/RoomClimate.java src/alpha2restore/food/hydro/RoomCheck.java src/alpha2restore/food/hydro/RoomBounds.java; then
+            modes="COOLING HEATING"
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/RoomBounds.java; then
+              modes="BOUNDS $modes"
+            fi
+            for mode in $modes; do
               export AF_ROOM_CLIMATE="$mode"
               for phase in $phases; do
                 bash gradlew runGameTestServer --no-daemon --no-configuration-cache \

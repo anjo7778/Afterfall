@@ -91,18 +91,22 @@ final class RoomCheck {
     }
 
     private void finish(String phase) {
-        var level = h.getLevel();
         report(phase);
+        release();
+        LogUtils.getLogger().info("AF_FOOD PASS {} {} rooms=2 tickets=0", phase, cooling ? "cooling" : "heating");
+        h.succeed();
+    }
+
+    void release() {
+        var level = h.getLevel();
         var forced = level.getForcedChunks();
         h.assertTrue(forced.size() == tickets.size() && forced.containsAll(tickets), "Unexpected test tickets");
         for (long key : tickets) level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false);
         h.assertTrue(level.getForcedChunks().isEmpty() && level.getServer().saveEverything(true, true, true),
                 "Room checkpoint failed");
-        LogUtils.getLogger().info("AF_FOOD PASS {} {} rooms=2 tickets=0", phase, cooling ? "cooling" : "heating");
-        h.succeed();
     }
 
-    void run(String phase) {
+    void prepare() {
         var level = h.getLevel();
         var center = new ChunkPos(h.absolutePos(BlockPos.ZERO));
         for (long key : level.getForcedChunks().toLongArray()) {
@@ -116,9 +120,15 @@ final class RoomCheck {
             h.assertTrue(tickets.add(chunk.toLong()), "Circuit overlaps test center");
             level.setChunkForced(chunk.x, chunk.z, true);
             level.getChunkAt(p);
-            if (phase.equals("outage")) build(p);
         }
+    }
+
+    void run(String phase) {
+        var level = h.getLevel();
+        prepare();
         if (phase.equals("outage")) {
+            build(A);
+            build(B);
             h.runAtTickTime(20, () -> { rig.wire(A, true); rig.wire(B, true); });
             h.runAtTickTime(80, () -> { rig.shaft(A, true); rig.shaft(B, true); });
             h.runAtTickTime(100, () -> rig.shaft(A, false));

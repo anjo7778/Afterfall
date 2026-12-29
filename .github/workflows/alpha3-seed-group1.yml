@@ -16,7 +16,7 @@ jobs:
       run:
         shell: bash
     env:
-      BASE: 75509b858e26f40a6c4a6b975ac648deceae31e7
+      BASE: 607d65ed7c7cc9e987c2fdf875c7dfef07fc0fa9
     steps:
       - name: Require the first dedicated seed 1011 push
         env:
@@ -100,7 +100,7 @@ jobs:
           82d233c77052be2957d9c5c47baece57f0dbba8eae5a050ffe5a420c57251660 tools/alpha3/test_arrival_seed.py
           e5eb6d697a63e733ec3f4ba1e978b2c5d4de10d24d532721fd0e6e6c27f45c4e src/arrivalwhy/arrival-why.init.gradle
           5eea752c2b039891e3b2ca1a8083f37cf1718ec9e67095728c6f7814c731827e src/arrivalwhy/arrival-why.sh
-          cabc7447a1692346742b2ec48f7f2a07eff395bba4420bdbdb3d6209013227e0 src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java
+          2b1e9c0bf6ddd7e5f1f70b1f36acc4b8ba5bc8ca799d97d7b5a9d4ade92b97e9 src/arrivalwhy/check/dev/afreach/StreetReasonsCheck.java
           3b0f238d6c5e9a21980810dedeaecceb7509387fe2d15aa6adb3f48f884f7ef0 src/arrivalwhy/java/dev/afreach/StreetReasons.java
           68d7dfb415dfab030f05a6100358e07ba84fe4445a2f24e40c263ce4b375a23e tools/alpha3/arrival_why.py
           5c003ced5abf2eba1efd49dd6e20dbac232b06ba180d3fb0e08002d87bcf1a80 tools/alpha3/test_arrival_why.py

@@ -53,6 +53,7 @@ final class StreetReasonsCheck {
     public static void main(String[] args) {
         var sums = explain(new Painted());
         that("no road", sums, "level", 0);
+        that("no road", sums, "fits", 0);
         that("no road", sums, "closest", -1);
         same("all lanes are not gray", sums.get("not_gray"), sums.get("lanes"));
         same("no road", sums.get("same_elevation"), "false");

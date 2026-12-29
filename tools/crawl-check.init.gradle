@@ -81,7 +81,8 @@ rootProject {
                 // The same as in the earlier client checks. No key is changed.
                 // Require normal learning for other actions. Disposable world only.
                 new File(root, 'config/parcool-server.toml').text = '[action.parcool.crawl]\nneed_learning = false\n'
-                new File(root, 'options.txt').text = '''onboardAccessibility:false
+                new File(root, 'options.txt').text = '''version:3955
+onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false
 lang:en_us

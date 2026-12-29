@@ -26,7 +26,8 @@ public final class AnatomyProbe {
  static final String WORLD="Lab-"+UUID.randomUUID();
  static volatile String stage="title", shot="";
 
- static int tick, y;
+ static volatile int tick;
+ static int y;
  static boolean gore;
  static final List<Mob> mobs=new ArrayList<>();
  static Infected a,b;
@@ -39,6 +40,13 @@ public final class AnatomyProbe {
   var c=Minecraft.getInstance();
 
   if(c.getOverlay()!=null)return;
+  if(stage.equals("play") && c.player!=null && tick>=830){
+    int t=tick;
+    c.options.hideGui=false;
+    c.options.keyShift.setDown(t>=890 && t<962);
+    c.options.keyDown.setDown(t>=912 && t<952);
+    c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042);
+  }
   if(stage.equals("title") && c.screen instanceof TitleScreen title){
     stage="play"; gore=ModList.get().isLoaded("activeragdoll");
     log("START gore="+gore+" world="+WORLD);
@@ -271,7 +279,7 @@ public final class AnatomyProbe {
    if(t==642)shot="08-standing";
    if(t==650){
      hit(b,0,1.76,22);
-     medic.hurt(level.damageSources().generic(),40);
+     medic.hurt(level.damageSources().genericKill(),40);
      require(medic.isDeadOrDying() && b.isDeadOrDying(),"lethal hits");
    }
    if(t==658)shot="08-falling";
@@ -282,6 +290,61 @@ public final class AnatomyProbe {
    }
    if(t==707)shot="09-rest";
    if(t==800)shot="10-clear";
-   if(t==825)stage="leave";
+   if(t==825){
+     clear();
+     require(FieldRescue.enabled(),"fieldRescue config");
+     p.getAbilities().flying=false;
+     p.setGameMode(GameType.SURVIVAL);
+     p.onUpdateAbilities();
+     p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+     p.connection.teleport(0,y,12,0,33);
+     medic=npc(0,0,14,false);
+     medic.setCustomName(net.minecraft.network.chat.Component.literal("Roxy"));
+   }
+   if(t==853){
+     medic.hurt(level.damageSources().generic(),40);
+     require(medic.isAlive() && FieldRescue.down(medic),"downed npc");
+   }
+   if(t==879)shot="11-downed";
+   if(t==911)log("rescue start drag="+FieldRescue.assisting(p,medic)+" shift="+p.isShiftKeyDown()+" gap="+p.distanceTo(medic));
+   if(t==936)shot="12-drag";
+   if(t==957){
+     log("drag z="+medic.getZ()+" player="+p.getZ()+" active="+FieldRescue.assisting(p,medic));
+     require(medic.getZ()<12.5 && FieldRescue.down(medic) && FieldRescue.assisting(p,medic),"drag distance");
+   }
+   if(t==974){
+     require(!FieldRescue.busy(medic),"release");
+     p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(Afterfall.BANDAGE.get(),2));
+     p.connection.teleport(0,y,medic.getZ()-2.2,0,31);
+   }
+   if(t==1016){
+     log("bandaging="+FieldRescue.treating(p)+" used="+p.getTicksUsingItem());
+     require(FieldRescue.treating(p) && p.isUsingItem(),"bandage hold");
+     shot="13-bandage";
+   }
+   if(t==1050){
+     require(!FieldRescue.down(medic) && medic.getHealth()>=6 && p.getMainHandItem().getCount()==1,"revival");
+     p.connection.teleport(0,y,medic.getZ()-3,0,10);
+   }
+   if(t==1063)shot="14-revived";
+   if(t==1085){
+     clear();
+     p.connection.teleport(0,y,11,0,11);
+     medic=npc(Survivor.MEDIC,0,12.55,true);
+     medic.setCustomName(net.minecraft.network.chat.Component.literal("Mara"));
+     medic.squad.command(p,false,null);
+     medic.tactics.supply(p,net.minecraft.world.InteractionHand.MAIN_HAND);
+     require(medic.tactics.stock()==1,"stock medic");
+     p.hurt(level.damageSources().generic(),60);
+     require(p.isAlive() && FieldRescue.down(p),"downed player");
+   }
+   if(t==1110)shot="15-medic";
+   if(t==1180){
+     log("medic stock="+medic.tactics.stock()+" leader hp="+p.getHealth()+" down="+FieldRescue.down(p));
+     require(!FieldRescue.down(p) && p.isAlive() && p.getHealth()>=6 && medic.tactics.stock()==0,"medic rescue");
+     log("RESCUE PASS");
+     clear();
+     stage="leave";
+   }
  }
 }

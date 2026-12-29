@@ -39,6 +39,11 @@ public final class Afterfall {
     public Afterfall(IEventBus bus, ModContainer container) {
         Population.register(bus);
         bus.addListener(PlateSync::register);
+        bus.addListener(RescueSync::register);
+        NeoForge.EVENT_BUS.addListener(RescueSync::tracking);
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> RescueSync.self(event.getEntity()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerRespawnEvent event) -> RescueSync.self(event.getEntity()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerChangedDimensionEvent event) -> RescueSync.self(event.getEntity()));
         NeoForge.EVENT_BUS.addListener(PlateSync::tracking);
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> PlateSync.self(event.getEntity()));
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerRespawnEvent event) -> PlateSync.self(event.getEntity()));

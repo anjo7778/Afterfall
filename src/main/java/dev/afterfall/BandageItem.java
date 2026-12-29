@@ -36,6 +36,13 @@ final class BandageItem extends Item {
 
     @Override
     public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity entity) {
+        if (!level.isClientSide && entity instanceof Player helper && FieldRescue.treating(helper)) {
+            if (!stack.isEmpty() && FieldRescue.complete(helper)) {
+                if (!helper.getAbilities().instabuild) stack.shrink(1);
+                helper.getCooldowns().addCooldown(this,100);
+            }
+            return stack;
+        }
         if (!level.isClientSide && entity instanceof Player player && !stack.isEmpty()
                 && AfterfallConfig.ALPHA1_OUTBREAK.get() && Wounds.treat(player, 2)) {
             if (!player.getAbilities().instabuild) stack.shrink(1);

@@ -26,6 +26,15 @@ final class Survivor extends PathfinderMob {
     final Squad squad;
     final Tactics tactics;
 
+    @Override protected boolean isImmobile() {
+        return super.isImmobile() || FieldRescue.down(this);
+    }
+
+    @Override protected EntityDimensions getDefaultDimensions(Pose pose) {
+        return pose==Pose.SWIMMING ? EntityDimensions.scalable(.65F,.6F).withEyeHeight(.36F)
+                : super.getDefaultDimensions(pose);
+    }
+
     @Override protected net.minecraft.world.InteractionResult mobInteract(Player player, net.minecraft.world.InteractionHand hand) {
         var result=tactics.supply(player,hand);
         return result.consumesAction()?result:super.mobInteract(player,hand);

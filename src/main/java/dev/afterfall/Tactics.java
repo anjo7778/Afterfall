@@ -26,6 +26,7 @@ final class Tactics extends Goal {
     private int supplies, nextSearch, nextShot, until;
     private LivingEntity focus;
     private Vec3 refuge;
+    private int firstAid;
 
     Tactics(Survivor npc) {
         this.npc=npc;
@@ -69,8 +70,16 @@ final class Tactics extends Goal {
             return focus!=null && npc.distanceToSqr(focus)>9;
         }
         if (npc.role()==Survivor.MEDIC && !npc.isVehicle()) {
+            if (FieldRescue.enabled()) {
+                focus=level.getEntitiesOfClass(LivingEntity.class,npc.getBoundingBox().inflate(12),
+                        s -> s!=npc && s.isAlive() && FieldRescue.down(s) && !FieldRescue.busy(s)
+                        && (s instanceof Survivor mate && npc.squad.same(mate.squad)
+                        || s instanceof Player leader && npc.squad.belongs(leader)) && npc.hasLineOfSight(s))
+                        .stream().min(Comparator.comparingLong(FieldRescue::remaining)).orElse(null);
+                if (focus!=null) return true;
+            }
             focus=level.getEntitiesOfClass(Survivor.class,npc.getBoundingBox().inflate(10),
-                    s -> s!=npc && s.isAlive() && !s.isPassenger() && npc.squad.same(s.squad)
+                    s -> s!=npc && s.isAlive() && !s.isPassenger() && !FieldRescue.down(s) && npc.squad.same(s.squad)
                     && s.getHealth()<=s.getMaxHealth()*.5F && npc.hasLineOfSight(s))
                     .stream().min(Comparator.comparingDouble(Survivor::getHealth)).orElse(null);
             return focus!=null;
@@ -79,6 +88,10 @@ final class Tactics extends Goal {
     }
 
     @Override public boolean canContinueToUse() {
+        if (focus!=null && focus instanceof Player leader)
+            return npc.squad.assigned() && npc.squad.belongs(leader) && FieldRescue.down(leader)
+                    && !Infection.offDuty(npc) && leader.isAlive() && npc.tickCount<until
+                    && supplies>0 && npc.distanceToSqr(leader)<484 && npc.level()==leader.level();
         return npc.squad.assigned() && !Infection.offDuty(npc) && focus!=null && focus.isAlive()
                 && npc.tickCount<until && supplies>0 && npc.distanceToSqr(focus)<484
                 && (focus instanceof Survivor patient ? npc.squad.same(patient.squad) &&
@@ -86,12 +99,14 @@ final class Tactics extends Goal {
     }
 
     @Override public void start() {
-        until=npc.tickCount+100;
+        until=npc.tickCount+(FieldRescue.down(focus)?180:100);
+        firstAid=0;
         refuge=null;
         npc.getNavigation().stop();
     }
 
     @Override public void stop() {
+        FieldRescue.stop(npc);
         if (focus!=null && focus.getVehicle()==npc) focus.stopRiding();
         npc.getNavigation().stop();
         focus=null;
@@ -114,6 +129,11 @@ final class Tactics extends Goal {
         if (focus==null) return;
         npc.getLookControl().setLookAt(focus,30,30);
         var level=(ServerLevel)npc.level();
+        if (npc.role()==Survivor.MEDIC && FieldRescue.down(focus)) {
+            rescue(level);
+            return;
+        }
+        if (firstAid>0 || focus instanceof Player) { until=0; return; }
         if (focus instanceof Survivor patient) {
             if (npc.distanceToSqr(patient)>4 && patient.getVehicle()!=npc) {
                 npc.getNavigation().moveTo(patient,1.15);
@@ -159,6 +179,32 @@ final class Tactics extends Goal {
             npc.getMainHandItem().hurtAndBreak(1,npc,EquipmentSlot.MAINHAND);
             npc.playSound(SoundEvents.ARROW_SHOOT,1,1);
             ZombieHearing.investigate(level,npc.position(),12);
+        }
+    }
+
+    private void rescue(ServerLevel level) {
+        if (!FieldRescue.assisting(npc,focus)) {
+            if (firstAid>0 || FieldRescue.busy(focus)) { until=0; return; }
+            if (npc.distanceToSqr(focus)>4) {
+                npc.getNavigation().moveTo(focus,1.15);
+                return;
+            }
+            if (!FieldRescue.begin(npc,focus,false)) { until=0; return; }
+            firstAid=1;
+            var threats=level.getEntitiesOfClass(Infected.class,npc.getBoundingBox().inflate(9),
+                    z -> z.isAlive() && npc.hasLineOfSight(z));
+            if (!threats.isEmpty()) refuge=cover(threats.getFirst());
+            if (refuge!=null) npc.getNavigation().moveTo(refuge.x,refuge.y,refuge.z,.8);
+        }
+        if (!FieldRescue.reachable(npc,focus)) { until=0; return; }
+        if (refuge!=null && npc.distanceToSqr(refuge)>3 && until-npc.tickCount>60
+                && FieldRescue.remaining(focus)>60 && !npc.getNavigation().isDone()
+                && FieldRescue.pull(npc,focus)) return;
+        refuge=null;
+        npc.getNavigation().stop();
+        if (++firstAid>40) {
+            if (FieldRescue.complete(npc)) supplies--;
+            until=0;
         }
     }
 }

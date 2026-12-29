@@ -10,6 +10,8 @@ public final class AfterfallConfig {
     public static final ModConfigSpec.BooleanValue INFECTED_ANATOMY;
     public static final ModConfigSpec.BooleanValue GORE_DETAILS;
     public static final ModConfigSpec.BooleanValue RAGDOLLS;
+    public static final ModConfigSpec.BooleanValue FIELD_RESCUE;
+    public static final ModConfigSpec.IntValue RESCUE_SECONDS;
     public static final ModConfigSpec.BooleanValue ALPHA2_UTILITIES;
     public static final ModConfigSpec.BooleanValue ALPHA3_WORLDGEN;
     public static final ModConfigSpec.BooleanValue ALPHA4_SETTLEMENTS;
@@ -28,6 +30,10 @@ public final class AfterfallConfig {
                 .define("infectedGoreDetails", true);
         RAGDOLLS = builder.comment("Client. Simulate short-lived infected and survivor death poses when infectedAnatomy is enabled.")
                 .define("afterfallRagdolls", true);
+        FIELD_RESCUE = builder.comment("Down players and survivors before death. Requires alpha1Outbreak. Do not combine with other revive mods.")
+                .define("fieldRescue", false);
+        RESCUE_SECONDS = builder.comment("Time to reach and bandage a downed ally, in game seconds.")
+                .defineInRange("rescueSeconds",45,10,300);
         FATIGUE_MINUTES = builder
                 .comment("Minutes since rest per stage. After two stages sprinting costs extra food. Use 0 to disable.")
                 .defineInRange("fatigueMinutes", 20, 0, 1440);

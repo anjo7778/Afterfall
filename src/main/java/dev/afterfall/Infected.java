@@ -217,6 +217,7 @@ final class Infected extends Zombie {
     void hear() { heardUntil = level().getGameTime() + 100; }
 
     @Override public boolean canAttack(LivingEntity target) {
+        if (FieldRescue.down(target)) return false;
         if (InfectedAnatomy.arms(injuries()) == 0 && InfectedAnatomy.Part.JAW.destroyed(injuries())) return false;
         if (strain() == LISTENER && level().getGameTime() >= heardUntil && distanceToSqr(target) > 4) return false;
         return super.canAttack(target);

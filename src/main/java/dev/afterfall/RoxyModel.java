@@ -697,5 +697,18 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
         rightArm.getChild("elbow").xRot=mob.getMainHandItem().isEmpty()?-.14f:-.62f;
         expression(age+(mob.getId()%97)*7,yaw,speed,mob.hurtTime>0,speed*.5f,mob.hurtTime*.09f,
                 mob.getHealth()<mob.getMaxHealth()*.4f?.7f:0,mob.isUsingItem());
+        if (FieldRescue.down(mob)) {
+            float breath=.035f*(float)Math.sin(age*.18f);
+            body.setRotation(0,0,0);
+            head.setRotation(.10f+breath,-.19f,.09f);
+            leftArm.setRotation(.12f,0,-.24f);
+            rightArm.setRotation(.25f,0,.31f);
+            leftArm.getChild("elbow").xRot=-.23f;
+            rightArm.getChild("elbow").xRot=-.40f;
+            leftLeg.setRotation(.10f,0,-.12f);
+            rightLeg.setRotation(.04f,0,.09f);
+            leftLeg.getChild("knee").xRot=.04f;
+            rightLeg.getChild("knee").xRot=.04f;
+        }
     }
 }

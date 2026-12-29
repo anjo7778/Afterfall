@@ -1,6 +1,7 @@
 package dev.afterfall;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
@@ -21,6 +22,14 @@ final class SurvivorRenderer extends HumanoidMobRenderer<Survivor, RoxyModel<Sur
         float scale = RoxyModel.SCALE;
         pose.translate(0, -scale * RoxyModel.LEG_EXTRA / 16, 0);
         pose.scale(scale, scale, scale);
+    }
+
+    @Override protected void setupRotations(Survivor npc, PoseStack pose, float age, float yaw, float partial, float scale) {
+        super.setupRotations(npc,pose,age,yaw,partial,scale);
+        if (FieldRescue.down(npc) && npc.isAlive()) {
+            pose.translate(0,.29F,-.88F);
+            pose.mulPose(Axis.XP.rotationDegrees(90));
+        }
     }
 
     @Override public ResourceLocation getTextureLocation(Survivor npc) {

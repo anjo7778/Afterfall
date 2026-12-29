@@ -1,0 +1,226 @@
+name: Alpha 0.3 isolated away meals and stone v2
+on:
+  push:
+    branches: [codex/ci-alpha03-away-stone-v2]
+    paths:
+      - .github/workflows/alpha4-away-stone.yml
+      - src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-away-stone
+  cancel-in-progress: false
+
+jobs:
+  single-player:
+    if: github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-away-stone-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: 3e3cb7c5ca9ed18d1011e082a626ac16848a4fd9
+      FIXTURE: src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+      WORKFLOW: .github/workflows/alpha4-away-stone.yml
+    steps:
+      - name: Require an ephemeral hosted Linux x64 runner
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          for tool in git curl sha256sum tar unzip python3 Xvfb xvfb-run xauth timeout; do
+            command -v "$tool" >/dev/null || exit 1
+          done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Require only the two reviewed additions on the exact combined parent
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-list --parents -n 1 HEAD)" == "$GITHUB_SHA $BASE" ]]
+          git diff --exit-code --quiet "$BASE" HEAD -- . ":(exclude)$FIXTURE" ":(exclude)$WORKFLOW"
+          for file in "$FIXTURE" "$WORKFLOW"; do
+            [[ "$(git diff --no-renames --name-status "$BASE" HEAD -- "$file")" == $'A\t'"$file" ]]
+            [[ "$(git ls-tree HEAD -- "$file")" == "100644 blob "* && -f "$file" && ! -L "$file" ]]
+          done
+          echo "d6da85749f8b5c5640a195b9e368da23cb716413187d1f6fd0a2371b2c4954a7  $FIXTURE" | sha256sum --check --status
+          [[ "$(git rev-parse HEAD:src/main)" == 1882ffbf728c08aebdf44a123471c83382bd88d9 ]]
+          [[ "$(git rev-parse HEAD:tools/alpha4-client.gradle)" == 7c2f94a88518fe27df8a9d1e14cfadb9af408e11 ]]
+          [[ ! -e build && ! -e .gradle ]]
+
+      - name: Verify pinned Temurin 21 and Gradle 9.2.1 before extraction
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip'
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum --check --status
+          mkdir jdk away-gradle-home
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/away-gradle-home" >> "$GITHUB_ENV"
+
+      - name: Run only the disposable integrated Survival client
+        id: client
+        env:
+          AF_RUNNER: ${{ runner.environment }}
+          AF_AWAY_MEAL_CHECK: 'true'
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -euo pipefail
+          [[ "$AF_RUNNER" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          # Limit the longer timeout to this hosted invocation. Leave the pinned project untouched.
+          cat > "$RUNNER_TEMP/away-timeout.gradle" <<'GRADLE'
+          import java.time.Duration
+          gradle.projectsEvaluated {
+              gradle.rootProject.tasks.matching { it.name == 'runClient' }.configureEach { task ->
+                  task.timeout.set(Duration.ofMinutes(10))
+              }
+          }
+          GRADLE
+          timeout --kill-after=30s 22m xvfb-run -a -s '-screen 0 1280x720x24' \
+            "$RUNNER_TEMP/gradle-9.2.1/bin/gradle" --init-script "$RUNNER_TEMP/away-timeout.gradle" \
+            --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+            -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$JAVA_HOME" -Palpha4ClientCheck runClient \
+            > "$RUNNER_TEMP/away-console.txt" 2>&1 || {
+              status=$?
+              if [[ "$status" == 124 ]]; then echo 'OUTER_TIMEOUT' > "$RUNNER_TEMP/away-limit"; fi
+              exit "$status"
+            }
+
+      - name: Classify failures and require complete evidence
+        if: ${{ !cancelled() && (steps.client.outcome == 'failure' || steps.client.outcome == 'success') }}
+        env:
+          CLIENT_RESULT: ${{ steps.client.outcome }}
+        run: |
+          set -euo pipefail
+          # Never emit exception text, file names, captured lines or raw matches.
+          verdict=0
+          python3 -I - 2>/dev/null <<'PY' || verdict=$?
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          expected = [
+              "AF_AWAY_BREAD PASS phases=2 initial=2 surplus=1 reserved=1 unreserved=1",
+              "AF_AWAY_STONE PASS reopens=5 residents=2 eaten=2 drops=1 stone=3 replay=0",
+              "AF4 CLIENT PASS uses=2 hires=1 settlements=1 emeralds=2",
+          ]
+          stages = ("HOST WAIT_FOUNDER WORLD FOUNDER ROUTE SETUP PAUSE AUTO COLLECTING CARRYING DISPUTE "
+                    "FIRST_RATION SECOND_RATION EATING REOPEN ARRIVAL SUPPORTS CARRIER_READY "
+                    "DELIVERY REPLAY CLEANUP RECRUITMENT IO").split()
+
+          def read(file):
+              if not file.is_file() or file.is_symlink():
+                  return ""
+              return file.read_text(encoding="utf-8", errors="replace")
+
+          def classify():
+              console = read(root / "away-console.txt")
+              dirs = list(Path("build").glob("alpha4-client-*"))
+              client = dirs[0] if len(dirs) == 1 and dirs[0].is_dir() and not dirs[0].is_symlink() else None
+              log = read(client / "logs/latest.log") if client else ""
+              combined = console + "\n" + log
+              # Map matches to literals from the allowlist, including the last known phase on timeout.
+              last = "PRE_FIXTURE"
+              if "Preparing spawn area" in combined or "Starting integrated minecraft server" in combined:
+                  last = "WORLD_START"
+              elif "Backend library: LWJGL" in combined:
+                  last = "CLIENT_INIT"
+              for match in re.finditer(r"AF_AWAY_STAGE ([A-Z_]+)\b", log or console):
+                  if match[1] in stages:
+                      last = stages[stages.index(match[1])]
+              if last == "RECRUITMENT":
+                  if "AF4 CLIENT PASS" in log:
+                      last = "SHUTDOWN"
+                  elif "AF4 reply " in log:
+                      last = "RECRUIT_REPLY"
+                  elif "AF4 Use " in log:
+                      last = "RECRUIT_USE"
+                  elif "AF4 generated " in log:
+                      last = "RECRUIT_TARGET"
+              for stage in stages:
+                  if re.search(r"AF_AWAY_FAIL " + stage + r"\b", combined):
+                      return "FIXTURE", stage
+              if "AF_AWAY_FAIL" in combined or re.search(r"AF_AWAY_STONE (?!PASS )", combined):
+                  return "FIXTURE", last
+              patterns = [
+                  ("SAVE", r"Settlement data unavailable|cannot overwrite unreadable|(?:failed|unable) to save"),
+                  ("MEMORY", r"OutOfMemoryError|Java heap space|GC overhead limit"),
+                  ("TOOLCHAIN", r"no matching toolchains|cannot find a Java installation|invalid source release"),
+                  ("DEPENDENCIES", r"could not resolve all (?:files|dependencies)|could not download [^\n]+ from|could not get resource"),
+                  ("FIXTURE_COMPILE", r"AwayMealDeliveryCheck\.java:\d+: error:"),
+                  ("COMPILE", r":compileJava FAILED|compilation failed|\.java:\d+: error:"),
+                  ("DISPLAY", r"xvfb-run: error|GLFW error|failed to initialize GLFW|failed to create window"),
+                  ("RECRUITMENT", r"AF4 (?:client timeout|invalid result|extra reply|rejected offer)|unexpected recruitment reply"),
+                  ("CRASH", r"/FATAL\b|crash report saved|encountered an unexpected exception|exception in server tick loop"),
+              ]
+              for category, pattern in patterns:
+                  if os.environ["CLIENT_RESULT"] == "success" and category in {"TOOLCHAIN", "DEPENDENCIES", "DISPLAY"}:
+                      continue
+                  if re.search(pattern, combined, re.I):
+                      return category, last
+              if any(Path(".").rglob("crash-*.txt")) or any(Path(".").rglob("hs_err_pid*.log")):
+                  return "CRASH", last
+              if (root / "away-limit").exists():
+                  return "OUTER_TIMEOUT", last
+              if os.environ["CLIENT_RESULT"] != "success" or "BUILD FAILED" in console:
+                  if re.search(r"exceeded [^\n]{0,60}timeout|(?:task|runClient)[^\n]{0,80}timed out|timeout has been exceeded|stopped since it has exceeded", console, re.I):
+                      return "TASK_TIMEOUT", last
+                  if "Recruitment client ended without verification" in console:
+                      return "RECRUITMENT", last
+                  if not console:
+                      return "NO_CONSOLE", last
+                  if not client:
+                      return "GRADLE_SETUP", last
+                  return ("CLIENT_EXIT" if log else "CLIENT_START"), last
+              if console.count("BUILD SUCCESSFUL") != 1:
+                  return "GRADLE_EVIDENCE", last
+              if not client or not log:
+                  return "CLIENT_EVIDENCE", last
+              checkpoints = list(client.glob("away-meal-*"))
+              if len(checkpoints) != 1 or not checkpoints[0].is_dir() or checkpoints[0].is_symlink():
+                  return "CHECKPOINT_DIR", last
+              files = list(checkpoints[0].iterdir())
+              if ({p.name for p in files} != {f"{i}.dat" for i in range(1, 6)}
+                      or not all(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in files)
+                      or log.count("AF_AWAY_STAGE REOPEN") != 5):
+                  return "CHECKPOINTS", last
+              observed = re.findall(r"AF_AWAY_BREAD\b.*|AF_AWAY_STONE\b.*|AF4 CLIENT PASS\b.*", log)
+              if observed != expected:
+                  return "MARKERS", last
+              return None
+
+          try:
+              result = classify()
+          except Exception:
+              result = ("VERIFIER", "UNKNOWN")
+          if result:
+              verdict = "AF_AWAY_FAIL category=" + result[0] + " phase=" + result[1]
+              print("::error::" + verdict)
+              summary.write_text(verdict + "\n", encoding="utf-8")
+              sys.exit(42)
+          for marker in expected:
+              print(marker)
+          summary.write_text("AF_AWAY_PASS parent=3e3cb7c\n\n" + "\n".join("- " + m for m in expected) + "\n",
+                             encoding="utf-8")
+          PY
+          if [[ "$verdict" != 0 && "$verdict" != 42 ]]; then echo '::error::AF_AWAY_FAIL category=VERIFIER phase=UNKNOWN'; fi
+          exit "$verdict"

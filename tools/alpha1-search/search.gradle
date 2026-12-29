@@ -1,0 +1,30 @@
+import java.nio.file.Files
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runGameTestServer']) {
+    throw new GradleException('Only the isolated hosted search job is supported')
+}
+sourceSets.main.java {
+    srcDir 'tools/alpha1-search'
+    srcDir 'src/gametest/java'
+    exclude '**/*GameTest.java', '**/guard/*Test.java'
+}
+tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runGameTestServer') return
+    timeout = Duration.ofMinutes(4)
+    doFirst {
+        workingDir Files.createTempDirectory(new File(System.getenv('RUNNER_TEMP')).toPath(), 'search-').toFile()
+    }
+    doLast {
+        def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
+        def proof = ['AF_SEARCH FIRST controls=2 stable=2 rejected=10',
+                     'AF_SEARCH PASS cases=14 fresh=8 spent=2 transfers=12',
+                     'All 1 required tests passed', 'Game test server shutting down', 'All dimensions are saved']
+        for (def marker : proof) {
+            if (lines.count { it.contains(marker) } != 1) throw new GradleException("Expected one ${marker}")
+        }
+    }
+}

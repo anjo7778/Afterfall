@@ -40,8 +40,21 @@ jobs:
   district-1012:
     if: github.event_name == 'push' && github.event.before == 'ae71e78b19e4eea135ba247e66686878039063fc' && github.event.head_commit.message == '[district-1012] Observe daylight admissions in a fresh ZCT district' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-district.yml
+  founder-raw-port:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128' &&
+      github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[founder-raw-port] Check nine typed pairs and 22 port orderings'
+    uses: ./.github/workflows/alpha03-founder-raw-port.yml
   core:
-    if: github.event_name != 'push' || github.event.before != 'ae71e78b19e4eea135ba247e66686878039063fc' || github.event.head_commit.message != '[district-1012] Observe daylight admissions in a fresh ZCT district'
+    if: >-
+      github.event_name != 'push' ||
+      ((github.event.before != 'ae71e78b19e4eea135ba247e66686878039063fc' || github.event.head_commit.message != '[district-1012] Observe daylight admissions in a fresh ZCT district') &&
+       (github.event.before != 'c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128' || github.event.head_commit.message != '[founder-raw-port] Check nine typed pairs and 22 port orderings'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

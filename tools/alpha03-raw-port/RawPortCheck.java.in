@@ -1,0 +1,401 @@
+package isolated.rawport;
+
+import java.io.*;
+import java.util.*;
+import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+
+// Test-only package. World, port answers and identity evidence are synthetic.
+// Marked slices come from exact approved input bytes, never from a project source set.
+final class GovernorSupply {
+@@VALUES@@
+}
+
+@@OBSERVER@@
+
+record FluidStack(int getAmount, int grade) {
+    static final FluidStack EMPTY = new FluidStack(0, 0);
+    boolean isEmpty() { return getAmount == 0; }
+    static boolean matches(FluidStack a, FluidStack b) { return a.equals(b); }
+}
+interface IFluidHandler {
+    int getTanks();
+    int getTankCapacity(int tank);
+    FluidStack getFluidInTank(int tank);
+}
+final class Capabilities {
+    static final class FluidHandler { static final Object BLOCK = new Object(); }
+}
+final class AfterfallConfig {
+    static final Supplier<Boolean> ALPHA2_UTILITIES = () -> true;
+    static final Supplier<Boolean> ALPHA4_SETTLEMENTS = () -> true;
+}
+final class BlockState {
+    boolean is(Object key) { return key == ShelterInlet.BLOCK.get(); }
+}
+record LevelChunk(ShelterInlet machine) {
+    enum EntityCreationType { CHECK }
+    BlockState getBlockState(BlockPos p) { return machine.state; }
+    Parent getBlockEntity(BlockPos p, EntityCreationType how) {
+        RawPortCheck.need(how == EntityCreationType.CHECK && machine.worldPosition.equals(p));
+        return machine;
+    }
+}
+final class ServerLevel {
+    final boolean isClientSide = false;
+    final Map<Integer,LevelChunk> chunks = new HashMap<>();
+    ServerLevel getServer() { return this; }
+    ServerLevel overworld() { return this; }
+    boolean isSameThread() { return true; }
+    boolean isSingleplayer() { return true; }
+    boolean isPublished() { return false; }
+    boolean isOutsideBuildHeight(BlockPos p) { return false; }
+    ServerLevel getChunkSource() { return this; }
+    LevelChunk getChunkNow(int x, int z) { RawPortCheck.need(z == 0); return chunks.get(x); }
+    IFluidHandler getCapability(Object cap, BlockPos pos, BlockState state, ShelterInlet owner, Direction face) {
+        RawPortCheck.need(cap == Capabilities.FluidHandler.BLOCK && face == Direction.DOWN
+                && state == owner.state && pos.equals(owner.worldPosition)
+                && chunks.get(pos.getX() >> 4).machine() == owner);
+        owner.lookups++;
+        return owner.routed;
+    }
+}
+
+// Preserve the original hook order. The controlled parent models only an unrelated tag and an interruption.
+abstract class Parent {
+    abstract boolean isRemoved();
+    abstract ServerLevel getLevel();
+    boolean interrupt;
+    int marker;
+    protected void loadAdditional(CompoundTag t, HolderLookup.Provider ignored) {
+        if (interrupt) throw new InterruptedHook();
+        marker = t.getInt("sentinel");
+    }
+    protected void saveAdditional(CompoundTag t, HolderLookup.Provider ignored) { t.putInt("sentinel", marker); }
+    static final class InterruptedHook extends RuntimeException {}
+}
+final class ShelterInlet extends Parent {
+    static final int CAPACITY = 1000;
+    static final Supplier<Object> BLOCK = () -> ShelterInlet.class;
+    static final Supplier<Object> TYPE = () -> Port.class;
+    final BlockState state = new BlockState();
+    final BlockPos worldPosition;
+    final ServerLevel level;
+    boolean removed;
+    int lookups, reads, shapeReads, faults;
+    String fault = "";
+@@FIELDS@@
+    IFluidHandler routed = output;
+    ShelterInlet(ServerLevel level, BlockPos p) { this.level = level; worldPosition = p; }
+    Object getType() { return TYPE.get(); }
+    ServerLevel getLevel() { return level; }
+    BlockState getBlockState() { return state; }
+    BlockPos getBlockPos() { return worldPosition; }
+    boolean isRemoved() { return removed; }
+    static FluidStack pure(int n) { return n == 0 ? FluidStack.EMPTY : new FluidStack(n, 3); }
+@@ACTIVITY@@
+    }
+
+@@HOOKS@@
+
+    class RawPort implements IFluidHandler {
+@@GETTERS@@
+    }
+
+    // Faults are answers of the identical registered synthetic output object, not a replacement wrapper.
+    final class Port extends RawPort {
+        final boolean intake;
+        Port(boolean intake) { this.intake = intake; }
+        @Override public int getTanks() {
+            RawPortCheck.need(!intake && this == output);
+            shapeReads++;
+            return super.getTanks();
+        }
+        @Override public int getTankCapacity(int tank) {
+            RawPortCheck.need(!intake && tank == 0);
+            if (fault.equals("wrong-capacity")) { faults++; return 2000; }
+            return super.getTankCapacity(tank);
+        }
+        @Override public FluidStack getFluidInTank(int tank) {
+            RawPortCheck.need(!intake && tank == 0);
+            reads++;
+            var captured = super.getFluidInTank(tank);
+            if (fault.equals("false-empty")) { faults++; return FluidStack.EMPTY; }
+            if (fault.equals("late-invalid") || fault.equals("late-equal")) {
+                RawPortCheck.need(captured.getAmount() == 375 && balancesValid());
+                var next = RawPortCheck.pair(25, 375);
+                if (fault.equals("late-invalid")) next.putLong("Charge", 25L);
+                var before = governorLoad();
+                loadAdditional(next, null);
+                RawPortCheck.need(governorLoad() != before && governorLoad().exact() == fault.equals("late-equal"));
+                faults++;
+            }
+            return captured;
+        }
+    }
+    IFluidHandler upper() { return input; }
+    IFluidHandler lower() { return output; }
+    boolean eligible() { return active(); }
+    int diagnosticCharge() { return charge; }
+    CompoundTag held() { return heldBalances == null ? null : heldBalances.copy(); }
+    void changeControl() {
+        RawPortCheck.need(active() && charge == 25 && pureMb == 375);
+        charge = 20;
+        pureMb = 380;
+    }
+}
+
+public final class RawPortCheck {
+    static final BlockPos A = new BlockPos(8, 72, 8), B = new BlockPos(24, 72, 8);
+    static String stage = "start";
+    static void need(boolean ok) { if (!ok) throw new AssertionError("AF_RAW_HOLD " + stage); }
+    static CompoundTag pair(int charge, int water) {
+        var t = new CompoundTag();
+        t.putInt("Charge", charge);
+        t.putInt("PureMb", water);
+        t.putInt("sentinel", 71);
+        return t;
+    }
+    static CompoundTag input(String id) {
+        var tag = pair(25, 375);
+        switch (id) {
+            case "bounds" -> tag = pair(0, 1000);
+            case "max-charge" -> tag = pair(1000, 0);
+            case "true-zero" -> tag = pair(25, 0);
+            case "zero-zero" -> tag = pair(0, 0);
+            case "missing-water" -> tag.remove("PureMb");
+            case "numeric-wrong-tag" -> tag.putLong("Charge", 25L);
+            case "outside" -> tag = pair(-1, 1001);
+            case "both-absent" -> { tag.remove("Charge"); tag.remove("PureMb"); }
+            case "mutable" -> {
+                var nested = new CompoundTag();
+                nested.putInt("x", 7);
+                tag.put("Charge", nested);
+                tag.putIntArray("PureMb", new int[]{2, 3});
+            }
+        }
+        return tag;
+    }
+    static ShelterInlet install(ServerLevel l, BlockPos p) {
+        var inlet = new ShelterInlet(l, p);
+        l.chunks.put(p.getX() >> 4, new LevelChunk(inlet));
+        return inlet;
+    }
+    static CompoundTag encode(ShelterInlet inlet) {
+        var t = new CompoundTag();
+        var stale = new CompoundTag();
+        stale.putInt("extra", 101);
+        t.put("Charge", stale);
+        t.putLong("PureMb", 42L);
+        t.putInt("outside", 91);
+        inlet.saveAdditional(t, null);
+        need(t.getInt("outside") == 91);
+        t.remove("outside");
+        return t;
+    }
+    static CompoundTag wire(CompoundTag t) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) { NbtIo.write(t, out); }
+        try (var in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            var copy = NbtIo.read(in);
+            need(t.equals(copy) && in.available() == 0);
+            return copy;
+        }
+    }
+    static void mutate(CompoundTag tag, boolean nested) {
+        if (nested) {
+            tag.getCompound("Charge").putInt("x", 900);
+            tag.getIntArray("PureMb")[0] = 900;
+            need(tag.getCompound("Charge").getInt("x") == 900 && tag.getIntArray("PureMb")[0] == 900);
+        } else {
+            tag.putLong("Charge", 900L);
+            tag.putInt("PureMb", 901);
+        }
+        tag.putInt("sentinel", -1);
+    }
+    static UUID id(long n) { return new UUID(1, n); }
+    static InletObservation.Binding binding(BlockPos p) {
+        long i = p.equals(A) ? 1 : 2;
+        return new InletObservation.Binding(id(10), p.asLong(), id(11), id(12), id(20+i), id(30+i), 5L);
+    }
+    // Synthetic claims only. No production history or authority is being supplied.
+    static InletObservation.Result read(ShelterInlet inlet, String test) {
+        int before = inlet.lookups;
+        var original = encode(inlet);
+        var token = inlet.governorLoad();
+        var stored = inlet.held();
+        var view = Map.copyOf(inlet.level.chunks);
+        var key = binding(inlet.worldPosition);
+        InletObservation.Source source = (l, pos, current) -> {
+            need(current == inlet && pos.equals(inlet.worldPosition) && l == inlet.level);
+            var verified = InletObservation.Trust.VERIFIED;
+            return new InletObservation.Evidence(key,
+                    test.equals("missing-identity") ? null : key.placement(), key.link(),
+                    test.equals("untrusted") ? InletObservation.Trust.UNAVAILABLE : verified, verified);
+        };
+        var result = InletObservation.inspect(inlet.level, key, source);
+        need(inlet.lookups - before <= 1 && view.equals(inlet.level.chunks));
+        if (!test.startsWith("late-")) {
+            need(inlet.governorLoad() == token && original.equals(encode(inlet))
+                    && Objects.equals(stored, inlet.held()));
+        } else {
+            need(inlet.faults == 1 && token != inlet.governorLoad()
+                    && encode(inlet).equals(input(test.equals("late-invalid") ? "numeric-wrong-tag" : "independent")));
+        }
+        return result;
+    }
+    static void expect(ShelterInlet m, String test, String kind, String reason, int water, int calls) {
+        int before = m.lookups;
+        var r = read(m, test);
+        need(m.lookups == before + calls && r.kind().name().equals(kind) && r.reason().name().equals(reason)
+                && r.reading().pureMb() == water && r.withholdReport() == reason.equals("IDENTITY")
+                && r.reading().status() == (kind.equals("VERIFIED") ? GovernorSupply.Status.LIVE : GovernorSupply.Status.UNKNOWN));
+    }
+    static void cycle(String name, boolean valid, int expectedCharge, int expectedWater) throws IOException {
+        stage = name;
+        var l = new ServerLevel();
+        var m = install(l, A);
+        var source = input(name);
+        var expected = wire(source);
+        m.loadAdditional(source, null);
+        var token = m.governorLoad();
+        need(token != null && token.exact() == valid && m.eligible() == valid);
+        mutate(source, name.equals("mutable"));
+        for (int i = 0; i < 2; i++) {
+            need(m.diagnosticCharge() == expectedCharge && m.governorWater() == (valid ? expectedWater : -1));
+            expect(m, "", valid ? "VERIFIED" : "FAULT", valid ? "OK" : "BALANCE", expectedWater, valid ? 1 : 0);
+            var first = encode(m);
+            need(expected.equals(first));
+            mutate(first, name.equals("mutable"));
+            var second = encode(m);
+            need(expected.equals(second) && m.governorLoad() == token);
+            if (i == 0) {
+                m = install(new ServerLevel(), A);
+                var decoded = wire(second);
+                m.loadAdditional(decoded, null);
+                need(m.governorLoad() != null && m.governorLoad() != token && m.governorLoad().exact() == valid);
+                token = m.governorLoad();
+                mutate(decoded, name.equals("mutable"));
+            }
+        }
+    }
+    static void lifecycle() throws IOException {
+        stage = "constructor";
+        var m = install(new ServerLevel(), A);
+        var empty = new CompoundTag();
+        m.saveAdditional(empty, null);
+        need(!empty.contains("Charge") && !empty.contains("PureMb") && m.governorLoad() == null && !m.eligible());
+        expect(m, "", "UNAVAILABLE", "BALANCE", 0, 0);
+        stage = "control-change";
+        m.loadAdditional(pair(25, 375), null);
+        var token = m.governorLoad();
+        m.loadAdditional(pair(25, 375), null);
+        need(token != m.governorLoad() && token.equals(m.governorLoad()));
+        m.changeControl();
+        var changed = wire(encode(m));
+        need(changed.equals(pair(20, 380)));
+        m.loadAdditional(changed, null);
+        expect(m, "", "VERIFIED", "OK", 380, 1);
+        stage = "interrupted";
+        m.interrupt = true;
+        var next = input("mutable");
+        try { m.loadAdditional(next, null); throw new AssertionError("AF_RAW_HOLD hook"); }
+        catch (Parent.InterruptedHook expected) { need(m.governorLoad() == null); }
+        mutate(next, true);
+        need(!m.eligible() && m.governorWater() == -1 && m.diagnosticCharge() == 0);
+        expect(m, "", "UNAVAILABLE", "BALANCE", 0, 0);
+        need(encode(m).equals(input("mutable")));
+    }
+    record Vector(String name, String kind, String reason, int amount, int calls, int captures) {}
+    static void vector(Vector v, boolean reverse) throws IOException {
+        stage = v.name;
+        var l = new ServerLevel();
+        var retired = install(l, A);
+        retired.loadAdditional(input("independent"), null);
+        var previous = retired.lower();
+        retired.removed = true;
+        var a = install(l, A);
+        var b = install(l, B);
+        a.loadAdditional(input(v.name), null);
+        b.loadAdditional(pair(50, 625), null);
+        a.fault = v.name;
+        a.routed = switch (v.name) {
+            case "retired-equal" -> previous;
+            case "upper-alias" -> a.upper();
+            case "shared-output" -> b.lower();
+            default -> a.lower();
+        };
+        boolean wrongPort = v.reason.equals("PORT");
+        need((a.routed != a.lower()) == wrongPort);
+        var rawB = encode(b);
+        var tokenB = b.governorLoad();
+        var results = new HashMap<BlockPos,GovernorSupply.Reading>();
+        for (var m : reverse ? List.of(b, a) : List.of(a, b)) {
+            var r = read(m, m == a ? v.name : "");
+            need(!r.withholdReport());
+            if (m == a) {
+                need(r.kind().name().equals(v.kind) && r.reason().name().equals(v.reason));
+            } else need(r.kind() == InletObservation.Kind.VERIFIED);
+            results.put(m.worldPosition, r.reading());
+        }
+        boolean complete = v.kind.equals("VERIFIED");
+        var sample = new GovernorSupply.Sample(1, results);
+        need(sample.stores().size() == 2 && sample.complete() == complete && sample.observedMb() == 625 + v.amount);
+        need(sample.stores().get(A).equals(new GovernorSupply.Reading(
+                complete ? GovernorSupply.Status.LIVE : GovernorSupply.Status.UNKNOWN, v.amount)));
+        need(sample.stores().get(B).equals(new GovernorSupply.Reading(GovernorSupply.Status.LIVE, 625)));
+        need(a.lookups == v.calls && a.reads == v.captures && a.shapeReads == (wrongPort ? 0 : v.calls));
+        need(b.lookups == 1 && b.reads == 1 && b.shapeReads == 1 && retired.shapeReads == 0 && retired.reads == 0);
+        need(rawB.equals(encode(b)) && tokenB == b.governorLoad() && b.diagnosticCharge() == 50);
+        boolean injected = v.name.startsWith("late-") || v.name.equals("wrong-capacity") || v.name.equals("false-empty");
+        need(a.faults == (injected ? 1 : 0));
+        var finalA = input(v.name.equals("late-invalid") ? "numeric-wrong-tag" : v.name);
+        need(finalA.equals(wire(encode(a))));
+        if (v.name.equals("late-invalid")) {
+            need(!a.eligible() && a.governorWater() == -1 && !a.governorLoad().exact());
+            var reopened = install(new ServerLevel(), A);
+            reopened.loadAdditional(wire(encode(a)), null);
+            expect(reopened, "", "FAULT", "BALANCE", 0, 0);
+            need(encode(reopened).equals(finalA));
+        }
+    }
+    public static void main(String[] ignored) throws Exception {
+        if (!"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
+                || !"true".equals(System.getenv("GITHUB_ACTIONS"))) throw new AssertionError("AF_RAW_HOLD host");
+        lifecycle();
+        cycle("bounds", true, 0, 1000);
+        cycle("max-charge", true, 1000, 0);
+        cycle("zero-zero", true, 0, 0);
+        cycle("independent", true, 25, 375);
+        cycle("missing-water", false, 25, 0);
+        cycle("numeric-wrong-tag", false, 0, 0);
+        cycle("outside", false, 0, 0);
+        cycle("both-absent", false, 0, 0);
+        cycle("mutable", false, 0, 0);
+        stage = "held-evidence";
+        var a = install(new ServerLevel(), A);
+        a.loadAdditional(pair(25, 375), null);
+        expect(a, "missing-identity", "UNAVAILABLE", "IDENTITY", 0, 0);
+        expect(a, "untrusted", "UNAVAILABLE", "BALANCE", 0, 0);
+        var cases = List.of(
+            new Vector("independent", "VERIFIED", "OK", 375, 1, 1),
+            new Vector("true-zero", "VERIFIED", "OK", 0, 1, 1),
+            new Vector("retired-equal", "FAULT", "PORT", 0, 1, 0),
+            new Vector("upper-alias", "FAULT", "PORT", 0, 1, 0),
+            new Vector("shared-output", "FAULT", "PORT", 0, 1, 0),
+            new Vector("wrong-capacity", "FAULT", "SHAPE", 0, 1, 0),
+            new Vector("false-empty", "FAULT", "CONTENT", 0, 1, 1),
+            new Vector("missing-water", "FAULT", "BALANCE", 0, 0, 0),
+            new Vector("numeric-wrong-tag", "FAULT", "BALANCE", 0, 0, 0),
+            new Vector("late-invalid", "FAULT", "BALANCE", 0, 1, 1),
+            new Vector("late-equal", "CHANGED", "BALANCE", 0, 1, 1)
+        );
+        for (var v : cases) { vector(v, false); vector(v, true); }
+        System.out.println("AF_RAW_VERIFIED pairs=9 orderings=22 isolation=held interruption=held");
+    }
+}

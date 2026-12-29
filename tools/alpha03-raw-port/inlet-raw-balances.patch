@@ -1,0 +1,117 @@
+diff --git a/src/main/java/dev/afterfall/ShelterInlet.java b/src/main/java/dev/afterfall/ShelterInlet.java
+--- a/src/main/java/dev/afterfall/ShelterInlet.java
++++ b/src/main/java/dev/afterfall/ShelterInlet.java
+@@ -6,7 +6,8 @@
+ import net.minecraft.core.HolderLookup;
+ import net.minecraft.core.registries.BuiltInRegistries;
+ import net.minecraft.core.registries.Registries;
+ import net.minecraft.nbt.CompoundTag;
++import net.minecraft.nbt.Tag;
+ import net.minecraft.resources.ResourceLocation;
+ import net.minecraft.network.chat.Component;
+ import net.minecraft.server.level.ServerLevel;
+@@ -96,7 +97,34 @@
+     private final Port input = new Port(true);
+     private final Port output = new Port(false);
+     private int charge;
+     private int pureMb;
++
++    // A new reference for each completed decode, even when both values are unchanged.
++    record LoadEvidence(boolean exact) {}
++    private LoadEvidence lastLoad;
++    private CompoundTag heldBalances;
++
++    LoadEvidence governorLoad() { return lastLoad; }
++    boolean governorActive() { return getType() == TYPE.get() && online(); }
++    boolean ownsGovernorOutput(IFluidHandler port) { return port == output; }
++    int governorWater() { return balancesValid() ? pureMb : -1; }
++
++    private boolean balancesValid() {
++        return lastLoad != null && lastLoad.exact();
++    }
++
++    private static boolean exactBalance(CompoundTag tag, String key) {
++        if (!tag.contains(key, Tag.TAG_INT)) return false;
++        int value = tag.getInt(key);
++        return value >= 0 && value <= CAPACITY;
++    }
++
++    // Copy by value in both directions. Absence must also survive a reused destination.
++    private static void copyBalance(CompoundTag source, CompoundTag target, String key) {
++        Tag value = source.get(key);
++        if (value == null) target.remove(key);
++        else target.put(key, value.copy());
++    }
+ 
+     private ShelterInlet(BlockPos pos, BlockState state) {
+         super(TYPE.get(), pos, state);
+@@ -136,7 +164,12 @@
+         return input.fill(pure(Math.min(limit, CAPACITY)), IFluidHandler.FluidAction.EXECUTE);
+     }
+ 
+     private boolean active() {
++        return balancesValid() && online();
++    }
++
++    // Let the observer distinguish a malformed load from an offline machine.
++    private boolean online() {
+         // A neighbor ticket can keep this entity in memory after its chunk becomes inaccessible.
+         return !isRemoved() && level != null && !level.isClientSide && AfterfallConfig.ALPHA2_UTILITIES.get()
+                 && level.getChunkSource().getChunkNow(worldPosition.getX() >> 4, worldPosition.getZ() >> 4) != null;
+@@ -159,15 +192,36 @@
+     @Override
+     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+         super.saveAdditional(tag, registries);
+-        tag.putInt("Charge", charge);
+-        tag.putInt("PureMb", pureMb);
+-    }
+-
+-    @Override
+-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+-        super.loadAdditional(tag, registries);
+-        charge = Math.clamp(tag.getInt("Charge"), 0, CAPACITY);
+-        pureMb = Math.clamp(tag.getInt("PureMb"), 0, CAPACITY);
++        if (balancesValid()) {
++            tag.putInt("Charge", charge);
++            tag.putInt("PureMb", pureMb);
++        } else if (heldBalances != null) {
++            copyBalance(heldBalances, tag, "Charge");
++            copyBalance(heldBalances, tag, "PureMb");
++        }
++        // A constructor alone supplies neither a balance record nor evidence of zero.
++    }
++
++    @Override
++    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
++        lastLoad = null;
++        charge = 0;
++        pureMb = 0;
++        heldBalances = new CompoundTag();
++        copyBalance(tag, heldBalances, "Charge");
++        copyBalance(tag, heldBalances, "PureMb");
++        super.loadAdditional(tag, registries);
++
++        boolean energyValid = exactBalance(heldBalances, "Charge");
++        boolean waterValid = exactBalance(heldBalances, "PureMb");
++        // Preserve an independently valid FE reading for diagnostics only during a dispute.
++        if (energyValid) charge = heldBalances.getInt("Charge");
++        boolean exact = energyValid && waterValid;
++        if (exact) {
++            pureMb = heldBalances.getInt("PureMb");
++            heldBalances = null;
++        }
++        lastLoad = new LoadEvidence(exact);
+     }
+ 
+     @Override public int getEnergyStored() { return charge; }
+@@ -196,7 +250,9 @@
+ 
+         @Override public int getTanks() { return 1; }
+         @Override public int getTankCapacity(int tank) { return CAPACITY; }
+-        @Override public FluidStack getFluidInTank(int tank) { return pure(pureMb); }
++        @Override public FluidStack getFluidInTank(int tank) {
++            return balancesValid() && !isRemoved() ? pure(pureMb) : FluidStack.EMPTY;
++        }
+ 
+         @Override
+         public boolean isFluidValid(int tank, FluidStack stack) {

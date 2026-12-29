@@ -1,0 +1,102 @@
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.security.MessageDigest
+import java.time.Duration
+import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.compile.JavaCompile
+
+// Review-only Gradle init script. No source set, mod entry point, test framework or additional repository.
+rootProject { p ->
+    p.afterEvaluate {
+        def stop = { String why -> throw new GradleException('AF_RAW_HOLD ' + why) }
+        if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+                || System.getenv('GITHUB_REPOSITORY') != 'anjo7778/Afterfall'
+                || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha03-combined'
+                || System.getenv('GITHUB_RUN_ATTEMPT') != '1' || System.getenv('AF_RAW_VISIBILITY') != 'public'
+                || p.gradle.startParameter.taskNames != ['founderRawPortCheck']
+                || p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') }
+                || p.gradle.gradleVersion != '9.2.1' || JavaVersion.current().majorVersion != '21'
+                || p.neo_version != '21.1.262') stop('profile')
+
+        def root = new File(System.getenv('RUNNER_TEMP'), 'af-raw-port')
+        if (root != root.canonicalFile || !root.mkdir()) stop('workspace')
+        def packet = new File(System.getenv('GITHUB_WORKSPACE'), 'packet')
+        def gitId = { File dir, String rev ->
+            def proc = new ProcessBuilder('git', '--no-optional-locks', 'rev-parse', rev).directory(dir).start()
+            def id = proc.inputStream.getText('UTF-8').trim()
+            if (proc.waitFor() != 0) stop('revision')
+            id
+        }
+        if (gitId(p.rootDir, 'HEAD') != 'c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128'
+                || gitId(packet, 'HEAD') != System.getenv('GITHUB_SHA')) stop('revision')
+        def hash = { byte[] bytes -> MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+        def pinned = { File dir, String path, String expected ->
+            def f = new File(dir, path)
+            if (f != f.canonicalFile || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) stop('input')
+            def data = f.bytes
+            if (hash(data) != expected) stop('pin')
+            new String(data, 'UTF-8')
+        }
+        def inputs = new File(packet, 'tools/alpha03-raw-port')
+        def source = pinned(inputs, 'RawPortCheck.java.in',
+                '8522e99fcfe29e8024b7d3b37a6bd7cf30103aa88a8bd5aaca83600bfc1127a0')
+        def delta = pinned(inputs, 'inlet-raw-balances.patch',
+                '2b67a2c9876a32d47df85b4db231336dd6bb10d58a93fd854362e13b1e25183d').readLines()
+        def observer = pinned(inputs, 'InletObservation.java',
+                '61c7fcf653d63ccf16eede17e4cba948e7c68b83c8d712c83fb3fc63ca9b0f7a').readLines()
+        def adapter = pinned(p.rootDir, 'tools/alpha03-founder-split/adapter.patch',
+                '13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934').readLines()
+        def start = adapter.indexOf('+++ b/src/alpha2restore/governor/GovernorSupply.java')
+        if (start < 0 || adapter[start + 1] != '@@ -0,0 +1,86 @@') stop('values')
+        def rows = adapter.subList(start + 2, start + 88)
+        if (!rows.every { it.startsWith('+') }) stop('values')
+        def values = rows.subList(28,42).collect { it.substring(1) }.join('\n')
+        // One-based inclusive patch lines. Keep context and additions only.
+        def after = { int first, int last ->
+            delta.subList(first - 1, last).findAll { !it.startsWith('-') }
+                .collect { it.substring(1) }.join('\n')
+        }
+        def slices = [VALUES: values, OBSERVER: observer.subList(11,observer.size()).join('\n'),
+                      FIELDS: after(14,44), ACTIVITY: after(52,60), HOOKS: after(62,104), GETTERS: after(109,114)]
+        slices.each { name, lines -> source = source.replace('@@' + name + '@@', lines) }
+        if (hash(source.getBytes('UTF-8')) != 'c53c604fe134e2d89c45d3d9fbdc2924e194a7e7db456238dfcbb7929b2b09e6')
+            stop('assembly')
+        def unit = new File(root, 'RawPortCheck.java')
+        unit.setText(source, 'UTF-8')
+        def classes = new File(root, 'classes')
+        def compile = p.tasks.register('compileFounderRawPort', JavaCompile) {
+            setSource(p.files(unit))
+            classpath = p.sourceSets.main.compileClasspath
+            destinationDirectory.set(classes)
+            options.encoding = 'UTF-8'
+            options.compilerArgs.add('-proc:none')
+            options.release.set(21)
+        }
+        def capture = new ByteArrayOutputStream()
+        def errors = new ByteArrayOutputStream()
+        def marker = 'AF_RAW_VERIFIED pairs=9 orderings=22 isolation=held interruption=held'
+        p.tasks.register('founderRawPortCheck', JavaExec) {
+            dependsOn(compile)
+            mainClass.set('isolated.rawport.RawPortCheck')
+            classpath = p.files(classes, p.configurations.getByName('runtimeClasspath'))
+            workingDir root
+            timeout = Duration.ofMinutes(2)
+            standardOutput = capture
+            errorOutput = errors
+            ignoreExitValue = true
+            doLast {
+                if (executionResult.get().exitValue != 0) {
+                    def match = errors.toString('UTF-8') =~ /AF_RAW_HOLD ([a-z-]+)/
+                    def label = match.find() ? match.group(1) : 'runtime'
+                    def allowed = ['host','constructor','control-change','interrupted','hook','bounds','true-zero','max-charge',
+                        'zero-zero','independent','missing-water','numeric-wrong-tag','outside','both-absent',
+                        'mutable','held-evidence','retired-equal','upper-alias','shared-output','wrong-capacity',
+                        'false-empty','late-invalid','late-equal']
+                    stop(allowed.contains(label) ? label : 'runtime')
+                }
+                if (capture.toString('UTF-8').readLines().count(marker) != 1) stop('evidence')
+                p.logger.lifecycle(marker)
+            }
+        }
+    }
+}

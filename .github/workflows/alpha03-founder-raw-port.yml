@@ -1,0 +1,227 @@
+name: Combined founder raw balances and port veto
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-founder-raw-port
+  cancel-in-progress: false
+
+jobs:
+  founderRawPortCheck:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128' &&
+      github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[founder-raw-port] Check nine typed pairs and 22 port orderings'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128
+      AF_RAW_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Require a fresh public combined push on hosted Linux
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          stage=identity
+          trap 'if (( $? != 0 )); then echo "AF_RAW_HOLD $stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$AF_RAW_VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$BEFORE" == "$CORE" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$CORE" ]]
+          [[ "$SUBJECT" == '[founder-raw-port] Check nine typed pairs and 22 port orderings' ]]
+          stage=tools
+          for tool in git cmp curl sha256sum tar unzip timeout python3; do command -v "$tool" >/dev/null; done
+          stage=visibility
+          curl --fail --silent --proto '=https' --max-time 30 https://api.github.com/repos/anjo7778/Afterfall |
+            python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if (r["full_name"]=="anjo7778/Afterfall" and r["visibility"]=="public" and r["private"] is False) else 1)' 2>/dev/null
+
+      - name: Select the parent build and split adapter only
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+            /tools/alpha03-founder-split/adapter.patch
+
+      - name: Select only the four proposed inputs
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: packet
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-raw-port/InletObservation.java
+            /tools/alpha03-raw-port/RawPortCheck.java.in
+            /tools/alpha03-raw-port/inlet-raw-balances.patch
+            /tools/alpha03-raw-port/raw-port.gradle
+
+      - name: Check parent, complete delta and all input pins before loading Gradle
+        run: |
+          set -euo pipefail
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_RAW_HOLD $stage"; fi' EXIT
+          [[ "$(git -C core rev-parse HEAD)" == "$CORE" && "$(git -C packet rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C packet show -s --format=%P HEAD)" == "$CORE" ]]
+          [[ "$(git -C core rev-parse HEAD:.github/workflows)" == 07f544c7fa7c2c6f7e1d9dbf9b21a580f9e12cd2 ]]
+          stage=delta
+          root=$(mktemp -d "$RUNNER_TEMP/raw-XXXXXXXX")
+          git -C packet diff --no-renames --name-status "$CORE" HEAD | tr '\t' ' ' > "$root/delta"
+          cmp -s - "$root/delta" <<'DELTA'
+          A .github/workflows/alpha03-founder-raw-port.yml
+          M .github/workflows/build.yml
+          A tools/alpha03-raw-port/InletObservation.java
+          A tools/alpha03-raw-port/RawPortCheck.java.in
+          A tools/alpha03-raw-port/inlet-raw-balances.patch
+          A tools/alpha03-raw-port/raw-port.gradle
+          DELTA
+          while read -r change file; do
+            [[ "$(git -C packet ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$root/delta"
+          stage=core
+          while read -r blob file; do
+            [[ -f "core/$file" && ! -L "core/$file" && "$(git -C core rev-parse "HEAD:$file")" == "$blob" ]]
+            [[ "$(git -C core hash-object --no-filters -- "$file")" == "$blob" ]]
+          done <<'PUBLIC'
+          efc3d30fdf9a423076f180b521f7c9a79548c68c build.gradle
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          7136b1f414fbcda1ce2f96fa7ea8e4acaaee7b32 tools/alpha03-founder-split/adapter.patch
+          PUBLIC
+          [[ ! -e core/src && ! -e core/build && ! -e core/.gradle && ! -e core/run && ! -e core/mods ]]
+          stage=pin
+          for file in InletObservation.java RawPortCheck.java.in inlet-raw-balances.patch raw-port.gradle; do
+            [[ -f "packet/tools/alpha03-raw-port/$file" && ! -L "packet/tools/alpha03-raw-port/$file" ]]
+          done
+          sha256sum --check --strict --status <<'PINS'
+          13d73c81f343132a7e633263bbc038742c26350f8e54cc4baa194efa43477934  core/tools/alpha03-founder-split/adapter.patch
+          61c7fcf653d63ccf16eede17e4cba948e7c68b83c8d712c83fb3fc63ca9b0f7a  packet/tools/alpha03-raw-port/InletObservation.java
+          8522e99fcfe29e8024b7d3b37a6bd7cf30103aa88a8bd5aaca83600bfc1127a0  packet/tools/alpha03-raw-port/RawPortCheck.java.in
+          2b67a2c9876a32d47df85b4db231336dd6bb10d58a93fd854362e13b1e25183d  packet/tools/alpha03-raw-port/inlet-raw-balances.patch
+          6b697455ae2ba68d4f0387eeaf4340cd3f4cd0dbdf7e9348a93f2c9e2515c37e  packet/tools/alpha03-raw-port/raw-port.gradle
+          PINS
+          mkdir "$root/home" "$root/jdk" "$root/gradle-home" "$root/tmp"
+          fetch_verified() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 -o "$root/$1" "$2"
+            echo "$3  $root/$1" | sha256sum --check --status
+          }
+          stage=jdk
+          fetch_verified jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          tar -xzf "$root/jdk.tgz" -C "$root/jdk" --strip-components=1
+          stage=gradle
+          fetch_verified gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          unzip -q "$root/gradle.zip" -d "$root"
+          echo "RAW_ROOT=$root" >> "$GITHUB_ENV"
+
+      # Only accepted line: AF_RAW_VERIFIED pairs=9 orderings=22 isolation=held interruption=held
+      - name: Require the isolated Java check and one complete result
+        timeout-minutes: 20
+        working-directory: core
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          root="$RAW_ROOT"
+          init="$GITHUB_WORKSPACE/packet/tools/alpha03-raw-port/raw-port.gradle"
+          if [[ "$HOST" != github-hosted || "$AF_RAW_VISIBILITY" != public || -L "$init" || ! -f "$init" ||
+                -e "$root/af-raw-port" || -e "$root/console" ]] ||
+             ! echo "6b697455ae2ba68d4f0387eeaf4340cd3f4cd0dbdf7e9348a93f2c9e2515c37e  $init" | sha256sum --check --status; then
+            echo 'AF_RAW_HOLD profile'
+            exit 1
+          fi
+          status=0
+          env -i HOME="$root/home" TMPDIR="$root/tmp" LANG=C.UTF-8 PATH="$root/jdk/bin:$PATH" JAVA_HOME="$root/jdk" \
+            GRADLE_USER_HOME="$root/gradle-home" RUNNER_TEMP="$root" RUNNER_ENVIRONMENT="$HOST" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            AF_RAW_VISIBILITY="$AF_RAW_VISIBILITY" \
+            timeout --kill-after=20s 18m "$root/gradle-9.2.1/bin/gradle" -I "$init" \
+            --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+            -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$root/jdk" -Pneo_version=21.1.262 \
+            founderRawPortCheck > "$root/console" 2>&1 || status=$?
+
+          python3 -I -B - "$status" "$root" <<'PY'
+          import hashlib
+          from pathlib import Path
+          import re
+          import sys
+
+          def hold(label):
+              raise SystemExit("AF_RAW_HOLD " + label)
+
+          def verify():
+              status, folder = sys.argv[1:]
+              if status in ("124", "137"):
+                  hold("timeout" if status == "124" else "killed")
+              root = Path(folder)
+              output = (root/"console").read_text(encoding="utf-8", errors="replace")
+              prefix = "AF_RAW_" + "VERIFIED"
+              marker = prefix + " pairs=9 orderings=22 isolation=held interruption=held"
+              if "AF_RAW_HOLD" in output:
+                  allowed = (
+                      "profile workspace revision input pin values assembly host constructor control-change interrupted "
+                      "hook bounds true-zero max-charge zero-zero independent missing-water numeric-wrong-tag outside "
+                      "both-absent mutable held-evidence retired-equal upper-alias shared-output wrong-capacity "
+                      "false-empty late-invalid late-equal runtime evidence"
+                  ).split()
+                  labels = re.findall(r"\bAF_RAW_HOLD ([a-z-]+)\s*$", output, re.M)
+                  hold(labels[0] if labels and labels[0] in allowed else "fixture")
+              if re.search(r"(?m)^> Task :compileFounderRawPort FAILED|\.java:\d+: error:", output):
+                  hold("compile")
+              if status != "0" or output.count("BUILD SUCCESSFUL") != 1 or "BUILD FAILED" in output:
+                  hold("gradle")
+              if re.search(r"\bFATAL\b|OutOfMemoryError|AssertionError|Exception in thread|^> Task .* FAILED", output, re.M):
+                  hold("runtime")
+              tasks = re.findall(r"^> Task :(\S+)([^\n]*)", output, re.M)
+              compile_task, check_task = "compileFounderRawPort", "founderRawPortCheck"
+              for name in (compile_task, check_task):
+                  if [tail.strip() for task, tail in tasks if task == name] != [""]:
+                      hold("task")
+              if any(re.match(r"run(?:[A-Z]|$)|publish|upload|test(?:[A-Z]|$)", task.split(":")[-1]) or
+                     task in {"build", "check", "jar", "assemble", "classes", "compileJava", "processResources"}
+                     for task, _ in tasks):
+                  hold("scope")
+              unit = root/"af-raw-port"
+              source = unit/"RawPortCheck.java"
+              compiled = unit/"classes/isolated/rawport/RawPortCheck.class"
+              if not compiled.is_file() or compiled.is_symlink() or not compiled.stat().st_size:
+                  hold("compile")
+              if source.is_symlink() or hashlib.sha256(source.read_bytes()).hexdigest() != "c53c604fe134e2d89c45d3d9fbdc2924e194a7e7db456238dfcbb7929b2b09e6":
+                  hold("assembly")
+              if any(path for base in (Path.cwd(), unit) for pat in
+                     ("eula.txt", "crash-reports/*.txt", "hs_err_pid*", "logs/latest.log", "level.dat", "mods/*.jar", "build/libs/*.jar")
+                     for path in base.rglob(pat)):
+                  hold("scope")
+              if output.count(prefix) != 1 or output.splitlines().count(marker) != 1:
+                  hold("evidence")
+              if not (output.index("> Task :" + compile_task) < output.index("> Task :" + check_task)
+                      < output.index(marker) < output.index("BUILD SUCCESSFUL")):
+                  hold("order")
+              print(marker)
+
+          try:
+              verify()
+          except Exception:
+              hold("screen")
+          PY

@@ -1,0 +1,284 @@
+name: Full Phase 2 inlet compile only
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-inlet-compile
+  cancel-in-progress: false
+
+jobs:
+  compileFullInletObserver:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'b871f895149708a5dae2d3e631dd6e7e6b1db44e' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[inlet-compile] Compile full Phase 2 inlet against native siblings'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      PARENT: b871f895149708a5dae2d3e631dd6e7e6b1db44e
+      CORE: e003f1d68c7849bc1c720c32dee45a00441c7c00
+      PHASE: 935217aad528e2bf33c7245e6f58a252ae2fc0da
+      AF_INLET_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Require a fresh public combined push on hosted Linux
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          stage=identity
+          trap 'if (( $? != 0 )); then echo "AF_INLET_HOLD $stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$AF_INLET_VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$BEFORE" == "$PARENT" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$PARENT" && "$GITHUB_SHA" != "$CORE" && "$GITHUB_SHA" != "$PHASE" ]]
+          [[ "$SUBJECT" == '[inlet-compile] Compile full Phase 2 inlet against native siblings' ]]
+          stage=tools
+          for tool in git cmp curl sha256sum tar unzip timeout python3; do command -v "$tool" >/dev/null; done
+          stage=visibility
+          curl --fail --silent --proto '=https' --max-time 30 https://api.github.com/repos/anjo7778/Afterfall |
+            python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if (r["full_name"]=="anjo7778/Afterfall" and r["visibility"]=="public" and r["private"] is False) else 1)' 2>/dev/null
+
+      - name: Select the proposed public init script only
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: packet
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-raw-port/inlet-compile.gradle
+
+      - name: Require one direct child and exactly three reviewed paths
+        run: |
+          set -euo pipefail
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_INLET_HOLD $stage"; fi' EXIT
+          [[ "$(git -C packet rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C packet show -s --format=%P HEAD)" == "$PARENT" ]]
+          [[ "$(git -C packet rev-parse "$PARENT:.github/workflows")" == 4ec1394ebb623b9b3f1e0a36b309b785688445b2 ]]
+          [[ "$(git -C packet rev-parse HEAD:.github/workflows/build.yml)" == 56d93ba25f9fcb8b70d2c3d011041f9c73267d43 ]]
+          stage=delta
+          root=$(mktemp -d "$RUNNER_TEMP/inlet-XXXXXXXX")
+          git -C packet diff --no-renames --name-status "$PARENT" HEAD | tr '\t' ' ' > "$root/delta"
+          cmp -s - "$root/delta" <<'DELTA'
+          A .github/workflows/alpha03-inlet-compile.yml
+          M .github/workflows/build.yml
+          A tools/alpha03-raw-port/inlet-compile.gradle
+          DELTA
+          while read -r change file; do
+            [[ "$(git -C packet ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$root/delta"
+          stage=profile
+          init=tools/alpha03-raw-port/inlet-compile.gradle
+          [[ "$(git -C packet rev-parse "HEAD:$init")" == dab3e85ee26b4e2f9f687cdbf3767d4c0a113f57 ]]
+          [[ -f "packet/$init" && ! -L "packet/$init" ]]
+          echo "0879f42ad71d9a64c37f15790b2a6fb952eba88904f4f56a4673d1c48ad5bf9e  packet/$init" | sha256sum --check --strict --status
+          echo "INLET_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Select the pinned public build and the published observer and delta
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+            /tools/alpha03-raw-port/InletObservation.java
+            /tools/alpha03-raw-port/inlet-raw-balances.patch
+
+      - name: Select the native Phase 2 public Java source path
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.PHASE }}
+          path: phase
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/java/dev/afterfall/*.java
+            !/src/main/java/dev/afterfall/*GameTest.java
+            /src/alpha2restore/governor/GovernorSupply.java
+
+      - name: Verify public objects and the approved Java and Gradle distributions
+        run: |
+          set -euo pipefail
+          root="$INLET_ROOT"
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_INLET_HOLD $stage"; fi' EXIT
+          export GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0
+          [[ "$(git -C core rev-parse HEAD)" == "$CORE" && "$(git -C phase rev-parse HEAD)" == "$PHASE" ]]
+          [[ "$(git -C phase rev-parse HEAD:src/main/java)" == 96cfd0b5bb14b55df4f7a34a1ecc18dabdea337b ]]
+          stage=phase
+          supply=src/alpha2restore/governor/GovernorSupply.java
+          [[ "$(git -C phase rev-parse "HEAD:$supply")" == 1a934faf2cf70970a086e5159f4ec01630683f08 ]]
+          [[ -f "phase/$supply" && ! -L "phase/$supply" ]]
+          [[ "$(git -C phase hash-object --no-filters -- "$supply")" == 1a934faf2cf70970a086e5159f4ec01630683f08 ]]
+          git -C phase cat-file -e "HEAD:$supply"
+          shopt -s nullglob
+          sources=(phase/src/main/java/dev/afterfall/*.java)
+          [[ ${#sources[@]} == 35 && ! -e phase/src/main/java/dev/afterfall/client ]]
+          for file in "${sources[@]}"; do
+            [[ -f "$file" && ! -L "$file" && "$file" != *GameTest.java ]]
+            git -C phase cat-file -e "HEAD:${file#phase/}"
+          done
+          stage=core
+          while read -r blob file; do
+            [[ -f "core/$file" && ! -L "core/$file" && "$(git -C core rev-parse "HEAD:$file")" == "$blob" ]]
+            [[ "$(git -C core hash-object --no-filters -- "$file")" == "$blob" ]]
+          done <<'PUBLIC'
+          efc3d30fdf9a423076f180b521f7c9a79548c68c build.gradle
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          cf6290cc0a5b1ba27ead74fb0e49b6f966541253 tools/alpha03-raw-port/InletObservation.java
+          d920cc562f95618d7b3363fdb25a7d9ebd762dd7 tools/alpha03-raw-port/inlet-raw-balances.patch
+          PUBLIC
+          [[ ! -e core/src && ! -e core/build && ! -e core/.gradle && ! -e core/run && ! -e core/mods ]]
+          stage=pin
+          sha256sum --check --strict --status <<'PINS'
+          61c7fcf653d63ccf16eede17e4cba948e7c68b83c8d712c83fb3fc63ca9b0f7a  core/tools/alpha03-raw-port/InletObservation.java
+          2b67a2c9876a32d47df85b4db231336dd6bb10d58a93fd854362e13b1e25183d  core/tools/alpha03-raw-port/inlet-raw-balances.patch
+          PINS
+          mkdir "$root/home" "$root/jdk" "$root/gradle-home" "$root/tmp"
+          fetch_verified() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 -o "$root/$1" "$2"
+            echo "$3  $root/$1" | sha256sum --check --status
+          }
+          stage=jdk
+          fetch_verified jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          tar -xzf "$root/jdk.tgz" -C "$root/jdk" --strip-components=1
+          stage=gradle
+          fetch_verified gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          unzip -q "$root/gradle.zip" -d "$root"
+
+      - name: Compile the three full units and screen the evidence
+        timeout-minutes: 20
+        working-directory: core
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          root="$INLET_ROOT"
+          init="$GITHUB_WORKSPACE/packet/tools/alpha03-raw-port/inlet-compile.gradle"
+          if [[ "$HOST" != github-hosted || "$AF_INLET_VISIBILITY" != public || -L "$init" || ! -f "$init" ||
+                -e "$root/af-full-inlet" || -e "$root/console" ]] ||
+             ! echo "0879f42ad71d9a64c37f15790b2a6fb952eba88904f4f56a4673d1c48ad5bf9e  $init" | sha256sum --check --status; then
+            echo 'AF_INLET_HOLD profile'
+            exit 1
+          fi
+          status=0
+          env -i HOME="$root/home" TMPDIR="$root/tmp" LANG=C.UTF-8 PATH="$root/jdk/bin:$PATH" JAVA_HOME="$root/jdk" \
+            GRADLE_USER_HOME="$root/gradle-home" RUNNER_TEMP="$root" RUNNER_ENVIRONMENT="$HOST" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" \
+            AF_INLET_VISIBILITY="$AF_INLET_VISIBILITY" \
+            timeout --kill-after=20s 18m "$root/gradle-9.2.1/bin/gradle" -I "$init" \
+            --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+            -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$root/jdk" -Pneo_version=21.1.262 \
+            compileFullInletObserver > "$root/console" 2>&1 || status=$?
+
+          python3 -I -B - "$status" "$root" <<'PY'
+          import hashlib
+          from pathlib import Path
+          import re
+          import sys
+
+          def hold(label):
+              raise SystemExit("AF_INLET_HOLD " + label)
+
+          def verify():
+              status, directory = sys.argv[1:]
+              if status in ("124", "137"):
+                  hold("timeout" if status == "124" else "killed")
+              root = Path(directory)
+              unit = root / "af-full-inlet"
+              output = (root / "console").read_text(encoding="utf-8", errors="replace")
+              if "AF_INLET_HOLD" in output:
+                  for label in ("profile", "workspace", "source", "revision", "path", "pin",
+                                "machine", "scope-task", "scope-extra", "output"):
+                      if re.search(r"\bAF_INLET_HOLD " + label + r"\b", output):
+                          hold(label)
+                  hold("profile")
+              task = "compileFullInletObserver"
+              rows = re.findall(r"^> Task :(\S+)([^\n]*)", output, re.M)
+              forbidden = {"build", "jar", "assemble", "clean", "check", "compileJava", "classes",
+                           "compileTestJava", "processTestResources", "testClasses", "processResources",
+                           "downloadAssets", "extractNatives", "founderRawPortCheck"}
+              for name, _ in rows:
+                  leaf = name.split(":")[-1]
+                  if leaf in forbidden or re.match(r"run|publish|upload|test(?:[A-Z]|$)", leaf):
+                      hold("scope-task")
+              for base in (Path.cwd(), unit):
+                  for pattern in ("eula.txt", "logs/latest.log", "level.dat", "crash-reports/*.txt",
+                                  "hs_err_pid*", "mods/*.jar", "build/libs/*.jar"):
+                      if any(base.rglob(pattern)):
+                          hold("scope-file")
+              if re.search(r"^> Task :compileFullInletObserver FAILED|\.java:\d+: error:", output, re.M):
+                  hold("compile")
+              if status != "0" or output.count("BUILD SUCCESSFUL") != 1 or "BUILD FAILED" in output:
+                  hold("gradle")
+              if re.search(r"\bFATAL\b|OutOfMemoryError|AssertionError|Exception in thread|^> Task .* FAILED", output, re.M):
+                  hold("failure")
+              if [tail.strip() for name, tail in rows if name == task] != [""]:
+                  hold("task")
+              prefix = "AF_INLET_" + "COMPILED"
+              marker = prefix + " full=3 execution=none"
+              if output.count(prefix) != 1 or output.splitlines().count(marker) != 1:
+                  hold("evidence")
+              if not output.index("> Task :" + task) < output.index(marker) < output.index("BUILD SUCCESSFUL"):
+                  hold("order")
+
+              package = Path("dev/afterfall")
+              sources = unit / "src/main/java" / package
+              supply = Path.cwd().parent / "phase/src/alpha2restore/governor/GovernorSupply.java"
+              pins = {
+                  "ShelterInlet": "75e35c7a6a2f9087a453234d7586577c6516af9cc89f68259b41ad688dcbe971",
+                  "InletObservation": "61c7fcf653d63ccf16eede17e4cba948e7c68b83c8d712c83fb3fc63ca9b0f7a",
+                  "GovernorSupply": hashlib.sha256(supply.read_bytes()).hexdigest(),
+              }
+              for name, digest in pins.items():
+                  path = sources / (name + ".java")
+                  if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                      hold("assembly")
+              classes = unit / "classes"
+              if classes.is_symlink() or not classes.is_dir():
+                  hold("output")
+              required = {name + ".class" for name in pins}
+              for path in classes.rglob("*"):
+                  if path.is_symlink():
+                      hold("output")
+                  if path.is_dir():
+                      continue
+                  if (not path.is_file() or path.parent != classes / package or
+                          not re.fullmatch(r"(?:ShelterInlet|GovernorSupply|InletObservation)(?:\$[\w$]+)?\.class", path.name)):
+                      hold("output")
+                  with path.open("rb") as data:
+                      if data.read(8) != bytes.fromhex("cafebabe00000041"):
+                          hold("class-version")
+                  required.discard(path.name)
+              if required:
+                  hold("missing-class")
+              print(marker)
+
+          try:
+              verify()
+          except Exception:
+              hold("screen")
+          PY

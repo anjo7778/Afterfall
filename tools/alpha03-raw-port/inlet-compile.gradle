@@ -1,0 +1,109 @@
+import java.security.MessageDigest
+import org.gradle.api.tasks.compile.JavaCompile
+
+// Unwired init script. A reviewed caller must verify the script, build inputs and toolchain first.
+rootProject { p ->
+    p.afterEvaluate {
+        def stop = { String why -> throw new GradleException('AF_INLET_HOLD ' + why) }
+        def taskName = 'compileFullInletObserver'
+        def env = System.getenv()
+        def args = p.gradle.startParameter
+        if (env.GITHUB_ACTIONS != 'true' || env.RUNNER_ENVIRONMENT != 'github-hosted'
+                || env.RUNNER_OS != 'Linux' || env.RUNNER_ARCH != 'X64'
+                || env.GITHUB_REPOSITORY != 'anjo7778/Afterfall' || env.AF_INLET_VISIBILITY != 'public'
+                || env.GITHUB_REF != 'refs/heads/codex/ci-alpha03-combined'
+                || env.GITHUB_EVENT_NAME != 'push' || env.GITHUB_RUN_ATTEMPT != '1'
+                || !env.RUNNER_TEMP || !env.GITHUB_WORKSPACE || args.taskNames != [taskName]
+                || args.projectProperties.keySet().any { it.startsWith('alpha') }
+                || p.gradle.gradleVersion != '9.2.1' || JavaVersion.current().majorVersion != '21'
+                || p.neo_version != '21.1.262') stop('profile')
+
+        def core = new File(env.GITHUB_WORKSPACE, 'core')
+        def phase = new File(env.GITHUB_WORKSPACE, 'phase')
+        def root = new File(env.RUNNER_TEMP, 'af-full-inlet')
+        if (p.rootDir != core || [core, phase, root].any { it.canonicalFile != it }
+                || !root.mkdir()) stop('workspace')
+        def git = { File dir, List cmd ->
+            def proc = new ProcessBuilder(['git', '--no-optional-locks'] + cmd).directory(dir)
+            proc.environment().put('GIT_NO_LAZY_FETCH', '1')
+            proc.environment().put('GIT_TERMINAL_PROMPT', '0')
+            proc.redirectError(ProcessBuilder.Redirect.DISCARD)
+            def child = proc.start()
+            def bytes = child.inputStream.bytes
+            if (child.waitFor() != 0) stop('source')
+            bytes
+        }
+        def ref = { File dir, String spec ->
+            new String(git(dir, ['rev-parse', spec]), 'UTF-8').trim()
+        }
+        if (ref(core, 'HEAD') != 'e003f1d68c7849bc1c720c32dee45a00441c7c00'
+                || ref(phase, 'HEAD') != '935217aad528e2bf33c7245e6f58a252ae2fc0da'
+                || ref(phase, 'HEAD:src/main/java') != '96cfd0b5bb14b55df4f7a34a1ecc18dabdea337b'
+                || ref(phase, 'HEAD:src/alpha2restore/governor/GovernorSupply.java')
+                    != '1a934faf2cf70970a086e5159f4ec01630683f08') stop('revision')
+        def blob = { File dir, String path -> git(dir, ['cat-file', 'blob', 'HEAD:' + path]) }
+        def sha = { byte[] data -> MessageDigest.getInstance('SHA-256').digest(data).encodeHex().toString() }
+        def base = 'src/main/java/dev/afterfall/'
+        def src = new File(root, 'src/main/java')
+        def pkg = new File(root, base)
+        if (!pkg.mkdirs()) stop('workspace')
+        // Only public Git objects enter the fresh source path. No working-tree or generated sources.
+        def files = new String(git(phase, ['ls-tree', '--name-only', 'HEAD:src/main/java/dev/afterfall']),
+                'UTF-8').readLines()
+        files.findAll { it.endsWith('.java') && !it.endsWith('GameTest.java') }.each { file ->
+            if (!(file ==~ /[A-Za-z][A-Za-z0-9]*\.java/)) stop('path')
+            new File(pkg, file).bytes = blob(phase, base + file)
+        }
+        def delta = blob(core, 'tools/alpha03-raw-port/inlet-raw-balances.patch')
+        def observer = blob(core, 'tools/alpha03-raw-port/InletObservation.java')
+        if (sha(delta) != '2b67a2c9876a32d47df85b4db231336dd6bb10d58a93fd854362e13b1e25183d'
+                || sha(observer) != '61c7fcf653d63ccf16eede17e4cba948e7c68b83c8d712c83fb3fc63ca9b0f7a')
+            stop('pin')
+        new File(root, 'raw.patch').bytes = delta
+        git(root, ['apply', '--whitespace=nowarn', 'raw.patch'])
+        if (sha(new File(pkg, 'ShelterInlet.java').bytes)
+                != '75e35c7a6a2f9087a453234d7586577c6516af9cc89f68259b41ad688dcbe971') stop('machine')
+        new File(pkg, 'InletObservation.java').bytes = observer
+        new File(pkg, 'GovernorSupply.java').bytes = blob(phase, 'src/alpha2restore/governor/GovernorSupply.java')
+
+        def units = ['ShelterInlet', 'GovernorSupply', 'InletObservation']
+        def classes = new File(root, 'classes')
+        def cp = p.configurations.getByName('compileClasspath')
+        def selected = p.tasks.register(taskName, JavaCompile) {
+            setSource(p.files(units.collect { new File(pkg, it + '.java') }))
+            classpath = cp
+            destinationDirectory.set(classes)
+            options.sourcepath = p.files(src)
+            options.compilerArgs.addAll(['-proc:none', '-implicit:none'])
+            options.incremental = false
+            options.encoding = 'UTF-8'
+            options.release.set(21)
+            doLast {
+                def output = p.fileTree(classes).files
+                def packageDir = new File(classes, 'dev/afterfall')
+                if (!units.every { new File(packageDir, it + '.class').isFile() }
+                        || output.any { f -> f.parentFile != packageDir || !f.name.endsWith('.class')
+                            || !units.any { u -> f.name == u + '.class' || f.name.startsWith(u + '$') } })
+                    stop('output')
+                p.logger.lifecycle('AF_INLET_COMPILED full=3 execution=none')
+            }
+        }
+        // Same prerequisite boundary as the passed profile, without runtime or JavaExec.
+        p.gradle.taskGraph.whenReady { graph ->
+            def compiler = selected.get()
+            def plan = graph.allTasks as Set
+            def allowed = [compiler] as Set
+            def pending = new ArrayDeque(cp.buildDependencies.getDependencies(compiler))
+            while (!pending.isEmpty()) {
+                def task = pending.removeFirst()
+                if (!plan.contains(task) || !allowed.add(task)) continue
+                if (task.project != p || task.name in ['compileJava', 'processResources', 'classes',
+                        'compileTestJava', 'processTestResources', 'testClasses', 'test', 'check',
+                        'assemble', 'build', 'jar', 'clean', 'downloadAssets', 'extractNatives']
+                        || task.name.startsWith('run') || task.name.startsWith('publish')) stop('scope-task')
+                pending.addAll(graph.getDependencies(task))
+            }
+            if (plan != allowed) stop('scope-extra')
+        }
+    }
+}

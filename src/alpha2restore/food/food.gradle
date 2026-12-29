@@ -1,3 +1,6 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+
 // Disposable hosted GameTest profile only. No food provider or water trial on its classpath.
 rootProject { p ->
     p.afterEvaluate {
@@ -5,11 +8,29 @@ rootProject { p ->
         if (!(phase in ['outage', 'return', 'verify']) || p.gradle.startParameter.taskNames != ['runGameTestServer']
                 || !System.getenv('RUNNER_TEMP') || p.neo_version != '21.1.262')
             throw new GradleException('Expected isolated food restart check')
+        def hydro = System.getenv('AF_HYDRO_FOOD') == 'true'
+        def namespace = hydro ? 'afterfall_hydrofood' : 'afterfall_food'
+        def jars = []
+        if (hydro) {
+            def folder = new File(System.getenv('RUNNER_TEMP'), 'fridge-providers')
+            def pins = [
+                'create-1.21.1-6.0.10.jar': 'ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a',
+                'createaddition-1.7.2.jar': '71e9c3ac39089e72c1e47a129a44e41eb55efc9534eecfdead8da8fb64313414'
+            ]
+            pins.each { name, hash ->
+                def jar = new File(folder, name)
+                if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() != hash)
+                    throw new GradleException("Invalid provider ${name}")
+                jars.add(jar)
+            }
+            p.dependencies.add('compileOnly', p.files(jars))
+            p.sourceSets.main.java.srcDir('src/alpha2restore/food/hydro')
+        }
         p.sourceSets.main.java.srcDir('src/gametest/java')
         p.sourceSets.main.java.srcDir('src/alpha2restore/food/java')
         p.sourceSets.main.java.srcDir('src/alpha2restore/split/preservation')
         p.tasks.named('processResources').configure {
-            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_food/structure' }
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into "data/${namespace}/structure" }
         }
         def target = new File(System.getenv('RUNNER_TEMP'), 'food-restart')
         def metadata = new File(target, 'world/level.dat')
@@ -18,8 +39,18 @@ rootProject { p ->
             doFirst {
                 if (phase == 'outage' ? !target.mkdirs() : !metadata.isFile())
                     throw new GradleException('Expected fresh profile followed by saved world')
+                if (hydro) {
+                    def mods = new File(target, 'mods')
+                    mods.mkdirs()
+                    jars.each { jar ->
+                        def installed = new File(mods, jar.name)
+                        if (phase == 'outage') Files.copy(jar.toPath(), installed.toPath())
+                        if (Files.mismatch(jar.toPath(), installed.toPath()) != -1L)
+                            throw new GradleException("Provider changed on restart")
+                    }
+                }
                 workingDir target
-                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_food'
+                systemProperty 'neoforge.enabledGameTestNamespaces', namespace
                 systemProperty 'afterfall.foodBoot', phase
             }
             doLast {

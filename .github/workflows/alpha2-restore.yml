@@ -212,7 +212,25 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/TransitFoodTransfer.java; then
             export AF_FOOD_TRANSIT=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FridgeAging.java src/alpha2restore/food/java/dev/afterfall/FridgeGameCheck.java src/alpha2restore/food/java/dev/afterfall/FridgeEnergy.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro; then
+            test "${{ runner.environment }}" = github-hosted
+            export AF_HYDRO_FOOD=true
+            mkdir "$RUNNER_TEMP/fridge-providers"
+            (
+              cd "$RUNNER_TEMP/fridge-providers"
+              fetch() {
+                curl --fail --silent --show-error --retry 3 --proto '=https' \
+                  -A 'Afterfall-alpha2/1.0 (github.com/anjo7778/Afterfall)' \
+                  -o "$2" "https://cdn.modrinth.com/data/$1"
+                printf '%s  %s\n' "$3" "$2" | sha512sum --check --strict
+              }
+              fetch LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar create-1.21.1-6.0.10.jar \
+                11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b
+              fetch kU1G12Nn/versions/hsjVajlP/createaddition-1.7.2.jar createaddition-1.7.2.jar \
+                f3a3ddb5600189da818fc71ea659d17f0d1097c5ad664433eed400b3ecc67d0f9305b348e5b7c5fd872d7a6e51330c7158b3181e77192c576c205a74dd0298ff
+            )
+          fi
+          if [[ "${AF_HYDRO_FOOD:-}" == true ]] || ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/FridgeAging.java src/alpha2restore/food/java/dev/afterfall/FridgeGameCheck.java src/alpha2restore/food/java/dev/afterfall/FridgeEnergy.java; then
             test "${{ runner.environment }}" = github-hosted
             export AF_FOOD_FRIDGE=true
             export GRADLE_USER_HOME="$RUNNER_TEMP/fridge-gradle"
@@ -224,7 +242,9 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
-          if [[ "${AF_FOOD_FRIDGE:-}" == true ]]; then
+          if [[ "${AF_HYDRO_FOOD:-}" == true ]]; then
+            grep -F 'AF_FOOD PASS verify hydro stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
+          elif [[ "${AF_FOOD_FRIDGE:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify fridge stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
           fi
           if [[ "${AF_FOOD_TRANSIT:-}" == true ]]; then

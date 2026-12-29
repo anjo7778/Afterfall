@@ -14,6 +14,8 @@ import net.neoforged.neoforge.energy.IEnergyStorage;
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class FridgeEnergy implements IEnergyStorage {
     static final int COST = 10;
+    static final boolean HYDRO = "true".equals(System.getenv("AF_HYDRO_FOOD"));
+    private static final int BUFFER = HYDRO ? 2048 : COST;
     static final int INITIAL = 1600;
     private static final String KEY = "afterfall:fridge_fe_v1";
     private final BarrelBlockEntity owner;
@@ -37,7 +39,7 @@ public final class FridgeEnergy implements IEnergyStorage {
 
     record State(boolean source, int charge, int spent) {
         State {
-            if (charge < 0 || charge > (source ? INITIAL : COST) || spent < 0 || (source && spent != 0))
+            if (charge < 0 || charge > (source ? INITIAL : BUFFER) || spent < 0 || (source && spent != 0))
                 throw new IllegalArgumentException("Invalid FE counters");
         }
         void save(BarrelBlockEntity owner) {
@@ -67,7 +69,7 @@ public final class FridgeEnergy implements IEnergyStorage {
 
     @Override public boolean canExtract() { return source && present(); }
     @Override public boolean canReceive() { return !source && present(); }
-    @Override public int getMaxEnergyStored() { return source ? INITIAL : COST; }
+    @Override public int getMaxEnergyStored() { return source ? INITIAL : BUFFER; }
     @Override public int getEnergyStored() { return present() ? read(owner).charge : 0; }
 
     @Override public int extractEnergy(int amount, boolean simulate) {
@@ -81,7 +83,7 @@ public final class FridgeEnergy implements IEnergyStorage {
     @Override public int receiveEnergy(int amount, boolean simulate) {
         if (amount <= 0 || !canReceive()) return 0;
         var state = read(owner);
-        int accepted = Math.min(amount, COST - state.charge);
+        int accepted = Math.min(amount, BUFFER - state.charge);
         if (!simulate && accepted > 0) new State(false, state.charge + accepted, state.spent).save(owner);
         return accepted;
     }

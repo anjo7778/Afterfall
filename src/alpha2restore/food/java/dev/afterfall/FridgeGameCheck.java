@@ -15,19 +15,19 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 
 final class FridgeGameCheck {
-    private static final BlockPos A = new BlockPos(264, 72, 8);
-    private static final BlockPos B = A.east(3);
+    static final BlockPos A = new BlockPos(264, 72, 8);
+    static final BlockPos B = A.east(FridgeEnergy.HYDRO ? 16 : 3);
     private final GameTestHelper h;
-    private long start;
-    private long gap;
+    long start;
+    long gap;
 
     FridgeGameCheck(GameTestHelper helper) { h = helper; }
 
-    private BarrelBlockEntity store(BlockPos pos) {
+    BarrelBlockEntity store(BlockPos pos) {
         return (BarrelBlockEntity) h.getLevel().getBlockEntity(pos);
     }
 
-    private IItemHandler port(BlockPos pos) {
+    IItemHandler port(BlockPos pos) {
         return h.getLevel().getCapability(Capabilities.ItemHandler.BLOCK, pos, Direction.UP);
     }
 
@@ -166,7 +166,7 @@ final class FridgeGameCheck {
         }
     }
 
-    private void move(int count, int slot) {
+    void move(int count, int slot) {
         var preview = port(A).extractItem(0, count, true);
         h.assertTrue(preview.getCount() == count && port(B).insertItem(slot, preview, true).isEmpty(), "Preview");
         var part = port(A).extractItem(0, count, false);
@@ -195,20 +195,20 @@ final class FridgeGameCheck {
         emptyFrom(2);
     }
 
-    private void cabinets(int temp, long tick) {
+    void cabinets(int temp, long tick) {
         var level = h.getLevel();
         h.assertTrue(!level.hasNeighborSignal(A) && !level.hasNeighborSignal(B)
                 && FridgeAging.sensor(store(A)).equals(new FridgeAging.Sensor(tick, temp))
                 && FridgeAging.sensor(store(B)).equals(new FridgeAging.Sensor(tick, 20))
-                && level.getEntitiesOfClass(ItemEntity.class, new AABB(A).inflate(6)).isEmpty(), "Cabinet or spill");
+                && level.getEntitiesOfClass(ItemEntity.class, new AABB(A).minmax(new AABB(B)).inflate(6)).isEmpty(), "Cabinet or spill");
     }
 
-    private void emptyFrom(int bSlot) {
+    void emptyFrom(int bSlot) {
         for (int i = 1; i < 27; i++)
             h.assertTrue(store(A).getItem(i).isEmpty() && (i < bSlot || store(B).getItem(i).isEmpty()), "Extra food");
     }
 
-    private void check(BlockPos pos, int slot, int count, long cold, long warm) {
+    void check(BlockPos pos, int slot, int count, long cold, long warm) {
         var item = store(pos).getItem(slot);
         var lot = FridgeAging.read(item);
         var history = new ColdStorageExposure(start, start + cold + warm + gap, warm, gap);

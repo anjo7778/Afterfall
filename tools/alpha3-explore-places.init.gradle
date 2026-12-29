@@ -1,0 +1,13 @@
+// Used only by tools/alpha3-explore-places.sh, together with the unchanged init scripts of the earlier runs. Adds a recorder that only reads.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/blocktrace/java'
+        def recorder = project.layout.buildDirectory.file('classes/java/main/dev/afterfall/BlockTrace.class').get().asFile
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            doFirst {
+                if (!recorder.isFile()) throw new GradleException('BlockTrace was not compiled')
+            }
+        }
+    }
+}

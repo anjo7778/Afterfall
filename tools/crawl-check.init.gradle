@@ -1,6 +1,6 @@
 // GitHub-hosted only, passed with -I and without another check. Starts the client in a new folder next to the real TaCZ 1.2.0-hotfix2
 // and ParCool 4.0.1.6, the same screened file and parameters as in tools/mobility-check.init.gradle. No bow and no sprint mod.
-// CrawlCheck creates its own single-player world there. The mods are compiled against and never packaged, and their settings stay at
+// CrawlCheck creates its own single-player world there. The mods are compiled against and never packaged, and only crawl learning changes from
 // their own defaults. Writes no EULA file, because a single-player world does not ask for one, opens no port and sends no input
 // through the operating system.
 import java.security.MessageDigest
@@ -79,6 +79,8 @@ rootProject {
                 new File(root, 'config').mkdirs()
                 new File(root, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
                 // The same as in the earlier client checks. No key is changed.
+                // Require normal learning for other actions. Disposable world only.
+                new File(root, 'config/parcool-server.toml').text = '[action.parcool.crawl]\nneed_learning = false\n'
                 new File(root, 'options.txt').text = '''onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false

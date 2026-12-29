@@ -32,6 +32,7 @@ final class LiveHydro {
     private final int[] previous = new int[2];
     private final int[] delivered = new int[2];
     private final String phase;
+    private final SharedRoomCheck room;
     private final Set<Long> tickets = new HashSet<>();
     // Keep ticking through the flush without writing persistent forced chunks into the next boot.
     private static final TicketType<Long> CONTINUITY =
@@ -48,13 +49,16 @@ final class LiveHydro {
         this.rig = rig;
         this.phase = phase;
         food = rig.food;
+        room = "true".equals(System.getenv("AF_LIVE_SHARED")) ? new SharedRoomCheck(h, rig, "SHARED_MIXED") : null;
     }
 
-    private BlockPos twin(BlockPos p) { return gen(p).east(8); }
+    // Shift the reference trough north within the same chunk to clear the shared enclosure.
+    private BlockPos twinSite(BlockPos p) { return p.east(8).north(room == null ? 0 : 7); }
+    private BlockPos twin(BlockPos p) { return gen(twinSite(p)); }
 
     private void power(BlockPos p, boolean on) {
         rig.shaft(p, on);
-        rig.shaft(p.east(8), on);
+        rig.shaft(twinSite(p), on);
     }
 
     private int reference(BlockPos p) {
@@ -91,7 +95,7 @@ final class LiveHydro {
             if (log || credit + grid.rotor() + grid.wire() != generated)
                 LogUtils.getLogger().info("AF_LIVE {} lane={} generated={} rotor={} wire={} spent={} held={} age={}",
                         phase, i, generated, grid.rotor(), grid.wire(), sink.spent(), sink.charge(),
-                        FridgeAging.read(food.store(p).getItem(0)).age());
+                        room == null ? FridgeAging.read(food.store(p).getItem(0)).age() : "n/a");
             h.assertTrue(!sink.source() && generated == credit + grid.rotor() + grid.wire(),
                     "Wired FE diverged from independent generator " + i);
             if (flowing) {
@@ -224,14 +228,18 @@ final class LiveHydro {
         h.succeed();
     }
 
+    private void installReference(BlockPos p) {
+        rig.rotor(twin(p));
+        h.getLevel().setBlockAndUpdate(twin(p).west(), Blocks.BARREL.defaultBlockState());
+        food.store(twin(p).west()).getPersistentData().putBoolean("afterfall:direct_reference", true);
+        FridgeEnergy.install(food.store(twin(p).west()), false);
+    }
+
     private void start() {
         var level = h.getLevel();
         for (var p : lanes) {
             rig.install(p);
-            rig.rotor(twin(p));
-            level.setBlockAndUpdate(twin(p).west(), Blocks.BARREL.defaultBlockState());
-            food.store(twin(p).west()).getPersistentData().putBoolean("afterfall:direct_reference", true);
-            FridgeEnergy.install(food.store(twin(p).west()), false);
+            installReference(p);
         }
         h.runAtTickTime(20, () -> { for (var p : lanes) rig.wire(p, true); });
         h.runAtTickTime(80, () -> power(B, true));
@@ -269,6 +277,7 @@ final class LiveHydro {
             level.setChunkForced(p.getX() >> 4, p.getZ() >> 4, true);
             level.getChunkAt(p);
         }
+        if (room != null) { runRoom(); return; }
         if (phase.equals("live")) { start(); return; }
         boolean cut = phase.equals("cut");
         boolean verify = phase.equals("verify");
@@ -357,6 +366,137 @@ final class LiveHydro {
             witness("recover", true);
             finish();
         });
+    }
+
+    // Hold only thermostat state and spent FE fixed during normal shutdown. Generators may
+    // continue to run until the last tick. A hard cut must also recover the exact buffers.
+    private void roomProof(String name, boolean write) {
+        var value = room.image();
+        String proof = value.a() + " " + value.b() + " " + value.feA().spent() + " " + value.feB().spent();
+        if (name.equals("cut")) proof = value.toString();
+        var path = Path.of("room-proof-" + name);
+        try {
+            if (write) Files.writeString(path, proof, StandardOpenOption.CREATE_NEW);
+            else h.assertTrue(proof.equals(Files.readString(path)), "Changed room checkpoint " + name);
+        } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+
+    private void roomState(int steps, boolean tentative) {
+        var value = room.image();
+        int a = tentative ? 70 : 20 * steps;
+        int b = tentative ? 80 : 30 * steps;
+        h.assertTrue(value.a().temperature() == 160 + 2 * steps && value.b().temperature() == 260 - 2 * steps
+                && value.feA().spent() == a && value.feB().spent() == b, "Replayed debit or temperature");
+        LogUtils.getLogger().info("AF_LIVE_ROOM {} steps={} tentative={} {}", phase, steps, tentative, value);
+    }
+
+    private void split(boolean tentative) {
+        int x = tentative ? 12 : 8;
+        room.partition(x, true);
+        room.independent(B, tentative ? 40 : 56, tentative ? 20 : 30);
+        room.independent(A, tentative ? 68 : 52, tentative ? 30 : 20);
+        room.partition(x, false);
+    }
+
+    private void finishRoom(int steps) {
+        room.conflict(true);
+        roomState(steps, false);
+        roomProof(phase, true);
+        saveTotals();
+        flush();
+        LogUtils.getLogger().info("AF_FOOD PASS {} live-room controllers=2 tickets=0", phase);
+        h.succeed();
+    }
+
+    private void runRoom() {
+        var level = h.getLevel();
+        if (phase.equals("live")) {
+            room.build();
+            for (var p : lanes) installReference(p);
+            h.runAtTickTime(20, () -> { for (var p : lanes) rig.wire(p, true); });
+            h.runAtTickTime(80, () -> power(A, true));
+            h.runAtTickTime(96, () -> power(B, true));
+            h.runAtTickTime(110, () -> {
+                RoomClimate.HEATING.start(food.store(A), 160);
+                RoomClimate.COOLING.start(food.store(B), 260);
+            });
+            h.runAtTickTime(114, () -> {
+                room.independent(A, 52, 20);
+                room.independent(B, 56, 30);
+                room.partition(8, false);
+            });
+            for (int i = 0; i <= 6; i++) {
+                int tick = i;
+                h.runAtTickTime(120 + i, () -> {
+                    room.conflict(tick % 2 == 0);
+                    audit(tick > 0, true);
+                    if (tick == 6) {
+                        h.assertTrue(previous[0] == 495 && previous[1] == 319, "Incorrect initial generation");
+                        finishRoom(1);
+                    }
+                });
+            }
+            return;
+        }
+        boolean cut = phase.equals("cut");
+        boolean recover = phase.equals("recover");
+        h.assertTrue(cut || recover || phase.equals("verify"), "Unexpected live room phase");
+        String prior = cut ? "live" : recover ? "cut" : "recover";
+        int steps = cut ? 1 : recover ? 2 : 3;
+        roomProof(prior, false);
+        roomState(steps, false);
+        for (int i = 0; i < lanes.length; i++) {
+            int checkpoint = saved(prior, i);
+            int actual = reference(lanes[i]);
+            LogUtils.getLogger().info("AF_LIVE_ROOM {} lane={} saved={} opened={}", phase, i, checkpoint, actual);
+            h.assertTrue(recover ? actual == checkpoint : actual >= checkpoint && (actual - checkpoint) % 11 == 0,
+                    "Unexpected generation at room reopen");
+            previous[i] = actual;
+        }
+        long through = Math.max(room.image().a().through(), room.image().b().through());
+        long delay = Math.max(60, through + 5 - level.getGameTime());
+        h.assertTrue(delay < 400, "Room clock rollback");
+        h.runAtTickTime(40, () -> {
+            for (int i = 0; i < lanes.length; i++) {
+                int delta = reference(lanes[i]) - previous[i];
+                h.assertTrue(delta >= 0 && delta <= 41 * 11 && delta % 11 == 0, "Room startup credit");
+            }
+            audit(false, true);
+        });
+        h.runAtTickTime(delay, () -> {
+            room.conflict(false);
+            roomState(steps, false);
+            audit(false, true);
+        });
+        for (int i = 1; i <= 36; i++) {
+            int tick = i;
+            h.runAtTickTime(delay + tick, () -> {
+                if (tick == 10 || (cut && tick == 31)) {
+                    room.conflict(true);
+                    split(tick == 31);
+                    roomState(steps + (tick == 31 ? 2 : 1), tick == 31);
+                } else if (tick < 10 || tick >= 14 && (!cut || tick <= 30 || tick >= 35)) {
+                    room.conflict(tick % 2 == 0);
+                }
+                if (cut && tick == 20) keepTicking();
+                audit(true, tick == 10 || tick >= 29);
+                if (cut && tick == 30) {
+                    roomProof("cut", true);
+                    saveTotals();
+                    traceChunks("before");
+                    flush();
+                    traceChunks("after");
+                    cutFlushed = true;
+                }
+                if (tick == 36) {
+                    if (cut) {
+                        roomState(3, true);
+                        traceChunks("interrupt");
+                        crash();
+                    } else finishRoom(steps + 1);
+                }
+            });
+        }
     }
 
     private void saveTotals() {

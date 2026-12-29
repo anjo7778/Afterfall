@@ -41,7 +41,7 @@ final class SharedRoomCheck {
     private int initial(BlockPos p) { return mode(p) == COOLING ? 260 : 160; }
     private int delta(BlockPos p) { return mode(p) == COOLING ? -2 : 2; }
 
-    private void build() {
+    void build() {
         var level = h.getLevel();
         rig.install(A);
         rig.install(B);
@@ -65,7 +65,7 @@ final class SharedRoomCheck {
         partition(8, true);
     }
 
-    private void partition(int x, boolean closed) {
+    void partition(int x, boolean closed) {
         for (int y = 0; y < 2; y++) for (int z = 6; z <= 7; z++) {
             var pos = A.offset(x, y, z);
             h.assertTrue(h.getLevel().isEmptyBlock(pos) == closed, "Unexpected partition");
@@ -73,15 +73,15 @@ final class SharedRoomCheck {
         }
     }
 
-    private record Image(RoomClimate.Reading a, RoomClimate.Reading b,
+    record Image(RoomClimate.Reading a, RoomClimate.Reading b,
                          FridgeEnergy.State feA, FridgeEnergy.State feB) {}
 
-    private Image image() {
+    Image image() {
         return new Image(left.read(unit(A)), right.read(unit(B)),
                 FridgeEnergy.read(unit(A)), FridgeEnergy.read(unit(B)));
     }
 
-    private void conflict(boolean reverse) {
+    void conflict(boolean reverse) {
         var before = image();
         long now = h.getLevel().getGameTime();
         for (var p : new BlockPos[]{A, B}) {
@@ -97,7 +97,7 @@ final class SharedRoomCheck {
         }
     }
 
-    private void independent(BlockPos p, int volume, int debit) {
+    void independent(BlockPos p, int volume, int debit) {
         var owner = unit(p);
         var mode = mode(p);
         var before = mode.read(owner);

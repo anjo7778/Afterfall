@@ -249,7 +249,11 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
             modes="SHARED_HEATING SHARED_COOLING SHARED_MIXED $modes"
           fi
-          if [[ -n "$modes" ]]; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/LiveHydro.java && ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
+            export AF_LIVE_RUNNER="${{ runner.environment }}"
+            export AF_LIVE_SHARED=true
+            phases="live cut recover verify"
+          elif [[ -n "$modes" ]]; then
             for mode in $modes; do
               export AF_ROOM_CLIMATE="$mode"
               for phase in $phases; do
@@ -267,7 +271,9 @@ jobs:
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
           done
-          if [[ "${AF_LIVE_RUNNER:-}" == github-hosted ]]; then
+          if [[ "${AF_LIVE_SHARED:-}" == true ]]; then
+            grep -F 'AF_FOOD PASS verify live-room controllers=2 tickets=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
+          elif [[ "${AF_LIVE_RUNNER:-}" == github-hosted ]]; then
             grep -F 'AF_FOOD PASS verify live stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"
           elif [[ "${AF_HYDRO_FOOD:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify hydro stock=7 drops=0' "$RUNNER_TEMP/food-restart/logs/latest.log"

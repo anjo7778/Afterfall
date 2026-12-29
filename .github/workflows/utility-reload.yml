@@ -1,12 +1,12 @@
-name: Verify two mounted TaCZ guns through interrupted draw and rejoin
+name: Verify mounted guns on drop and death across four openings
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
     paths:
       - '.github/workflows/utility-reload.yml'
       - 'tools/utility-refill*.gradle'
-      - 'tools/mount-use-check.init.gradle'
-      - 'src/alpha5/mountusecheck/**'
+      - 'tools/pack-drop-check.init.gradle'
+      - 'src/alpha5/packdropcheck/**'
 permissions:
   contents: read
 jobs:
@@ -31,7 +31,7 @@ jobs:
             printf '%s\n' '{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/paper"}}' > "$root/afterfall/models/item/reserve_box_$n.json"
           done
           printf '%s\n' '{"trial.placeholder":"Synthetic test only"}' > "$root/afterfall_packmounts/lang/en_us.json"
-      - name: Check loaded pack removal and native gun use
+      - name: Check pack and ground conservation
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -43,9 +43,9 @@ jobs:
           echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
           git apply tools/replaced-player.patch
           status=0
-          log="$RUNNER_TEMP/mu1.log"
-          LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null xvfb-run -a ./gradlew -I tools/mount-use-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=mu1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" runClient > "$log" 2>&1 || status=$?
+          log="$RUNNER_TEMP/dp1.log"
+          LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null xvfb-run -a ./gradlew -I tools/pack-drop-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=dp1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" runClient > "$log" 2>&1 || status=$?
           grep -A10 '^FAILURE' "$log" || true
           grep -E 'error:|symbol:|location:|OutOfMemory|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$log" | tail -60 || true
           test "$status" = 0
-          grep -F 'AF5 mount use PASS ' "$log"
+          grep -F 'AF5 pack drop PASS ' "$log"

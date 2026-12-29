@@ -1,0 +1,90 @@
+// GitHub-hosted only, passed with -I and without another check. Starts the client in a new folder next to nothing but the real TaCZ
+// 1.2.0-hotfix2. PackDropCheck creates its own single-player world there, throws a pack with two guns away, leaves, picks it up after the
+// return, dies in the middle of drawing, leaves from the death screen, respawns after the return and picks everything up. Four openings of
+// one world. Uses the trial packs and TaczPackHost unchanged. The source has to hold the four patches of tools/utility-refill-owner.gradle.
+// TaCZ is compiled against and never packaged. Writes no EULA file, because a single-player world does not ask for one, opens no port
+// and sends no input through the operating system.
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck',
+         'alpha1PackagedCheck', 'alpha1Profile', 'packMode', 'cartonAdoption', 'utilityAdoption', 'utilityRefill', 'utilityRefillOwner']
+            .any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('').trim()
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    def source = new File(rootDir, 'src/alpha5/packmounts/java/dev/afterfall/PackActions.java').getText('UTF-8')
+    ['held-refill-identity': 'private boolean replaced(ServerPlayer player)', 'held-refill-menu': 'player.inventoryMenu.slots.stream()',
+     'external-swap': 'public static void beforeExternalSwap(ServerPlayer player, int hotbarSlot)',
+     'replaced-player': 'private static Job job(ServerPlayer player)'].each { patch, part ->
+        if (!source.contains(part)) throw new GradleException("Apply tools/${patch}.patch first")
+    }
+    def taczJar = new File(providers.gradleProperty('taczJar').getOrElse('').trim())
+    if (!taczJar.isAbsolute() || !taczJar.isFile() || taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar')
+        throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+    if (taczJar.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())) throw new GradleException('Keep the JAR outside the checkout')
+    def digest = MessageDigest.getInstance('SHA-512')
+    taczJar.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+    if (digest.digest().encodeHex().toString() != 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+            '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40') throw new GradleException('taczJar: wrong SHA-512')
+
+    plugins.withId('java-library') {
+        dependencies { compileOnly files(taczJar) }
+        // The same set as mount-use-check.init.gradle, with another check.
+        sourceSets.main.java {
+            srcDir 'src/alpha5/packmounts/java'
+            srcDir 'src/alpha5/packmounts/trial'
+            srcDir 'src/alpha5/packmounts/tacz'
+            srcDir 'src/alpha5/java'
+            srcDir 'src/alpha5/armory/java'
+            srcDir 'src/alpha5/packdropcheck'
+            exclude 'dev/afterfall/LogisticsTrial.java', 'dev/afterfall/TrialMagazine.java'
+        }
+        sourceSets.main.resources {
+            srcDir 'src/alpha5/armory/resources'
+            srcDir 'src/alpha5/packmounts/resources'
+            srcDir 'src/alpha5/packmounts/trialresources'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/pack-drop-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'world', 'logs'].any { new File(root, it).exists() }) throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from taczJar; into new File(root, 'mods') }
+                new File(root, 'config').mkdirs()
+                new File(root, 'config/afterfall-common.toml').text = 'alpha5Logistics=true\n'
+                // The same as in MU1. No key and no setting of TaCZ is changed.
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                def lines = new File(root, 'logs/latest.log').getText('UTF-8').readLines().findAll { it.contains('AF5 pack drop ') }
+                def result = lines.find { it.contains('AF5 pack drop end faults=') }
+                if (!result) throw new GradleException('The client ended without a result')
+                if (!lines.last().contains('AF5 pack drop PASS ')) throw new GradleException("${lines.last()} ${result}")
+                ['leave 1 hit=true alive=true ground=1', 'rejoin 2 equal', 'opening 2 done COLLECT', 'opening 2 done PUT_ON',
+                 'leave 2 hit=true alive=false ground=3', 'rejoin 3 equal', 'opening 3 done RESPAWN', 'opening 3 done COLLECT',
+                 'leave 3 hit=true alive=true ground=0', 'rejoin 4 equal',
+                 'total openings=4 stacks=3 ground=0 first=18 second=6 third=10 loose=40'].each { wanted ->
+                    if (!lines.any { it.contains("AF5 pack drop ${wanted}") }) throw new GradleException("The client ended without: ${wanted}")
+                }
+            }
+        }
+    }
+}

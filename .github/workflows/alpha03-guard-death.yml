@@ -1,0 +1,216 @@
+name: Combined guard death and rollback
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-guard-death
+  cancel-in-progress: false
+
+jobs:
+  guard-death:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: 5a883a0c13c6b1cb614eb4cd32b146441c95aa72
+      CORE: d4c1766a42e702b3c72e9d02d1fc803371742bec
+      DONOR: 149ab286b362c11932de0b178baaa4f20867005a
+    steps:
+      - name: Require a single GitHub-hosted combined check
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          for tool in git python3 curl sha256sum tar unzip timeout Xvfb xvfb-run xauth; do
+            command -v "$tool" >/dev/null
+          done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.DONOR }}
+          path: donor
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha4-ci/GovernorGuardDuty.patch
+            /tools/alpha4-ci/GovernorGuardHistory.patch
+            /tools/alpha4-ci/GovernorGuardBell.patch
+            /tools/alpha4-ci/GovernorGuardLoss.patch
+
+      - name: Verify production and compose only the public ResidentGuardProof
+        run: |
+          set -euo pipefail
+          [[ "$(git -C core rev-list --parents -n 1 HEAD)" == "$CORE $BASE" ]]
+          [[ "$(git -C core rev-parse "$BASE:src/main")" == 04e0963def46de7a4048da160cc65b517ac71cbd ]]
+          [[ "$(git -C core rev-parse HEAD:src/main)" == 691a566bf2ac5b04b967c893bac97e6e4234996a ]]
+          git -C core diff --quiet "$BASE" HEAD -- . ':(exclude)src/main'
+          [[ "$(git -C donor rev-parse HEAD)" == "$DONOR" ]]
+          root=$(mktemp -d "$RUNNER_TEMP/guard-death-XXXXXXXX")
+          mkdir "$root/project" "$root/state" "$root/jdk"
+          git -C core archive HEAD src/main build.gradle settings.gradle gradle.properties | tar -x -C "$root/project"
+          cd "$root/project"
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum > "$root/main.sha256"
+          proof=src/main/java/dev/afterfall/ResidentGuardProof.java
+          test ! -e "$proof"
+          while read -r part pin; do
+            file="$GITHUB_WORKSPACE/donor/tools/alpha4-ci/GovernorGuard$part.patch"
+            [[ -f "$file" && ! -L "$file" && "$(git hash-object --no-filters "$file")" == "$pin" ]]
+            git apply --unidiff-zero --include="$proof" "$file"
+          done <<'PARTS'
+          Duty 5a5e5a9f0807807e43d89b4cb788b6bf01b85fc9
+          History 6bfe70ae5ee780b32f3edeb45669473d81535757
+          Bell 1216407ae6745c27772bcbac050ce04313ee0b5a
+          Loss 17fa248e672d9bfd6ce041978f4e6e7ab4905e4b
+          PARTS
+          mkdir -p src/proof/java/dev/afterfall
+          mv "$proof" src/proof/java/dev/afterfall/
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - "$root/main.sha256"
+          cat >> build.gradle <<'GRADLE'
+
+          sourceSets.main.java.srcDir 'src/proof/java'
+          tasks.named('jar') { enabled = false }
+          GRADLE
+          echo "LOSS_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Verify the public client toolchain before extraction
+        run: |
+          set -euo pipefail
+          cd "$LOSS_ROOT"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip'
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum --check --status
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+
+      - name: Require unload, confirmed loss, isolated ledger rollback and clean reopen
+        env:
+          A4_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          cd "$LOSS_ROOT/project"
+          python3 -I - <<'PY'
+          import os, re, subprocess, sys
+          from pathlib import Path
+          from uuid import UUID
+
+          stage = "host"
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def verify():
+              global stage
+              require(os.environ["A4_RUNNER"] == "github-hosted")
+              root = Path(os.environ["LOSS_ROOT"])
+              state = root / "state"
+              client = Path("run/client")
+              client.mkdir(parents=True)
+              world = client / "saves/afterfall-guard-roster"
+              ledger = world / "data/afterfall_settlements.dat"
+              history = world / "data/afterfall_deliveries/guard_history"
+              latest = client / "logs/latest.log"
+              env = {k: os.environ[k] for k in ("HOME", "GITHUB_ACTIONS", "GITHUB_REPOSITORY", "A4_RUNNER")}
+              env.update(JAVA_HOME=str(root/"jdk"), PATH=str(root/"jdk/bin")+":"+os.environ["PATH"],
+                         GRADLE_USER_HOME=str(root/"gradle-home"), RUNNER_TEMP=str(state),
+                         LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null", LANG="C.UTF-8")
+              command = ["timeout", "--kill-after=30s", "15m", "xvfb-run", "-a", "-s",
+                         "-screen 0 1280x720x24", str(root/"gradle-9.2.1/bin/gradle"),
+                         "--no-daemon", "--no-parallel", "--no-configuration-cache", "--no-build-cache",
+                         "--no-scan", "--max-workers=1", "--console=plain",
+                         "-Porg.gradle.java.installations.auto-detect=false",
+                         "-Porg.gradle.java.installations.auto-download=false",
+                         "-Porg.gradle.java.installations.paths="+env["JAVA_HOME"], "runClient"]
+              witnesses = [world/"afterfall_resident_history", world/"data/afterfall_resident_deaths"]
+              prior = 0
+              for n in (1, 2, 3, 4):
+                  stage = f"launch-{n}"
+                  require(world.exists() == (n > 1))
+                  (client/"options.txt").write_text(
+                      "onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n"
+                      "renderDistance:14\nsimulationDistance:13\nenableVsync:false\nmaxFps:30\n")
+                  result = subprocess.run(command, env=dict(env, A4_PASS=str(n)), timeout=970,
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, check=True)
+                  stage = f"evidence-{n}"
+                  console = result.stdout.decode(errors="replace")
+                  require(len(re.findall(r"^> Task :runClient[ \t]*$", console, re.M)) == 1)
+                  require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
+                  require(not re.search(r"^> Task :(?:runServer|runGameTestServer|test|build)\b", console, re.M))
+                  require(latest.stat().st_mtime_ns > prior)
+                  prior = latest.stat().st_mtime_ns
+                  log = latest.read_text(errors="replace")
+                  require(not re.search(r"\bFATAL\b|Crash report saved|Encountered an unexpected exception|"
+                                        r"Exception in server tick loop|Guard history unavailable|Death marker unavailable|Error saving|"
+                                        r"Resident history unreadable|Keeping previous settlement checkpoint|Settlement data unavailable|"
+                                        r"Failed to (?:write|save|load) (?:chunk|level|world|player|entity|data)|"
+                                        r"Couldn't save|Error executing task", log+"\n"+console, re.I))
+                  require(not any(Path(".").rglob("crash-reports/*.txt")) and not any(Path(".").rglob("hs_err_pid*")))
+                  events = re.findall(r"AF_(?:GUARD_LOSS|GUARD|BELL|DUTY|AUTH|CONTACT)\b[^\r\n]*|All dimensions are saved", log)
+                  expected = (["AF_BELL selected=true rotated=true",
+                               "AF_GUARD_LOSS pass=1 citizens=2 duty=kept unloaded=true"] if n == 1 else
+                              [f"AF_GUARD_LOSS pass={n} citizens=1 closed=true absent=true survivor=kept"])
+                  require(events == expected + ["All dimensions are saved", f"AF_GUARD closed pass={n}"])
+                  require("AF4_BD2" not in log and "AF5 " not in log)
+                  stage = f"persistence-{n}"
+                  require(list(world.parent.iterdir()) == [world] and (world/"level.dat").stat().st_size > 0)
+                  current = (state/"duty.ids").read_text().splitlines()
+                  owner, member, key, home, post, bell, identity, survivor = current
+                  require(len({UUID(s) for s in (owner, member, key, home, identity, survivor)}) == 6)
+                  require(int(post) != int(bell) and (n == 1 or current == original))
+                  status = "open" if n == 1 else "closed"
+                  row = f"{key} {member} {home} {owner} POLICE {status} {bell} {identity}"
+                  record = history/(member+".state")
+                  require(record.read_bytes() == row.encode("ascii"))
+                  issued = set(history.glob("*.issued"))
+                  require(len(issued) == 3 and (history/(key+".issued")) in issued)
+                  require(all(f.is_file() and f.stat().st_size == 0 for f in issued))
+                  require(set(history.iterdir()) == (issued | {record}))
+                  for directory in witnesses:
+                      files = set(directory.iterdir()) if directory.exists() else set()
+                      death = directory/(member+".dead")
+                      require(files == (set() if n == 1 else {death}))
+                      if n > 1:
+                          require(death.read_bytes() == f"afterfall-resident-killed-v1 {member}".encode("ascii"))
+                  require(not list(ledger.parent.glob("afterfall-ledger-*.tmp")))
+                  require(ledger.stat().st_size > 0)
+                  if n == 1:
+                      original, issued_before, saved = current, issued, ledger.read_bytes()
+                  else:
+                      require(issued == issued_before and ledger.read_bytes() != saved)
+                  if n == 2:
+                      # Only the synthetic settlement ledger is rewound. Both witnesses and guard history stay current.
+                      ledger.write_bytes(saved)
+                      require(ledger.read_bytes() == saved)
+              require(not list(Path("build/libs").glob("*.jar")))
+
+          try:
+              verify()
+          except Exception:
+              print("AF_GUARD_DEATH FAIL stage=" + stage)
+              sys.exit(1)
+          PY
+          find src/main -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - "$LOSS_ROOT/main.sha256"
+          echo "AF_GUARD_DEATH PASS core=$CORE donor=$DONOR sessions=4 unload=kept closed=1 witnesses=2 rollback=blocked stale=denied survivor=1 reopened=1" | tee -a "$GITHUB_STEP_SUMMARY"

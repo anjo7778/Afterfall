@@ -7,7 +7,11 @@ on:
 permissions:
   contents: read
 jobs:
+  guard-death:
+    if: github.event_name == 'push' && github.event.before == 'd4c1766a42e702b3c72e9d02d1fc803371742bec' && github.event.head_commit.message == '[guard-loss] Verify resident death across four combined sessions' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-guard-death.yml
   core:
+    if: github.event_name != 'push' || github.event.before != 'd4c1766a42e702b3c72e9d02d1fc803371742bec' || github.event.head_commit.message != '[guard-loss] Verify resident death across four combined sessions'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

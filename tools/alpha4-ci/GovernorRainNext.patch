@@ -1,0 +1,156 @@
+--- a/src/main/java/dev/afterfall/Governor.java
++++ b/src/main/java/dev/afterfall/Governor.java
+@@ -193,1 +193,6 @@
+-    boolean markRain(net.minecraft.server.level.ServerPlayer player, Settlement site, net.minecraft.core.BlockPos pos) {
++    private static boolean singleWall(Settlement site) {
++        return site.queue().size()==1 && site.queue().getFirst().plan()==Construction.Plan.BARRICADE_V1
++                && site.project().isPresent();
++    }
++
++    boolean markRain(net.minecraft.server.level.ServerPlayer player, Settlement site, net.minecraft.core.BlockPos pos) {
+@@ -197,1 +202,3 @@
+-                || data.lots.pending(site) || data.disputed(site) || site.project().isPresent() || !site.queue().isEmpty()
++                || data.lots.pending(site) || data.disputed(site)
++                || ((site.project().isPresent() || !site.queue().isEmpty())
++                    && !(singleWall(site) && office(site).mode()==Mode.PAUSED && data.depot(site)!=null))
+@@ -397,1 +404,3 @@
+-                row.putUUID("RainOwner",data.settlement(site).owner());
++                var home=data.settlement(site);
++                row.putUUID("RainOwner",home.owner());
++                if(singleWall(home)) row.putUUID("RainAfter",home.queue().getFirst().id());
+@@ -437,2 +446,6 @@
+-                    && site.owner().equals(row.getUUID("RainOwner")) && order==null && site.queue().isEmpty()
+-                    && site.project().isEmpty() && pos[1]>=-2048 && pos[1]<=2047
++                    && site.owner().equals(row.getUUID("RainOwner")) && pos[1]>=-2048 && pos[1]<=2047
++                    && (row.contains("RainAfter")
++                        ? row.hasUUID("RainAfter") && singleWall(site)
++                            && site.queue().getFirst().id().equals(row.getUUID("RainAfter"))
++                            && !row.getUUID("RainOrder").equals(row.getUUID("RainAfter"))
++                        : order==null && site.queue().isEmpty() && site.project().isEmpty())
+--- a/src/main/java/dev/afterfall/ConstructionCommands.java
++++ b/src/main/java/dev/afterfall/ConstructionCommands.java
+@@ -121,1 +121,4 @@
+-            var permit = operation == Action.SUPPLY && site.queue().isEmpty() ? data.governors.rainPlot(site) : null;
++            // The preceding barricade uses only stone. Its payment stays on the normal queue path.
++            var permit = operation == Action.SUPPLY && (site.queue().isEmpty()
++                    || held.is(Blocks.OAK_LOG.asItem()) || held.is(Blocks.OAK_PLANKS.asItem()))
++                    ? data.governors.rainPlot(site) : null;
+--- a/src/main/java/dev/afterfall/DeliveryReceipts.java
++++ b/src/main/java/dev/afterfall/DeliveryReceipts.java
+@@ -132,1 +132,1 @@
+-            if(site.queue().isEmpty()) checkPermit(site,data);
++            checkPermit(site,data);
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -86,1 +86,1 @@
+-                return fail(player,"Stand on clear ground within 32 blocks of your idle settlement. Check existing plots and shelter vetoes.");
++                return fail(player,"Stand on clear ground within 32 blocks of your settlement while idle or with one paused barricade and a depot. Check existing plots and shelter vetoes.");
+@@ -87,1 +87,2 @@
+-            player.sendSystemMessage(Component.literal("One 3x3 shelter allowed here if a builder is caught in rain. Supply 8 oak logs and 9 oak planks at the depot. Auto required. Revoke with /afterfall governor unmark."));
++            if(!site.queue().isEmpty()) player.sendSystemMessage(Component.literal("The barricade comes first. The governor will check the shelter site again after it is finished."));
++            player.sendSystemMessage(Component.literal("One 3x3 shelter allowed here if a builder is caught in rain. Supply 8 oak logs and 9 oak planks at the depot. Auto required. Revoke with /afterfall governor unmark."));
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-center";
++    private static final String WORLD="afterfall-nextplot";
+@@ -49,10 +49,12 @@
+-        require(command("rainplot")==1 && command("rainplot")==0,"direct mark");
+-        var first=g.rainPlot(s);
+-        require(first.x()==plot.getX() && first.y()==plot.getY() && first.z()==plot.getZ(),"center mismatch");
+-        require(GovernorSurvey.check(l,data,s,founder,first,plot,false)==GovernorSurvey.Result.BLOCKED,
+-                "depot inside shell must be unsafe");
+-        var approach=plot.west(3);
+-        require(l.setBlock(approach,Blocks.REDSTONE_WIRE.defaultBlockState(),3)
+-                && command("supply")==0 && data.depot(s)==null,"blocked route debit");
+-        balance(11,14);
+-        l.removeBlock(approach,false);
++        var approach=plot.west(3);
++        NEXT=new Construction.Order(UUID.randomUUID(),Construction.Plan.BARRICADE_V1,
++                approach.getX(),plot.getY(),plot.getZ()+6);
++        require(data.enqueue(s,NEXT),"founder wall");
++        s=site();
++        var stone=new Depot(approach.getX(),plot.getY(),approach.getZ(),3,0,0,Optional.empty(),false);
++        require(data.update(s,null,stone) && command("rainplot")==1 && command("rainplot")==0,"conditional plot");
++        var first=g.rainPlot(s);
++        require(command("decline shelter")==1 && g.rainPlot(s)==null && command("rainplot")==0
++                && command("supply")==0 && data.depot(s)==stone && command("reconsider shelter")==1
++                && command("rainplot")==1 && !first.id().equals(g.rainPlot(s).id()),"veto");
++        balance(11,14);
+@@ -68,9 +70,1 @@
+-        var stock=data.depot(s);
+-        require(command("unmark")==1 && command("unmark")==0 && command("supply")==0
+-                && g.rainPlot(s)==null && data.depot(s)==stock && s.queue().isEmpty(),"revocation");
+-        balance(3,5);
+-        rain(l,true);
+-        require(command("auto")==1 && site()==s && command("rainplot")==1
+-                && !g.rainPlot(s).id().equals(first.id()) && command("auto")==1 && site()==s
+-                && command("paused")==1 && data.depot(s)==stock,"fresh authorization");
+-        LogUtils.getLogger().info("AF_CENTER marked revoked reauthorized logs=3 planks=5 depot=17");
++        require(s.queue().equals(List.of(NEXT)) && data.depot(s).stone()==3 && !data.assigned(s),"wall first");
+@@ -92,1 +86,1 @@
+-                && (PASS==1 || PASS==2 && stage<5 || founder.blockPosition().distSqr(new BlockPos(s.x(),ORDER.y(),s.z()))>128*128),
++                && (PASS==1 || PASS==2 && stage==1 || founder.blockPosition().distSqr(new BlockPos(s.x(),ORDER.y(),s.z()))>128*128),
+@@ -100,2 +94,2 @@
+-            require(s.queue().isEmpty() && ORDER.equals(g.rainPlot(s)) && office.mode()==Governor.Mode.PAUSED
+-                    && !data.assigned(s) && d.logs()==8 && d.planks()==9,"unfunded or paused");
++            require(s.queue().equals(List.of(NEXT)) && ORDER.equals(g.rainPlot(s)) && office.mode()==Governor.Mode.PAUSED
++                    && !data.assigned(s) && d.stone()==3 && d.logs()==8 && d.planks()==9,"unfunded or paused");
+@@ -104,14 +98,8 @@
+-                    officer.toString(),builder.toString(),Integer.toString(ORDER.y())));
+-            LogUtils.getLogger().info("AF_CENTER paused=1 order=0 stock=17");
+-        } else if(PASS==2 && stage<5) {
+-            require(s.queue().isEmpty() && ORDER.equals(g.rainPlot(s)) && !data.assigned(s) && d.logs()==8,
+-                    "premature shelter "+stage);
+-            if(stage==1) {
+-                require(office.mode()==Governor.Mode.PAUSED && d.planks()==9 && founder.blockPosition().equals(plot),
+-                        "restored permit");
+-                rain(l,true);
+-                require(command("auto")==1 && site()==s,"center occupied");
+-                stage=2;
+-                return;
+-            }
+-            if(now-start<240) return;
++                    officer.toString(),builder.toString(),Integer.toString(ORDER.y()),NEXT.id().toString()));
++            LogUtils.getLogger().info("AF_NEXT paused wall=1 shelter=conditional stock=20");
++        } else if(PASS==2 && stage==1) {
++            require(s.queue().equals(List.of(NEXT)) && ORDER.equals(g.rainPlot(s)) && !data.assigned(s)
++                    && office.mode()==Governor.Mode.PAUSED && d.stone()==3 && d.logs()==8 && d.planks()==9,"checkpoint");
++            if(now-start<160) return;
++            rain(l,false);
++            require(command("auto")==1 && site()==s,"delegate");
+@@ -122,5 +110,18 @@
+-            stage=5;
+-            return;
+-        } else if(PASS==2 && stage==5 && s.queue().isEmpty() && g.rainPlot(s)!=null) {
+-            require(ORDER.equals(g.rainPlot(s)) && d.logs()==8 && d.planks()==9 && now-start<2200,"not selected");
+-            return;
++            stage=3;
++            return;
++        } else if(PASS==2 && stage==3 && !s.queue().isEmpty()) {
++            require(s.queue().equals(List.of(NEXT)) && ORDER.equals(g.rainPlot(s))
++                    && d.stone()==3-Construction.completed(s) && d.logs()==8 && d.planks()==9,"first debit");
++            return;
++        } else if(PASS==2 && stage<=5 && s.queue().isEmpty()) {
++            wall(l,NEXT);
++            require(ORDER.equals(g.rainPlot(s)) && d.stone()==0 && d.logs()==8 && d.planks()==9
++                    && !data.assigned(s) && office.order()==null,"hold until rain");
++            if(stage==3) { stage=4; start=now; }
++            if(stage==4 && now-start>=240) {
++                require(!l.isRaining(),"dry period");
++                LogUtils.getLogger().info("AF_NEXT wall=paid dry=240 wood=17 distant=true");
++                rain(l,true);
++                stage=5;
++            }
++            return;
+@@ -143,2 +144,3 @@
+-            wall(l,ORDER);
+-            LogUtils.getLogger().info("AF_CENTER end={} paid=17 stock=0 citizens=2 logs=3 planks=5",PASS);
++            wall(l,NEXT);
++            wall(l,ORDER);
++            LogUtils.getLogger().info("AF_NEXT end={} paid=20 stock=0 citizens=2 logs=3 planks=5",PASS);
+@@ -345,1 +347,3 @@
+-                stage=1;
++                NEXT=new Construction.Order(UUID.fromString(EXPECT.get(6)),Construction.Plan.BARRICADE_V1,
++                        ORDER.x()-3,ORDER.y(),ORDER.z()+6);
++                stage=1;

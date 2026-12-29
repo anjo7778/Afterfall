@@ -3,6 +3,7 @@ package dev.afterfall;
 import static dev.afterfall.SettlementRoster.*;
 
 import com.mojang.logging.LogUtils;
+import dev.afterfall.GovernorInlets.Office;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,12 +14,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -43,7 +47,14 @@ public final class FounderInletCheck {
     private static volatile boolean started, done;
     private static boolean closing;
     private static int ticks;
-    private static long observedAt;
+    private static final UUID SUCCESSOR = new UUID(62, 3);
+    private static final UUID NEW_OWNER = new UUID(62, 4);
+    private static final Office OTHER = new Office(new UUID(63, 1), new UUID(63, 2), new UUID(63, 3));
+    private static volatile boolean narrow;
+    private static int detached;
+    private static int stable;
+    private static BlockPos far;
+    private static ShelterInlet distant;
     private static BlockPos pos;
     private static ShelterInlet machine;
     private static ServerPlayer founder;
@@ -60,6 +71,8 @@ public final class FounderInletCheck {
             require("github-hosted".equals(System.getenv("AF_FOUNDER_RUNNER"))
                     && "true".equals(System.getenv("GITHUB_ACTIONS")), "runner");
             require(BOOT >= 1 && BOOT <= 3, "phase");
+            // Only the disposable profile changes. No movement, input or chunk tickets.
+            mc.options.renderDistance().set(12);
             started = true;
             if (BOOT > 1) {
                 mc.createWorldOpenFlows().openWorld(WORLD, () -> {
@@ -81,12 +94,13 @@ public final class FounderInletCheck {
             mc.disconnect(new TitleScreen());
             if (BOOT == 3) {
                 LogUtils.getLogger().info("AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25"
-                        + " boots=3 persisted=375 restoredAfterUnlink=0");
+                        + " boots=3 remote=625 remoteFE=50 detached=40 successor=1 reassigned=1 former=denied");
             } else {
                 LogUtils.getLogger().info("AF_FOUNDER_CLOSED boot={} water=375 fe=25", BOOT);
             }
             mc.stop();
         } else if (started) {
+            if (narrow && mc.options.renderDistance().get() != 3) mc.options.renderDistance().set(3);
             connected = mc.player != null && mc.getSingleplayerServer() != null && mc.getConnection() != null
                     && mc.getConnection().getConnection().isConnected() ? mc.player.getUUID() : null;
         }
@@ -114,65 +128,213 @@ public final class FounderInletCheck {
         require(machine != null && machine.receiveEnergy(400, false) == 400 && machine.importPure(375) == 375,
                 "seed");
         conserved(level);
-        // Retain only the location for independent checks after the assignment has been deleted.
+        // Retain only the location. Owners and balances must come from the reopened world.
         Files.writeString(POSITION, Long.toString(pos.asLong()), StandardOpenOption.CREATE_NEW);
     }
 
-    private static void reopen(ServerLevel level) throws IOException {
-        pos = BlockPos.of(Long.parseLong(Files.readString(POSITION)));
-        var data = SettlementData.fromStorage(level.getDataStorage()).orElseThrow();
-        var site = data.settlement(HOME);
-        require(data.settlements().size() == 1 && site != null && site.owner().equals(founder.getUUID())
-                && data.civilianHome(RESIDENT) == site && data.governors.office(site) != null
-                && data.governors.office(site).citizen().equals(RESIDENT), "restored-office");
+    private static SettlementData settlements(ServerLevel level) {
+        return SettlementData.fromStorage(level.getDataStorage()).orElseThrow();
+    }
 
-        // A missing or malformed file must never count as a successful unassignment.
+    private static void appoint(ServerLevel level, Office office) {
+        var data = settlements(level);
+        require(data.register(office.citizen(), Role.CIVILIAN, Role.CIVILIAN.initial, new Needs(0, 0, 0),
+                        Personality.PRACTICAL)
+                && data.recruit(office.citizen(), office.site())
+                && data.governors.appoint(data.settlement(office.site()), office.founder(),
+                        office.citizen(), level.getGameTime()), "appoint");
+    }
+
+    private static void conserved(ServerLevel level) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        require(chunk != null && chunk.getBlockEntity(pos) == machine && !machine.isRemoved()
+                && !level.getForcedChunks().contains(new ChunkPos(pos).toLong()), "local-identity");
+        balance(level, machine, 375, 25);
+    }
+
+    private static void balance(ServerLevel level, ShelterInlet inlet, int water, int fe) {
+        var tag = inlet.saveWithFullMetadata(level.registryAccess());
+        require(tag.getInt("PureMb") == water && tag.getInt("Charge") == fe
+                && inlet.getEnergyStored() == fe, "balance");
+    }
+
+    private static void restored(ServerLevel level) throws IOException {
+        pos = BlockPos.of(Long.parseLong(Files.readString(POSITION)));
+        var local = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        require(local != null && local.getBlockEntity(pos) instanceof ShelterInlet, "local-reopen");
+        machine = (ShelterInlet) local.getBlockEntity(pos);
+        conserved(level);
+        var data = settlements(level);
+        var site = data.settlement(HOME);
+        require(data.settlements().size() == 2 && site != null
+                && site.owner().equals(BOOT == 2 ? founder.getUUID() : NEW_OWNER)
+                && data.civilianHome(SUCCESSOR) == site
+                && data.governors.office(site).citizen().equals(SUCCESSOR), "persisted-office");
         var file = Path.of("saves", WORLD, "data", "afterfall_governor_inlets.dat");
         require(Files.isRegularFile(file), "missing-ledger");
         var ledger = NbtIo.readCompressed(file, NbtAccounter.create(1048576L)).getCompound("data");
         require(ledger.getInt("Version") == 1 && ledger.get("Links") instanceof ListTag, "ledger-format");
         var rows = (ListTag) ledger.get("Links");
-        require(rows.size() == (BOOT == 2 ? 1 : 0), "saved-link-count");
-        if (BOOT == 2) {
-            var row = rows.getCompound(0);
-            require(row.getLong("Pos") == pos.asLong() && row.getUUID("Home").equals(HOME)
-                    && row.getUUID("Founder").equals(founder.getUUID()), "saved-owner");
+        require(rows.size() == 2, "saved-link-count");
+        boolean nearSeen = false, farSeen = false;
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.getCompound(i);
+            long key = row.getLong("Pos");
+            nearSeen |= key == pos.asLong() && row.getUUID("Home").equals(OTHER.site())
+                    && row.getUUID("Founder").equals(OTHER.founder());
+            farSeen |= key == distantPos().asLong() && row.getUUID("Home").equals(HOME)
+                    && row.getUUID("Founder").equals(founder.getUUID());
         }
-        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-        require(chunk != null && level.isPositionEntityTicking(pos)
-                && chunk.getBlockEntity(pos) instanceof ShelterInlet, "restored-inlet");
-        machine = (ShelterInlet) chunk.getBlockEntity(pos);
+        require(nearSeen && farSeen, "persisted-links");
+    }
+
+    private static BlockPos distantPos() {
+        return new ChunkPos((pos.getX() >> 4) + 10, pos.getZ() >> 4).getMiddleBlockPosition(pos.getY());
+    }
+
+    private static boolean loaded(ServerLevel level) {
+        var key = new ChunkPos(far);
+        require(!level.getForcedChunks().contains(key.toLong()), "forced-ticket");
+        return level.getChunkSource().getChunkNow(key.x, key.z) != null;
+    }
+
+    private static void report(ServerLevel level, boolean near, boolean remote, boolean away) {
+        require(loaded(level) == !away, "unexpected-availability");
+        var sample = GovernorInlets.report(founder).orElseThrow();
+        require(sample.tick() == level.getGameTime() && sample.complete() == !away
+                && sample.stores().size() == (near ? 1 : 0) + (remote ? 1 : 0)
+                && sample.observedMb() == (near ? 375 : 0) + (remote && !away ? 625 : 0), "founder-total");
+        if (near) require(new GovernorSupply.Reading(GovernorSupply.Status.LIVE, 375)
+                .equals(sample.stores().get(pos)), "near-reading");
+        if (remote) {
+            var expected = away ? new GovernorSupply.Reading(GovernorSupply.Status.UNLOADED, 0)
+                    : new GovernorSupply.Reading(GovernorSupply.Status.LIVE, 625);
+            require(expected.equals(sample.stores().get(far)), "remote-reading");
+        }
+        require(loaded(level) == !away, "scan-woke-remote");
+        conserved(level);
+        if (!away) balance(level, distant, 625, 50);
+    }
+
+    private static void otherOnly(ServerLevel level) {
+        var sample = OTHER.report(level).orElseThrow();
+        require(sample.complete() && sample.tick() == level.getGameTime() && sample.observedMb() == 375
+                && sample.stores().size() == 1 && sample.stores().containsKey(pos), "other-stock");
         conserved(level);
     }
 
-    private static void conserved(ServerLevel level) {
-        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-        require(chunk != null && chunk.getBlockEntity(pos) == machine && !machine.isRemoved(), "identity");
-        var tag = machine.saveWithFullMetadata(level.registryAccess());
-        require(tag.getInt("PureMb") == 375 && tag.getInt("Charge") == 25 && machine.getEnergyStored() == 25,
-                "balance");
+    private static void emptyOffice(ServerLevel level) {
+        require(GovernorInlets.report(founder).isEmpty() && !GovernorInlets.link(founder, pos, false)
+                && !GovernorInlets.link(founder, pos, true), "revoked-founder");
+        conserved(level);
     }
 
-    private static void report(ServerLevel level, boolean linked) {
-        var result = GovernorInlets.report(founder);
-        require(result.isPresent(), "authorization");
-        var sample = result.orElseThrow();
-        require(sample.tick() == level.getGameTime() && sample.complete(), "freshness");
-        if (linked) {
-            var reading = sample.stores().get(pos);
-            require(sample.stores().size() == 1 && reading != null && reading.status() == GovernorSupply.Status.LIVE
-                    && reading.pureMb() == 375 && sample.observedMb() == 375, "linked-report");
-        } else {
-            require(sample.stores().isEmpty() && sample.observedMb() == 0, "unassigned-report");
+    private static void firstSession(ServerLevel level) {
+        var data = settlements(level);
+        var previous = new Office(HOME, founder.getUUID(), RESIDENT);
+        if (distant == null) {
+            if (!loaded(level)) return;
+            // Secondary fixture stock uses the native office setup API. Only the nearby inlet
+            // is within player reach. Never pretend a remote block action came from the player.
+            require(level.isEmptyBlock(far) && level.setBlockAndUpdate(far,
+                    ShelterInlet.BLOCK.get().defaultBlockState()), "remote-placement");
+            distant = (ShelterInlet) level.getBlockEntity(far);
+            require(distant.receiveEnergy(675, false) == 675 && distant.importPure(625) == 625, "remote-seed");
+            report(level, false, false, false);
+            require(GovernorInlets.link(founder, pos, true), "public-link");
+            report(level, true, false, false);
+            require(previous.link(level, far, true), "remote-assignment");
+            report(level, true, true, false);
+            narrow = true;
+            return;
         }
-        conserved(level);
+        if (loaded(level) || !distant.isRemoved()) {
+            require(detached == 0, "unexpected-reload");
+            return;
+        }
+        ++detached;
+        report(level, true, true, true);
+        require(!GovernorInlets.link(founder, far, false), "remote-edit");
+        if (detached == 10) {
+            require(data.governors.dismiss(data.settlement(HOME), founder.getUUID()), "dismiss");
+            emptyOffice(level);
+            appoint(level, new Office(HOME, founder.getUUID(), SUCCESSOR));
+            report(level, true, true, true);
+        }
+        if (detached >= 10) require(previous.report(level).isEmpty() && !previous.link(level, far, false),
+                "retired-office");
+        if (detached == 40) {
+            require(data.found(OTHER.site(), Owner.PLAYER, OTHER.founder(), pos.getX() + 64, pos.getZ(),
+                    Optional.empty()), "other-home");
+            appoint(level, OTHER);
+            require(!OTHER.link(level, pos, true) && !OTHER.link(level, far, true), "duplicate-owner");
+            require(GovernorInlets.link(founder, pos, false), "public-unlink");
+            report(level, false, true, true);
+            require(OTHER.link(level, pos, true), "reassign");
+            otherOnly(level);
+            require(!GovernorInlets.link(founder, pos, true), "reclaim");
+            report(level, false, true, true);
+        }
+        require(!loaded(level), "action-woke-remote");
+        if (detached == 40) done = true;
+    }
+
+    // No native founder transfer command. Change only the synthetic settlement owner using
+    // the public Phase 4 snapshot codec. Leave the independent assignment ledger untouched.
+    private static void changeSavedOwner(ServerLevel level) {
+        var tag = settlements(level).save(new CompoundTag(), level.registryAccess());
+        var sites = tag.getList("Settlements", Tag.TAG_COMPOUND);
+        for (int i = 0; i < sites.size(); i++) {
+            var site = sites.getCompound(i);
+            if (HOME.toString().equals(site.getString("Id")))
+                site.putString("Owner", NEW_OWNER.toString());
+        }
+        var revised = SettlementData.load(tag, level.registryAccess());
+        require(revised.settlement(HOME).owner().equals(NEW_OWNER), "owner-fixture");
+        revised.setDirty();
+        level.getDataStorage().set(SettlementData.FILE_NAME, revised);
+    }
+
+    private static void afterRestart(ServerLevel level) {
+        if (!loaded(level)) {
+            require(stable == 0, "lost-remote");
+            if (BOOT == 2) report(level, false, true, true);
+            else emptyOffice(level);
+            require(!loaded(level), "early-wake");
+            return;
+        }
+        var chunk = level.getChunkSource().getChunkNow(far.getX() >> 4, far.getZ() >> 4);
+        require(chunk.getBlockEntity(far) instanceof ShelterInlet, "missing-remote");
+        if (distant == null) distant = (ShelterInlet) chunk.getBlockEntity(far);
+        require(chunk.getBlockEntity(far) == distant && !distant.isRemoved(), "remote-identity");
+        balance(level, distant, 625, 50);
+        otherOnly(level);
+        ++stable;
+        if (BOOT == 2 && stable <= 3) {
+            report(level, false, true, false);
+            require(!GovernorInlets.link(founder, pos, false) && !GovernorInlets.link(founder, pos, true),
+                    "unauthorized-reassignment");
+            if (stable < 3) return;
+            changeSavedOwner(level);
+        }
+        emptyOffice(level);
+        var former = new Office(HOME, founder.getUUID(), SUCCESSOR);
+        require(former.report(level).isEmpty() && !former.link(level, far, false), "former-office");
+        var incoming = new Office(HOME, NEW_OWNER, SUCCESSOR);
+        require(incoming.report(level).isEmpty() && !incoming.link(level, far, false)
+                && !incoming.link(level, far, true), "unapproved-transfer");
+        otherOnly(level);
+        balance(level, distant, 625, 50);
+        require(loaded(level), "changed-availability");
+        if (stable == 6) done = true;
     }
 
     @SubscribeEvent
     public static void server(ServerTickEvent.Post event) throws IOException {
         if (!started || done) return;
         var server = event.getServer();
-        require(!server.isDedicatedServer() && ++ticks <= 1200, "deadline");
+        require(!server.isDedicatedServer() && ++ticks <= 1200,
+                founder == null ? "connection-deadline" : distant == null ? "visibility-deadline" : "unload-deadline");
         var id = connected;
         var player = id == null ? null : server.getPlayerList().getPlayer(id);
         if (founder == null && (player == null || player.tickCount < 100 || !player.onGround())) return;
@@ -182,30 +344,12 @@ public final class FounderInletCheck {
         if (founder == null) {
             founder = player;
             require(AfterfallConfig.ALPHA2_UTILITIES.get() && AfterfallConfig.ALPHA4_SETTLEMENTS.get(), "flags");
-            if (BOOT == 1) {
-                setup(level);
-                report(level, false);
-                require(GovernorInlets.link(founder, pos, true), "link");
-                conserved(level);
-            } else {
-                reopen(level);
-            }
-            report(level, BOOT != 3);
-            observedAt = level.getGameTime();
-            return;
+            if (BOOT == 1) setup(level);
+            else restored(level);
+            far = distantPos();
         }
-        require(player == founder && level.getGameTime() > observedAt, "continuity");
-        if (level.getGameTime() == observedAt + 1) {
-            report(level, BOOT != 3);
-            if (BOOT == 2) {
-                require(GovernorInlets.link(founder, pos, false), "unlink");
-                conserved(level);
-                report(level, false);
-            }
-        } else {
-            require(level.getGameTime() == observedAt + 2, "tick-gap");
-            report(level, BOOT == 1);
-            done = true;
-        }
+        require(founder == player, "continuity");
+        if (BOOT == 1) firstSession(level);
+        else afterRestart(level);
     }
 }

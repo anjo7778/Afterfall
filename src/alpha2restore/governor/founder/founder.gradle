@@ -38,7 +38,7 @@ rootProject { p ->
                 new File(profile, 'options.txt').text = '''onboardAccessibility:false
 tutorialStep:none
 pauseOnLostFocus:false
-renderDistance:6
+renderDistance:12
 simulationDistance:5
 enableVsync:false
 maxFps:30
@@ -54,7 +54,7 @@ soundCategory_master:0.0
                 def verifyBoot = { int boot ->
                     def log = latest.getText('UTF-8')
                     def mark = boot == 3 ?
-                            'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25 boots=3 persisted=375 restoredAfterUnlink=0' :
+                            'AF_FOUNDER_PASS owner=connected linked=375 unlinked=0 water=375 fe=25 boots=3 remote=625 remoteFE=50 detached=40 successor=1 reassigned=1 former=denied' :
                             "AF_FOUNDER_CLOSED boot=${boot} water=375 fe=25"
                     if (log.count(mark.toString()) != 1 || log.contains('AF_FOUNDER_FAIL')
                             || !new File(profile, 'inlet-position.txt').isFile()

@@ -1,0 +1,158 @@
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -105,1 +105,1 @@
+-        return readable && roster.canCommand(owner,member,role);
++        return readable && !losses.contains(member) && roster.canCommand(owner,member,role);
+@@ -363,1 +363,3 @@
+-        // Keep an independent camp's structural owner key until succession is defined.
++        // Death is confirmed here, even if construction must defer roster cleanup.
++        if (losses.contains(id)) guards.confirmedDeath(id);
++        // Keep an independent camp's structural owner key until succession is defined.
+@@ -371,2 +373,1 @@
+-        guards.removed(id);
+-        if (!roster.removeResident(roster.survivor(id).orElseThrow(), losses.contains(id))) return;
++        if (!roster.removeResident(roster.survivor(id).orElseThrow(), losses.contains(id))) return;
+--- a/src/main/java/dev/afterfall/ResidentGuardDuty.java
++++ b/src/main/java/dev/afterfall/ResidentGuardDuty.java
+@@ -153,1 +153,9 @@
+-    void removed(UUID member) {
++    void confirmedDeath(UUID member) {
++        var record=records.get(member);
++        // Only retire a proven matching grant. A failed write holds this member in
++        // GuardHistory, and ResidentLosses independently denies stale admission.
++        if(record!=null && history.confirms(record)) history.publish(record,true);
++        removed(member);
++    }
++
++    private void removed(UUID member) {
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -41,1 +41,3 @@
+-    private static boolean replaced;
++    private static UUID survivor;
++    private static int injured;
++    private static Responder lost;
+@@ -157,1 +159,2 @@
+-                marker=UUID.fromString(lines.get(6));
++                marker=UUID.fromString(lines.get(6));
++                survivor=UUID.fromString(lines.get(7));
+@@ -217,2 +220,9 @@
+-            Files.write(IDS,List.of(connected.toString(),member.toString(),key.toString(),home.toString(),
+-                    Long.toString(post.asLong()),Long.toString(bell.asLong()),marker.toString()));
++            var other=Responder.Role.SOLDIER.type.get().create(l);
++            other.setPos(p.position().add(-direction.z*3,0,direction.x*3));
++            survivor=other.getUUID();
++            var job=SettlementRoster.Role.MILITARY;
++            require(l.addFreshEntity(other) && data.register(survivor,job,job.initial,
++                    new SettlementRoster.Needs(0,0,0),SettlementRoster.Personality.BOLD)
++                    && data.recruit(survivor,home),"surviving soldier enrollment");
++            Files.write(IDS,List.of(connected.toString(),member.toString(),key.toString(),home.toString(),
++                    Long.toString(post.asLong()),Long.toString(bell.asLong()),marker.toString(),survivor.toString()));
+@@ -223,53 +233,54 @@
+-        require(data.survivors().size()==1 && data.memberHome(member)==data.settlement(home)
+-                && data.uniformed(member) && data.depot(data.settlement(home))==null,"membership");
+-        if(PASS<=2) {
+-            require(data.guards.current(member).id().equals(key),"lost duty");
+-            if(PASS==2 && !replaced) {
+-                if(l.getEntity(member)==null || !l.hasChunkAt(bell)) return;
+-                var bound=ResidentGuardDuty.liveBell(l,member).orElseThrow();
+-                require(bound.id().equals(key) && bound.bell().identity().equals(marker)
+-                        && bound.bell().pos().equals(bell) && bound.founder().equals(connected)
+-                        && bound.home().equals(home),"binding changed on restart");
+-                require(l.setBlockAndUpdate(bell,Blocks.AIR.defaultBlockState())
+-                        && ResidentGuardDuty.liveBell(l,member).isEmpty(),"missing bell");
+-                require(l.setBlockAndUpdate(bell,Blocks.BELL.defaultBlockState())
+-                        && ResidentGuardDuty.liveBell(l,member).isEmpty()
+-                        && data.guards.current(member).id().equals(key),"replacement inherited grant");
+-                LogUtils.getLogger().info("AF_BELL restored=true missing=denied replacement=denied");
+-                replaced=true;
+-                shrink=true;
+-                return;
+-            }
+-            var chunk=new ChunkPos(post);
+-            if(l.hasChunkAt(post) || l.hasChunkAt(bell) || l.areEntitiesLoaded(chunk.toLong()) || l.getEntity(member)!=null) return;
+-            require(ResidentGuardDuty.liveBell(l,member).isEmpty() && !l.hasChunkAt(post)
+-                    && !l.hasChunkAt(bell),"unloaded bell query");
+-            if(PASS==1) require(first.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
+-            else require(run(p,"guard status")==1 && run(p,"guard revoke "+key)==1 && run(p,"guard revoke "+key)==0
+-                    && data.guards.current(member)==null && !l.hasChunkAt(post) && !l.hasChunkAt(bell)
+-                    && l.getEntity(member)==null,"remote revocation");
+-        } else {
+-            if(l.getEntity(member)==null) return;
+-            var guard=(Responder)l.getEntity(member);
+-            require(ResidentGuardDuty.liveBell(l,member).isEmpty() && ResidentGuardDuty.live(l,member).isEmpty()
+-                    && data.guards.current(member)==null
+-                    && run(p,"guard revoke "+key)==0 && key.equals(ResidentGuardDuty.revision(guard)),
+-                    "rolled back ledger restored revoked guard");
+-            var oldTag=new CompoundTag();
+-            new SquadOrder(SquadOrder.Mode.HOLD,connected,post).save(oldTag);
+-            guard.order(SquadOrder.load(oldTag));
+-            require(guard.order()!=null,"legacy order");
+-            guard.order().tick(l,guard);
+-            require(guard.order()==null,"stale squad order resumed");
+-            var freshTag=new CompoundTag();
+-            new SquadOrder(SquadOrder.Mode.HOLD,connected,post,key).save(freshTag);
+-            guard.order(SquadOrder.load(freshTag));
+-            guard.order().tick(l,guard);
+-            require(guard.order()!=null && key.equals(guard.order().dutyRevision()),"fresh order lost");
+-            guard.order(null);
+-            LogUtils.getLogger().info("AF_AUTH police=true rollback=blocked stale=blocked fresh=kept");
+-            require(guard.isAlive() && SettlementData.canCommand(connected,guard) && guard.order()==null
+-                    && ResidentGuardDuty.permitsSquad(connected,guard) && data.guards.current(member)==null
+-                    && guard.getMainHandItem().isEmpty() && guard.getOffhandItem().isEmpty(),"revived duty or gear");
+-        }
+-        LogUtils.getLogger().info("AF_DUTY pass={} registered=1 assigned={} loaded={}",PASS,data.guards.current(member)!=null,l.hasChunkAt(post));
++        var site=data.settlement(home);
++        require(site!=null && connected.equals(site.owner()) && data.depot(site)==null && site.queue().isEmpty()
++                && data.memberHome(survivor)==site && data.uniformed(survivor)
++                && !data.losses.contains(survivor) && data.guards.current(survivor)==null,"unrelated member changed");
++        if(PASS==1) {
++            require(data.survivors().size()==2 && data.guards.current(member).id().equals(key)
++                    && !data.losses.contains(member),"unload changed duty");
++            if(l.hasChunkAt(post) || l.hasChunkAt(bell) || l.getEntity(member)!=null || l.getEntity(survivor)!=null
++                    || l.areEntitiesLoaded(new ChunkPos(post).toLong())) return;
++            require(first.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && ResidentGuardDuty.liveBell(l,member).isEmpty() && !l.hasChunkAt(post),"ordinary unload");
++            LogUtils.getLogger().info("AF_GUARD_LOSS pass=1 citizens=2 duty=kept unloaded=true");
++        } else {
++            if(l.getEntity(survivor)==null || !l.isPositionEntityTicking(post) || !l.hasChunkAt(bell)) return;
++            require(l.getEntity(survivor) instanceof Responder other && other.isAlive()
++                    && other.role==Responder.Role.SOLDIER && other.order()==null
++                    && SettlementData.canCommand(connected,other),"surviving identity");
++            if(PASS==2 && lost==null) {
++                if(l.getEntity(member)==null) return;
++                lost=(Responder)l.getEntity(member);
++                var grant=ResidentGuardDuty.liveBell(l,member).orElseThrow();
++                require(grant.id().equals(key) && grant.bell().identity().equals(marker)
++                        && grant.home().equals(home) && data.survivors().size()==2,"grant before loss");
++                injured=p.tickCount;
++                require(lost.hurt(l.damageSources().genericKill(),Float.MAX_VALUE) && lost.isDeadOrDying(),"lethal damage");
++                return;
++            }
++            if(PASS==2 && lost.getRemovalReason()!=Entity.RemovalReason.KILLED) {
++                require(p.tickCount-injured<160,"death unconfirmed");
++                return;
++            }
++            require(data.losses.contains(member) && data.memberHome(member)==null && data.survivors().size()==1
++                    && l.getEntity(member)==null && data.guards.current(member)==null && data.ration(member)==null
++                    && ResidentGuardDuty.liveBell(l,member).isEmpty() && run(p,"guard revoke "+key)==0
++                    && run(p,"guard status")==1,"stale membership or authority");
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
++            String expected=key+" "+member+" "+home+" "+connected+" POLICE closed "+bell.asLong()+" "+marker;
++            require(Files.readString(root.resolve("data/afterfall_deliveries/guard_history/"+member+".state"))
++                    .equals(expected),"death did not retire the exact persisted grant");
++            require(Files.isRegularFile(root.resolve("afterfall_resident_history/"+member+".dead"))
++                    && Files.isRegularFile(root.resolve("data/afterfall_resident_deaths/"+member+".dead")),
++                    "independent death evidence");
++            if(PASS==3) {
++                var stale=Responder.Role.POLICE.type.get().create(l);
++                stale.setUUID(member);
++                stale.setPos(post.getX()+0.5,post.getY(),post.getZ()+0.5);
++                require(!l.addFreshEntity(stale) && l.getEntity(member)==null
++                        && !SettlementData.canCommand(connected,stale) && data.survivors().size()==1,
++                        "stale responder admitted");
++            }
++            require(l.getBlockState(bell).is(Blocks.BELL) && l.getBlockEntity(bell).getPersistentData()
++                    .getUUID("afterfall_guard_bell_v1").equals(marker),"unexpected bell edit");
++            LogUtils.getLogger().info("AF_GUARD_LOSS pass={} citizens=1 closed=true absent=true survivor=kept",PASS);
++        }

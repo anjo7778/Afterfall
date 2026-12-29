@@ -1,0 +1,71 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,2 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final boolean CUT="8".equals(System.getenv("A4_PASS"));
++    private static final int PASS=CUT?3:Integer.parseInt(System.getenv("A4_PASS"));
+@@ -33,1 +34,53 @@
+-    private static final String WORLD="afterfall-walkstone";
++    private static final String WORLD="afterfall-walkcut";
++    private static SupplyWarehouse.Trip restoredTrip;
++
++    private static String manifest() {
++        return SITE+" "+connected+" "+ORDER.id()+" "+officer+" "+builder+" "+carrier;
++    }
++
++    private static void inspectRestart(ServerLevel l, SupplyWarehouse.Store w) throws java.io.IOException {
++        cargo(w);
++        var s=site();
++        var file=IDS.resolveSibling("walk-interruption");
++        if(CUT) require(java.nio.file.Files.notExists(file),"old cut");
++        else require(java.nio.file.Files.readString(file).equals(manifest()),"changed custody");
++        require(s.queue().equals(List.of(ORDER)) && Construction.completed(s)==0 && !data.assigned(s)
++                && !data.disputed(s) && data.depot(s).stone()==2 && data.depot(s).prepared()==0
++                && data.governors.office(s).mode()==Governor.Mode.PAUSED && w.count(FOOD)==4
++                && data.ration(officer).bread()==1 && data.ration(builder).bread()==1
++                && l.getEntity(officer).getPersistentData().getInt("AwayRole")==2
++                && l.getEntity(builder).getPersistentData().getInt("AwayRole")==4,"wrong saved state");
++        check(l,ORDER,0,0,0);
++        restoredTrip=w.trip;
++        LogUtils.getLogger().info("AF_WALKCUT recovered={} paused=true depot=2 cargo=1 paid=0",!CUT);
++    }
++
++    private static void interruptWalk(ServerLevel l,SupplyWarehouse.Store w,double distance) {
++        var server=l.getServer();
++        require(CUT && PASS==3 && !done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                && !server.isPublished() && server.isSameThread() && server.getTickCount()<2400
++                && server.getPlayerList().getPlayer(connected)==founder,"hosted integrated fixture only");
++        require(intermediate && advancing>=6 && distance>3 && authorized && w.trip==restoredTrip
++                && w.count(FOOD)==4 && meals==4 && data.depot(site()).stone()==2
++                && data.governors.office(site()).mode()==Governor.Mode.AUTO
++                && !data.assigned(site()) && site().queue().equals(List.of(ORDER))
++                && Construction.completed(site())==0 && !data.disputed(site()),"wrong interruption point");
++        check(l,ORDER,0,0,0);
++        try {
++            var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++            require(root.equals(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                    .resolve("candidate/run/client/saves").resolve(WORLD)),"wrong test world");
++            Runtime.getRuntime().addShutdownHook(new Thread(()->{
++                try { java.nio.file.Files.createFile(IDS.resolveSibling("walk-graceful")); }
++                catch(java.io.IOException e) { throw new IllegalStateException(e); }
++            }));
++            java.nio.file.Files.writeString(IDS.resolveSibling("walk-motion"),
++                    "ticks="+advancing+" start="+departure+" remaining="+distance+" paid=0 cargo=1 depot=2",
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++            java.nio.file.Files.writeString(IDS.resolveSibling("walk-interruption"),manifest(),
++                    java.nio.file.StandardOpenOption.CREATE_NEW);
++        } catch(java.io.IOException e) { throw new IllegalStateException(e); }
++        // Only the disposable integrated client, with the original distant save still on disk.
++        Runtime.getRuntime().halt(86);
++    }
+@@ -66,1 +119,2 @@
+-                    if(distance>2.5 && departure-distance>=1.5) intermediate=true;
++                    if(distance>2.5 && departure-distance>=1.5) intermediate=true;
++                    if(CUT && advancing>=6 && departure-distance>=1.5 && distance>3) interruptWalk(l,w,distance);
+@@ -315,1 +369,4 @@
+-                require(stock==4 && pantry==0 && paid==0 && held+meals==4,"return balance");
++                require(stock==4 && pantry==0 && paid==0 && held+meals==4,"return balance");
++                if(restoredTrip==null) inspectRestart(l,w);
++                if(w.count(ROCK)==1) require(w.trip==restoredTrip,"carrier task replaced");
++                else require(!CUT && authorized,"unexpected deposit");

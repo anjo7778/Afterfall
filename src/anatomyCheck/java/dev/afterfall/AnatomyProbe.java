@@ -1,0 +1,214 @@
+package dev.afterfall;
+import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.*;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import com.mojang.logging.LogUtils;
+
+@EventBusSubscriber(modid=Afterfall.MOD_ID,value=Dist.CLIENT)
+public final class AnatomyProbe {
+ static final String WORLD="Lab-"+UUID.randomUUID();
+ static volatile String stage="title", shot="";
+
+ static int tick, y;
+ static boolean gore;
+ static final List<Mob> mobs=new ArrayList<>();
+ static Infected a,b;
+ static Survivor medic;
+ static ServerLevel level;
+ static UUID zId;
+
+ static void log(String s){LogUtils.getLogger().info("ANATOMY "+s);}
+ @SubscribeEvent public static void client(ClientTickEvent.Post event) {
+  var c=Minecraft.getInstance();
+
+  if(c.getOverlay()!=null)return;
+  if(stage.equals("title") && c.screen instanceof TitleScreen title){
+    stage="play"; gore=ModList.get().isLoaded("activeragdoll");
+    log("START gore="+gore+" world="+WORLD);
+    c.options.hideGui=true;
+    var settings=new LevelSettings(WORLD,GameType.CREATIVE,false,Difficulty.NORMAL,true,new GameRules(),WorldDataConfiguration.DEFAULT);
+    c.createWorldOpenFlows().createFreshLevel(WORLD,settings,new WorldOptions(7211L,false,false),
+       regs->regs.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(),title);
+  } else if(stage.equals("leave")||stage.equals("end")){
+    boolean done=stage.equals("end"); stage=done?"done":"reopen";
+    c.level.disconnect(); c.disconnect(new TitleScreen()); c.setScreen(new TitleScreen());
+    if(done){log("DONE");c.stop();}
+  } else if(stage.equals("reopen") && c.screen instanceof TitleScreen && c.getSingleplayerServer()==null){
+    stage="load"; c.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen");});
+  } else if(!shot.isEmpty() && c.level!=null){
+    String name=shot;shot="";
+    Screenshot.grab(c.gameDirectory,name+".png",c.getMainRenderTarget(),m->log("shot "+m.getString()));
+  }
+ }
+ static <T extends Mob> T spawn(T m,double x,double z,boolean ai){
+  m.setNoAi(!ai);m.setPersistenceRequired();m.moveTo(x,y,z,180,0);m.setYHeadRot(180);m.setYBodyRot(180);
+  if(!level.addFreshEntity(m))throw new IllegalStateException("spawn "+m);
+  mobs.add(m);return m;
+ }
+ static Infected zombie(Strain type,double x,double z,boolean ai){
+  var m=Population.ZOMBIE.get().create(level);m.configure(type);
+  if(type==Strain.RIOT_INFECTED){m.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));m.setItemSlot(EquipmentSlot.CHEST,new ItemStack(Items.IRON_CHESTPLATE));}
+  return spawn(m,x,z,ai);
+ }
+ static Survivor npc(int role,double x,double z,boolean ai){
+  var m=Population.HUMAN.get().create(level);m.setRole(role);return spawn(m,x,z,ai);
+ }
+ static void clear(){for(var m:mobs)if(!m.isRemoved())m.discard();mobs.clear();}
+
+ static void require(boolean ok,String problem) {
+    if (!ok) throw new IllegalStateException("Anatomy check failed "+problem);
+ }
+ // Test-only reflection. No external mod classes or copied implementation in the Afterfall artifact.
+ static void inspect(Mob mob) {
+    if(!gore) return;
+    try {
+       var manager=Class.forName("dev.bibble.activeragdoll.mob.VoxelMobManager");
+       Object vm=manager.getMethod("get",Entity.class).invoke(null,mob);
+       if(mob instanceof Infected){
+          require(vm==null,"two damage owners for infected");
+          log("confirmed native infected model");
+          return;
+       }
+       require(vm!=null,"untracked survivor");
+       Object body=vm.getClass().getField("body").get(vm);
+       Object plan=vm.getClass().getField("plan").get(vm);
+       var organ=Class.forName("dev.bibble.activeragdoll.voxel.OrganPhysiology$Organ");
+       StringBuilder result=new StringBuilder();
+       for(String key:List.of("HEART","LUNGS","SPINE","GUT","LUNG_LEFT","LUNG_RIGHT")) {
+          Object which=organ.getField(key).get(null);
+          int initial=(int)body.getClass().getMethod("initialOrganCount",organ).invoke(body,which);
+          int left=(int)body.getClass().getMethod("remainingOrganCount",organ).invoke(body,which);
+          result.append(" ").append(key).append("=").append(left).append("/").append(initial);
+       }
+       int total=(int)plan.getClass().getMethod("partCount").invoke(plan);
+       result.append(" parts=").append(total).append(" detached=");
+       for(int i=0;i<total;i++)if((boolean)body.getClass().getMethod("isDismembered",int.class).invoke(body,i))
+           result.append(plan.getClass().getMethod("name",int.class).invoke(plan,i)).append(",");
+       log("survivor"+result+" hp="+mob.getHealth());
+    } catch(ReflectiveOperationException ex){throw new IllegalStateException(ex);}
+ }
+ static void hit(Infected mob,double dx,double height,float damage) {
+    var arrow=EntityType.ARROW.create(level);
+    arrow.setPos(mob.position().add(dx,height,-2));
+    arrow.setDeltaMovement(0,0,3);
+    mob.invulnerableTime=0;
+    mob.hurt(level.damageSources().arrow(arrow,null),damage);
+    log("impact "+mob.strain()+" state="+mob.injuries()+" height="+mob.getBbHeight()+" hp="+mob.getHealth());
+ }
+ static void shoot(ServerPlayer p,Mob mob,double height,double dx){
+    var aim=mob.position().add(dx,height,0).subtract(p.getEyePosition());
+    p.setYRot((float)-Math.toDegrees(Math.atan2(aim.x,aim.z)));
+    p.setXRot((float)-Math.toDegrees(Math.atan2(aim.y,aim.horizontalDistance())));
+    var firearm=Firearm.Type.CARBINE.item.get();
+    p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new ItemStack(firearm));
+    firearm.fire(level,p,Ballistics.Round.RIFLE);
+    p.setXRot(5);
+    p.setYRot(0);
+ }
+
+ @SubscribeEvent public static void server(ServerTickEvent.Post event){
+   var s=event.getServer();
+   if(s.isDedicatedServer()||s.getPlayerList().getPlayers().isEmpty())return;
+   var p=s.getPlayerList().getPlayers().getFirst();
+   if(p.tickCount<50)return;
+   level=p.serverLevel();
+   if(stage.equals("load")){
+     if(p.tickCount<90)return;
+     var reloaded=(Infected)level.getEntity(zId);
+     require(reloaded!=null && reloaded.strain()==Strain.WALKER && reloaded.crawling()
+          && reloaded.getBbHeight()<1 && InfectedAnatomy.Part.LEFT_LEG.destroyed(reloaded.injuries()),"save/rejoin");
+     log("reloaded walker "+reloaded.injuries()+" h="+reloaded.getBbHeight());
+     stage="end";return;
+   }
+   if(!stage.equals("play"))return;
+   int t=++tick;
+   if(t==1){
+     require(InfectedAnatomy.enabled(),"config");
+     level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false,s);
+     level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,s);
+     level.setDayTime(6000);y=-59;
+     for(int x=-14;x<=14;x++)for(int z=-6;z<=22;z++)level.setBlockAndUpdate(new BlockPos(x,y-1,z),Blocks.SMOOTH_STONE.defaultBlockState());
+     p.connection.teleport(0,y,0,0,5);
+   }
+   if(t==22){
+     a=zombie(Strain.WALKER,3,5,false);
+     b=zombie(Strain.SCREAMER,1.5,5,false);
+     zombie(Strain.BRUTE,0,5,false);
+     zombie(Strain.RIOT_INFECTED,-1.5,5,false);
+     zombie(Strain.ELDER,-3,5,false);
+   }
+   if(t==70){shot="01-before";inspect(a);}
+   if(t==90){
+     hit(a,-.23,1.31,10);
+     hit(b,-.11,1.27,9);
+     hit((Infected)mobs.get(2),-.18,.55,11);
+     hit((Infected)mobs.get(3),.21,1.3,15);
+     hit((Infected)mobs.get(4),0,1.93,5);
+   }
+   if(t==119){
+     require(InfectedAnatomy.Part.LEFT_ARM.destroyed(a.injuries()),"walker arm");
+     require(!InfectedAnatomy.canScream(b.injuries()),"screamer");
+     require(((Infected)mobs.get(2)).crawling(),"brute pose");
+     shot="02-after";
+   }
+   if(t==150){
+     clear();
+     a=zombie(Strain.FRESH,1.1,2.8,false);
+     b=zombie(Strain.WALKER,0,2.8,false);
+     zombie(Strain.LISTENER,-1.1,2.8,false);
+   }
+   if(t==180){
+     hit(a,0,1.17,8);
+     hit(a,.18,.94,6);
+     hit(b,-.12,1.30,7);
+     hit(b,.22,1.31,9);
+     hit((Infected)mobs.get(2),0,1.76,3);
+     hit((Infected)mobs.get(2),0,1.5,3.5F);
+   }
+   if(t==211)shot="03-organs";
+   if(t==233){clear();a=zombie(Strain.WALKER,0,4,false);medic=npc(1,-1.6,4,false);}
+   if(t==282){inspect(a);inspect(medic);shoot(p,medic,1.19,0);}
+   if(t==290)inspect(medic);
+   if(t==307){shoot(p,a,.36,-.18);zId=a.getUUID();log("carbine "+a.injuries()+" height="+a.getBbHeight());}
+   if(t==337){require(a.crawling() && a.strain()==Strain.WALKER,"leg shot");shot="04-pair";}
+   if(t==360){medic.discard();a.setNoAi(false);a.hear();log("pre-pursuit z="+a.getZ());}
+   if(t==361){medic=npc(1,0,11,false);a.setTarget(medic);}
+   if(t==431){
+     log("pursuit z="+a.getZ()+" target="+(a.getTarget()==medic));
+     require(a.getZ()>5.25 && a.getTarget()==medic,"immobile crawler");
+     a.setNoAi(true);
+     medic.discard();
+   }
+   if(t==445){
+     a.moveTo(10,y,1);
+     b=zombie(Strain.BRUTE,0,5,false);
+     zombie(Strain.FRESH,2,5,false);
+     zombie(Strain.RIOT_INFECTED,-2,5,false);
+   }
+   if(t==480)level.explode(null,0,y+.2,5,2.7F,Level.ExplosionInteraction.NONE);
+   if(t==485){
+     log("blast hp="+b.getHealth()+" state="+b.injuries());
+     require(b.injuries()!=0,"no blast injury");
+     shot="05-blast";
+   }
+   if(t==515)shot="06-ground";
+   if(t==530)stage="leave";
+ }
+}

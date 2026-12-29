@@ -173,6 +173,7 @@ final class ArmorRig {
         if (bullet==null) hit=Protection.rated(amount,points,max,plate.rating,piercing,heavy);
         else {
             var result=Ballistics.resolve(bullet.round,plate.rating,points,amount,actor.getRandom().nextInt(100));
+            bullet.stoppedByPlate = !result.penetrated();
             hit=result.hit();
             String info=zone.label+" • "+bullet.round.label+(result.penetrated()?" penetrated":" stopped • blunt impact");
             if (actor instanceof Player wearer) notice(wearer,info);

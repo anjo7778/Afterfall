@@ -33,6 +33,10 @@ final class Infected extends Zombie {
     private static final EntityDataAccessor<Integer> TYPE = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> SHELL = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> PLATE = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> INJURIES = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
+    private static final String ANATOMY_KEY = "afterfall:anatomy_v1";
+    private int dormantInjuries;
+    int lastClientInjuries = -1;
     private static final Strain[] TYPES = Strain.values();
     private long born = -1;
     private int cooldown;
@@ -46,11 +50,31 @@ final class Infected extends Zombie {
         builder.define(TYPE, WALKER.ordinal());
         builder.define(SHELL, 0);
         builder.define(PLATE, 0);
+        builder.define(INJURIES, 0);
     }
 
     Strain strain() { return TYPES[entityData.get(TYPE)]; }
     int shell() { return entityData.get(SHELL); }
     int plate() { return entityData.get(PLATE); }
+    int injuries() { return entityData.get(INJURIES); }
+    boolean crawling() { return strain() == CRAWLER || InfectedAnatomy.collapse(injuries()); }
+
+    void injuries(int state) {
+        entityData.set(INJURIES, state);
+        if (!level().isClientSide) updateCapabilities();
+    }
+
+    private void updateCapabilities() {
+        int state = injuries();
+        var type = strain();
+        int arms = InfectedAnatomy.arms(state);
+        double speed = type.speed;
+        if (InfectedAnatomy.collapse(state)) speed = Math.min(.115, speed);
+        if (crawling()) speed *= arms * .5;
+        getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(speed);
+        getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(type.attack * (.5 + arms * .25));
+        setCanBreakDoors(arms > 0 && !crawling() && (type == BRUTE || type == BULWARK));
+    }
 
     @Override protected Component getTypeName() {
         return Component.translatable("entity.afterfall." + strain().key());
@@ -66,13 +90,13 @@ final class Infected extends Zombie {
 
     @Override public EntityDimensions getDefaultDimensions(Pose pose) {
         var normal = super.getDefaultDimensions(pose);
-        if (strain() == CRAWLER) return normal.scale(1, .42F);
+        if (crawling()) return normal.scale(strain().heavy() ? 1.32F : 1, strain().heavy() ? .48F : .42F);
         return strain().heavy() ? normal.scale(1.32F, 1.14F) : normal;
     }
 
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
-        if (TYPE.equals(key)) refreshDimensions();
+        if (TYPE.equals(key) || INJURIES.equals(key)) refreshDimensions();
     }
 
     @Override public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty,
@@ -107,16 +131,16 @@ final class Infected extends Zombie {
         entityData.set(TYPE, type.ordinal());
         entityData.set(SHELL, type.shell);
         entityData.set(PLATE, type.plated() ? type.shell : 0);
-        getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(type.speed);
-        getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(type.attack);
+        updateCapabilities();
         getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(type.heavy() ? .65 : 0);
-        setCanBreakDoors(type == BRUTE || type == BULWARK);
         born = level().getGameTime();
     }
 
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putString("Strain", strain().key());
+        int saved = dormantInjuries != 0 ? dormantInjuries : injuries();
+        if (saved != 0) tag.putInt(ANATOMY_KEY, saved);
         tag.putInt("Shell", shell());
         tag.putInt("Plate", plate());
         tag.putLong("InfectedSince", born);
@@ -128,6 +152,9 @@ final class Infected extends Zombie {
         super.readAdditionalSaveData(tag);
         if (!tag.contains("Strain")) return;
         configure(Strain.parse(tag.getString("Strain")));
+        int saved = InfectedAnatomy.clean(tag.getInt(ANATOMY_KEY));
+        dormantInjuries = InfectedAnatomy.enabled() ? 0 : saved;
+        injuries(dormantInjuries == 0 ? saved : 0);
         if (tag.contains("Shell")) entityData.set(SHELL, Math.clamp(tag.getInt("Shell"), 0, shell()));
         if (tag.contains("Plate")) entityData.set(PLATE, Math.clamp(tag.getInt("Plate"), 0, plate()));
         if (tag.contains("InfectedSince")) born = tag.getLong("InfectedSince");
@@ -148,7 +175,10 @@ final class Infected extends Zombie {
         boolean piercing = direct instanceof AbstractArrow arrow && arrow.getPierceLevel() > 0;
         boolean heavy = direct instanceof ThrownTrident || direct instanceof LivingEntity attacker
                 && (attacker.getMainHandItem().getItem() instanceof AxeItem || attacker.getMainHandItem().is(Items.MACE));
-        if (direct instanceof Projectile shot && !source.is(DamageTypeTags.IS_EXPLOSION) && headHit(shot)) {
+        if (direct instanceof Player && InfectedAnatomy.enabled() && InfectedAnatomy.head(this, source))
+            return strikeHead(damage, false, heavy, direct.position().subtract(position()).dot(getLookAngle()) > 0);
+        if (direct instanceof Projectile shot && !source.is(DamageTypeTags.IS_EXPLOSION)
+                && (crawling() && InfectedAnatomy.enabled() ? InfectedAnatomy.head(this, source) : headHit(shot))) {
             return strikeHead(damage * 2, piercing, heavy, shot.getDeltaMovement().dot(getLookAngle()) < 0);
         }
         if (plate() > 0 && (direct instanceof Projectile || direct instanceof LivingEntity))
@@ -187,12 +217,14 @@ final class Infected extends Zombie {
     void hear() { heardUntil = level().getGameTime() + 100; }
 
     @Override public boolean canAttack(LivingEntity target) {
+        if (InfectedAnatomy.arms(injuries()) == 0 && InfectedAnatomy.Part.JAW.destroyed(injuries())) return false;
         if (strain() == LISTENER && level().getGameTime() >= heardUntil && distanceToSqr(target) > 4) return false;
         return super.canAttack(target);
     }
 
     @Override public boolean onClimbable() {
-        return strain() == NIGHT_HUNTER && horizontalCollision && getTarget() != null || super.onClimbable();
+        return strain() == NIGHT_HUNTER && !crawling() && InfectedAnatomy.arms(injuries()) == 2
+                && horizontalCollision && getTarget() != null || super.onClimbable();
     }
 
     @Override protected void playStepSound(BlockPos pos, BlockState block) {
@@ -215,7 +247,7 @@ final class Infected extends Zombie {
         double distance = distanceToSqr(target);
         switch (strain()) {
             case SCREAMER -> {
-                if (distance < 24 * 24 && hasLineOfSight(target)) {
+                if (InfectedAnatomy.canScream(injuries()) && distance < 24 * 24 && hasLineOfSight(target)) {
                     playSound(SoundEvents.GHAST_SCREAM, 2, 1.45F);
                     ZombieHearing.investigate(level, target.position(), 32);
                     cooldown = 240;
@@ -241,7 +273,8 @@ final class Infected extends Zombie {
                 }
             }
             case BRUTE, BULWARK -> {
-                if (horizontalCollision && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
+                if (!crawling() && InfectedAnatomy.arms(injuries()) > 0 && horizontalCollision
+                        && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
                     var pos = blockPosition().relative(getDirection());
                     var state = level.getBlockState(pos);
                     if (state.is(BlockTags.WOODEN_DOORS) || state.is(BlockTags.WOODEN_FENCES)

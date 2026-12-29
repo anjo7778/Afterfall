@@ -7,6 +7,8 @@ public final class AfterfallConfig {
     public static final ModConfigSpec.BooleanValue ALPHA1_OUTBREAK;
     public static final ModConfigSpec.IntValue FATIGUE_MINUTES;
     public static final ModConfigSpec.BooleanValue INFECTION;
+    public static final ModConfigSpec.BooleanValue INFECTED_ANATOMY;
+    public static final ModConfigSpec.BooleanValue GORE_DETAILS;
     public static final ModConfigSpec.BooleanValue ALPHA2_UTILITIES;
     public static final ModConfigSpec.BooleanValue ALPHA3_WORLDGEN;
     public static final ModConfigSpec.BooleanValue ALPHA4_SETTLEMENTS;
@@ -19,6 +21,10 @@ public final class AfterfallConfig {
                 .define("alpha1Outbreak", false);
         INFECTION = builder.comment("Enable infection and field suppressants with alpha1Outbreak. Disabled with Contagion.")
                 .define("infection", false);
+        INFECTED_ANATOMY = builder.comment("Server. Enables localized infected injuries with alpha1Outbreak. Restart when changing. Exclude afterfall:zombie from external ragdoll mods.")
+                .define("infectedAnatomy", false);
+        GORE_DETAILS = builder.comment("Client. Show exposed tissue, blood and detached limbs. Disabled limbs and crawl poses remain readable.")
+                .define("infectedGoreDetails", true);
         FATIGUE_MINUTES = builder
                 .comment("Minutes since rest per stage. After two stages sprinting costs extra food. Use 0 to disable.")
                 .defineInRange("fatigueMinutes", 20, 0, 1440);

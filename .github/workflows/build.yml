@@ -31,3 +31,32 @@ jobs:
           bash tools/alpha1-client-check.sh optimized
           bash tools/alpha1-client-check.sh baseline
           python3 tools/performance.py compare
+      - name: Save anatomy preview
+        if: github.ref == 'refs/heads/codex/afterfall-anatomy-29'
+        uses: actions/upload-artifact@v4
+        with:
+          name: anatomy-preview
+          path: build/libs/*.jar
+          if-no-files-found: error
+      - name: Play and reload the anatomy test world
+        if: github.ref == 'refs/heads/codex/afterfall-anatomy-29'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
+          dir=build/anatomyLab
+          mkdir -p "$dir/config"
+          printf '%s\n' 'alpha1Outbreak = true' 'infection = true' 'infectedAnatomy = true' 'infectedGoreDetails = true' > "$dir/config/afterfall-common.toml"
+          printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' 'soundCategory_master:0.0' > "$dir/options.txt"
+          timeout --kill-after=20s 8m xvfb-run -a ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/anatomy.log
+          grep -Fq 'ANATOMY DONE' build/anatomy.log
+          test -s "$dir/screenshots/06-ground.png"
+      - name: Save screenshots and test results
+        if: always() && github.ref == 'refs/heads/codex/afterfall-anatomy-29'
+        uses: actions/upload-artifact@v4
+        with:
+          name: anatomy-evidence
+          path: |
+            build/anatomyLab/screenshots/*.png
+            build/anatomy.log
+            build/test-results/test/*.xml

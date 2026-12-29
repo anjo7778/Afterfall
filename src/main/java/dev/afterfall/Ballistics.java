@@ -33,6 +33,7 @@ final class Ballistics {
     // It is never added to the level and cannot be recovered as an arrow.
     static final class Impact extends Arrow {
         final Round round;
+        boolean stoppedByPlate;
         @Override public byte getPierceLevel() { return (byte)(round!=null && round.ap?1:0); }
         Impact(Player shooter,Round round,Vec3 origin,Vec3 path) {
             super(EntityType.ARROW,shooter.level());

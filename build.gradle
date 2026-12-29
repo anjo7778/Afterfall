@@ -199,3 +199,10 @@ if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
 if (providers.gradleProperty('alpha1GameTestCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/gametest/java'
 }
+
+// Dedicated disposable single-player scenes, never included in the released artifact.
+if (providers.gradleProperty('anatomyCheck').isPresent()) {
+    sourceSets.main.java.srcDir 'src/anatomyCheck/java'
+    runs.client.workingDirectory project.layout.buildDirectory.dir('anatomyLab').get().asFile
+    runs.client.jvmArgument '-Xmx4G'
+}

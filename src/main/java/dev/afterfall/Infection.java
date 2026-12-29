@@ -70,7 +70,12 @@ final class Infection {
         Exposure kind;
         if (consumeGrab(victim, attacker)) {
             kind = Exposure.BITE;
-        } else if (victim.getRandom().nextInt(4) == 0) {
+        } else if (attacker instanceof Infected mob && InfectedAnatomy.arms(mob.injuries()) == 0) {
+            // An armless infected can still bite on direct contact, but cannot restrain or scratch.
+            if (InfectedAnatomy.Part.JAW.destroyed(mob.injuries()) || attacker.distanceToSqr(victim) > 2.25
+                    || !attacker.hasLineOfSight(victim) || victim.getRandom().nextInt(4) != 0) return;
+            kind = Exposure.BITE;
+        } else if (canGrab(attacker) && victim.getRandom().nextInt(4) == 0) {
             grab(victim, attacker, now);
             return;
         } else {
@@ -80,9 +85,16 @@ final class Infection {
         expose(victim,kind,zone.base,victim.getRandom().nextInt(100),zone);
     }
 
+    static boolean canGrab(Zombie attacker) {
+        return !(attacker instanceof Infected mob) || (InfectedAnatomy.arms(mob.injuries()) > 0
+                && !InfectedAnatomy.Part.JAW.destroyed(mob.injuries()));
+    }
+
     static void grab(LivingEntity victim, Zombie attacker, long now) {
-        grabs.put(victim, new Grab(attacker.getId(), now + 60));
-        victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 30, 0));
+        if (!canGrab(attacker)) return;
+        int duration = attacker instanceof Infected mob && InfectedAnatomy.arms(mob.injuries()) == 1 ? 30 : 60;
+        grabs.put(victim, new Grab(attacker.getId(), now + duration));
+        victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, duration / 2, 0));
         if (victim instanceof Player player) player.displayClientMessage(Component.translatable(MESSAGE + "grab"), true);
     }
 
@@ -107,7 +119,7 @@ final class Infection {
     private static boolean inReach(LivingEntity victim, Grab grab) {
         if (victim == null || victim.isRemoved() || !eligible(victim)
                 || !(victim.level() instanceof ServerLevel level) || level.getGameTime() > grab.until()) return false;
-        return level.getEntity(grab.attacker()) instanceof Zombie attacker && attacker.isAlive()
+        return level.getEntity(grab.attacker()) instanceof Zombie attacker && attacker.isAlive() && canGrab(attacker)
                 && attacker.distanceToSqr(victim) <= 9 && attacker.hasLineOfSight(victim);
     }
 

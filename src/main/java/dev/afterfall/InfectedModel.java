@@ -13,6 +13,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ArmorItem;
 import static dev.afterfall.Strain.*;
+import static dev.afterfall.InfectedAnatomy.Part.*;
 
 /** Reuses the humanoid joint rig so held items and worn armor follow each custom silhouette. */
 final class InfectedModel extends ZombieModel<Zombie> {
@@ -22,6 +23,8 @@ final class InfectedModel extends ZombieModel<Zombie> {
     private Strain type = WALKER;
     private int skull, torso, helmet;
     private float pulse;
+    private int injuries;
+    private boolean details;
 
     InfectedModel(ModelPart rig) {
         super(rig);
@@ -41,6 +44,12 @@ final class InfectedModel extends ZombieModel<Zombie> {
         super.setupAnim(entity, swing, amount, age, yaw, pitch);
         Infected mob = (Infected) entity;
         type = mob.strain();
+        injuries = mob.injuries();
+        details = injuries != 0 && AfterfallConfig.GORE_DETAILS.get();
+        leftArm.visible = !LEFT_ARM.destroyed(injuries);
+        rightArm.visible = !RIGHT_ARM.destroyed(injuries);
+        leftLeg.visible = !LEFT_LEG.destroyed(injuries);
+        rightLeg.visible = !RIGHT_LEG.destroyed(injuries);
         pulse = Mth.sin(age * .14F);
         skull = Protection.stage(mob.shell(), type.shell).ordinal();
         torso = Protection.stage(mob.plate(), type.shell).ordinal();
@@ -48,7 +57,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
         helmet = cap.getItem() instanceof ArmorItem && cap.isDamageableItem()
                 ? Protection.stage(cap.getMaxDamage() - cap.getDamageValue(), cap.getMaxDamage()).ordinal() : 0;
         float step = Mth.sin(swing * .8F) * amount;
-        if (type == CRAWLER) {
+        if (mob.crawling()) {
             // Shoulder, hip and ankle pivots follow the ground. Hands alternate pulling the body.
             body.setPos(0, 18.5F, -5);
             body.xRot = 1.33F;
@@ -96,9 +105,8 @@ final class InfectedModel extends ZombieModel<Zombie> {
         hat.copyFrom(head);
     }
 
-    @Override public void renderToBuffer(PoseStack pose, VertexConsumer buffer, int light, int overlay, int color) {
-        Draw d = new Draw(pose, buffer, light, overlay, color);
-        int flesh = switch (type) {
+    static int skin(Strain type) {
+        return switch (type) {
             case FRESH -> 0xc3977b;
             case STALKER, NIGHT_HUNTER -> 0x5e6172;
             case LISTENER, THICKSKULL -> 0xc9b69e;
@@ -107,7 +115,10 @@ final class InfectedModel extends ZombieModel<Zombie> {
             case ELDER -> 0x536964;
             default -> SAGE;
         };
-        int coat = switch (type) {
+    }
+
+    static int coat(Strain type) {
+        return switch (type) {
             case FRESH -> 0xc3b293;
             case FALLEN_SOLDIER -> 0x545e40;
             case RIOT_INFECTED, NIGHT_HUNTER -> 0x28364a;
@@ -119,6 +130,11 @@ final class InfectedModel extends ZombieModel<Zombie> {
             case ELDER, BULWARK -> 0x28383b;
             default -> 0x425760;
         };
+    }
+
+    @Override public void renderToBuffer(PoseStack pose, VertexConsumer buffer, int light, int overlay, int color) {
+        Draw d = new Draw(pose, buffer, light, overlay, color);
+        int flesh = skin(type), coat = coat(type);
         int shell = switch (type) {
             case THICKSKULL -> BONE;
             case CRUSTBORN -> RUST;
@@ -127,10 +143,29 @@ final class InfectedModel extends ZombieModel<Zombie> {
             default -> STEEL;
         };
         d.start(head);
-        d.box(flesh, 0,-4,0, 7.6F,7.6F,7.4F);
+        boolean brokenJaw = JAW.destroyed(injuries);
+        if (brokenJaw) {
+            d.box(flesh,0,-1.2F,1.05F,3.6F,4.3F,3.3F);
+            if (details) d.box(0x6a2533,0,-1.35F,-.67F,2.5F,3.35F,.5F);
+        }
+        float bottom = brokenJaw ? -2.7F : -.2F;
+        float top = details && BRAIN.hurt(injuries) ? -6F : -7.8F;
+        d.box(flesh, 0,(bottom+top)/2,0, 7.6F,bottom-top,7.4F);
+        if (details && BRAIN.hurt(injuries)) {
+            d.box(BONE,0,-6.1F,0,7.3F,.45F,7.35F);
+            d.box(flesh,0,-6.9F,1.5F,7.5F,1.8F,4.4F);
+            d.box(flesh,-2.95F,-6.9F,-2,1.7F,1.8F,3.35F);
+            for (int i=0;i<4;i++)
+                d.box(i%2==0 ? 0x9b3945 : 0xdf7a76,-1.3F+1.22F*i,-6.77F,-2,1.17F,1.3F+(i%2)*.4F,2.8F);
+        }
         d.box(INK, 0,-3.9F,-3.76F, 6.6F,1.65F,.4F);
-        d.box(WOUND, 0,-1.6F,-3.7F, 4.7F,1.3F,.6F);
-        d.box(BONE, -.6F,-1.95F,-4.05F, 2.8F,.55F,.3F);
+        if (!brokenJaw) {
+            d.box(WOUND, 0,-1.6F,-3.7F, 4.7F,1.3F,.6F);
+            d.box(BONE, -.6F,-1.95F,-4.05F, 2.8F,.55F,.3F);
+        } else if (details) {
+            d.box(WOUND,0,-2.62F,0,7,.45F,6.8F);
+            d.box(BONE,1,-2.44F,-3,2.7F,.7F,.65F);
+        }
         for (int side : new int[]{-1,1}) {
             if (type != LISTENER) d.box(type == NIGHT_HUNTER ? GOLD : 0xf1dfb1,
                     side*1.9F,-4,-4, 1.35F,.68F,.35F);
@@ -146,11 +181,12 @@ final class InfectedModel extends ZombieModel<Zombie> {
             case STALKER -> d.box(coat, 0,-8,0, 9,1.6F,9);
             case FRESH -> d.box(0x412b28, 0,-7.3F,.3F, 8,2,7.7F);
             case SCREAMER -> {
+                if (brokenJaw) break;
                 d.box(INK, 0,-.6F,-3.8F, 4.8F,4+.6F*pulse,1);
                 d.box(WOUND, 0,1.4F+.4F*pulse,-4, 5.2F,1,2);
             }
             case LISTENER -> d.box(0xb46d46, 0,-4,-4, 6,2,1);
-            case BRUTE -> d.box(flesh, 0,-.4F,-2.8F, 8,2,3.2F);
+            case BRUTE -> { if (!brokenJaw) d.box(flesh, 0,-.4F,-2.8F, 8,2,3.2F); }
             case CRAWLER -> d.tilt(WOUND, -1,-5,-3.9F, 1,5,.5F,-.4F);
             default -> {}
         }
@@ -169,9 +205,13 @@ final class InfectedModel extends ZombieModel<Zombie> {
         }
         d.end();
         d.start(body);
-        d.box(coat, 0,6,0, type.heavy()?10:8,12,4);
+        boolean chest = details && (LEFT_LUNG.hurt(injuries) || RIGHT_LUNG.hurt(injuries) || HEART.hurt(injuries));
+        boolean gut = details && GUT.hurt(injuries);
+        boolean spine = details && SPINE.hurt(injuries);
+        if (chest || gut || spine) cavity(d, coat, chest, gut, spine);
+        else d.box(coat, 0,6,0, type.heavy()?10:8,12,4);
         d.box(INK, 0,10,0, 8.3F,1.5F,4.3F);
-        d.tilt(WOUND, -1.5F,4,-2.1F, 1.4F,5,.4F,-.53F);
+        if (!chest) d.tilt(WOUND, -1.5F,4,-2.1F, 1.4F,5,.4F,-.53F);
         for (int i = 0; i < torso; i++) d.box(shell,0,2+i*3.5F,0, 12-i,3.2F,7-i*.5F);
         switch (type) {
             case SPORE_CARRIER, OVERGROWN -> {
@@ -184,34 +224,98 @@ final class InfectedModel extends ZombieModel<Zombie> {
                 }
             }
             case FALLEN_SOLDIER -> {
-                d.tilt(0x99835a,0,5,-3.5F,2,13,1,-.55F);
+                if (!chest) d.tilt(0x99835a,0,5,-3.5F,2,13,1,-.55F);
                 for (int i=-1;i<=1;i++) d.box(coat,i*3,9,-3,2.6F,3,2);
             }
-            case RIOT_INFECTED -> d.box(STEEL,0,5,-3,9,8,2);
-            case SCREAMER -> d.box(WOUND,0,1,-2,6,4+.7F*pulse,4);
+            case RIOT_INFECTED -> { if (!chest) d.box(STEEL,0,5,-3,9,8,2); }
+            case SCREAMER -> { if (!chest) d.box(WOUND,0,1,-2,6,4+.7F*pulse,4); }
             case STALKER -> d.box(coat,0,2,2,10,6,4);
             case CRAWLER -> d.box(0xe8ae55,0,6,0,8.2F,1.6F,4.3F);
-            case WALKER -> d.tilt(0x746450,1,6,-2.3F,1,11,.6F,.38F);
+            case WALKER -> { if (!chest && !gut) d.tilt(0x746450,1,6,-2.3F,1,11,.6F,.38F); }
             default -> {}
         }
         d.end();
         for (int side : new int[]{-1,1}) {
-            d.start(side < 0 ? rightArm : leftArm);
+            var arm = side < 0 ? RIGHT_ARM : LEFT_ARM;
+            ModelPart joint = side < 0 ? rightArm : leftArm;
+            d.start(joint);
             float width = type.heavy() ? 5.8F : type == STALKER ? 3 : 3.9F;
-            d.box(coat,0,1,0,width,6,width);
-            d.box(flesh,0,7,0,width-.3F,6,width-.3F);
-            if (type == BRUTE) d.box(flesh,0,8,0,6.6F,6,6.5F);
-            if (type == BULWARK && torso > 0) d.box(shell,0,1,0,7,7,7);
-            if (type == NIGHT_HUNTER || type == STALKER)
-                for (int i=-1;i<=1;i++) d.box(BONE,i*1.1F,11,-1,.6F,3,.75F);
-            if (type == FRESH) d.box(WOUND,0,5,0,4,1.3F,4);
+            if (arm.destroyed(injuries)) stump(d, coat, width, -1);
+            else arm(d, coat, flesh, shell, width, arm);
             d.end();
             d.start(side < 0 ? rightLeg : leftLeg);
-            d.box(0x353841,0,5,0,3.85F,10,3.9F);
-            d.box(INK,0,10.5F,-.4F,4,3,4.8F);
-            if (type == RIOT_INFECTED || type == FALLEN_SOLDIER)
-                d.box(STEEL,0,6,-2,3.3F,3,1.5F);
+            var leg = side < 0 ? RIGHT_LEG : LEFT_LEG;
+            if (leg.destroyed(injuries)) stump(d, 0x353841, 3.85F, 1.25F);
+            else {
+                d.box(0x353841,0,5,0,3.85F,10,3.9F);
+                d.box(INK,0,10.5F,-.4F,4,3,4.8F);
+                if (type == RIOT_INFECTED || type == FALLEN_SOLDIER)
+                    d.box(STEEL,0,6,-2,3.3F,3,1.5F);
+                if (details && leg.hurt(injuries)) d.tilt(WOUND,0,4,-2,3.1F,1,.5F,.32F);
+            }
             d.end();
+        }
+    }
+
+    private void arm(Draw d, int coat, int flesh, int shell, float width, InfectedAnatomy.Part arm) {
+        d.box(coat,0,1,0,width,6,width);
+        d.box(flesh,0,7,0,width-.3F,6,width-.3F);
+        if (type == BRUTE) d.box(flesh,0,8,0,6.6F,6,6.5F);
+        if (type == BULWARK && torso > 0) d.box(shell,0,1,0,7,7,7);
+        if (type == NIGHT_HUNTER || type == STALKER)
+            for (int i=-1;i<=1;i++) d.box(BONE,i*1.1F,11,-1,.6F,3,.75F);
+        if (type == FRESH) d.box(WOUND,0,5,0,4,1.3F,4);
+        if (details && arm.hurt(injuries)) d.tilt(WOUND,0,4,-width/2,3,1,.55F,-.32F);
+    }
+
+    private void stump(Draw d, int cloth, float width, float y) {
+        d.box(cloth,0,y,0,width,2.5F,width);
+        if (!details) return;
+        d.box(0x5c202c,0,y+1.48F,0,width-.24F,.55F,width-.24F);
+        d.box(0xb24139,.35F,y+1.93F,-.5F,width*.62F,.6F,width*.54F);
+        d.box(BONE,-.55F,y+2.3F,.2F,1.05F,1.6F,1.1F);
+    }
+
+    // Build recessed tissue in the moving torso, opening only the injured face.
+    private void cavity(Draw d, int coat, boolean chest, boolean gut, boolean spine) {
+        float width = type.heavy() ? 10 : 8;
+        d.box(coat,0,6,0,width,12,1);
+        d.box(coat,0,6,1.25F,width,12,1.5F);
+        if (spine) {
+            d.box(0x4c1721,0,5.5F,2.04F,2.7F,9,.35F);
+            for (int i=0;i<7;i++) {
+                if (i==3 && SPINE.destroyed(injuries)) continue;
+                d.box(BONE,.17F*(i%2),2+i*1.15F,2.4F,1.45F,.86F,.6F);
+            }
+        }
+        for (int side : new int[]{-1,1})
+            d.box(coat,side*(width/2-.48F),6,-1.25F,.96F,12,1.5F);
+        if (!chest) d.box(coat,0,3,-1.25F,width-1.92F,6,1.5F);
+        else {
+            d.box(0x401b28,0,3,-.69F,width-1.9F,6,.45F);
+            d.box(coat,0,.5F,-1.45F,width,1,1.35F);
+            for (int side : new int[]{-1,1}) {
+                var lung = side > 0 ? LEFT_LUNG : RIGHT_LUNG;
+                int shade = lung.destroyed(injuries) ? 0x702331 : 0xbc5b63;
+                float h = lung.destroyed(injuries) ? 2.3F : 4.1F + pulse*.16F;
+                d.box(shade,side*1.58F,3.45F,-1.2F,2.35F,h,.84F);
+                d.tilt(0x722535,side*1.63F,3.55F,-1.66F,.34F,h*.76F,.22F,side*.34F);
+                int ribs = lung.hurt(injuries) ? 2 : 3;
+                for (int i=0;i<ribs;i++)
+                    d.tilt(BONE,side*2.37F,1.8F+i*1.48F,-1.89F,1.95F,.45F,.49F,side*.13F);
+            }
+            d.tilt(HEART.destroyed(injuries) ? 0x65182b : 0xaa2635,.28F,4.53F,-1.93F,1.95F,2.42F,1,.32F);
+            d.box(0xe15c53,.51F,3.43F,-2.05F,.65F,1.17F,.62F);
+            d.box(BONE,0,1.71F,-1.8F,.74F,1.56F,.63F);
+        }
+        if (!gut) d.box(coat,0,9,-1.25F,width-1.92F,6,1.5F);
+        else {
+            d.box(0x4b1b26,0,9,-.8F,width-1.9F,6,.75F);
+            for (int i=0;i<4;i++) {
+                float side = i%2 == 0 ? 1 : -1;
+                d.tilt(i%2==0 ? 0xbe7168 : 0x9d4552,side*.26F,6.53F+i*.86F,-1.54F,4.5F,.72F,.91F,side*.08F);
+                d.box(0xaf5551,side*2.34F,6.98F+i*.86F,-1.55F,.91F,1.27F,.88F);
+            }
         }
     }
 

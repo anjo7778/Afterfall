@@ -1,0 +1,165 @@
+package dev.afterfall;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import java.util.Optional;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.*;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.Particle;
+import net.minecraft.client.particle.ParticleRenderType;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleGroup;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import static dev.afterfall.InfectedAnatomy.Part.*;
+
+/** Short-lived client effects. Joining a world with old injuries must not replay the injury. */
+@EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
+public final class InfectedDebris extends Particle {
+    private static final ParticleGroup LIMIT = new ParticleGroup(32);
+    private static final RenderType MAT = RenderType.entityCutoutNoCull(
+            ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png"));
+    private static final ModelPart CUBE = cube();
+    private final boolean arm;
+    private final float heading;
+    private final int sleeve, skin;
+
+    private static ModelPart cube() {
+        MeshDefinition mesh = new MeshDefinition();
+        mesh.getRoot().addOrReplaceChild("piece", CubeListBuilder.create().texOffs(0,0)
+                .addBox(-.5F,-.5F,-.5F,1,1,1), PartPose.ZERO);
+        return LayerDefinition.create(mesh,4,4).bakeRoot().getChild("piece");
+    }
+
+    @SubscribeEvent public static void observe(EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof Infected mob) || !(mob.level() instanceof ClientLevel level)) return;
+        int before = mob.lastClientInjuries, state = mob.injuries();
+        mob.lastClientInjuries = state;
+        if (before < 0 || before == state || state == 0 || mob.isInvisible()
+                || !AfterfallConfig.GORE_DETAILS.get() || Minecraft.getInstance().gameRenderer.getMainCamera()
+                        .getPosition().distanceToSqr(mob.position()) > 40*40) return;
+        for (var part : InfectedAnatomy.Part.values()) {
+            if (part.stage(state) <= part.stage(before)) continue;
+            boolean arm = part == LEFT_ARM || part == RIGHT_ARM;
+            int sign = part == LEFT_ARM || part == LEFT_LEG || part == LEFT_LUNG ? 1 : -1;
+            Vec3 left = Vec3.directionFromRotation(0, mob.yBodyRot - 90);
+            double y = switch (part) {
+                case BRAIN, JAW -> .84;
+                case LEFT_LEG, RIGHT_LEG -> .27;
+                case GUT -> .47;
+                default -> .64;
+            };
+            Vec3 point = mob.position().add(0, mob.getBbHeight()*y, 0)
+                    .add(left.scale(part.limb() ? sign*.24 : 0));
+            if (part.limb() && part.destroyed(state))
+                Minecraft.getInstance().particleEngine.add(new InfectedDebris(level, point, left.scale(sign), arm, mob.strain()));
+            Minecraft.getInstance().particleEngine.add(new Stain(level,point,part.destroyed(state)));
+            var red = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.RED_CONCRETE.defaultBlockState());
+            for (int i=0; i<(part.destroyed(state) ? 14 : 6); i++)
+                level.addParticle(red, point.x, point.y, point.z, level.random.nextGaussian()*.16,
+                        level.random.nextFloat()*.25, level.random.nextGaussian()*.16);
+        }
+    }
+
+    private InfectedDebris(ClientLevel level, Vec3 pos, Vec3 out, boolean arm, Strain strain) {
+        super(level, pos.x, pos.y, pos.z);
+        this.arm = arm;
+        sleeve = InfectedModel.coat(strain);
+        skin = InfectedModel.skin(strain);
+        heading = random.nextFloat()*360;
+        gravity = 1;
+        friction = .91F;
+        lifetime = 160;
+        xd = out.x*.16;
+        yd = .18;
+        zd = out.z*.16;
+        setSize(.31F,.27F);
+    }
+
+    @Override public Optional<ParticleGroup> getParticleGroup() { return Optional.of(LIMIT); }
+    @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
+
+    @Override public void render(VertexConsumer unused, Camera camera, float partial) {
+        var eye = camera.getPosition();
+        var pose = new PoseStack();
+        pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+.13, Mth.lerp(partial,zo,z)-eye.z);
+        pose.mulPose(Axis.YP.rotationDegrees(heading));
+        pose.mulPose(Axis.XP.rotationDegrees(onGround ? 90 : (age+partial)*24));
+        float scale = Math.min(1, (lifetime-age)/16F);
+        pose.scale(scale,scale,scale);
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        var buffer = buffers.getBuffer(MAT);
+        int light = getLightColor(partial);
+        segment(pose, buffer, light, arm ? sleeve : 0x353841, -1.6F,4,4.8F);
+        segment(pose, buffer, light, arm ? skin : 0x24212a, 2.5F,3.8F,3.6F);
+        segment(pose, buffer, light, 0x8d2635,-4.35F,3.7F,.8F);
+        segment(pose, buffer, light, 0xe3cd9e,-5.1F,1.1F,1.2F);
+        buffers.endBatch(MAT);
+    }
+
+    private static void segment(PoseStack pose, VertexConsumer buffer, int light, int color, float y, float w, float h) {
+        pose.pushPose();
+        pose.translate(0,y/16,0);
+        pose.scale(w,h,w);
+        CUBE.render(pose,buffer,light,OverlayTexture.NO_OVERLAY,0xff000000 | color);
+        pose.popPose();
+    }
+
+    /** A bounded splash, using normal particle collisions. No decals are written to the save. */
+    private static final class Stain extends Particle {
+        private static final ParticleGroup STAINS = new ParticleGroup(48);
+        private final float orientation, size;
+
+        Stain(ClientLevel level, Vec3 pos, boolean severe) {
+            super(level,pos.x,pos.y,pos.z);
+            gravity = 1;
+            friction = .78F;
+            lifetime = 210;
+            xd = random.nextGaussian()*.045;
+            zd = random.nextGaussian()*.045;
+            orientation = random.nextFloat()*360;
+            size = severe ? 1 : .55F;
+            setSize(.1F,.04F);
+        }
+
+        @Override public Optional<ParticleGroup> getParticleGroup() { return Optional.of(STAINS); }
+        @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
+
+        @Override public void render(VertexConsumer unused, Camera camera, float partial) {
+            if (!onGround) return;
+            var eye = camera.getPosition();
+            PoseStack pose = new PoseStack();
+            pose.translate(x-eye.x, y-eye.y+.005, z-eye.z);
+            pose.mulPose(Axis.YP.rotationDegrees(orientation));
+            float width = size * Math.min(1F,Math.min(age/18F,(lifetime-age)/20F));
+            pose.scale(width,1,width);
+            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+            var buffer = buffers.getBuffer(MAT);
+            int light = getLightColor(partial);
+            segment(pose,buffer,light,0x691624,0,6,.07F);
+            pose.translate(.15,.003,.05);
+            segment(pose,buffer,light,0x89212a,0,4.1F,.07F);
+            pose.translate(-.32,.001,.10);
+            segment(pose,buffer,light,0x4b101c,0,3.2F,.07F);
+            pose.translate(-.14,0,.13);
+            segment(pose,buffer,light,0x771522,0,1.2F,.07F);
+            pose.translate(.28,0,.06);
+            segment(pose,buffer,light,0x821522,0,1.6F,.07F);
+            buffers.endBatch(MAT);
+        }
+    }
+}

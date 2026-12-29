@@ -1,0 +1,53 @@
+// GitHub-hosted only, passed with -I and without another check. Compiles tools/utility-refill.gradle with one check and nothing else of
+// Alpha 5, and runs it on the GameTest server with synthetic rounds. The source has to hold the three patches that file asks for.
+// -PreplacedPlayer=control expects the fault, -PreplacedPlayer=candidate expects it gone after "git apply tools/replaced-player.patch" in the
+// runner's own checkout.
+// Needs -Palpha1GameTestCheck and no external mod. Starts no client, writes no EULA file and opens no port for players.
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'packMode', 'cartonAdoption', 'utilityAdoption', 'utilityRefill'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent()) throw new GradleException('Set -Palpha1GameTestCheck')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('').trim()
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    def mode = providers.gradleProperty('replacedPlayer').getOrElse('')
+    if (!(mode in ['control', 'candidate'])) throw new GradleException('Set -PreplacedPlayer to control or candidate')
+    def patched = new File(rootDir, 'src/alpha5/packmounts/java/dev/afterfall/PackActions.java').getText('UTF-8')
+            .contains('private static Job job(ServerPlayer player)')
+    if (patched != (mode == 'candidate')) throw new GradleException("The source does not belong to ${mode}, patched=${patched}")
+
+    plugins.withId('java-library') {
+        // The very file a build adopts, not a copy of its list.
+        project.apply from: new File(rootDir, 'tools/utility-refill.gradle')
+        sourceSets.main.java {
+            srcDir 'src/alpha5/replacedplayercheck'
+            // The ordinary tests would share the settings.
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/replaced-player-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'world', 'logs'].any { new File(root, it).exists() }) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ["AF5 replaced player: late calls ended=${mode == 'control' ? 8 : 0} of 8",
+                 "AF5 replaced player: left behind goes on=${mode == 'control' ? 1 : 0} of 1", 'All 2 required tests passed'].each {
+                    if (!log.contains(it.toString())) throw new GradleException("The ${mode} run ended without: ${it}")
+                }
+            }
+        }
+    }
+}

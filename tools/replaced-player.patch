@@ -1,0 +1,76 @@
+--- a/src/alpha5/packmounts/java/dev/afterfall/PackActions.java
++++ b/src/alpha5/packmounts/java/dev/afterfall/PackActions.java
+@@ -32,6 +32,8 @@
+     static final int SLOWER = 10;
+
+     private static final class Job {
++        /** This very player and not only the UUID. After a respawn or a new login it is another one. */
++        final ServerPlayer player;
+         final Action action;
+         final int mount, selected, need;
+         final ItemStack pack;
+@@ -40,6 +42,7 @@
+         int age, moved;
+
+         Job(ServerPlayer player, PackHost host, Action action, int mount) {
++            this.player = player;
+             this.action = action;
+             this.mount = mount;
+             selected = player.getInventory().selected;
+@@ -87,7 +90,15 @@
+     }
+
+     static boolean active(ServerPlayer player) {
+-        return JOBS.containsKey(player.getUUID());
++        return job(player) != null;
++    }
++
++    /** The running action of this very player. One that a replaced player has left behind is forgotten. */
++    private static Job job(ServerPlayer player) {
++        var job = JOBS.get(player.getUUID());
++        if (job == null || job.player == player) return job;
++        if (job.player.isRemoved()) JOBS.remove(player.getUUID());
++        return null;
+     }
+
+     /** The only entrance. Everything the client sends is checked here again. */
+@@ -143,7 +154,7 @@
+     }
+
+     static void tick(ServerPlayer player) {
+-        var job = JOBS.get(player.getUUID());
++        var job = job(player);
+         var host = PackHost.current();
+         if (job == null || host == null) return;
+         var reason = !AfterfallConfig.ALPHA5_LOGISTICS.get() ? "stopped" : blocked(player, host);
+@@ -245,8 +256,10 @@
+
+     /** Also for a private stop key. Does nothing without a running action. */
+     static void stop(ServerPlayer player, String reason) {
+-        var job = JOBS.remove(player.getUUID());
+-        if (job != null) tell(player, reason);
++        // Also a late call for a player who has been replaced. It must not end the action of the new one.
++        if (job(player) == null) return;
++        JOBS.remove(player.getUUID());
++        tell(player, reason);
+     }
+
+     /**
+@@ -254,7 +267,7 @@
+      * first write. Ends only the refill of the magazine in that slot. Not for a refused swap, and never from {@link PackHost#write}.
+      */
+     public static void beforeExternalSwap(ServerPlayer player, int hotbarSlot) {
+-        var job = JOBS.get(player.getUUID());
++        var job = job(player);
+         if (job != null && job.action == Action.REFILL_HELD && job.selected == hotbarSlot) stop(player, "interrupted");
+     }
+
+@@ -269,7 +282,7 @@
+
+     @SubscribeEvent
+     public static void left(PlayerEvent.PlayerLoggedOutEvent event) {
+-        JOBS.remove(event.getEntity().getUUID());
++        if (event.getEntity() instanceof ServerPlayer player && job(player) != null) JOBS.remove(player.getUUID());
+     }
+
+     /** The game lives on after a single-player world. Its jobs must not. */

@@ -1,12 +1,12 @@
-name: Check manual loading during carton refills
+name: Check refill ownership across respawn
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
     paths:
       - '.github/workflows/utility-reload.yml'
       - 'tools/utility-refill*.gradle'
-      - 'tools/manual-carton-check.init.gradle'
-      - 'src/alpha5/manualcartoncheck/**'
+      - 'tools/replaced-player-check.init.gradle'
+      - 'src/alpha5/replacedplayercheck/**'
 permissions:
   contents: read
 jobs:
@@ -31,18 +31,23 @@ jobs:
             printf '%s\n' '{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/paper"}}' > "$root/afterfall/models/item/reserve_box_$n.json"
           done
           printf '%s\n' '{"trial.placeholder":"Synthetic test only"}' > "$root/afterfall_packmounts/lang/en_us.json"
-      - name: Verify concurrent loading and detect stale carton writes
+      - name: Compare prior and corrected refill ownership
         run: |
           set -euo pipefail
           chmod +x gradlew
           git apply tools/held-refill-identity.patch
           git apply tools/held-refill-menu.patch
           git apply tools/external-swap.patch
-          git apply --check tools/manual-loading-contract.patch
-          git apply tools/manual-loading-contract.patch
-          status=0
-          ./gradlew -I tools/manual-carton-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=mc1-$GITHUB_RUN_ID" -Palpha1GameTestCheck runGameTestServer > "$RUNNER_TEMP/ur.log" 2>&1 || status=$?
-          grep -A10 '^FAILURE' "$RUNNER_TEMP/ur.log" || true
-          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$RUNNER_TEMP/ur.log" | tail -60 || true
-          test "$status" = 0
-          grep -F 'All 4 required tests passed' "$RUNNER_TEMP/ur.log"
+          for mode in control candidate; do
+            if [ "$mode" = candidate ]; then
+              git apply --check tools/replaced-player.patch
+              git apply tools/replaced-player.patch
+            fi
+            status=0
+            log="$RUNNER_TEMP/$mode.log"
+            ./gradlew -I tools/replaced-player-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=$mode-$GITHUB_RUN_ID" -Palpha1GameTestCheck "-PreplacedPlayer=$mode" runGameTestServer > "$log" 2>&1 || status=$?
+            grep -A10 '^FAILURE' "$log" || true
+            grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$log" | tail -60 || true
+            test "$status" = 0
+            grep -F 'All 2 required tests passed' "$log"
+          done

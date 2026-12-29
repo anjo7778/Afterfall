@@ -72,10 +72,10 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run view 52488346315 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
-      - name: Identify unexplained changes
+        run: gh run view 52498473265 --repo anjo7778/Afterfall --log > "$RUNNER_TEMP/calvale.txt"
+      - name: Review connections and nearby fluids
         if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && contains(github.event.head_commit.message, '[calvale-report]')
-        run: python -B tools/alpha3/explore_triage.py report "$RUNNER_TEMP/calvale.txt"
+        run: python -B tools/alpha3/explore_interiors.py log "$RUNNER_TEMP/calvale.txt"
   zct-reopen:
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')

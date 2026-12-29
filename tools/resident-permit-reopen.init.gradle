@@ -1,0 +1,64 @@
+// GitHub-hosted only, as the last -I, directly after the unchanged resident-permit-probe.init.gradle, which checks the runner, TaCZ and the
+// probe's own lines. Adds only ResidentPermitReopen, which reads what the probe has left after the world was opened again.
+//  -PresidentPermitProbe=runClient        the fixture opens its world twice in this one launch
+//  -PresidentPermitEnd=cleaned            the probe was closed before leaving
+//  -PresidentPermitEnd=left               the probe was not closed
+import java.security.MessageDigest
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    def end = providers.gradleProperty('residentPermitEnd').getOrElse('')
+    if (!(end in ['cleaned', 'left'])) throw new GradleException('Set -PresidentPermitEnd to cleaned or left')
+    if (providers.gradleProperty('residentPermitProbe').getOrElse('') != 'runClient')
+        throw new GradleException('Set -PresidentPermitProbe=runClient')
+    def asked = gradle.startParameter.taskNames
+    if (asked != ['runClient'] && asked != [':runClient']) throw new GradleException("Only runClient may be asked for, not ${asked}")
+
+    def probe = new File(rootDir, 'tools/resident-permit-probe.init.gradle').canonicalFile
+    def scripts = gradle.startParameter.initScripts*.canonicalFile
+    if (scripts.size() < 2 || scripts[-1] != new File(rootDir, 'tools/resident-permit-reopen.init.gradle').canonicalFile || scripts[-2] != probe
+            || scripts.count { it == probe } != 1)
+        throw new GradleException("The last two -I have to be resident-permit-probe and resident-permit-reopen, but are ${scripts}")
+    // As it is in 46e37594cacf6c093a54f9ce3caa3fc70d4f52ae.
+    def digest = MessageDigest.getInstance('SHA-256').digest(probe.bytes).encodeHex().toString()
+    if (digest != 'a024393e73bd103b2527ce91414e1cb630df31dbf6a1fcae80e08ec3d91055ee')
+        throw new GradleException("resident-permit-probe.init.gradle is not the passed one: ${digest}")
+
+    plugins.withId('java-library') {
+        sourceSets.main.java.srcDir 'src/alpha5/residentpermitreopen'
+    }
+    afterEvaluate {
+        ['ResidentPermitProbe.java', 'ResidentPermitReopen.java'].each { wanted ->
+            int found = sourceSets.main.java.files.count { it.name == wanted }
+            if (found != 1) throw new GradleException("Needs ${wanted} exactly once, found ${found}")
+        }
+    }
+    gradle.taskGraph.whenReady { graph ->
+        def runs = graph.allTasks.findAll { it.name ==~ /run[A-Z].*/ }*.path
+        if (runs != [':runClient']) throw new GradleException("Only :runClient may run, not ${runs}")
+    }
+    tasks.matching { it.name == 'runClient' }.configureEach { run ->
+        run.doLast {
+            def marks = ['AF5 bell permit ': 'probe ', 'AF5 permit reopen ': 'reopen ']
+            def got = []
+            new File(run.workingDir, 'logs/latest.log').getText('UTF-8').readLines().each { line ->
+                marks.each { mark, name -> if (line.contains(mark)) got << name + line.substring(line.indexOf(mark) + mark.length()).trim() }
+            }
+            // The gun's number in the first line belongs to the resident's own item, whatever that is.
+            def own = got ? (got[0] =~ /^reopen before original barrel=0 hand=0 gun=(\d+)$/) : null
+            if (!own || !own.matches()) throw new GradleException("Expected the resident before the probe first, but got ${got}")
+            def ends = ['probe PASS reload=finished reloads=1 barrel=91 hand=0 gun=31': 'left barrel=91 hand=0 gun=31',
+                        'probe PASS reload=stopped reloads=1 barrel=91 hand=29 gun=2': 'left barrel=91 hand=29 gun=2']
+            def passed = got.find { ends.containsKey(it) }
+            if (!passed) throw new GradleException("The probe has not passed: ${got}")
+            def state = end == 'left' ? ends[passed] : 'cleaned barrel=0 hand=0 gun=' + own.group(1)
+            // Both checks in one order, each line exactly once, and the end has to fit the probe's own.
+            def wanted = [got[0], 'probe begun barrel=120 hand=0 gun=2', 'probe vetoed at the depot barrel=120 hand=0 gun=2',
+                          'probe approved anew barrel=120 hand=0 gun=2', 'probe reloading barrel=91 hand=29 gun=2',
+                          'probe revoked barrel=91 hand=29 gun=2', passed, 'reopen leaving ' + state, 'reopen saved ' + state,
+                          'reopen reopened ' + state, 'reopen PASS ticks=200 ' + state, 'reopen closed ' + state]
+            if (got != wanted) throw new GradleException("Expected ${wanted} but got ${got}")
+        }
+    }
+}

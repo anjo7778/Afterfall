@@ -153,7 +153,19 @@ final class InfectedModel extends ZombieModel<Zombie> {
         }
         float bottom = brokenJaw ? -2.7F : -.2F;
         float top = details && BRAIN.hurt(injuries) ? -6F : -7.8F;
-        d.box(flesh, 0,(bottom+top)/2,0, 7.6F,bottom-top,7.4F);
+        boolean split=details && BRAIN.destroyed(injuries);
+        if (split) {
+            // Leave a broken maxilla and a single intact orbit on a lethal cranial hit.
+            if (bottom>-3) d.box(flesh,0,(bottom-3)/2,0,7.6F,bottom+3,7.4F);
+            d.box(flesh,-1.98F,-4.5F,0,3.64F,3,7.4F);
+            d.box(0x4b101d,1.8F,-4.5F,.48F,3.9F,3,6.16F);
+            d.box(BONE,.3F,-4.38F,-2.9F,.72F,2.84F,.84F);
+            d.tilt(0xba3740,2.48F,-4.7F,-2.9F,2.21F,1.77F,1.21F,-.33F);
+            d.tilt(0xda7777,1.76F,-5.32F,-3.17F,1.35F,1.47F,1.23F,.31F);
+            d.tilt(BONE,3,-3.24F,-3.26F,1.42F,.57F,1.11F,-.47F);
+            d.box(0x701124,1.5F,-2.47F,-3.86F,1.64F,2.6F,.52F);
+            d.tilt(0x9c222c,2.2F,-.87F,-4.04F,.49F,3.85F,.47F,-.16F);
+        } else d.box(flesh,0,(bottom+top)/2,0,7.6F,bottom-top,7.4F);
         if (details && BRAIN.hurt(injuries)) {
             d.box(BONE,0,-6.1F,0,7.3F,.45F,7.35F);
             if (BRAIN.destroyed(injuries)) {
@@ -166,16 +178,19 @@ final class InfectedModel extends ZombieModel<Zombie> {
             for (int i=0;i<(BRAIN.destroyed(injuries)?2:4);i++)
                 d.box(i%2==0 ? 0x9b3945 : 0xdf7a76,-1.3F+1.22F*i,-6.77F,-2,1.17F,1.3F+(i%2)*.4F,2.8F);
         }
-        d.box(INK, 0,-3.9F,-3.76F, 6.6F,1.65F,.4F);
+        d.box(INK, split?-1.84F:0,-3.9F,-3.76F, split?3.06F:6.6F,1.65F,.4F);
         if (!brokenJaw) {
             d.box(WOUND, 0,-1.6F,-3.7F, 4.7F,1.3F,.6F);
             d.box(BONE, -.6F,-1.95F,-4.05F, 2.8F,.55F,.3F);
         } else if (details) {
             d.box(WOUND,0,-2.62F,0,7,.45F,6.8F);
-            d.box(BONE,1,-2.44F,-3,2.7F,.7F,.65F);
+            for (int i=0;i<5;i++) d.box(BONE,-2.5F+i*1.21F,-2.25F,-3.41F,.77F,i%2==0?.94F:.61F,.72F);
+            d.tilt(0x681327,-.33F,-1.31F,-2.2F,2.46F,2.81F,1.6F,-.18F);
+            d.tilt(0xb94a59,-.18F,.54F,-2.98F,1.69F,2.68F,1.06F,.21F+pulse*.08F);
+            d.tilt(0x951d30,-2.81F,-1.32F,-2.8F,.7F,3.73F,.7F,.28F);
         }
         for (int side : new int[]{-1,1}) {
-            if (type != LISTENER) d.box(type == NIGHT_HUNTER ? GOLD : 0xf1dfb1,
+            if (type != LISTENER && (!split || side<0)) d.box(type == NIGHT_HUNTER ? GOLD : 0xf1dfb1,
                     side*1.9F,-4,-4, 1.35F,.68F,.35F);
             if (type == LISTENER) {
                 d.tilt(RUST, side*3.2F,-4.7F,-2, 2.3F,6,5, side*.45F);
@@ -218,7 +233,20 @@ final class InfectedModel extends ZombieModel<Zombie> {
         boolean spine = details && SPINE.hurt(injuries);
         if (chest || gut || spine) cavity(d, coat, chest, gut, spine);
         else d.box(coat, 0,6,0, type.heavy()?10:8,12,4);
-        d.box(INK, 0,10,0, 8.3F,1.5F,4.3F);
+        if (!gut || !GUT.destroyed(injuries)) d.box(INK,0,10,0,8.3F,1.5F,4.3F);
+        else for (int s:new int[]{-1,1}) d.tilt(INK,s*3.56F,10,0,1.48F,1.46F,4.3F,s*.43F);
+        if (details) {
+            for (int s:new int[]{-1,1}) {
+                if ((s<0?RIGHT_ARM:LEFT_ARM).destroyed(injuries)) {
+                    d.tilt(0x58121e,s*3.07F,1.91F,-2.09F,2.33F,4.05F,.55F,s*.25F);
+                    d.tilt(0x9d1c31,s*2.65F,3.36F,-2.4F,.67F,5.82F,.28F,s*-.27F);
+                    d.box(0xad3037,s*3.43F,4.47F,-2.26F,.52F,4.08F,.48F);
+                    d.box(0x79172b,s*2.73F,7.42F,-2.16F,.58F,.84F,.37F);
+                }
+                if ((s<0?RIGHT_LEG:LEFT_LEG).destroyed(injuries))
+                    d.tilt(0x731329,s*2.15F,11.25F,-2.13F,3.31F,1.78F,.55F,s*.21F);
+            }
+        }
         if (!chest) d.tilt(WOUND, -1.5F,4,-2.1F, 1.4F,5,.4F,-.53F);
         for (int i = 0; i < torso; i++) d.box(shell,0,2+i*3.5F,0, 12-i,3.2F,7-i*.5F);
         switch (type) {
@@ -284,7 +312,15 @@ final class InfectedModel extends ZombieModel<Zombie> {
         if (!details) return;
         d.box(0x5c202c,0,y+1.48F,0,width-.24F,.55F,width-.24F);
         d.box(0xb24139,.35F,y+1.93F,-.5F,width*.62F,.6F,width*.54F);
-        d.box(BONE,-.55F,y+2.3F,.2F,1.05F,1.6F,1.1F);
+        d.tilt(BONE,-.55F,y+2.86F,.2F,1.12F,2.74F,1.15F,.16F);
+        d.box(0xb99a76,-.79F,y+4.08F,.2F,.78F,.62F,.85F);
+        for (int i=0;i<5;i++) {
+            float angle=i*1.257F, x=Mth.sin(angle)*width*.34F, z=Mth.cos(angle)*width*.34F;
+            float len=1.48F+(i%3)*.78F;
+            d.tilt(i%2==0?0x71142a:0x9b2933,x,y+1.19F+len*.47F,z,.96F,len,1.1F,x*.16F);
+            if (i==2 || i==4) d.tilt(0xb73d43,x,y+1.88F+len,z,.4F,2.32F,.5F,-x*.15F);
+        }
+        d.box(0x671227,.67F,y+.19F,-width*.51F,1.38F,2.21F,.28F);
     }
 
     // Build recessed tissue in the moving torso, opening only the injured face.
@@ -325,13 +361,23 @@ final class InfectedModel extends ZombieModel<Zombie> {
                 d.tilt(0xa03641,-.3F,5.2F,-2.55F,.53F,2.16F,.44F,.27F);
             } else d.box(0xe15c53,.51F,3.43F,-2.05F,.65F,1.17F,.62F);
             d.box(BONE,0,1.71F,-1.8F,.74F,1.56F,.63F);
+            for (int s:new int[]{-1,1}) {
+                d.tilt(0x631027,s*3.04F,3.28F,-2.08F,.79F,5.57F,.55F,s*-.09F);
+                d.tilt(0xaf3037,s*3.17F,6.04F,-2.23F,.52F,2.34F,.34F,s*.23F);
+                if (!(s<0?RIGHT_LUNG:LEFT_LUNG).destroyed(injuries)) continue;
+                d.tilt(0x942239,s*1.82F,4.61F,-2.57F,1.53F,2.58F,1.36F,s*.36F);
+                d.tilt(BONE,s*2.5F,3.4F,-2.76F,2.12F,.45F,.62F,s*.36F);
+                d.box(0x741227,s*1.33F,6.68F,-2.8F,.58F,3.43F,.7F);
+            }
         }
         if (!gut) d.box(coat,0,9,-1.25F,width-1.92F,6,1.5F);
         else {
             d.box(0x4b1b26,0,9,-.8F,width-1.9F,6,.75F);
             if (GUT.destroyed(injuries)) {
                 for (int i=0;i<3;i++) {
-                    float x=-1.8F+1.48F*i, length=i==1?4.36F:2.8F, z=-2.32F-.43F*i;
+                    float x=-2.25F+1.64F*i, length=i==1?6.15F:3.62F+i*.47F, z=-2.63F-.51F*i;
+                    d.box(0x65111e,x+.41F,9.62F,-2.3F,1.76F,4.27F,1.3F);
+                    d.tilt(0x781125,x+.38F,13.55F,-2.46F,.58F,i==1?6.73F:3.61F,.49F,-.09F);
                     d.tilt(0x912e3e,x,9.4F+length/2,z,.73F,length,.86F,.09F);
                     d.tilt(0xc65d59,x+1.2F,9.4F+length/2,z,.81F,length,.91F,-.12F);
                     d.box(0xb84e58,x+.6F,9.4F+length,z,2.1F,.84F,.9F);

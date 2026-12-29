@@ -52,7 +52,7 @@ jobs:
           grep -Fq 'ANATOMY DONE' build/anatomy.log
           grep -Fq 'RESCUE PASS' build/anatomy.log
           grep -Fq 'DRAG PASS' build/anatomy.log
-          for name in 16-corpse 17-trail 11-downed 12-drag 13-bandage 14-revived 15-medic; do test -s "$dir/screenshots/$name.png"; done
+          for name in 03-rupture 16-corpse 17-trail 11-downed 12-drag 13-bandage 14-revived 15-medic; do test -s "$dir/screenshots/$name.png"; done
           for name in 01-before 02-after 03-organs 04-pair 05-blast 06-ground 07-squad 08-standing 08-falling 09-rest 10-clear; do test -s "$dir/screenshots/$name.png"; done
       - name: Save screenshots and test results
         if: always() && github.ref == 'refs/heads/codex/afterfall-anatomy-29'

@@ -79,8 +79,14 @@ public final class InfectedDebris extends Particle {
                 }
             }
             Minecraft.getInstance().particleEngine.add(new Stain(level,point,part.destroyed(state)));
+            var outward=part.limb()?left.scale(sign):Vec3.directionFromRotation(0,mob.yBodyRot).scale(part==SPINE?-1:1);
+            for (int i=0;i<(part.destroyed(state)?16:5);i++) {
+                var velocity=outward.scale(.05+level.random.nextDouble()*.27)
+                        .add(level.random.nextGaussian()*.14,level.random.nextDouble()*.4-.07,level.random.nextGaussian()*.14);
+                Minecraft.getInstance().particleEngine.add(new Spray(level,point,velocity));
+            }
             var red = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.RED_CONCRETE.defaultBlockState());
-            for (int i=0; i<(part.destroyed(state) ? 14 : 6); i++)
+            for (int i=0; i<(part.destroyed(state) ? 7 : 3); i++)
                 level.addParticle(red, point.x, point.y, point.z, level.random.nextGaussian()*.16,
                         level.random.nextFloat()*.25, level.random.nextGaussian()*.16);
         }
@@ -144,11 +150,91 @@ public final class InfectedDebris extends Particle {
         pose.popPose();
     }
 
+    /** Ballistic drops stop at the first block face, then spread and dry in place. */
+    private static final class Spray extends Particle {
+        private static final ParticleGroup MAX_DROPS=new ParticleGroup(128);
+        private final float width,angle;
+        private net.minecraft.core.Direction surface;
+        private net.minecraft.core.BlockPos block;
+
+        Spray(ClientLevel level,Vec3 pos,Vec3 v) {
+            super(level,pos.x,pos.y,pos.z);
+            xd=v.x; yd=v.y; zd=v.z;
+            width=.52F+random.nextFloat()*.95F;
+            angle=random.nextFloat()*360;
+            lifetime=125+random.nextInt(95);
+            setSize(.12F,.12F);
+        }
+        @Override public Optional<ParticleGroup> getParticleGroup() { return Optional.of(MAX_DROPS); }
+        @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
+        @Override public void tick() {
+            if (++age>=lifetime || !AfterfallConfig.GORE_DETAILS.get()) { remove(); return; }
+            if (surface!=null) {
+                if (age%10==0 && level.getBlockState(block).isAir()) remove();
+                return;
+            }
+            if (age>22 || isInWater()) { remove(); return; }
+            xo=x; yo=y; zo=z;
+            Vec3 from=new Vec3(x,y,z), to=from.add(xd,yd,zd);
+            var hit=level.clip(new net.minecraft.world.level.ClipContext(from,to,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    net.minecraft.world.phys.shapes.CollisionContext.empty()));
+            if (hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                block=hit.getBlockPos();
+                surface=hit.getDirection();
+                var v=hit.getLocation().add(Vec3.atLowerCornerOf(surface.getNormal()).scale(.005+random.nextFloat()*.004));
+                setPos(v.x,v.y,v.z);
+            } else {
+                setPos(to.x,to.y,to.z);
+                xd*=.91;
+                yd=yd*.94-.043;
+                zd*=.91;
+            }
+        }
+        private boolean isInWater() {
+            return !level.getFluidState(net.minecraft.core.BlockPos.containing(x,y,z)).isEmpty();
+        }
+        @Override public void render(VertexConsumer unused,Camera camera,float partial) {
+            var eye=camera.getPosition();
+            PoseStack pose=new PoseStack();
+            float blend=surface==null?partial:1;
+            pose.translate(Mth.lerp(blend,xo,x)-eye.x,Mth.lerp(blend,yo,y)-eye.y,Mth.lerp(blend,zo,z)-eye.z);
+            var buffers=Minecraft.getInstance().renderBuffers().bufferSource();
+            var buffer=buffers.getBuffer(MAT);
+            int light=getLightColor(partial);
+            float size=width*Math.min(1F,(lifetime-age)/24F);
+            if (surface==null) {
+                pose.mulPose(Axis.YP.rotationDegrees(angle));
+                pose.mulPose(Axis.XP.rotationDegrees(age*27));
+                segment(pose,buffer,light,0xae1d2e,0,size,size*1.85F);
+            } else {
+                pose.mulPose(surface.getRotation());
+                pose.mulPose(Axis.YP.rotationDegrees(angle));
+                pose.scale(size,1,size);
+                segment(pose,buffer,light,age<55?0x97132a:0x5f1021,0,2.65F,.058F);
+                pose.translate(.099,.001,.062);
+                segment(pose,buffer,light,0x781120,0,1.49F,.068F);
+                pose.translate(-.265,.001,-.18);
+                segment(pose,buffer,light,0x5c1022,0,.79F,.063F);
+            }
+            buffers.endBatch(MAT);
+        }
+    }
+
+    static void pool(ClientLevel level,Vec3 position) {
+        if (!AfterfallConfig.GORE_DETAILS.get()) return;
+        var pool=new Stain(level,position.add(0,.14,0),true);
+        pool.pin();
+        pool.setLifetime(410);
+        pool.pool=true;
+        Minecraft.getInstance().particleEngine.add(pool);
+    }
+
     static void smear(ClientLevel level,Vec3 position,float yaw) {
         if (!AfterfallConfig.GORE_DETAILS.get()) return;
         var mark=new Stain(level,position.add(0,.04,0),true);
         mark.orientation=-yaw+level.random.nextFloat()*12-6;
-        mark.xd=mark.zd=0;
+        mark.pin();
         mark.drag=true;
         Minecraft.getInstance().particleEngine.add(mark);
     }
@@ -158,7 +244,8 @@ public final class InfectedDebris extends Particle {
         private static final ParticleGroup STAINS = new ParticleGroup(48);
         private float orientation;
         private final float size;
-        private boolean drag;
+        private boolean drag,pool;
+        void pin() { xd=zd=0; }
 
         Stain(ClientLevel level, Vec3 pos, boolean severe) {
             super(level,pos.x,pos.y,pos.z);
@@ -176,17 +263,32 @@ public final class InfectedDebris extends Particle {
         @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
 
         @Override public void render(VertexConsumer unused, Camera camera, float partial) {
-            if (!onGround) return;
+            if (!onGround || !AfterfallConfig.GORE_DETAILS.get()) return;
             var eye = camera.getPosition();
             PoseStack pose = new PoseStack();
             pose.translate(x-eye.x, y-eye.y+.005, z-eye.z);
             pose.mulPose(Axis.YP.rotationDegrees(orientation));
             float width = size * Math.min(1F,Math.min(age/18F,(lifetime-age)/20F));
-            if (drag) pose.scale(width*.72F,1,width*1.62F);
+            if (pool) {
+                width=2.42F*Math.min(1F,Math.min((age+partial)/36F,(lifetime-age)/40F));
+                pose.scale(width,1,width*.86F);
+            } else if (drag) pose.scale(width*.72F,1,width*1.62F);
             else pose.scale(width,1,width);
             var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             var buffer = buffers.getBuffer(MAT);
             int light = getLightColor(partial);
+            if (pool) {
+                for (int i=0;i<11;i++) {
+                    pose.pushPose();
+                    pose.mulPose(Axis.YP.rotationDegrees(i*32.73F));
+                    pose.translate(.17+(i%3)*.04,.0004*i,0);
+                    segment(pose,buffer,light,i%2==0?0x771427:0x59101b,0,3.13F-(i%3)*.5F,.053F);
+                    pose.translate(.19,.0004,.044);
+                    segment(pose,buffer,light,0x7f1724,0,.58F+i%3*.18F,.054F);
+                    pose.popPose();
+                }
+                pose.translate(0,.005,0);
+            }
             segment(pose,buffer,light,0x691624,0,6,.07F);
             pose.translate(.15,.003,.05);
             segment(pose,buffer,light,0x89212a,0,4.1F,.07F);

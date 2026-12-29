@@ -44,7 +44,7 @@ public final class AfterfallRagdoll {
     private final Point neck,pelvis,skull;
     private final Point[] hands=new Point[2],feet=new Point[2],elbows=new Point[2],knees=new Point[2];
     private int age,still;
-    private boolean pinned;
+    private boolean pinned,pooled;
 
     @SubscribeEvent public static void replace(RenderLivingEvent.Pre<?,?> event) {
         LivingEntity actor=event.getEntity();
@@ -276,6 +276,13 @@ public final class AfterfallRagdoll {
         }
         turn=(heading-lastHeading)*Mth.DEG_TO_RAD;
         shift=local(delta);
+        if (!pooled && mob instanceof Infected infected && infected.injuries()!=0 && age>=23
+                && remains!=null && remains.level().getGameTime()-remains.look().getLong("born")<60) {
+            pooled=true;
+            Vec3 point=BRAIN.destroyed(infected.injuries())?skull.pos:neck.pos.lerp(pelvis.pos,.48);
+            var ground=anchor.add(world(new Vec3(point.x,0,point.z)));
+            InfectedDebris.pool((net.minecraft.client.multiplayer.ClientLevel)mob.level(),ground);
+        }
         if (helper==null && lift<.005 && shift.lengthSqr()<.0001 && still>=6) return;
         lift=Mth.lerp(.32F,lift,helper==null?0:1);
         if (helper!=null || shift.lengthSqr()>.0001) still=0;

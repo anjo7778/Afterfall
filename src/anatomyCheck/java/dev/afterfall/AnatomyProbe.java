@@ -267,6 +267,7 @@ public final class AnatomyProbe {
      hit((Infected)mobs.get(2),0,1.76,3);
      hit((Infected)mobs.get(2),0,1.5,3.5F);
    }
+   if(t==185)shot="03-rupture";
    if(t==211)shot="03-organs";
    if(t==233){clear();a=zombie(Strain.WALKER,0,4,false);medic=npc(1,-1.6,4,false);
      medic.setCustomName(net.minecraft.network.chat.Component.literal("Mara"));}

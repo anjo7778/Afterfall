@@ -1,0 +1,115 @@
+diff --git base/tools/alpha03-district-road/road-compile.gradle review/tools/alpha03-district-road/road-compile.gradle
+index 2d27def..ea25301 100644
+--- base/tools/alpha03-district-road/road-compile.gradle
++++ review/tools/alpha03-district-road/road-compile.gradle
+@@ -25,7 +25,8 @@ rootProject { p ->
+         if (p.rootDir != new File(root, 'project') || classes.exists()
+                 || [root, observer, deps].any { it.canonicalFile != it || !it.isDirectory() })
+             stop('workspace')
+-        def names = ['OpenDay', 'ResidentStreet', 'RoadBirths', 'RoadEdges', 'RoadLand', 'RoadRows', 'RoadShape', 'SunQuery']
++        def names = ['OnceReady', 'OpenDay', 'ResidentStreet', 'RoadBirths', 'RoadEdges',
++                     'RoadLand', 'RoadReady', 'RoadRows', 'RoadShape', 'SunQuery']
+         def units = names.collect { name ->
+             new File(name == 'SunQuery' ? new File(district, 'alpha1-daylight-live') : observer, name + '.java')
+         }
+@@ -55,7 +56,10 @@ rootProject { p ->
+                                 f.parentFile == e.parentFile && (f.name == e.name + '.class' || f.name.startsWith(e.name + '$'))
+                             }
+                         }) stop('output')
+-                p.logger.lifecycle('AF_ROAD_COMPILED observer=8 execution=none')
++                ['OpenDay$BirthWindow', 'RoadReady$Place', 'OnceReady$State'].each { nested ->
++                    if (!new File(classes, 'dev/afreach/' + nested + '.class').isFile()) stop('output')
++                }
++                p.logger.lifecycle('AF_ROAD_COMPILED observer=10 execution=none')
+             }
+         }
+         // Permit only the compile classpath prerequisites and this explicit compiler.
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index ba1c5ed..44cabcb 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -198,7 +198,7 @@ public final class OpenDay {
+         return Set.copyOf(refs);
+     }
+
+-    // Phase 3 supplies one resident, immutable row index for this world. No new event subscriber.
++    // Bind once before the first offer. A later snapshot may classify only new admissions.
+     // Row order is RoadShape.WAYS. Cells include a one-column outside guard at each end.
+     enum Across {
+         X(1, 0), Z(0, 1), XZ(1, 1), X_NEG_Z(1, -1);
+@@ -211,9 +211,52 @@ public final class OpenDay {
+     }
+     @FunctionalInterface
+     interface EdgeIndex {
++        default boolean available() { return true; }
+         // Empty if the snapshot is unavailable or the exact column has no unambiguous complete row.
+         java.util.Optional<EdgeRow> row(BlockPos ownerFeet, BlockPos birthFeet);
+     }
++    // Synthetic proposal only. One instance binds before the first admitted boundary.
++    private static final class BirthWindow implements EdgeIndex {
++        private final RoadReady roads = new RoadReady();
++        private final ServerLevel level;
++        private final BlockPos feet;
++        private EdgeIndex snapshot;
++        private int offers;
++
++        BirthWindow(ServerLevel level, BlockPos feet) {
++            this.level = level;
++            this.feet = feet.immutable();
++        }
++
++        void beforeOffer(long now) {
++            check(phase == Phase.WATCH && level == world && level.getServer().isSameThread()
++                    && feet.equals(home) && edges == this, "edge session");
++            check(offers == slots && slots < cohort.length && first >= 0 && now == first + slots * 100L
++                    && before == null && pending == null, "edge cadence");
++            offers++;
++            if (!"WAITING".equals(roads.state())) return;
++            var found = roads.poll(level, feet);
++            if (found.isPresent()) {
++                check(snapshot == null && "TAKEN".equals(roads.state())
++                        && roads.takenAt().orElse(-1L) == now, "edge capture");
++                snapshot = found.get();
++            } else {
++                check(roads.takenAt().isEmpty()
++                        && ("WAITING".equals(roads.state()) || "FAILED".equals(roads.state())), "edge readiness");
++            }
++        }
++
++        @Override
++        public boolean available() { return snapshot != null; }
++
++        @Override
++        public java.util.Optional<EdgeRow> row(BlockPos ownerFeet, BlockPos birthFeet) {
++            check(level == world && level.getServer().isSameThread() && feet.equals(ownerFeet)
++                    && snapshot != null, "unavailable lookup");
++            return snapshot.row(ownerFeet, birthFeet);
++        }
++    }
++
+     private static EdgeIndex edges;
+
+     static void bindEdges(ServerLevel level, EdgeIndex index) {
+@@ -232,7 +275,7 @@ public final class OpenDay {
+         if (birth.getY() != home.getY()) return new EdgeEvidence("OTHER_Y");
+         long dx = (long) birth.getX() - home.getX(), dz = (long) birth.getZ() - home.getZ();
+         if (dx * dx + dz * dz < 28 * 28 || dx * dx + dz * dz > 45 * 45) return new EdgeEvidence("OFF_RING");
+-        if (edges == null) return new EdgeEvidence("UNBOUND");
++        if (edges == null || !edges.available()) return new EdgeEvidence("UNBOUND");
+         var result = edges.row(home, birth);
+         if (result.isEmpty()) return new EdgeEvidence("NO_ROW");
+         var row = result.get();
+@@ -354,11 +397,11 @@ public final class OpenDay {
+         if (now % 100 != 0 || owner.tickCount < 20) return;
+         check(district.equals(references(home)), "changed district");
+         if (first < 0) {
+-            // One resident snapshot before the first eligible offer. A missing index stays unavailable.
+-            RoadBirths.take(world, home).ifPresent(index -> bindEdges(world, index));
++            bindEdges(world, new BirthWindow(world, home));
+             first = now;
+         }
+         check(slots < cohort.length && now == first + slots * 100L, "cadence");
++        ((BirthWindow) edges).beforeOffer(now);
+         before = counts(owner, null);
+         boundary = now;
+     }

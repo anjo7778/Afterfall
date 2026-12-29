@@ -1,0 +1,14 @@
+--- a/src/alpha5/utilityadoption/java/dev/afterfall/UtilityHost.java
++++ b/src/alpha5/utilityadoption/java/dev/afterfall/UtilityHost.java
+@@ -37,7 +37,9 @@
+     abstract boolean weaponBusy(ServerPlayer player);
+
+     /**
+-     * Loose rounds are being loaded by hand, or a magazine is being swapped. Has to be true from the first look at a magazine until its
+-     * last write, and to become true in the same call as that first look. Otherwise rounds can be lost or doubled.
++     * Something else is working on a magazine or on a small carton: loose rounds are loaded by hand, a carton is filled or emptied over
++     * several ticks, or one of them is being swapped. Has to be true from the first look at either of them until its last write, and to
++     * become true in the same call as that first look. Otherwise rounds can be lost or doubled. Begin and end it on the server thread. Not
++     * needed for work that looks and writes within one call.
+      */
+     abstract boolean manualLoading(ServerPlayer player);

@@ -1,0 +1,29 @@
+diff --git base/tools/alpha1-open-day/client.gradle review/tools/alpha1-open-day/client.gradle
+index fa2a676..7c79e75 100644
+--- base/tools/alpha1-open-day/client.gradle
++++ review/tools/alpha1-open-day/client.gradle
+@@ -14,8 +14,9 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+ }
+ 
+ def gameMain = sourceSets.main
+-def observationFiles = ['OpenDay.java', 'ResidentStreet.java', 'RoadBirths.java', 'RoadEdges.java',
+-                        'RoadLand.java', 'RoadRows.java', 'RoadShape.java', 'SunQuery.java']
++def observationFiles = ['OnceReady.java', 'OpenDay.java', 'ResidentStreet.java', 'RoadBirths.java',
++                        'RoadEdges.java', 'RoadLand.java', 'RoadReady.java', 'RoadRows.java',
++                        'RoadShape.java', 'SunQuery.java']
+ def observer = sourceSets.create('openObserver') {
+     java.setSrcDirs([probe])
+     java.include observationFiles
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 007ebf9..5109730 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -25,7 +25,7 @@ INPUTS = {
+     "RoadRows.java": "e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea",
+     "RoadShape.java": "13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6",
+     "SunQuery.java": "b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f",
+-    "client.gradle": "29e9af8b977cd9e2bab2f0cc4910f9e0c46ab3bd12f3ad6b58a7852736c2a0f9",
++    "client.gradle": "cde3ea97678555f54f5b33c2a47924f2020aa605166bfa2c2282cfffa44918de",
+ }
+ 
+ 

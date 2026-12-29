@@ -1,4 +1,4 @@
-name: Check optional refill isolation and interrupted TaCZ reloads
+name: Check synthetic resource isolation and interrupted TaCZ reloads
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
@@ -21,6 +21,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Supply synthetic resource paths for source selection only
+        run: |
+          set -euo pipefail
+          root=src/alpha5/packmounts/resources/assets
+          test ! -e "$root"
+          mkdir -p "$root/afterfall/models/item" "$root/afterfall_packmounts/lang"
+          for n in 1 2 3 4 5; do
+            printf '%s\n' '{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/paper"}}' > "$root/afterfall/models/item/reserve_box_$n.json"
+          done
+          printf '%s\n' '{"trial.placeholder":"Synthetic test only"}' > "$root/afterfall_packmounts/lang/en_us.json"
       - name: Check ordinary build isolation
         timeout-minutes: 15
         run: |

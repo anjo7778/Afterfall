@@ -664,7 +664,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.distance_only == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 34
+    timeout-minutes: ${{ needs.scope.outputs.splitfix == 'true' && 68 || 34 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -2718,6 +2718,7 @@ jobs:
               grep -F 'non-zero exit value 86' "$log"
               grep -Fx 'previous=3 staged=2 dead=1 paid=3' "$RUNNER_TEMP/ledger-cut"
               test "$(find "$world/data/afterfall_resident_deaths" -name '*.dead' | wc -l)" = 1
+              cmp "$RUNNER_TEMP/previous-checkpoint.dat" "$world/data/afterfall_settlements.dat"
               continue
             fi
             if [ "$pass" = 34 ]; then

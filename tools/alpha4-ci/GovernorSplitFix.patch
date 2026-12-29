@@ -295,7 +295,7 @@
 +            if(closing) return;
 +            closing=true;
 +            require(mc.level!=null,"missing world before disconnect");
-@@ -180,1 +184,25 @@
+@@ -180,1 +184,26 @@
 -    private static boolean delivered;
 +    private static boolean delivered, armed;
 +    @SubscribeEvent
@@ -314,6 +314,7 @@
 +                && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
 +                    .resolve("candidate/run/client/saves")) && target.toRealPath().equals(root.resolve("data/afterfall_settlements.dat"))
 +                && temp.getParent().equals(target.getParent()),"wrong fixture");
++        java.nio.file.Files.copy(target,IDS.resolveSibling("previous-checkpoint.dat"));
 +        var previous=net.minecraft.nbt.NbtIo.readCompressed(target,net.minecraft.nbt.NbtAccounter.create(8388608)).getCompound("data");
 +        var staged=net.minecraft.nbt.NbtIo.readCompressed(temp,net.minecraft.nbt.NbtAccounter.create(8388608)).getCompound("data");
 +        require(previous.getList("Survivors",10).size()==3 && staged.getList("Survivors",10).size()==2
@@ -322,15 +323,15 @@
 +                java.nio.file.StandardOpenOption.CREATE_NEW);
 +        Runtime.getRuntime().halt(86);
 +    }
-@@ -199,1 +227,2 @@
+@@ -199,1 +228,2 @@
 -        java.nio.file.Files.write(IDS,rows);
 +        java.nio.file.Files.write(IDS,rows);
 +        if(SESSION==1) return;
-@@ -253,1 +282,2 @@
+@@ -253,1 +283,2 @@
 -                delivered=PASS>=4;
 +                if(SESSION>=32 || PASS>=3) require(data.losses.contains(carrier),"missing tombstone");
 +                delivered=PASS>=4 || SESSION>=34;
-@@ -277,2 +307,8 @@
+@@ -277,2 +308,8 @@
 -            LogUtils.getLogger().info("AF_LOSS confirmed KILLED paid=3 reserve=1");
 -            withdrawView(l);
 +            check(l,ORDER,3,0,3);
@@ -341,10 +342,10 @@
 +            data.save(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
 +                    .resolve("data/afterfall_settlements.dat").toFile(),l.registryAccess());
 +            throw new IllegalStateException("interruption did not fire");
-@@ -289,1 +325,1 @@
+@@ -289,1 +326,1 @@
 -        if(lastPaid<0) require(total==new int[]{0,0,3,3,11,11,20}[PASS],"checkpoint");
 +        if(lastPaid<0) require(total==(SESSION>=34?11:new int[]{0,0,3,3,11,11,20}[PASS]),"checkpoint");
-@@ -364,1 +400,12 @@
+@@ -364,1 +401,12 @@
 -        if(PASS==3 && !resumed) {
 +        if(SESSION>=34 && !resumed) {
 +            require(o.mode()==Governor.Mode.PAUSED && total==11 && d.logs()==0 && d.planks()==9
@@ -358,11 +359,11 @@
 +            return;
 +        }
 +        if(PASS==3 && !resumed) {
-@@ -407,1 +454,2 @@
+@@ -407,1 +455,2 @@
 -                        lost=(Villager)l.getEntity(carrier);
 +                        require(server.saveEverything(false,true,true),"initial checkpoint");
 +                        lost=(Villager)l.getEntity(carrier);
-@@ -424,1 +472,10 @@
+@@ -424,1 +473,10 @@
 -            require(g.managed(s) && d.worker().orElseThrow().equals(builder),"automatic selection");
 +            if(SESSION==3) {
 +                check(l,ORDER,3,0,11);
@@ -374,7 +375,7 @@
 +            }
 +            if(!g.managed(s)) return;
 +            require(g.managed(s) && d.worker().orElseThrow().equals(builder),"automatic selection");
-@@ -429,1 +486,20 @@
+@@ -429,1 +487,20 @@
 -                require(PASS>=5,"premature completion");
 +                require(PASS>=5,"premature completion");
 +                if(PASS==6) {

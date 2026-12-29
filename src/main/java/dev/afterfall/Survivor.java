@@ -31,8 +31,9 @@ final class Survivor extends PathfinderMob {
     }
 
     @Override protected EntityDimensions getDefaultDimensions(Pose pose) {
-        return pose==Pose.SWIMMING ? EntityDimensions.scalable(.65F,.6F).withEyeHeight(.36F)
-                : super.getDefaultDimensions(pose);
+        var normal=super.getDefaultDimensions(pose);
+        // Widening while shrinking makes Entity.refreshDimensions lift the patient off the ground.
+        return pose==Pose.SWIMMING ? EntityDimensions.scalable(normal.width(),.6F).withEyeHeight(.36F) : normal;
     }
 
     @Override protected net.minecraft.world.InteractionResult mobInteract(Player player, net.minecraft.world.InteractionHand hand) {

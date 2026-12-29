@@ -43,6 +43,8 @@ public final class AnatomyProbe {
   if(stage.equals("play") && c.player!=null && tick>=830){
     int t=tick;
     c.options.hideGui=false;
+    if(t<850)c.getToasts().clear();
+    if(t==899 || t==990)log("crosshair t="+t+" target="+c.crosshairPickEntity+" eye="+c.player.getEyePosition());
     c.options.keyShift.setDown(t>=890 && t<962);
     c.options.keyDown.setDown(t>=912 && t<952);
     c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042);
@@ -62,6 +64,10 @@ public final class AnatomyProbe {
     stage="load"; c.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen");});
   } else if(!shot.isEmpty() && c.level!=null){
     String name=shot;shot="";
+    if(name.equals("11-downed")){
+       require(c.crosshairPickEntity instanceof Survivor npc && FieldRescue.down(npc),"client targeting and down sync");
+       log("confirmed downed survivor under crosshair");
+    }
     if(name.equals("09-rest") || name.equals("10-clear")) verifyBodies(name);
     Screenshot.grab(c.gameDirectory,name+".png",c.getMainRenderTarget(),m->log("shot "+m.getString()));
   }
@@ -305,8 +311,13 @@ public final class AnatomyProbe {
      medic.hurt(level.damageSources().generic(),40);
      require(medic.isAlive() && FieldRescue.down(medic),"downed npc");
    }
-   if(t==879)shot="11-downed";
+   if(t==879){
+     require(Math.abs(medic.getY()-y)<.01,"prone stance left the floor");
+     shot="11-downed";
+   }
+   if(t==894)p.connection.teleport(0,y,12,0,26);
    if(t==911)log("rescue start drag="+FieldRescue.assisting(p,medic)+" shift="+p.isShiftKeyDown()+" gap="+p.distanceTo(medic));
+   if(t==914)p.connection.teleport(0,y,p.getZ(),0,41);
    if(t==936)shot="12-drag";
    if(t==957){
      log("drag z="+medic.getZ()+" player="+p.getZ()+" active="+FieldRescue.assisting(p,medic));

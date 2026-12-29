@@ -156,12 +156,14 @@ jobs:
           }
           fetch juge6qKH/versions/a8f0wgN9/ThirstWasTaken2-1.13.0%2B1.21.1-neoforge.jar ThirstWasTaken2-1.13.0+1.21.1-neoforge.jar \
             d38d0527a3a82886fe1775b34fe516dc262d934727915648043b042562791f5fd71d208ded6451cd7d3e84f54aaf5c73ee8e719f6b22506afaeb2f4bb2c16f4a
-      - name: Observe independent inlets across two disposable server boots
+      - name: Observe saved governor assignments across two disposable server boots
         if: env.GOV_CHECK == 'true'
         run: |
           set -euo pipefail
           test "${{ runner.environment }}" = github-hosted
           export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/governor-gradle"
+          bash src/alpha2restore/governor/settlement-source.sh
+          export AF_NATIVE_OFFICE=true
           digest=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
           printf '\ndistributionSha256Sum=%s\n' "$digest" >> gradle/wrapper/gradle-wrapper.properties
           for phase in observeWrite observeRead; do

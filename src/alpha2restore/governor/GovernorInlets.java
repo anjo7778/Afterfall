@@ -1,0 +1,140 @@
+package dev.afterfall;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.SavedData;
+
+/** Optional Overworld location assignments. Neither machine contents nor governor identity are saved here. */
+public final class GovernorInlets extends SavedData {
+    private static final Factory<GovernorInlets> FACTORY = new Factory<>(GovernorInlets::new, GovernorInlets::load);
+    private record Home(UUID site, UUID founder) {}
+    private final Map<BlockPos, Home> links = new HashMap<>();
+    private boolean valid = true;
+
+    private GovernorInlets() {}
+
+    // Match the native governor command's single private Survival founder and unambiguous player home.
+    private static Optional<Office> current(ServerPlayer player) {
+        var level = player.serverLevel();
+        if (!enabled(level) || level.getPlayerByUUID(player.getUUID()) != player
+                || !GovernorCommands.founder(level, player.getUUID())) return Optional.empty();
+        var data = SettlementData.fromStorage(level.getDataStorage()).orElse(null);
+        if (data == null) return Optional.empty();
+        var sites = data.settlements().stream().filter(s -> s.kind() == SettlementRoster.Owner.PLAYER
+                && s.owner().equals(player.getUUID())).limit(2).toList();
+        if (sites.size() != 1) return Optional.empty();
+        var site = sites.getFirst();
+        var appointment = data.governors.office(site);
+        return appointment == null ? Optional.empty()
+                : Optional.of(new Office(site.id(), player.getUUID(), appointment.citizen()));
+    }
+
+    public static Optional<GovernorSupply.Sample> report(ServerPlayer founder) {
+        return current(founder).flatMap(office -> office.report(founder.serverLevel()));
+    }
+
+    /** Link only an accessible, in-reach inlet supplied by the server interaction. Unlink affects only the founder's own location metadata. */
+    public static boolean link(ServerPlayer founder, BlockPos pos, boolean assign) {
+        var level = founder.serverLevel();
+        var office = current(founder).orElse(null);
+        if (office == null || !founder.canInteractWithBlock(pos, 0)
+                || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
+                || !level.mayInteract(founder, pos)) return false;
+        return office.link(level, pos, assign);
+    }
+
+    private static boolean enabled(ServerLevel level) {
+        var server = level.getServer();
+        return server.isSameThread() && level.dimension() == Level.OVERWORLD && server.overworld() == level
+                && AfterfallConfig.ALPHA4_SETTLEMENTS.get() && AfterfallConfig.ALPHA2_UTILITIES.get();
+    }
+
+    // Internal server context, never accepted from a client. Revalidate even within one tick.
+    record Office(UUID site, UUID founder, UUID citizen) {
+        private GovernorInlets resolve(ServerLevel level) {
+            if (!enabled(level)) return null;
+            var data = SettlementData.fromStorage(level.getDataStorage()).orElse(null);
+            if (data == null) return null;
+            var home = data.settlement(site);
+            if (home == null || home.kind() != SettlementRoster.Owner.PLAYER || !home.owner().equals(founder)
+                    || !data.mutable(home) || data.disputed(home) || data.civilianHome(citizen) != home) return null;
+            var current = data.governors.office(home);
+            if (current == null || !current.citizen().equals(citizen)) return null;
+            var ledger = level.getDataStorage().computeIfAbsent(FACTORY, "afterfall_governor_inlets");
+            return ledger.valid ? ledger : null;
+        }
+
+        Optional<GovernorSupply.Sample> report(ServerLevel level) {
+            var ledger = resolve(level);
+            if (ledger == null) return Optional.empty();
+            var bindings = new ArrayList<GovernorSupply.Binding>();
+            var key = new Home(site, founder);
+            ledger.links.forEach((pos, home) -> {
+                if (home.equals(key))
+                    bindings.add(new GovernorSupply.Binding(site.toString(), pos, Direction.DOWN));
+            });
+            // One map entry per physical location across all homes, including vacant offices.
+            return Optional.of(GovernorSupply.scan(level, site.toString(), bindings));
+        }
+
+        boolean link(ServerLevel level, BlockPos pos, boolean assign) {
+            var ledger = resolve(level);
+            if (ledger == null) return false;
+            var owner = new Home(site, founder);
+            if (assign) {
+                if (ledger.links.containsKey(pos)) return false;
+                var binding = new GovernorSupply.Binding(site.toString(), pos, Direction.DOWN);
+                if (!GovernorSupply.scan(level, site.toString(), java.util.List.of(binding)).complete()) return false;
+                ledger.links.put(pos.immutable(), owner);
+            } else if (!ledger.links.remove(pos, owner)) return false;
+            ledger.setDirty();
+            return true;
+        }
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        if (!valid) throw new IllegalStateException("Invalid inlet assignments");
+        tag.putInt("Version", 1);
+        var rows = new ListTag();
+        links.forEach((pos, owner) -> {
+            var row = new CompoundTag();
+            row.putLong("Pos", pos.asLong());
+            row.putUUID("Home", owner.site());
+            row.putUUID("Founder", owner.founder());
+            rows.add(row);
+        });
+        tag.put("Links", rows);
+        return tag;
+    }
+
+    private static GovernorInlets load(CompoundTag tag, HolderLookup.Provider registries) {
+        var ledger = new GovernorInlets();
+        if (tag.getInt("Version") != 1 || !(tag.get("Links") instanceof ListTag rows)) {
+            ledger.valid = false;
+            return ledger;
+        }
+        for (var entry : rows) {
+            if (!(entry instanceof CompoundTag row) || !row.contains("Pos", Tag.TAG_LONG)
+                    || !row.hasUUID("Home") || !row.hasUUID("Founder")
+                    || ledger.links.putIfAbsent(BlockPos.of(row.getLong("Pos")),
+                            new Home(row.getUUID("Home"), row.getUUID("Founder"))) != null) {
+                ledger.valid = false;
+                break;
+            }
+        }
+        return ledger;
+    }
+}

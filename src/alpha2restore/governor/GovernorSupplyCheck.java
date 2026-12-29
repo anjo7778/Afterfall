@@ -48,6 +48,10 @@ public final class GovernorSupplyCheck {
     @PrefixGameTestTemplate(false)
     @GameTest(template = "empty", timeoutTicks = 1200)
     public static void observe(GameTestHelper h) {
+        if ("true".equals(System.getenv("AF_NATIVE_OFFICE"))) {
+            OfficeCheck.run(h);
+            return;
+        }
         var level = h.getLevel();
         h.assertTrue(level.getServer() instanceof GameTestServer, "disposable world only");
         var flag = AfterfallConfig.ALPHA2_UTILITIES;

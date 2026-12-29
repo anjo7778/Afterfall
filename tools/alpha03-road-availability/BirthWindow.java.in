@@ -1,0 +1,41 @@
+    // Synthetic proposal only. One instance binds before the first admitted boundary.
+    private static final class BirthWindow implements EdgeIndex {
+        private final RoadReady roads = new RoadReady();
+        private final ServerLevel level;
+        private final BlockPos feet;
+        private EdgeIndex snapshot;
+        private int offers;
+
+        BirthWindow(ServerLevel level, BlockPos feet) {
+            this.level = level;
+            this.feet = feet.immutable();
+        }
+
+        void beforeOffer(long now) {
+            check(phase == Phase.WATCH && level == world && level.getServer().isSameThread()
+                    && feet.equals(home) && edges == this, "edge session");
+            check(offers == slots && slots < cohort.length && first >= 0 && now == first + slots * 100L
+                    && before == null && pending == null, "edge cadence");
+            offers++;
+            if (!"WAITING".equals(roads.state())) return;
+            var found = roads.poll(level, feet);
+            if (found.isPresent()) {
+                check(snapshot == null && "TAKEN".equals(roads.state())
+                        && roads.takenAt().orElse(-1L) == now, "edge capture");
+                snapshot = found.get();
+            } else {
+                check(roads.takenAt().isEmpty()
+                        && ("WAITING".equals(roads.state()) || "FAILED".equals(roads.state())), "edge readiness");
+            }
+        }
+
+        @Override
+        public boolean available() { return snapshot != null; }
+
+        @Override
+        public java.util.Optional<EdgeRow> row(BlockPos ownerFeet, BlockPos birthFeet) {
+            check(level == world && level.getServer().isSameThread() && feet.equals(ownerFeet)
+                    && snapshot != null, "unavailable lookup");
+            return snapshot.row(ownerFeet, birthFeet);
+        }
+    }

@@ -1,0 +1,229 @@
+    // Scripted Phase 3 results only. No world scanning or implementation of its readiness algorithm.
+    private static int readySlot, polls, captures, instances;
+    private static boolean failCapture, oldStamp, wrongOwner;
+    private static long clock;
+
+    private static final class RoadBirths implements EdgeIndex {
+        @Override
+        public Optional<EdgeRow> row(BlockPos player, BlockPos pos) {
+            return INDEX.row(player, pos);
+        }
+    }
+
+    private static final class RoadReady {
+        private String state = "WAITING";
+        private OptionalLong takenAt = OptionalLong.empty();
+
+        RoadReady() { instances++; }
+        String state() { return state; }
+        int checks() { return polls; }
+        OptionalLong takenAt() { return takenAt; }
+
+        Optional<RoadBirths> poll(ServerLevel level, BlockPos feet) {
+            expect(level == world && feet.equals(home) && state.equals("WAITING"));
+            expect(before == null && pending == null && slots == polls && clock == first + slots * 100L);
+            polls++;
+            if (wrongOwner) {
+                state = "OWNER_CHANGED";
+                return Optional.empty();
+            }
+            if (slots < readySlot) return Optional.empty();
+            expect(++captures == 1);
+            state = failCapture ? "FAILED" : "TAKEN";
+            if (failCapture) return Optional.empty();
+            takenAt = OptionalLong.of(oldStamp ? clock - 100 : clock);
+            return Optional.of(new RoadBirths());
+        }
+    }
+
+    private static void start(String label, int ready) {
+        test(label);
+        standard();
+        before = null;
+        clock = 0;
+        readySlot = ready;
+        polls = captures = instances = 0;
+        failCapture = oldStamp = wrongOwner = false;
+        expect(edges == null && first < 0 && slots == 0);
+    }
+
+    private static void follow(int ticks) {
+        for (var trace : cohort) if (trace != null) sample(trace, ticks);
+    }
+
+    // Only the old traces receive the tick of the next admission.
+    private static BirthWindow next() {
+        var previous = edges;
+        if (slots > 0) follow(99);
+        clock = 100L * (slots + 1);
+        beginWindow(clock, 20);
+        expect(first == 100 && boundary == clock && before != null && instances == 1);
+        expect(edges instanceof BirthWindow && (previous == null || edges == previous));
+        follow(1);
+        return (BirthWindow) edges;
+    }
+
+    private static void vacant() {
+        int slot = slots;
+        next();
+        resolve(clock);
+        expect(slots == slot + 1 && cohort[slot] == null);
+    }
+
+    private static void until(int target) {
+        expect(slots <= target && target <= 12);
+        while (slots < target) vacant();
+    }
+
+    private static void groups(String... wanted) {
+        emitted.clear();
+        edgeCounts();
+        expect(emitted.equals(List.of(wanted)));
+    }
+
+    private static void casesForWindow() {
+        start("delayed-same-column", 9);
+        var gate = next();
+        Trace early = admit();
+        expect(!gate.available() && early.edge.bucket().equals("UNBOUND") && queries == 0);
+        until(9);
+        expect(queries == 0 && captures == 0 && polls == 9);
+        expect(next() == gate && gate.available() && gate.roads.takenAt().orElseThrow() == 1000);
+        Trace late = admit();
+        expect(early.mob.pos.equals(late.mob.pos) && !early.id.equals(late.id));
+        until(12);
+        follow(9);
+        expect(late.edgeBest == 209 && early.edgeBest == 0 && queries == 1);
+        groups("EDGE UNBOUND 1 0", "EDGE " + KEY + " 1 0");
+        follow(1);
+        expect(early.districtBest == 1110 && early.edgeBest == 0 && early.edge.starts().isEmpty());
+        expect(late.districtBest == 210 && late.edgeBest == 210 && gate.roads.checks() == 10);
+        groups("EDGE UNBOUND 1 0", "EDGE " + KEY + " 1 1");
+        expect(queries == 1 && captures == 1);
+
+        start("last-offer-no-borrowing", 11);
+        next();
+        early = admit();
+        until(11);
+        next();
+        late = admit();
+        follow(10);
+        expect(early.districtBest == 1110 && early.edgeBest == 0 && late.edgeBest == 10);
+        expect(polls == 12 && captures == 1 && queries == 1);
+        groups("EDGE UNBOUND 1 0", "EDGE " + KEY + " 1 0");
+
+        start("never-ready", 12);
+        next();
+        early = admit();
+        until(11);
+        next();
+        late = admit();
+        follow(10);
+        expect(polls == 12 && captures == 0 && queries == 0 && early.districtBest == 1110);
+        expect(!edges.available() && early.edgeBest == 0 && late.edgeBest == 0);
+        summary("UNBOUND", 2, 0);
+
+        start("failed-capture-stays-unknown", 2);
+        vacant();
+        vacant();
+        failCapture = true;
+        gate = next();
+        early = admit();
+        failCapture = false;
+        next();
+        late = admit();
+        until(12);
+        follow(10);
+        expect(gate.roads.state().equals("FAILED") && gate.roads.takenAt().isEmpty());
+        expect(polls == 3 && captures == 1 && queries == 0 && late.districtBest >= 210);
+        summary("UNBOUND", 2, 0);
+
+        start("missing-then-stale-then-valid", 1);
+        vacant();
+        gate = next();
+        offered = null;
+        var absent = admit();
+        expect(gate.available() && absent.edge.bucket().equals("NO_ROW"));
+        offered = row;
+        var key = column(cell(0));
+        var old = world.tops.put(key, new EdgeCell(64, Blocks.GRAY_CONCRETE));
+        next();
+        var stale = admit();
+        world.tops.put(key, old);
+        next();
+        late = admit();
+        until(12);
+        follow(10);
+        expect(stale.edge.bucket().equals("CHANGED") && stale.edgeBest == 0 && absent.edgeBest == 0);
+        expect(queries == 3 && captures == 1 && polls == 2 && late.edgeBest >= 210);
+        groups("EDGE CHANGED 1 0", "EDGE NO_ROW 1 0", "EDGE " + KEY + " 1 1");
+
+        start("visitor-before-readiness", 1);
+        setRefs(birth, new Start(A.key(), 49));
+        next();
+        var visitor = admit();
+        visitor.mob.pos = home;
+        setRefs(birth, A, B);
+        next();
+        late = admit();
+        until(12);
+        follow(10);
+        expect(visitor.visitor && visitor.edgeBest == 0 && visitor.districtBest == 0);
+        expect(queries == 1 && captures == 1 && polls == 2 && late.edgeBest >= 210);
+        groups("EDGE UNSHARED 1 0", "EDGE " + KEY + " 1 1");
+
+        start("veto-on-ready-boundary", 1);
+        vacant();
+        next();
+        prepareBody();
+        flags = 4;
+        pending.added = false;
+        world.bodies.clear();
+        resolve(clock);
+        expect(queries == 0 && cohort[1] == null && edges.available());
+        next();
+        late = admit();
+        until(12);
+        follow(10);
+        expect(queries == 1 && captures == 1 && polls == 2 && late.edgeBest >= 210);
+        summary(KEY, 1, 1);
+
+        start("cadence-and-single-binding", 0);
+        beginWindow(0, 19);
+        beginWindow(99, 20);
+        expect(instances == 0 && polls == 0 && first < 0 && edges == null);
+        var bound = next();
+        refuses("edge cadence", () -> bound.beforeOffer(clock));
+        refuses("edge binding", () -> bindEdges(world, INDEX));
+        admit();
+        until(12);
+        follow(10);
+        expect(instances == 1 && polls == 1 && captures == 1 && queries == 1 && edges == bound);
+        summary(KEY, 1, 1);
+
+        start("stale-capture-tick", 1);
+        vacant();
+        oldStamp = true;
+        refuses("edge capture", () -> next());
+        expect(!edges.available() && queries == 0 && slots == 1);
+
+        start("owner-change-closed", 1);
+        vacant();
+        wrongOwner = true;
+        refuses("edge readiness", () -> next());
+        expect(!edges.available() && captures == 0 && queries == 0 && slots == 1);
+    }
+
+    public static void main(String[] args) {
+        if (args.length != 0 || !"true".equals(System.getenv("GITHUB_ACTIONS"))
+                || !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) System.exit(2);
+        try {
+            casesForWindow();
+            expect(cases == 10);
+            System.out.println("WINDOW_OK cases=" + cases);
+        } catch (Throwable failure) {
+            System.out.println("WINDOW_HOLD " + scenario);
+            System.exit(1);
+        }
+    }
+}

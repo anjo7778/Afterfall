@@ -1,0 +1,281 @@
+name: District road availability controls
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  availability:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'd901e25e9788565a9b80a149558133fae0dbca39' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[road-availability] Check ten scripted district birth window cases'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    defaults:
+      run:
+        shell: bash
+    env:
+      PARENT: d901e25e9788565a9b80a149558133fae0dbca39
+      BASE: e066ea4d9ed2cf0e393ce6f3f19980d41ad00bab
+      SUITE: ac47b899373e123b8a605548ada5e9524090d8b4
+      VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Require a fresh public combined push on hosted Linux
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=identity
+          trap 'if (( $? != 0 )); then echo "AF_WINDOW_HOLD $stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$PARENT" =~ ^[a-f0-9]{40}$ && "$BEFORE" == "$PARENT" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$PARENT" ]]
+          [[ "$SUBJECT" == '[road-availability] Check ten scripted district birth window cases' ]]
+          [[ "$RUNNER_ENVIRONMENT" == "$HOST" ]]
+          stage=tools
+          for tool in git cmp curl sha256sum tar timeout env mktemp; do command -v "$tool" >/dev/null; done
+          stage=python
+          command -v python3 >/dev/null
+          env -i PATH="$PATH" LANG=C.UTF-8 python3 -I -B -c 'import json,subprocess,sys,time; sys.exit(sys.version_info < (3,11))'
+          stage=workspace
+          [[ -d "$RUNNER_TEMP" && -w "$RUNNER_TEMP" && -d "$GITHUB_WORKSPACE" && -w "$GITHUB_WORKSPACE" ]]
+          for name in packet baseline suite; do
+            [[ ! -e "$GITHUB_WORKSPACE/$name" && ! -L "$GITHUB_WORKSPACE/$name" ]]
+          done
+
+          # Only this anonymous GET may retry. Keep the body and HTTP details in memory.
+          stage=api-transport
+          result=0
+          env -i PATH="$PATH" LANG=C.UTF-8 timeout --kill-after=3s 75s python3 -I -B - <<'PY' || result=$?
+          import json, subprocess, sys, time
+
+          def invalid(*args):
+              raise ValueError()
+
+          def unique(pairs):
+              data = dict(pairs)
+              if len(data) != len(pairs):
+                  invalid()
+              return data
+
+          request = [
+              "curl", "-q", "--silent", "--proto", "=https", "--connect-timeout", "6",
+              "--max-time", "15", "--max-filesize", "1048576", "--write-out", r"\n%{http_code}",
+              "--header", "Accept: application/vnd.github+json", "--user-agent", "Afterfall-public-window-check",
+              "https://api.github.com/repos/anjo7778/Afterfall",
+          ]
+          for delay in (0, 2, 4):
+              time.sleep(delay)
+              try:
+                  response = subprocess.run(request, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=19, check=False)
+              except subprocess.TimeoutExpired:
+                  failure = 20
+                  continue
+              except OSError:
+                  sys.exit(20)
+              if response.returncode:
+                  if response.returncode not in (6, 7, 16, 18, 28, 52, 55, 56, 92):
+                      sys.exit(20)
+                  failure = 20
+                  continue
+              body, sep, code = response.stdout.rpartition(b"\n")
+              if not sep or code == b"000":
+                  sys.exit(20)
+              if code in (b"408", b"500", b"502", b"503", b"504"):
+                  failure = 21
+                  continue
+              if code != b"200":
+                  sys.exit({b"403": 24, b"404": 25, b"429": 26}.get(code, 21))
+              try:
+                  repo = json.loads(body.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+              except (ValueError, RecursionError):
+                  sys.exit(22)
+              if not isinstance(repo, dict):
+                  sys.exit(22)
+              if not (type(repo.get("id")) is int and repo["id"] == 1510759976
+                      and repo.get("full_name") == "anjo7778/Afterfall"
+                      and repo.get("visibility") == "public" and repo.get("private") is False):
+                  sys.exit(23)
+              sys.exit(0)
+          sys.exit(failure)
+          PY
+          case "$result" in
+            0) : ;;
+            20|124|137) stage=api-transport; exit 1 ;;
+            21) stage=api-status; exit 1 ;;
+            22) stage=api-json; exit 1 ;;
+            23) stage=api-visibility; exit 1 ;;
+            24) stage=api-status-403; exit 1 ;;
+            25) stage=api-status-404; exit 1 ;;
+            26) stage=api-status-429; exit 1 ;;
+            *) stage=python; exit 1 ;;
+          esac
+
+      - name: Select only the three new controls
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: packet
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-road-availability/AvailabilityCases.java.in
+            /tools/alpha03-road-availability/BirthWindow.java.in
+            /tools/alpha03-road-availability/check_availability.py
+
+      - name: Select the frozen 1015 patches and QA template
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.BASE }}
+          path: baseline
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha03-district/district.patch
+            /tools/alpha03-district-road/birth-edge.patch
+            /tools/alpha03-district-road/attach.patch
+            /tools/alpha03-district-1015/runtime-1015.patch
+            /tools/alpha03-district-road/BirthEdgeCases.java.in
+
+      - name: Select only the original Java observer
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.SUITE }}
+          path: suite
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/alpha1-open-day/OpenDay.java
+
+      - name: Require one direct child and verify all five paths and source pins
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=revision
+          trap 'if (( $? != 0 )); then echo "AF_WINDOW_HOLD $stage"; fi' EXIT
+          [[ "$(git -C packet rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C packet show -s --format=%P HEAD)" == "$PARENT" ]]
+          [[ "$(git -C packet rev-parse "$PARENT:.github/workflows")" == b1e76188dd3cbac9feaa001a0fc144345554e41b ]]
+          [[ "$(git -C packet rev-parse HEAD:.github/workflows/build.yml)" == 826ad349e2db359f7d32c95022e77fb5a9ae39f0 ]]
+          [[ "$(git -C baseline rev-parse HEAD)" == "$BASE" && "$(git -C suite rev-parse HEAD)" == "$SUITE" ]]
+          stage=delta
+          root=$(mktemp -d "$RUNNER_TEMP/availability-XXXXXXXX")
+          git -C packet diff --no-renames --name-status "$PARENT" HEAD | tr '\t' ' ' | LC_ALL=C sort -k2 > "$root/delta"
+          cmp -s "$root/delta" - <<'DELTA'
+          A .github/workflows/alpha03-road-availability.yml
+          M .github/workflows/build.yml
+          A tools/alpha03-road-availability/AvailabilityCases.java.in
+          A tools/alpha03-road-availability/BirthWindow.java.in
+          A tools/alpha03-road-availability/check_availability.py
+          DELTA
+          while read -r change file; do
+            [[ "$(git -C packet ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$root/delta"
+          stage=inputs
+          while read -r repo pin blob rel; do
+            file="$repo/$rel"
+            [[ -f "$file" && ! -L "$file" && "$(git -C "$repo" rev-parse "HEAD:$rel")" == "$blob" ]]
+            [[ "$(git hash-object --no-filters -- "$file")" == "$blob" ]]
+            printf '%s  %s\n' "$pin" "$file" | sha256sum --check --strict --status
+          done <<'PINS'
+          packet 23c7efa6b8537bba822b2ff5bacd7e4d2f6d6ba0554a3f539ce082a5c24d366e e1f85811c9b0842193e10fffd3b3e4f3b4c7b46d tools/alpha03-road-availability/AvailabilityCases.java.in
+          packet 00e7aff3f334c8bcf86dbe275215772e46a07a4338696d9af72ce1e560a0f7b7 a59c83321a1710522a99b2e6819042162a20c093 tools/alpha03-road-availability/BirthWindow.java.in
+          packet f8bd73464eed83a573339bfcebc2bdbd929064136eccc7f881a6d6404ad5b166 d46b2ded00c7982c0ad2527ec1eb24e8f7c119c2 tools/alpha03-road-availability/check_availability.py
+          baseline e619ec46eb7bcf10266aba49c6ebae2d44f1cfb541843cc140e1699eb570c9d1 e3efdb78610224970f4f3e53504f177df08be887 tools/alpha03-district/district.patch
+          baseline cc658ff9b8cbf61d5468a0f489e706d6aab554c2456465e7af186ae242379cf5 f10475ed2e61252bdcbd6abb272d6a4d9a418b69 tools/alpha03-district-road/birth-edge.patch
+          baseline bcd1f592d73bd9d36d07840e169321ffcfb0fc25e9651895ac0b733bd9ca025b fe28fe83c08c331811def960459cd28d9677385e tools/alpha03-district-road/attach.patch
+          baseline 96af24b4edf146c17fa6d5f82ee77105cab12fc9dd5b69fbe53df4adad2df389 19c55b8dc911868ba1c9c920a2f42ae6d97fbb52 tools/alpha03-district-1015/runtime-1015.patch
+          baseline 55498716b378ae7e87faa0a13a8cb7e5d8043f9ca9744e543d1356c4f109ccb3 c34237c10c86ab8b312ee1c1df9bc9ed2be6f19f tools/alpha03-district-road/BirthEdgeCases.java.in
+          suite 4ce9598c10ecfff7cf015e0833cce666422c242be8679cdc48333eb67d6df073 c5ccba6ecbcfd7af0420af03da9191574c6a0a8b tools/alpha1-open-day/OpenDay.java
+          PINS
+          echo "WINDOW_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Reconstruct only OpenDay and select the unchanged helper template
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=source
+          trap 'if (( $? != 0 )); then echo "AF_WINDOW_HOLD $stage"; fi' EXIT
+          work="$WINDOW_ROOT/source"
+          mkdir "$work"
+          observer=tools/alpha1-open-day/OpenDay.java
+          helper=tools/alpha03-district-road/BirthEdgeCases.java.in
+          git -C suite archive HEAD -- "$observer" | tar -xf - -C "$work"
+          git -C baseline archive HEAD -- "$helper" | tar -xf - -C "$work"
+          cd "$work"
+          check_observer() {
+            [[ -f "$observer" && ! -L "$observer" ]]
+            printf '%s  %s\n' "$1" "$observer" | sha256sum --check --strict --status
+          }
+          check_observer 4ce9598c10ecfff7cf015e0833cce666422c242be8679cdc48333eb67d6df073
+          while read -r stage rel expected; do
+            git apply --whitespace=error -p1 --include="$observer" "$GITHUB_WORKSPACE/baseline/$rel"
+            check_observer "$expected"
+          done <<'PATCHES'
+          district tools/alpha03-district/district.patch 702e4e60bcd2a9267467dd509b092114b67af1b541913450330847cd18ecf8dc
+          birth-edge tools/alpha03-district-road/birth-edge.patch 106bb8005ae06387428307078bc55af9d5d9506dc9bd970efe51da5b790d6bec
+          attachment tools/alpha03-district-road/attach.patch ad46e27dd4798044e101b29cf685e36f470bb0d27d59181f65b1862de08d8654
+          runtime-text tools/alpha03-district-1015/runtime-1015.patch 8e8e97b24fd93298fd4e9d14dde9cd1306869781ccac3f964b651ed3b73c174b
+          PATCHES
+          stage=selection
+          [[ "$(find . -type f | wc -l)" -eq 2 && -z "$(find . -type l -print -quit)" ]]
+          printf '%s  %s\n' '55498716b378ae7e87faa0a13a8cb7e5d8043f9ca9744e543d1356c4f109ccb3' "$helper" | sha256sum --check --strict --status
+
+      - name: Verify the existing Temurin 21 archive before extraction
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'if (( $? != 0 )); then echo "AF_WINDOW_HOLD toolchain"; fi' EXIT
+          cd "$WINDOW_ROOT"
+          mkdir jdk
+          curl -q --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 207869899 \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --strict --status
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          [[ -x jdk/bin/javac && -x jdk/bin/java ]]
+
+      - name: Require exactly ten scripted controls with no game launches
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=driver
+          trap 'if (( $? != 0 )); then echo "AF_WINDOW_HOLD $stage"; fi' EXIT
+          driver="$GITHUB_WORKSPACE/packet/tools/alpha03-road-availability/check_availability.py"
+          printf '%s  %s\n' 'f8bd73464eed83a573339bfcebc2bdbd929064136eccc7f881a6d6404ad5b166' "$driver" | sha256sum --check --strict --status
+          cd "$WINDOW_ROOT/source"
+          out="$WINDOW_ROOT/outcome"
+          rc=0
+          env -i PATH=/usr/bin:/bin LANG=C.UTF-8 JAVA_HOME="$WINDOW_ROOT/jdk" RUNNER_TEMP="$RUNNER_TEMP" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_OS="$RUNNER_OS" \
+            RUNNER_ARCH="$RUNNER_ARCH" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" AF_EDGE_VISIBILITY="$VISIBILITY" \
+            GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            timeout --kill-after=5s 155s python3 -I -B "$driver" > "$out" || rc=$?
+          if (( rc != 0 )); then
+            if (( rc == 124 || rc == 137 )); then stage=timeout; exit 1; fi
+            for reason in host pins selection jdk compile controls control-startup \
+              control-delayed-same-column control-last-offer-no-borrowing control-never-ready \
+              control-failed-capture-stays-unknown control-missing-then-stale-then-valid \
+              control-visitor-before-readiness control-veto-on-ready-boundary control-cadence-and-single-binding \
+              control-stale-capture-tick control-owner-change-closed; do
+              if printf 'AF_WINDOW_HOLD %s\n' "$reason" | cmp -s - "$out"; then stage="$reason"; break; fi
+            done
+            exit 1
+          fi
+          stage=evidence
+          marker='AF_WINDOW_SYNTHETIC_OK cases=10 game_launches=0'
+          printf '%s\n' "$marker" | cmp -s - "$out"
+          echo "$marker"

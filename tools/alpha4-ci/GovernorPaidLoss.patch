@@ -1,0 +1,193 @@
+--- /dev/null
++++ b/src/main/java/dev/afterfall/PaidSuccessionProof.java
+@@ -0,0 +1,190 @@
++package dev.afterfall;
++
++import com.mojang.logging.LogUtils;
++import static dev.afterfall.SettlementRoster.*;
++import java.util.UUID;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.gui.screens.TitleScreen;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.registries.Registries;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.Difficulty;
++import net.minecraft.world.level.*;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.levelgen.WorldOptions;
++import net.minecraft.world.level.levelgen.presets.WorldPresets;
++import net.neoforged.api.distmarker.Dist;
++import net.neoforged.bus.api.SubscribeEvent;
++import net.neoforged.fml.common.EventBusSubscriber;
++import net.neoforged.neoforge.client.event.ClientTickEvent;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Optional;
++
++@EventBusSubscriber(modid=Afterfall.MOD_ID,value=Dist.CLIENT)
++public final class PaidSuccessionProof {
++    private static final String WORLD="afterfall-paid-succession";
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final Path IDS=Path.of(System.getenv("RUNNER_TEMP")).resolve("paid-succession.pos");
++    private static volatile boolean started,done;
++    private static boolean closing;
++    private static volatile UUID connected;
++    private static final UUID HOME=new UUID(32,1), CHIEF=new UUID(32,2), NEXT=new UUID(32,3), PLAN=new UUID(32,4);
++    private static final Construction.Material STONE=Construction.Material.COBBLESTONE;
++
++    private static void require(boolean ok,String why) {
++        if(!ok) throw new IllegalStateException("AF_PAID_SUCCESSION "+PASS+" "+why);
++    }
++
++    @SubscribeEvent
++    public static void client(ClientTickEvent.Post event) {
++        var mc=Minecraft.getInstance();
++        if (mc.getOverlay()!=null) return;
++        if (!started && mc.screen instanceof TitleScreen title) {
++            require("true".equals(System.getenv("GITHUB_ACTIONS")) && "github-hosted".equals(System.getenv("A4_RUNNER")),
++                    "hosted client only");
++            started=true;
++            if (PASS>1) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++                return;
++            }
++            var rules=new GameRules();
++            rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false,null);
++            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.PEACEFUL,false,
++                    rules,WorldDataConfiguration.DEFAULT);
++            mc.createWorldOpenFlows().createFreshLevel(WORLD,settings,new WorldOptions(7211L,false,false),
++                    r->r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(),title);
++        } else if (done) {
++            if(closing) return;
++            closing=true;
++            mc.level.disconnect();
++            mc.disconnect(new TitleScreen());
++            LogUtils.getLogger().info("AF_PAID_SUCCESSION closed pass={}",PASS);
++            mc.stop();
++        } else if (started && mc.player!=null && mc.getSingleplayerServer()!=null && mc.getConnection()!=null
++                && mc.getConnection().getConnection().isConnected()) {
++            connected=mc.player.getUUID();
++        } else connected=null;
++    }
++
++    private static void pickup(SettlementData data,Settlement s,UUID worker) {
++        var depot=data.depot(s);
++        require(depot.worker().orElseThrow().equals(worker) && !depot.ready()
++                && data.update(s,depot,depot.pickup(STONE)) && data.depot(s).carrying(),"pickup");
++    }
++
++    private static void put(SettlementData data,ServerLevel level,BlockPos center,int cell) {
++        var s=data.settlement(HOME);
++        var trip=data.depot(s);
++        var pos=center.offset(cell-1,0,0);
++        require(Construction.completed(s)==cell && s.queue().getFirst().id().equals(PLAN)
++                && trip.carrying() && trip.stone()==3-cell && level.isEmptyBlock(pos),"before delivery");
++        require(data.deliver(s,trip,()->{
++            if(!level.setBlockAndUpdate(pos,Blocks.COBBLESTONE.defaultBlockState())) return false;
++            if(cell==1) {
++                // Deterministic confirmation at the callback boundary, before the pending receipt is renamed.
++                data.residentKilled(CHIEF,level.getGameTime());
++                require(data.losses.contains(CHIEF) && data.memberHome(CHIEF)==s
++                        && data.depot(s)==trip && data.governors.office(s).citizen().equals(CHIEF),"premature cleanup");
++            }
++            return true;
++        }),"delivery");
++        require(!data.deliver(s,trip,()->{throw new IllegalStateException("duplicate callback");}),"repeat delivery");
++    }
++
++    private static void check(SettlementData data,ServerLevel l,BlockPos center,int paid) throws Exception {
++        var s=data.settlement(HOME);
++        require(s!=null && !data.disputed(s) && connected.equals(s.owner()) && data.memberHome(NEXT)==s
++                && data.ration(NEXT)!=null && !data.losses.contains(NEXT),"ownership");
++        var dir=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                .resolve("data/afterfall_deliveries").resolve(HOME.toString()).resolve(PLAN.toString());
++        for(int cell=0;cell<3;cell++) {
++            var pos=center.offset(cell-1,0,0);
++            require(l.hasChunkAt(pos) && (cell<paid ? l.getBlockState(pos).is(Blocks.COBBLESTONE) : l.isEmptyBlock(pos))
++                    && !Files.exists(dir.resolve(cell+".pending"))
++                    && Files.isRegularFile(dir.resolve(cell+".paid"))==(cell<paid),"cell "+cell);
++        }
++        if(paid==3) require(s.queue().isEmpty() && s.project().isEmpty() && data.depot(s)==null,"final stock");
++        else require(s.queue().size()==1 && s.queue().getFirst().id().equals(PLAN)
++                && Construction.completed(s)==paid && data.depot(s).stone()==3-paid
++                && data.depot(s).logs()==0 && data.depot(s).planks()==0,"work or bill");
++        if(paid==1) {
++            require(data.survivors().size()==2 && data.memberHome(CHIEF)==s && data.depot(s).carrying()
++                    && data.depot(s).worker().orElseThrow().equals(CHIEF)
++                    && data.governors.office(s).citizen().equals(CHIEF) && !data.losses.contains(CHIEF),"living governor");
++        } else {
++            require(data.survivors().size()==1 && data.memberHome(CHIEF)==null && data.ration(CHIEF)==null
++                    && data.losses.contains(CHIEF) && !data.recruit(CHIEF,HOME)
++                    && !data.governors.appoint(s,connected,CHIEF,l.getGameTime()),"lost identity");
++            if(paid==2) require(!data.depot(s).ready() && data.depot(s).worker().isEmpty(),"stale trip");
++        }
++    }
++
++    @SubscribeEvent
++    public static void tick(ServerTickEvent.Post event) throws Exception {
++        if(done || connected==null || !started) return;
++        var server=event.getServer();
++        var l=server.overworld();
++        var p=server.getPlayerList().getPlayer(connected);
++        if(p==null || p.tickCount<100 || !p.onGround()) return;
++        require(p.tickCount<1000 && GovernorCommands.founder(l,connected) && !p.createCommandSourceStack().hasPermission(2),
++                "private Survival");
++        var center=PASS==1?p.blockPosition().east(7):BlockPos.of(Long.parseLong(Files.readString(IDS)));
++        if(!l.isPositionEntityTicking(center) || !l.hasChunkAt(center.west()) || !l.hasChunkAt(center.east())) return;
++        boolean before=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++        AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
++        try {
++            var data=SettlementData.get(server).orElseThrow();
++            var g=data.governors;
++            long now=l.getGameTime();
++            if(PASS==1) {
++                Files.writeString(IDS,Long.toString(center.asLong()));
++                require(data.found(HOME,Owner.PLAYER,connected,center.getX(),center.getZ(),Optional.empty()),"home");
++                for(var id:new UUID[]{CHIEF,NEXT}) {
++                    require(data.register(id,Role.CIVILIAN,new Skills(id.equals(CHIEF)?8:4,1,1),
++                            new Needs(0,0,0),Personality.BOLD) && data.recruit(id,HOME),"residents");
++                    data.enroll(id,now);
++                }
++                require(data.enqueue(data.settlement(HOME),new Construction.Order(PLAN,Construction.Plan.BARRICADE_V1,
++                        center.getX(),center.getY(),center.getZ())),"order");
++                var s=data.settlement(HOME);
++                var d=new Depot(center.getX()-5,center.getY(),center.getZ(),0,0,0,Optional.empty(),false);
++                require(data.update(s,null,d.supply(s,STONE,3)) && g.appoint(s,connected,CHIEF,now)
++                        && g.setMode(s,connected,Governor.Mode.AUTO) && g.dispatch(s,id->true),"dispatch");
++                pickup(data,s,CHIEF);
++                put(data,l,center,0);
++                pickup(data,data.settlement(HOME),CHIEF);
++                check(data,l,center,1);
++            } else if(PASS==2) {
++                check(data,l,center,1);
++                put(data,l,center,1);
++                check(data,l,center,2);
++                require(g.office(data.settlement(HOME))==null,"vacancy");
++            } else if(PASS==3) {
++                check(data,l,center,2);
++                var s=data.settlement(HOME);
++                require(g.office(s)==null && !g.dispatch(s,id->true) && !g.appoint(s,NEXT,NEXT,now)
++                        && g.appoint(s,connected,NEXT,now) && g.office(s).mode()==Governor.Mode.ADVISORY
++                        && !g.dispatch(s,id->true) && g.setMode(s,connected,Governor.Mode.PAUSED),"succession");
++            } else if(PASS==4) {
++                check(data,l,center,2);
++                var s=data.settlement(HOME);
++                require(g.office(s).citizen().equals(NEXT) && g.office(s).mode()==Governor.Mode.PAUSED
++                        && !g.setMode(s,NEXT,Governor.Mode.AUTO) && !g.dispatch(s,id->true)
++                        && g.setMode(s,connected,Governor.Mode.AUTO) && g.dispatch(s,id->true),"founder resume");
++                pickup(data,s,NEXT);
++                put(data,l,center,2);
++                check(data,l,center,3);
++            } else {
++                check(data,l,center,3);
++                var s=data.settlement(HOME);
++                require(g.office(s).citizen().equals(NEXT) && g.office(s).mode()==Governor.Mode.AUTO
++                        && !g.dispatch(s,id->true),"work replay");
++            }
++            LogUtils.getLogger().info("AF_PAID_SUCCESSION pass={} paid={} residents={} stone={}",PASS,
++                    PASS==1?1:PASS<=3?2:3,data.survivors().size(),PASS==1?2:PASS<=3?1:0);
++            done=true;
++        } finally { AfterfallConfig.ALPHA4_SETTLEMENTS.set(before); }
++    }
++}

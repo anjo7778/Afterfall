@@ -1,0 +1,33 @@
+name: Alpha 1 villager inventory at conversion
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-carrier.yml
+      - tools/alpha1-carrier/**
+
+permissions:
+  contents: read
+
+jobs:
+  carrier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the existing public infection and bandage sources and Gradle checksums
+        run: |
+          test "$(git hash-object src/main/java/dev/afterfall/Infection.java)" = a19f677a42d5cd528cbb7c7d79c8e0498115502f
+          test "$(git hash-object src/main/java/dev/afterfall/BandageItem.java)" = 207c9b0db5d22eb5729f0fdab1717cb2a80215aa
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Measure container remainder and track the carried stack through conversion
+        run: |
+          printf "\napply from: 'tools/alpha1-carrier/carrier.gradle'\n" >> build.gradle
+          bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runGameTestServer

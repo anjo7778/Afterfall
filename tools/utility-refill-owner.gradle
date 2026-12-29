@@ -1,0 +1,20 @@
+// The opt-in handoff with four patches: tools/utility-refill.gradle, unchanged, and tools/replaced-player.patch on top of its three.
+// For trials only, and use it instead of tools/utility-refill.gradle. Nothing applies this file by itself. A build that wants it
+// 1. applies, in this order: tools/held-refill-identity.patch, tools/held-refill-menu.patch, tools/external-swap.patch, tools/replaced-player.patch
+// 2. adds: if (providers.gradleProperty('utilityRefillOwner').isPresent()) apply from: 'tools/utility-refill-owner.gradle'
+// 3. installs one UtilityHost of its own. See "Selector for four patches and source-only handoff" in docs/ALPHA5_HANDOFF.md.
+if (providers.gradleProperty('utilityRefill').isPresent()) throw new GradleException('Select utilityRefill or utilityRefillOwner, not both')
+
+// Asks for the first three patches and refuses the other profiles.
+apply from: new File(rootDir, 'tools/utility-refill.gradle')
+
+// Every running action belongs to one very player object. Each place that looks one up has to ask for that, so all of them are checked.
+def ownerSource = new File(rootDir, 'src/alpha5/packmounts/java/dev/afterfall/PackActions.java').getText('UTF-8')
+if (!ownerSource.contains('private static Job job(ServerPlayer player)')) throw new GradleException('Apply tools/replaced-player.patch first')
+['final ServerPlayer player;', 'this.player = player;', 'if (job == null || job.player == player) return job;', 'return job(player) != null;',
+ 'if (job(player) == null) return;', 'player && job(player) != null) JOBS.remove(player.getUUID());'].each {
+    if (!ownerSource.contains(it)) throw new GradleException("PackActions.java does not ask for the very player any more, missing: ${it}")
+}
+// Only job(player) itself may look up by UUID.
+if (ownerSource.count('JOBS.get(') != 1 || ownerSource.contains('JOBS.containsKey('))
+    throw new GradleException('PackActions.java looks up an action by UUID alone')

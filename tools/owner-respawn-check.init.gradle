@@ -1,0 +1,81 @@
+// GitHub-hosted only, passed with -I and without another check. runGameTestServer next to the real TaCZ: a player respawns during a refill,
+// by death during a refill, and during a native reload. Compiles tools/utility-refill-owner.gradle as a build would, so the source has to hold
+// its four patches already, and requires exactly the files of the handoff besides those of the check.
+// Needs -Palpha1GameTestCheck and -PtaczJar. Starts no client, writes no EULA file and opens no port for players.
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'packMode', 'cartonAdoption', 'utilityAdoption', 'utilityRefill', 'utilityRefillOwner']
+            .any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent()) throw new GradleException('Set -Palpha1GameTestCheck')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('').trim()
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+
+    def taczJar = new File(providers.gradleProperty('taczJar').getOrElse('').trim())
+    if (!taczJar.isAbsolute() || !taczJar.isFile() || taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar')
+        throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+    if (taczJar.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())) throw new GradleException('Keep the JAR outside the checkout')
+    def digest = MessageDigest.getInstance('SHA-512')
+    taczJar.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+    if (digest.digest().encodeHex().toString() != 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+            '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40') throw new GradleException('taczJar: wrong SHA-512')
+
+    def handoff = ['ReserveBox', 'PackHost', 'PackActions', 'PackWeight', 'PackConfig', 'PackNet', 'PackKeys', 'PackMounts', 'UtilityHost']
+            .collect { "src/alpha5/${it == 'UtilityHost' ? 'utilityadoption' : 'packmounts'}/java/dev/afterfall/${it}.java".toString() }.toSet()
+    def assets = 'src/alpha5/packmounts/resources/assets'
+    def handoffResources = ((1..5).collect { "${assets}/afterfall/models/item/reserve_box_${it}.json".toString() } +
+            ["${assets}/afterfall_packmounts/lang/en_us.json".toString()]).toSet()
+    def checkFolders = ['src/alpha5/mocklogin/', 'src/alpha5/taczpace/', 'src/alpha5/ownerrespawncheck/']
+
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(taczJar) }
+        // The very file a build adopts, not a copy of its list.
+        project.apply from: new File(rootDir, 'tools/utility-refill-owner.gradle')
+        def main = project.sourceSets.main
+        main.java {
+            // The pretend login that TaCZ needs, and 20 ticks a second for its milliseconds.
+            checkFolders.each { srcDir it }
+            // The ordinary tests would share the settings.
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        def base = rootDir.toPath()
+        tasks.named('compileJava') {
+            doLast {
+                def added = { files -> files.collect { base.relativize(it.toPath()).toString().replace('\\', '/') }
+                        .findAll { path -> path.startsWith('src/alpha5/') && !checkFolders.any { path.startsWith(it) } }.toSet() }
+                def java = added(main.java.files), resources = added(main.resources.files)
+                if (java != handoff || resources != handoffResources)
+                    throw new GradleException("AF5 owner selector: java=${java} resources=${resources}")
+                println "AF5 owner selector: java=${java.size()} resources=${resources.size()}"
+            }
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/owner-respawn-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'world', 'logs'].any { new File(root, it).exists() }) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+                project.copy { from taczJar; into new File(root, 'mods') }
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 owner respawn way=REFILL magazine=10 carton=33 gun=31 loose=20 ', 'AF5 owner respawn way=DEATH magazine=10 carton=33 gun=31 loose=20 ',
+                 'AF5 owner respawn way=RELOAD magazine=8 carton=35 gun=31 loose=20 ', 'All 3 required tests passed'].each {
+                    if (!log.contains(it)) throw new GradleException("The run ended without: ${it}")
+                }
+            }
+        }
+    }
+}

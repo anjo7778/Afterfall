@@ -1,0 +1,41 @@
+// GitHub-hosted only, passed with -I and without another check, for compileJava only. Starts no game, server or test, and builds no JAR.
+// -PutilityRefillSet=off compiles the ordinary mod and requires that nothing of Alpha 5 is in it.
+// -PutilityRefillSet=on compiles tools/utility-refill.gradle and requires exactly the files of the handoff and no other.
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck',
+         'alpha1DedicatedCheck', 'alpha1PackagedCheck', 'alpha1Profile', 'packMode', 'cartonAdoption', 'utilityAdoption', 'utilityRefill']
+            .any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def mode = providers.gradleProperty('utilityRefillSet').getOrElse('')
+    if (!(mode in ['off', 'on'])) throw new GradleException('Set -PutilityRefillSet to off or on')
+    def set = ['ReserveBox', 'PackHost', 'PackActions', 'PackWeight', 'PackConfig', 'PackNet', 'PackKeys', 'PackMounts', 'UtilityHost']
+    def java = set.collect { "src/alpha5/${it == 'UtilityHost' ? 'utilityadoption' : 'packmounts'}/java/dev/afterfall/${it}.java".toString() }
+    def assets = 'src/alpha5/packmounts/resources/assets'
+    def resources = (1..5).collect { "${assets}/afterfall/models/item/reserve_box_${it}.json".toString() } +
+            ["${assets}/afterfall_packmounts/lang/en_us.json".toString()]
+
+    plugins.withId('java-library') {
+        // The very file a build adopts, not a copy of its list.
+        if (mode == 'on') project.apply from: new File(rootDir, 'tools/utility-refill.gradle')
+        tasks.matching { it.name == 'jar' || it.name.startsWith('run') }.configureEach { enabled = false }
+        def main = project.sourceSets.main
+        def base = rootDir.toPath()
+        // Everything that does not come from the ordinary mod.
+        def added = { files -> files.collect { base.relativize(it.toPath()).toString().replace('\\', '/') }
+                .findAll { it.startsWith('src/') && !it.startsWith('src/main/') && !it.startsWith('src/generated/') }.toSet() }
+        tasks.named('compileJava') {
+            doLast {
+                def wantedJava = (mode == 'on' ? java : []).toSet(), wantedResources = (mode == 'on' ? resources : []).toSet()
+                def foundJava = added(main.java.files), foundResources = added(main.resources.files)
+                if (foundJava != wantedJava || foundResources != wantedResources)
+                    throw new GradleException("AF5 utility refill ${mode}: java=${foundJava} resources=${foundResources}")
+                def names = destinationDirectory.get().asFile.toPath().resolve('dev/afterfall').toFile().list().toList()
+                def compiled = set.findAll { names.contains("${it}.class".toString()) }
+                if (compiled.size() != (mode == 'on' ? set.size() : 0)) throw new GradleException("AF5 utility refill ${mode}: classes=${compiled}")
+                println "AF5 utility refill ${mode}: java=${foundJava.size()} resources=${foundResources.size()} classes=${compiled.size()}"
+            }
+        }
+    }
+}

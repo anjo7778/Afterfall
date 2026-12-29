@@ -1,0 +1,15 @@
+// The opt-in handoff for refilling the held magazine out of small cartons in utility slots: tools/utility-adoption.gradle with the three
+// verified changes to PackActions.java. Nothing applies this file by itself. For integration review, a build that wants it
+// 1. applies, in this order: tools/held-refill-identity.patch, tools/held-refill-menu.patch, tools/external-swap.patch
+// 2. adds: if (providers.gradleProperty('utilityRefill').isPresent()) apply from: 'tools/utility-refill.gradle'
+// 3. installs one UtilityHost of its own. See "Handoff of the held refill for integration review" in docs/ALPHA5_HANDOFF.md.
+if (['alpha5Trial', 'alpha5Connected', 'packMode', 'cartonAdoption', 'utilityAdoption'].any { providers.gradleProperty(it).isPresent() })
+    throw new GradleException('Use tools/utility-refill.gradle without another pack or carton profile')
+
+def refillSource = new File(rootDir, 'src/alpha5/packmounts/java/dev/afterfall/PackActions.java').getText('UTF-8')
+['held-refill-identity': 'private boolean replaced(ServerPlayer player)', 'held-refill-menu': 'player.inventoryMenu.slots.stream()',
+ 'external-swap': 'public static void beforeExternalSwap(ServerPlayer player, int hotbarSlot)'].each { patch, part ->
+    if (!refillSource.contains(part)) throw new GradleException("Apply tools/${patch}.patch first")
+}
+
+apply from: new File(rootDir, 'tools/utility-adoption.gradle')

@@ -1,0 +1,63 @@
+// GitHub-hosted only, passed with -I and without another check. runGameTestServer next to the real TaCZ: a native reload is broken off by
+// taking the magazine into the hand, and the refill is asked for. Compiles tools/utility-refill.gradle as a build would, so the source has
+// to hold its three patches already.
+// Needs -Palpha1GameTestCheck and -PtaczJar. Starts no client, writes no EULA file and opens no port for players.
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1ClientCheck', 'alpha1FieldCheck', 'alpha1DedicatedCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'packMode', 'cartonAdoption', 'utilityAdoption', 'utilityRefill'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    if (!providers.gradleProperty('alpha1GameTestCheck').isPresent()) throw new GradleException('Set -Palpha1GameTestCheck')
+    def id = providers.gradleProperty('alpha5Run').getOrElse('').trim()
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+
+    def taczJar = new File(providers.gradleProperty('taczJar').getOrElse('').trim())
+    if (!taczJar.isAbsolute() || !taczJar.isFile() || taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar')
+        throw new GradleException('Set -PtaczJar to the staged TaCZ 1.2.0 hotfix2 JAR')
+    if (taczJar.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath())) throw new GradleException('Keep the JAR outside the checkout')
+    def digest = MessageDigest.getInstance('SHA-512')
+    taczJar.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+    if (digest.digest().encodeHex().toString() != 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+            '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40') throw new GradleException('taczJar: wrong SHA-512')
+
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(taczJar) }
+        project.apply from: new File(rootDir, 'tools/utility-refill.gradle')
+        sourceSets.main.java {
+            // The pretend login that TaCZ needs, and 20 ticks a second for its milliseconds.
+            srcDir 'src/alpha5/mocklogin'
+            srcDir 'src/alpha5/taczpace'
+            srcDir 'src/alpha5/utilityreloadcheck'
+            // The ordinary tests would share the settings.
+            exclude 'dev/afterfall/*GameTest.java'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/utility-reload-${id}").get().asFile
+        runs.gameTestServer.workingDirectory root
+        tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+            timeout = Duration.ofMinutes(15)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'world', 'logs'].any { new File(root, it).exists() }) throw new GradleException('Use a fresh alpha5Run')
+                root.mkdirs()
+                project.copy { from taczJar; into new File(root, 'mods') }
+            }
+            doLast {
+                def log = new File(root, 'logs/latest.log').getText('UTF-8')
+                ['AF5 utility reload moment=FEEDING told=true ', 'AF5 utility reload moment=FEEDING told=false ',
+                 'AF5 utility reload moment=FINISHING told=true ', 'AF5 utility reload moment=FINISHING told=false ',
+                 'All 4 required tests passed'].each {
+                    if (!log.contains(it)) throw new GradleException("The run ended without: ${it}")
+                }
+            }
+        }
+    }
+}

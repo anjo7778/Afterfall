@@ -1,0 +1,49 @@
+name: Check optional refill isolation and interrupted TaCZ reloads
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths:
+      - '.github/workflows/utility-reload.yml'
+      - 'tools/utility-refill*.gradle'
+      - 'tools/utility-reload-check.init.gradle'
+      - 'src/alpha5/utilityreloadcheck/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check ordinary build isolation
+        timeout-minutes: 15
+        run: |
+          chmod +x gradlew
+          ./gradlew -I tools/utility-refill-compile.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -PutilityRefillSet=off compileJava
+      - name: Verify opt-in utility sources
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          git apply tools/held-refill-identity.patch
+          git apply tools/held-refill-menu.patch
+          git apply tools/external-swap.patch
+          ./gradlew -I tools/utility-refill-compile.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -PutilityRefillSet=on compileJava
+      - name: Check interrupted reload with pinned TaCZ
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 100 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o "$jar"
+          echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
+          status=0
+          ./gradlew -I tools/utility-reload-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=ur1-$GITHUB_RUN_ID" -Palpha1GameTestCheck "-PtaczJar=$jar" runGameTestServer > "$RUNNER_TEMP/ur.log" 2>&1 || status=$?
+          grep -A10 '^FAILURE' "$RUNNER_TEMP/ur.log" || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$RUNNER_TEMP/ur.log" | tail -60 || true
+          test "$status" = 0
+          grep -F 'All 4 required tests passed' "$RUNNER_TEMP/ur.log"

@@ -1,0 +1,415 @@
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -101,1 +101,6 @@
+-    private final SettlementRoster roster = new SettlementRoster();
++    private final SettlementRoster roster = new SettlementRoster();
++    final ResidentGuardDuty guards=new ResidentGuardDuty(this);
++
++    boolean guardMember(UUID owner, UUID member, Role role) {
++        return readable && roster.canCommand(owner,member,role);
++    }
+@@ -322,1 +327,2 @@
+-        if (!roster.removeResident(roster.survivor(id).orElseThrow())) return;
++        guards.removed(id);
++        if (!roster.removeResident(roster.survivor(id).orElseThrow())) return;
+@@ -647,1 +653,2 @@
+-        governors.save(tag);
++        governors.save(tag);
++        guards.save(tag);
+@@ -694,1 +701,2 @@
+-            data.governors.load(tag);
++            data.governors.load(tag);
++            data.guards.load(tag);
+--- a/src/main/java/dev/afterfall/SquadOrder.java
++++ b/src/main/java/dev/afterfall/SquadOrder.java
+@@ -58,1 +58,1 @@
+-                    || !SettlementData.canCommand(player.getUUID(), guard)) continue;
++                    || !ResidentGuardDuty.permitsSquad(player.getUUID(), guard)) continue;
+@@ -67,1 +67,1 @@
+-                || !SettlementData.canCommand(issuer, guard)) {
++                || !ResidentGuardDuty.permitsSquad(issuer, guard)) {
+--- a/src/main/java/dev/afterfall/OutbreakBroadcasts.java
++++ b/src/main/java/dev/afterfall/OutbreakBroadcasts.java
+@@ -28,1 +28,2 @@
+-                .then(SquadOrder.commands())
++                .then(SquadOrder.commands())
++                .then(ResidentGuardDuty.commands())
+--- /dev/null
++++ b/src/main/java/dev/afterfall/ResidentGuardDuty.java
+@@ -0,0 +1,171 @@
++package dev.afterfall;
++
++import static dev.afterfall.SettlementRoster.*;
++import com.mojang.brigadier.arguments.StringArgumentType;
++import com.mojang.brigadier.builder.LiteralArgumentBuilder;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.UUID;
++import net.minecraft.commands.CommandSourceStack;
++import net.minecraft.commands.Commands;
++import net.minecraft.nbt.CompoundTag;
++import net.minecraft.nbt.ListTag;
++import net.minecraft.nbt.Tag;
++import net.minecraft.network.chat.Component;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.projectile.ProjectileUtil;
++import net.minecraft.world.level.Level;
++
++/** Roster authorization only. Never issues a weapon, starts an AI goal or moves supplies. */
++final class ResidentGuardDuty {
++    private static final String KEY="ResidentGuardDutyV1";
++    record Grant(UUID id, UUID home, UUID founder, UUID member, Role role) {}
++    private final SettlementData data;
++    private final Map<UUID,Grant> records=new LinkedHashMap<>();
++    private Tag invalid;
++
++    ResidentGuardDuty(SettlementData data) { this.data=data; }
++
++    private boolean matches(Grant record) {
++        var home=data.memberHome(record.member());
++        return home!=null && home.kind()==Owner.PLAYER && home.id().equals(record.home())
++                && home.owner().equals(record.founder()) && record.role()!=Role.CIVILIAN
++                && data.guardMember(record.founder(),record.member(),record.role());
++    }
++
++    Grant current(UUID member) {
++        var saved=records.get(member);
++        return saved!=null && matches(saved) ? saved : null;
++    }
++
++    // A stale entity order cannot override a persisted duty, even after a split save.
++    static boolean permitsSquad(UUID owner,Responder guard) {
++        if(!SettlementData.canCommand(owner,guard)) return false;
++        var data=SettlementData.get(guard.level().getServer()).orElse(null);
++        return data!=null && data.guards.invalid==null && !data.guards.records.containsKey(guard.getUUID());
++    }
++
++    void removed(UUID member) {
++        if(records.remove(member)!=null) data.setDirty();
++    }
++
++    boolean revoke(UUID founder,UUID duty) {
++        for(var record:records.values()) {
++            if(!record.id().equals(duty)) continue;
++            if(!record.founder().equals(founder) || !matches(record)
++                    || !data.mutable(data.memberHome(record.member()))) return false;
++            removed(record.member());
++            return true;
++        }
++        return false;
++    }
++
++    void save(CompoundTag tag) {
++        if(invalid!=null) { tag.put(KEY,invalid.copy()); return; }
++        if(records.isEmpty()) return;
++        var rows=new ListTag();
++        for(var item:records.values()) {
++            var row=new CompoundTag();
++            row.putUUID("Duty",item.id());
++            row.putUUID("Member",item.member());
++            row.putUUID("Home",item.home());
++            row.putUUID("Founder",item.founder());
++            row.putString("Role",item.role().name());
++            rows.add(row);
++        }
++        tag.put(KEY,rows);
++    }
++
++    void load(CompoundTag tag) {
++        if(!tag.contains(KEY)) return;
++        var raw=tag.get(KEY);
++        try {
++            if(!(raw instanceof ListTag rows)) throw new IllegalArgumentException();
++            var ids=new HashSet<UUID>();
++            var members=new HashSet<UUID>();
++            for(var entry:rows) {
++                if(!(entry instanceof CompoundTag row) || !row.hasUUID("Duty") || !row.hasUUID("Member")
++                        || !row.hasUUID("Home") || !row.hasUUID("Founder")) throw new IllegalArgumentException();
++                var item=new Grant(row.getUUID("Duty"),row.getUUID("Home"),row.getUUID("Founder"),
++                        row.getUUID("Member"),Role.valueOf(row.getString("Role")));
++                if(!ids.add(item.id()) || !members.add(item.member())) throw new IllegalArgumentException();
++                if(matches(item)) records.put(item.member(),item);
++            }
++        } catch(IllegalArgumentException failure) {
++            records.clear();
++            invalid=raw.copy();
++        }
++    }
++
++    static LiteralArgumentBuilder<CommandSourceStack> commands() {
++        var root=Commands.literal("guard").requires(c->c.getEntity() instanceof ServerPlayer && SquadOrder.enabled());
++        root.executes(c->run(c.getSource().getPlayerOrException(),"status",null));
++        for(String op:new String[]{"assign","status","clearorder"})
++            root.then(Commands.literal(op).executes(c->run(c.getSource().getPlayerOrException(),op,null)));
++        root.then(Commands.literal("revoke").then(Commands.argument("duty",StringArgumentType.word())
++                .executes(c->run(c.getSource().getPlayerOrException(),"revoke",StringArgumentType.getString(c,"duty")))));
++        return root;
++    }
++
++    private static int say(ServerPlayer p,int result,String message) {
++        p.sendSystemMessage(Component.literal(message));
++        return result;
++    }
++
++    private static int run(ServerPlayer player,String action,String id) {
++        var level=player.serverLevel();
++        var owner=player.getUUID();
++        if(!SquadOrder.enabled() || level.dimension()!=Level.OVERWORLD || !level.getServer().isSameThread()
++                || level.getPlayerByUUID(owner)!=player || !GovernorCommands.founder(level,owner)) return 0;
++        var data=SettlementData.get(level.getServer()).orElse(null);
++        if(data==null || data.guards.invalid!=null) return say(player,0,"Guard duty records unavailable.");
++        var book=data.guards;
++        if(action.equals("revoke")) {
++            UUID key;
++            try { key=UUID.fromString(id); }
++            catch(IllegalArgumentException bad) { return say(player,0,"Use the full duty ID from /afterfall guard status."); }
++            if(!key.toString().equalsIgnoreCase(id) || !book.revoke(owner,key))
++                return say(player,0,"No matching current duty.");
++            return say(player,1,"Guard duty revoked. Save and quit to keep the change.");
++        }
++        if(action.equals("status")) {
++            int count=0;
++            for(var record:book.records.values()) {
++                if(!record.founder().equals(owner) || !book.matches(record)) continue;
++                count++;
++                var entity=level.getEntity(record.member());
++                String state=entity instanceof Responder guard && guard.availableForOrders()
++                        && guard.order()==null && CampGuard.role(guard)==record.role() ? "present" : "unavailable";
++                say(player,1,record.role()+" "+record.member()+" ("+state+") /afterfall guard revoke "+record.id());
++            }
++            return say(player,1,"Guard duties "+count+". Aim at your recruited officer or soldier and use /afterfall guard assign.");
++        }
++        double reach=player.entityInteractionRange();
++        var eye=player.getEyePosition();
++        var ray=player.getViewVector(1).scale(reach);
++        var hit=ProjectileUtil.getEntityHitResult(player,eye,eye.add(ray),
++                player.getBoundingBox().expandTowards(ray).inflate(1),Entity::isPickable,reach*reach);
++        if(hit==null || !(hit.getEntity() instanceof Responder guard) || !player.canInteractWithEntity(guard,0)
++                || !player.hasLineOfSight(guard) || !guard.availableForOrders()
++                || !SettlementData.canCommand(owner,guard))
++            return say(player,0,"Look at an available officer or soldier from your settlement.");
++        var member=guard.getUUID();
++        var home=data.memberHome(member);
++        if(home==null || !data.mutable(home)) return 0;
++        if(action.equals("clearorder")) {
++            if(guard.order()==null || !guard.order().issuer().equals(owner)) return say(player,0,"No matching squad order.");
++            guard.order(null);
++            return say(player,1,"Squad order cleared. Duty unchanged.");
++        }
++        if(book.records.containsKey(member)) return say(player,0,"Duty already recorded. Use /afterfall guard status.");
++        if(guard.order()!=null) return say(player,0,"Clear the existing order with /afterfall guard clearorder first.");
++        if(guard.alerted() || guard.getTarget()!=null || !guard.patrolIdle() || guard.isInWall())
++            return say(player,0,"This responder is busy.");
++        var record=new Grant(UUID.randomUUID(),home.id(),owner,member,CampGuard.role(guard));
++        book.records.put(member,record);
++        data.setDirty();
++        return say(player,1,"Guard duty recorded. Save and quit to keep it. /afterfall guard revoke "+record.id());
++    }
++}
+--- /dev/null
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -0,0 +1,202 @@
++package dev.afterfall;
++
++import com.mojang.logging.LogUtils;
++import java.util.List;
++import java.util.UUID;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.gui.screens.TitleScreen;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.registries.Registries;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.world.Difficulty;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.*;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.levelgen.WorldOptions;
++import net.minecraft.world.level.levelgen.presets.WorldPresets;
++import net.neoforged.api.distmarker.Dist;
++import net.neoforged.bus.api.SubscribeEvent;
++import net.neoforged.fml.common.EventBusSubscriber;
++import net.neoforged.neoforge.client.event.ClientTickEvent;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Optional;
++import net.minecraft.nbt.CompoundTag;
++import net.minecraft.nbt.Tag;
++import net.minecraft.world.level.ChunkPos;
++
++@EventBusSubscriber(modid=Afterfall.MOD_ID,value=Dist.CLIENT)
++public final class ResidentGuardProof {
++    private static final String WORLD="afterfall-guard-roster";
++    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final Path IDS=Path.of(System.getenv("RUNNER_TEMP")).resolve("duty.ids");
++    private static volatile boolean started,done,shrink;
++    private static boolean closing,initialized;
++    private static volatile UUID connected;
++    private static UUID member,key,home;
++    private static BlockPos post;
++    private static Responder first;
++    private static boolean settlement,personnel,outbreak;
++
++    private static void require(boolean ok,String why) {
++        if(!ok) throw new IllegalStateException("AF_GUARD "+PASS+" "+why);
++    }
++
++    @SubscribeEvent
++    public static void client(ClientTickEvent.Post event) {
++        var mc=Minecraft.getInstance();
++        if (mc.getOverlay()!=null) return;
++        if (!started && mc.screen instanceof TitleScreen title) {
++            require("true".equals(System.getenv("GITHUB_ACTIONS")) && "github-hosted".equals(System.getenv("A4_RUNNER")),
++                    "hosted client only");
++            started=true;
++            if (PASS>1) {
++                mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("reopen cancelled");});
++                return;
++            }
++            var rules=new GameRules();
++            rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false,null);
++            var settings=new LevelSettings(WORLD,GameType.SURVIVAL,false,Difficulty.PEACEFUL,false,
++                    rules,WorldDataConfiguration.DEFAULT);
++            mc.createWorldOpenFlows().createFreshLevel(WORLD,settings,new WorldOptions(7211L,false,false),
++                    r->r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(),title);
++        } else if (done) {
++            if(closing) return;
++            closing=true;
++            mc.level.disconnect();
++            mc.disconnect(new TitleScreen());
++            LogUtils.getLogger().info("AF_GUARD closed pass={}",PASS);
++            mc.stop();
++        } else if (started && mc.player!=null && mc.getSingleplayerServer()!=null && mc.getConnection()!=null
++                && mc.getConnection().getConnection().isConnected()) {
++            connected=mc.player.getUUID();
++            if(shrink) {
++                mc.options.renderDistance().set(3);
++                mc.options.simulationDistance().set(5);
++                shrink=false;
++            }
++        } else connected=null;
++    }
++
++    private static int run(ServerPlayer p,String action) throws Exception {
++        return p.serverLevel().getServer().getCommands().getDispatcher()
++                .execute("afterfall "+action,p.createCommandSourceStack());
++    }
++
++    private static void snapshots(SettlementData data,ServerLevel l) {
++        var root=data.save(new CompoundTag(),l.registryAccess());
++        var changed=root.copy();
++        changed.getList("Survivors",Tag.TAG_COMPOUND).getCompound(0).putString("Role","CIVILIAN");
++        var civilian=SettlementData.load(changed,l.registryAccess());
++        require(civilian.memberHome(member)!=null && civilian.guards.current(member)==null,"changed role");
++        changed=root.copy();
++        changed.getList("Settlements",Tag.TAG_COMPOUND).getCompound(0).putString("Owner",UUID.randomUUID().toString());
++        var moved=SettlementData.load(changed,l.registryAccess());
++        require(moved.memberHome(member)!=null && moved.guards.current(member)==null,"changed founder");
++        changed=root.copy();
++        changed.getList("Survivors",Tag.TAG_COMPOUND).getCompound(0).remove("Settlement");
++        var departed=SettlementData.load(changed,l.registryAccess());
++        require(departed.survivors().size()==1 && departed.memberHome(member)==null
++                && departed.guards.current(member)==null,"departed member");
++        changed=root.copy();
++        changed.remove("ResidentGuardDutyV1");
++        var legacy=SettlementData.load(changed,l.registryAccess());
++        require(legacy.memberHome(member)!=null && legacy.guards.current(member)==null,"legacy grant");
++        changed=root.copy();
++        var duties=changed.getList("ResidentGuardDutyV1",Tag.TAG_COMPOUND);
++        duties.add(duties.getCompound(0).copy());
++        var held=SettlementData.load(changed,l.registryAccess());
++        require(held.guards.current(member)==null && held.memberHome(member)!=null
++                && duties.equals(held.save(new CompoundTag(),l.registryAccess()).get("ResidentGuardDutyV1")),"duplicate");
++        var removed=SettlementData.load(root,l.registryAccess());
++        require(removed.guards.current(member)!=null,"valid checkpoint");
++        removed.residentKilled(member,l.getGameTime());
++        require(removed.guards.current(member)==null,"confirmed removal");
++    }
++
++    @SubscribeEvent
++    public static void tick(ServerTickEvent.Post event) throws Exception {
++        if(done || connected==null || !started) return;
++        var server=event.getServer();
++        var l=server.overworld();
++        var p=server.getPlayerList().getPlayer(connected);
++        if(p==null || p.tickCount<100 || !p.onGround()) return;
++        require(p.tickCount<2100 && GovernorCommands.founder(l,connected) && !p.createCommandSourceStack().hasPermission(2),"private Survival");
++        if(!initialized) {
++            if(PASS==1 && !l.isPositionEntityTicking(p.blockPosition().east(160))) return;
++            settlement=AfterfallConfig.ALPHA4_SETTLEMENTS.get();
++            personnel=AfterfallConfig.PERSONNEL.get();
++            outbreak=AfterfallConfig.ALPHA1_OUTBREAK.get();
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
++            AfterfallConfig.PERSONNEL.set(true);
++            AfterfallConfig.ALPHA1_OUTBREAK.set(true);
++            initialized=true;
++            if(PASS>1) {
++                var lines=Files.readAllLines(IDS);
++                require(connected.toString().equals(lines.getFirst()),"owner");
++                member=UUID.fromString(lines.get(1));
++                key=UUID.fromString(lines.get(2));
++                home=UUID.fromString(lines.get(3));
++                post=BlockPos.of(Long.parseLong(lines.get(4)));
++            }
++        }
++        var data=SettlementData.get(server).orElseThrow();
++        if(PASS==1 && first==null) {
++            var spawn=p.blockPosition();
++            post=spawn.east(156);
++            require(l.isPositionEntityTicking(post) && l.getBlockState(post.below()).is(Blocks.GRASS_BLOCK),"ground");
++            p.teleportTo(post.getX()+0.5,post.getY(),post.getZ()+0.5);
++            var direction=p.getViewVector(1).multiply(1,0,1).normalize();
++            first=Responder.Role.SOLDIER.type.get().create(l);
++            first.setPos(p.position().add(direction.scale(2)));
++            require(l.addFreshEntity(first),"spawn");
++            member=first.getUUID();
++            home=UUID.randomUUID();
++            var role=SettlementRoster.Role.MILITARY;
++            require(data.found(home,SettlementRoster.Owner.PLAYER,connected,post.getX(),post.getZ(),Optional.empty())
++                    && data.register(member,role,role.initial,new SettlementRoster.Needs(0,0,0),SettlementRoster.Personality.BOLD)
++                    && run(p,"guard assign")==0 && data.recruit(member,home),"enroll");
++            require(run(p,"squad hold")==1 && first.order()!=null && run(p,"guard assign")==0
++                    && run(p,"guard clearorder")==1 && first.order()==null,"conflicting order");
++            require(run(p,"guard assign")==1 && run(p,"guard assign")==0 && run(p,"guard status")==1
++                    && run(p,"squad follow")==0 && first.order()==null,"assignment");
++            var old=data.guards.current(member);
++            require(!data.guards.revoke(UUID.randomUUID(),old.id()) && run(p,"guard revoke "+old.id())==1
++                    && run(p,"guard assign")==1 && run(p,"guard revoke "+old.id())==0,"stale revoke");
++            key=data.guards.current(member).id();
++            require(!key.equals(old.id()),"identity reused");
++            snapshots(data,l);
++            Files.write(IDS,List.of(connected.toString(),member.toString(),key.toString(),home.toString(),
++                    Long.toString(post.asLong())));
++            p.teleportTo(spawn.getX()+0.5,spawn.getY(),spawn.getZ()+0.5);
++            shrink=true;
++            return;
++        }
++        require(data.survivors().size()==1 && data.memberHome(member)==data.settlement(home)
++                && data.uniformed(member) && data.depot(data.settlement(home))==null,"membership");
++        if(PASS<=2) {
++            require(data.guards.current(member).id().equals(key),"lost duty");
++            var chunk=new ChunkPos(post);
++            if(l.hasChunkAt(post) || l.areEntitiesLoaded(chunk.toLong()) || l.getEntity(member)!=null) {
++                require(PASS==1,"unexpected load");
++                return;
++            }
++            if(PASS==1) require(first.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
++            else require(run(p,"guard status")==1 && run(p,"guard revoke "+key)==1 && run(p,"guard revoke "+key)==0
++                    && data.guards.current(member)==null && !l.hasChunkAt(post) && l.getEntity(member)==null,"remote revocation");
++        } else {
++            if(l.getEntity(member)==null) return;
++            var guard=(Responder)l.getEntity(member);
++            require(guard.isAlive() && SettlementData.canCommand(connected,guard) && guard.order()==null
++                    && ResidentGuardDuty.permitsSquad(connected,guard) && data.guards.current(member)==null
++                    && guard.getMainHandItem().isEmpty() && guard.getOffhandItem().isEmpty(),"revived duty or gear");
++        }
++        LogUtils.getLogger().info("AF_DUTY pass={} registered=1 assigned={} loaded={}",PASS,data.guards.current(member)!=null,l.hasChunkAt(post));
++        AfterfallConfig.ALPHA4_SETTLEMENTS.set(settlement);
++        AfterfallConfig.PERSONNEL.set(personnel);
++        AfterfallConfig.ALPHA1_OUTBREAK.set(outbreak);
++        done=true;
++    }
++}

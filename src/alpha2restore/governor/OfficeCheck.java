@@ -14,14 +14,14 @@ import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.world.level.ChunkPos;
 
 final class OfficeCheck {
-    private static final BlockPos A = new BlockPos(1032, 72, 8);
-    private static final BlockPos B = new BlockPos(2056, 72, 8);
+    static final BlockPos A = new BlockPos(1032, 72, 8);
+    static final BlockPos B = new BlockPos(2056, 72, 8);
     private static UUID id(int n) { return new UUID(3, n); }
-    private static final Office EAST = new Office(id(1), id(2), id(3));
-    private static final Office WEST = new Office(id(4), id(5), id(6));
+    static final Office EAST = new Office(id(1), id(2), id(3));
+    static final Office WEST = new Office(id(4), id(5), id(6));
     private static final Office NEXT = new Office(id(1), id(2), id(7));
 
-    private static void appoint(GameTestHelper h, SettlementData data, Office office) {
+    static void appoint(GameTestHelper h, SettlementData data, Office office) {
         var site = data.settlement(office.site());
         h.assertTrue(data.register(office.citizen(), Role.CIVILIAN, Role.CIVILIAN.initial,
                 new Needs(0, 0, 0), Personality.PRACTICAL) && data.recruit(office.citizen(), site.id())
@@ -29,7 +29,7 @@ final class OfficeCheck {
                 "native appointment");
     }
 
-    private static void establish(GameTestHelper h, SettlementData data, Office office, BlockPos pos, int amount) {
+    static void establish(GameTestHelper h, SettlementData data, Office office, BlockPos pos, int amount) {
         var level = h.getLevel();
         h.assertTrue(data.found(office.site(), Owner.PLAYER, office.founder(), pos.getX(), pos.getZ(),
                 Optional.empty()), "player settlement");
@@ -40,13 +40,13 @@ final class OfficeCheck {
                 && office.link(level, pos, true) && !office.link(level, pos, true), "unique assignment");
     }
 
-    private static void expect(GameTestHelper h, Office office, int amount, BlockPos... positions) {
+    static void expect(GameTestHelper h, Office office, int amount, BlockPos... positions) {
         var sample = office.report(h.getLevel()).orElseThrow();
         h.assertTrue(sample.complete() && sample.observedMb() == amount
                 && sample.stores().keySet().equals(java.util.Set.of(positions)), "office balance " + amount);
     }
 
-    private static void conserved(GameTestHelper h) {
+    static void conserved(GameTestHelper h) {
         var level = h.getLevel();
         for (var pos : List.of(A, B)) {
             var tag = level.getBlockEntity(pos).saveWithFullMetadata(level.registryAccess());

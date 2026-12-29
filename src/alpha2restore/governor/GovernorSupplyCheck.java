@@ -49,7 +49,7 @@ public final class GovernorSupplyCheck {
     @GameTest(template = "empty", timeoutTicks = 1200)
     public static void observe(GameTestHelper h) {
         if ("true".equals(System.getenv("AF_NATIVE_OFFICE"))) {
-            OfficeCheck.run(h);
+            AuthorityCheck.run(h);
             return;
         }
         var level = h.getLevel();

@@ -32,13 +32,17 @@ public final class GovernorInlets extends SavedData {
                 || !GovernorCommands.founder(level, player.getUUID())) return Optional.empty();
         var data = SettlementData.fromStorage(level.getDataStorage()).orElse(null);
         if (data == null) return Optional.empty();
-        var sites = data.settlements().stream().filter(s -> s.kind() == SettlementRoster.Owner.PLAYER
-                && s.owner().equals(player.getUUID())).limit(2).toList();
-        if (sites.size() != 1) return Optional.empty();
-        var site = sites.getFirst();
+        var site = uniqueHome(data, player.getUUID());
+        if (site == null) return Optional.empty();
         var appointment = data.governors.office(site);
         return appointment == null ? Optional.empty()
                 : Optional.of(new Office(site.id(), player.getUUID(), appointment.citizen()));
+    }
+
+    private static SettlementRoster.Settlement uniqueHome(SettlementData data, UUID founder) {
+        var sites = data.settlements().stream().filter(s -> s.kind() == SettlementRoster.Owner.PLAYER
+                && s.owner().equals(founder)).limit(2).toList();
+        return sites.size() == 1 ? sites.getFirst() : null;
     }
 
     public static Optional<GovernorSupply.Sample> report(ServerPlayer founder) {
@@ -51,7 +55,9 @@ public final class GovernorInlets extends SavedData {
         var office = current(founder).orElse(null);
         if (office == null || !founder.canInteractWithBlock(pos, 0)
                 || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null
-                || !level.mayInteract(founder, pos)) return false;
+                || !level.getWorldBorder().isWithinBounds(pos) || !level.isPositionEntityTicking(pos)
+                || !level.mayInteract(founder, pos) || founder.serverLevel() != level
+                || !office.equals(current(founder).orElse(null))) return false;
         return office.link(level, pos, assign);
     }
 
@@ -67,13 +73,18 @@ public final class GovernorInlets extends SavedData {
             if (!enabled(level)) return null;
             var data = SettlementData.fromStorage(level.getDataStorage()).orElse(null);
             if (data == null) return null;
-            var home = data.settlement(site);
-            if (home == null || home.kind() != SettlementRoster.Owner.PLAYER || !home.owner().equals(founder)
+            var home = uniqueHome(data, founder);
+            if (home == null || !home.id().equals(site)
                     || !data.mutable(home) || data.disputed(home) || data.civilianHome(citizen) != home) return null;
             var current = data.governors.office(home);
             if (current == null || !current.citizen().equals(citizen)) return null;
             var ledger = level.getDataStorage().computeIfAbsent(FACTORY, "afterfall_governor_inlets");
-            return ledger.valid ? ledger : null;
+            if (!ledger.valid) return null;
+            // A transferred home still carrying the former founder's links has unresolved ownership.
+            // Do not report a complete empty home, disclose old locations or silently adopt them.
+            for (var key : ledger.links.values())
+                if (key.site().equals(site) && !key.founder().equals(founder)) return null;
+            return ledger;
         }
 
         Optional<GovernorSupply.Sample> report(ServerLevel level) {

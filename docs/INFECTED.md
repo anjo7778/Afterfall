@@ -4,6 +4,8 @@ This update builds on the Alpha 1 outbreak population preview at 4d4644c. Use a 
 
 ## First eligible outbreak day
 
+The Knellback is a separate monster. See [Knellback field notes](KNELLBACK.md) for its outdoor balance settings. It never replaces a strain in the table below.
+
 | Day | Infected | What changes |
 | --- | --- | --- |
 | 1 | Walker, Fresh | Slow pursuit and fast pursuit respectively |
@@ -25,6 +27,8 @@ These are earliest spawn days. Once all tiers are available, natural rolls are 7
 After three in-game days a Fresh infected can become a Walker or Stalker. Injured Walkers can become Crawlers, damp Walkers can become Overgrown and Stalkers can become Night Hunters at night. The destination's day gate still applies. Named and persistent infected can survive long enough to change. Ordinary despawn rules still apply to wild infected.
 
 ## Protection
+
+Infected have moving jaws, mismatched sockets and a staggered resting pose. Within 18 blocks, individual teeth, torn collars, fingers and extra skin details become visible. The head twitch is cosmetic. Listen for a Screamer and watch the arms for a strike. Changing infectedGoreDetails hides the extra exposed tissue while keeping damaged limbs and missing jaws readable.
 
 A physical projectile crossing the upper 27% of the hitbox deals double base damage before helmet and skull absorption. Routine shots can leave a protected infected standing. Piercing arrows bypass part of the coverage. Tridents wear head protection faster. Axes, maces and tridents wear torso plates faster. Melee uses the torso path. Third-party hitscan weapons need a separate hit-location integration.
 

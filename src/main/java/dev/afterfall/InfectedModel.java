@@ -18,7 +18,7 @@ import static dev.afterfall.InfectedAnatomy.Part.*;
 /** Reuses the humanoid joint rig so held items and worn armor follow each custom silhouette. */
 final class InfectedModel extends ZombieModel<Zombie> {
     private static final int INK = 0x24212a, BONE = 0xe3cd9e, WOUND = 0x982f35,
-            RUST = 0xc15a34, GOLD = 0xffbe5a, SAGE = 0x879273, STEEL = 0x546470;
+            RUST = 0xc15a34, GOLD = 0xffbe5a, STEEL = 0x546470;
     private final ModelPart cube;
     private Strain type = WALKER;
     private int skull, torso, helmet;

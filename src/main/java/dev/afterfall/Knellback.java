@@ -78,7 +78,7 @@ final class Knellback extends Monster {
         entityData.set(STATE, WARN);
         remaining = WINDUP;
         playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 1.4F, .52F);
-        playSound(SoundEvents.RAVAGER_GROWL, .85F, 1.45F);
+        playSound(SoundEvents.RAVAGER_ROAR, .65F, 1.45F);
     }
 
     private void recover() {

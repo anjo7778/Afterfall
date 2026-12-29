@@ -32,6 +32,8 @@ jobs:
           printf '%s\n' 'overrideWidth:800' 'overrideHeight:1000' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' 'soundCategory_master:0.0' > "$dir/options.txt"
           timeout --kill-after=20s 8m xvfb-run -a -s "-screen 0 1280x1200x24" ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/horror.log
           grep -Fq 'ANATOMY DONE' build/horror.log
+          grep -Fq 'KNELLBACK PASS' build/horror.log
+          grep -Fq 'DODGE PASS' build/horror.log
           for name in walker screamer stalker hunter warning pair; do test -s "$dir/screenshots/$name.png"; done
       - name: Save hosted preview
         if: "!cancelled() && steps.compile.outcome == 'success' && github.ref == 'refs/heads/codex/infected-horror-29'"

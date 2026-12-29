@@ -71,6 +71,36 @@ final class HorrorProbe {
             spawn(Population.KNELLBACK.get().create(level),-.72,4,false);
         }
         if (t==375) shot="pair";
-        if (t==405) stage="end";
+        if (t==405) {
+            clear();
+            beast=spawn(Population.KNELLBACK.get().create(level),0,5,true);
+            p.gameEvent(GameEvent.PROJECTILE_SHOOT);
+            require(beast.state()==Knellback.REST,"creative player woke hunter");
+            p.setGameMode(GameType.SURVIVAL);
+            hp=p.getHealth();
+            for (int x=-1;x<=0;x++) for (int h=0;h<3;h++)
+                level.setBlockAndUpdate(new BlockPos(x,y+h,2),Blocks.STONE.defaultBlockState());
+            p.gameEvent(GameEvent.PROJECTILE_SHOOT);
+            require(beast.state()==Knellback.REST,"heard through wall");
+            for (int x=-1;x<=0;x++) for (int h=0;h<3;h++)
+                level.setBlockAndUpdate(new BlockPos(x,y+h,2),Blocks.AIR.defaultBlockState());
+        }
+        if (t==411) {
+            p.setSprinting(true);
+            p.gameEvent(GameEvent.STEP);
+            p.setSprinting(false);
+            require(beast.state()==Knellback.WARN,"missed sprint");
+            p.connection.teleport(4,y,0,0,10);
+            p.gameEvent(GameEvent.PROJECTILE_SHOOT);
+        }
+        if (t==495) {
+            require(beast.state()==Knellback.RECOVER && hp==p.getHealth()
+                    && beast.distanceToSqr(0,y,0)<4 && beast.getTarget()==null,"tracked a sidestep");
+            log("DODGE PASS creative immunity, wall, sprint, fixed destination, recovery on miss");
+        }
+        if (t==595) {
+            require(beast.state()==Knellback.REST,"did not settle");
+            stage="end";
+        }
     }
 }

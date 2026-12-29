@@ -1,0 +1,36 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-city-night.sh, after the three exploration processes and instead of their init scripts.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck', 'alpha3ExplorePart'].each {
+            if (project.providers.gradleProperty(it).isPresent()) throw new GradleException("Run the city night without -P${it}")
+        }
+        ['src/citynight/java', 'src/citypopulation/java', 'src/entitylife/java', 'src/blocktrace/java'].each {
+            project.sourceSets.main.java.srcDir it
+        }
+        def gameDir = project.layout.buildDirectory.dir('alpha3Explore').get().asFile
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(30)
+            maxHeapSize = '5G' // As in the exploration.
+            systemProperty 'afterfall.growthPart', '4' // Read by both recorders.
+            doFirst {
+                def built = { new File(classes, "${it}.class").isFile() }
+                if (!['CityNight', 'CityPopulationWatch', 'EntityLifeWatch', 'BlockTrace'].every(built)) {
+                    throw new GradleException('A fixture of the city night was not compiled')
+                }
+                if (['GunCityCheck', 'BloodPackReload'].any(built)) throw new GradleException('A fixture of the exploration is still there')
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                def copies = [1, 2, 3, 4].findAll { new File(gameDir, "copies/${it}/level.dat").isFile() }
+                if (copies != [1, 2, 3]) throw new GradleException("The night needs the three explored copies, found ${copies}")
+            }
+        }
+    }
+}

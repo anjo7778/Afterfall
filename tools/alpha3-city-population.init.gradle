@@ -1,0 +1,50 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-city-population.sh. The settings of alpha3-loot.init.gradle, with a longer time limit.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the city population check without -P${it}")
+            }
+        }
+        def derived = project.layout.buildDirectory.dir('alpha3-city-population/java').get().asFile
+        if (!new File(derived, 'dev/afterfall/LootCheck.java').isFile()) {
+            throw new GradleException('Run city_population_check.py prepare first')
+        }
+        project.sourceSets.main.java.srcDir derived
+        project.sourceSets.main.java.srcDir 'src/citypopulation/java'
+        def gameDir = project.layout.buildDirectory.dir('alpha3CityPopulation').get().asFile
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(35)
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!['LootCheck', 'CityPopulationWatch'].every { new File(classes, "${it}.class").isFile() }) {
+                    throw new GradleException('LootCheck or CityPopulationWatch was not compiled')
+                }
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).findAll { it.name.endsWith('.jar') }
+                if (jars.size() != 1) throw new GradleException("Expected ZCT Cities alone, found ${jars.size()} mods")
+                if (['saves', 'copies', 'live'].any { new File(gameDir, it).exists() }) {
+                    throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                }
+                project.copy {
+                    from 'tools/alpha3/no-tacz'
+                    into new File(gameDir, 'saves/zct-loot/datapacks/no-tacz')
+                }
+                new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+            }
+        }
+    }
+}

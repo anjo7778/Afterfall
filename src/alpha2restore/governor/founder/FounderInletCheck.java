@@ -50,7 +50,10 @@ public final class FounderInletCheck {
     private static final UUID SUCCESSOR = new UUID(62, 3);
     private static final UUID NEW_OWNER = new UUID(62, 4);
     private static final Office OTHER = new Office(new UUID(63, 1), new UUID(63, 2), new UUID(63, 3));
-    private static volatile boolean narrow;
+    private static volatile boolean narrow, sendOptions, sentOptions;
+    private static volatile int clientRange = -1;
+    private static int unsynced;
+    private static boolean hiddenSeen, removedSeen;
     private static int detached;
     private static int stable;
     private static BlockPos far;
@@ -100,7 +103,15 @@ public final class FounderInletCheck {
             }
             mc.stop();
         } else if (started) {
-            if (narrow && mc.options.renderDistance().get() != 3) mc.options.renderDistance().set(3);
+            if (narrow) {
+                if (mc.options.renderDistance().get() != 3) mc.options.renderDistance().set(3);
+                clientRange = mc.options.renderDistance().get();
+                // Programmatic option changes need not pass through the options screen's send path.
+                if (sendOptions && !sentOptions && mc.getConnection() != null) {
+                    mc.options.broadcastOptions();
+                    sentOptions = true;
+                }
+            }
             connected = mc.player != null && mc.getSingleplayerServer() != null && mc.getConnection() != null
                     && mc.getConnection().getConnection().isConnected() ? mc.player.getUUID() : null;
         }
@@ -229,6 +240,37 @@ public final class FounderInletCheck {
         conserved(level);
     }
 
+    // The hosted failure filter accepts only lowercase letters and hyphens. No positions or IDs.
+    private static String count(int n) {
+        if (n < 0) return "unset";
+        if (n > 40) return "over";
+        String[] words = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"};
+        return n < 10 ? words[n] : words[n / 10] + "-" + words[n % 10];
+    }
+
+    private static String unloadState(ServerLevel level) {
+        var list = level.getServer().getPlayerList();
+        var key = new ChunkPos(far);
+        var at = founder.chunkPosition();
+        int gap = Math.max(Math.abs(key.x - at.x), Math.abs(key.z - at.z));
+        var chunk = level.getChunkSource().getChunkNow(key.x, key.z);
+        return "unload-client-" + count(clientRange)
+                + "-request-" + count(founder.requestedViewDistance())
+                + "-view-" + count(list.getViewDistance())
+                + "-sim-" + count(list.getSimulationDistance())
+                + "-gap-" + count(gap)
+                + (founder.getChunkTrackingView().contains(key) ? "-tracked" : "-outside")
+                + (chunk == null ? "-absent" : "-visible")
+                + (level.isPositionEntityTicking(far) ? "-ticking" : "-idle")
+                + (level.areEntitiesLoaded(key.toLong()) ? "-entities" : "-noentities")
+                + (distant.isRemoved() ? "-removed" : "-retained")
+                + (level.getForcedChunks().contains(key.toLong()) ? "-forced" : "-unforced")
+                + (sentOptions ? "-sent" : sendOptions ? "-pending" : "-automatic")
+                + (hiddenSeen ? "-sawabsence" : "-noabsence")
+                + (removedSeen ? "-sawremoval" : "-noremoval")
+                + "-streak-" + count(detached);
+    }
+
     private static void firstSession(ServerLevel level) {
         var data = settlements(level);
         var previous = new Office(HOME, founder.getUUID(), RESIDENT);
@@ -248,8 +290,15 @@ public final class FounderInletCheck {
             narrow = true;
             return;
         }
-        if (loaded(level) || !distant.isRemoved()) {
-            require(detached == 0, "unexpected-reload");
+        if (clientRange == 3 && founder.requestedViewDistance() > 3) {
+            if (++unsynced == 20) sendOptions = true;
+        } else unsynced = 0;
+        boolean visible = loaded(level);
+        boolean removed = distant.isRemoved();
+        hiddenSeen |= !visible;
+        removedSeen |= removed;
+        if (visible || !removed) {
+            if (detached != 0) require(false, unloadState(level));
             return;
         }
         ++detached;
@@ -264,6 +313,11 @@ public final class FounderInletCheck {
         if (detached >= 10) require(previous.report(level).isEmpty() && !previous.link(level, far, false),
                 "retired-office");
         if (detached == 40) {
+            if (clientRange != 3 || founder.requestedViewDistance() != 3
+                    || level.getServer().getPlayerList().getViewDistance() != 3
+                    || founder.getChunkTrackingView().contains(new ChunkPos(far))
+                    || level.isPositionEntityTicking(far) || level.areEntitiesLoaded(new ChunkPos(far).toLong()))
+                require(false, unloadState(level));
             require(data.found(OTHER.site(), Owner.PLAYER, OTHER.founder(), pos.getX() + 64, pos.getZ(),
                     Optional.empty()), "other-home");
             appoint(level, OTHER);
@@ -333,8 +387,9 @@ public final class FounderInletCheck {
     public static void server(ServerTickEvent.Post event) throws IOException {
         if (!started || done) return;
         var server = event.getServer();
-        require(!server.isDedicatedServer() && ++ticks <= 1200,
-                founder == null ? "connection-deadline" : distant == null ? "visibility-deadline" : "unload-deadline");
+        require(!server.isDedicatedServer(), "integrated-only");
+        if (++ticks > 1200) require(false, founder == null ? "connection-deadline"
+                : distant == null ? "visibility-deadline" : unloadState(server.overworld()));
         var id = connected;
         var player = id == null ? null : server.getPlayerList().getPlayer(id);
         if (founder == null && (player == null || player.tickCount < 100 || !player.onGround())) return;

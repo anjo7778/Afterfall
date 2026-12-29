@@ -27,9 +27,15 @@ jobs:
           suite = ET.parse("build/test-results/test/TEST-dev.afterfall.GovernorPaymentHoldTest.xml")
           cases = suite.findall("testcase")
           expected = {"paidReceiptSurvivesDismissalVacancyAndSuccession","pendingReceiptSurvivesRevocationVacancyAndSuccession","rejectedPlacementLeavesPermitUsableAndRetryPaysOnce"}
-          if len(cases) != 3 or {c.get("name").removesuffix("()") for c in cases} != expected or any(c.find(tag) is not None for c in cases for tag in ("failure","error","skipped")):
+          expected.update({"legacyVacancyKeepsStockWithoutGrantingAuthority","legacyPausedOfficeKeepsFounderControlWithoutPermit"})
+          names = {c.get("name").removesuffix("()") for c in cases}
+          broken = any(c.find(tag) is not None for c in cases for tag in ("failure","error","skipped"))
+          bad = sum(n.startswith(("malformedHoldProtectsOriginalSave(", "refuse overwrite for ")) for n in names)
+          separate = sum(n.startswith(("holdStaysLocalWhileNeighborBuildsThroughSuccession(", "independent shelter while the first settlement holds ")) for n in names)
+          if len(cases) != 14 or len(names) != 14 or not expected <= names or bad != 7 or separate != 2 or broken:
+              print(sorted(names))
               raise SystemExit("Incomplete governor payment evidence")
-          print("Governor payment cases passed: 3")
+          print("Governor payment cases passed: 14")
           PY
       - name: Require the public GameTest baseline
         shell: bash

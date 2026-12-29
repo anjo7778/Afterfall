@@ -42,10 +42,14 @@ jobs:
             --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
             https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar -o lrtactical.jar
           echo 'f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a  lrtactical.jar' | sha512sum --check
-      - name: Check public daytime provider and custom model before and after rejoin
+      - name: Check world-only custom model draws before and after rejoin
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
         run: |
+          # The only injected statement observes a completed face draw on this disposable runner.
+          layer=src/daylight/java/dev/afterfall/client/OutbreakDetails.java
+          test "$(grep -c 'jaw.render(' "$layer")" = 1
+          sed -i '/jaw.render(/a\        dev.afterfall.DayWorld.detail(z);' "$layer"
           printf "\napply from: 'tools/alpha1-day-city/client.gradle'\n" >> build.gradle
-          xvfb-run -a bash gradlew runClient -Palpha1Daylight -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache
+          xvfb-run -a bash gradlew runClient -PworldSkins -Palpha1Daylight -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

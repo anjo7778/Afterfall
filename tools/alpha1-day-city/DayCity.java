@@ -49,7 +49,8 @@ public final class DayCity {
     private static BlockPos site;
     private static Zombie watched, restored;
     private static final java.util.ArrayList<Zombie> added = new java.util.ArrayList<>();
-    private static int ticks, bright, disk, capped, lastAge;
+    static final boolean WORLD_ONLY = Boolean.getBoolean("afterfall.worldSkins");
+    private static int ticks, bright, disk, capped, lastAge, totalBright;
     private static long lastJoin = -1, lastTime;
 
     static void check(boolean ok, String why) {
@@ -81,7 +82,8 @@ public final class DayCity {
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
             if (finish) {
-                LogUtils.getLogger().info("AF_DAY PASS disk={} spawns={} protected=420", disk, fresh.size());
+                if (WORLD_ONLY) LogUtils.getLogger().info("AF_MODEL PASS disk={} previews=0", disk);
+                else LogUtils.getLogger().info("AF_DAY PASS disk={} spawns={} protected={}", disk, fresh.size(), totalBright);
                 mc.stop();
             } else mc.setScreen(new TitleScreen());
         } else if (stage == Stage.CLOSED && screen instanceof TitleScreen && mc.getSingleplayerServer() == null) {
@@ -148,7 +150,7 @@ public final class DayCity {
                 && world.getDayTime() == 6000 && world.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                 && !event.getServer().isPublished() && ++ticks < 2400, "session or deadline");
         if (stage == Stage.OFF) {
-            if (ticks < 220) return;
+            if (ticks < (WORLD_ONLY ? 30 : 220)) return;
             check(fresh.isEmpty() && !AfterfallConfig.ALPHA1_OUTBREAK.get()
                     && world.getBlockEntity(SHOP) instanceof RandomizableContainerBlockEntity box
                     && box.getLootTable() != null && box.getLootTable().location().toString()
@@ -165,6 +167,7 @@ public final class DayCity {
             check(local.size() <= 24 && open <= 6, "too many zombies");
             LogUtils.getLogger().info("AF_ADD tick={} uuid={} pos={} nearby={} exposed={}", world.getGameTime(),
                     z.getUUID(), z.blockPosition(), local.size(), open);
+            if (WORLD_ONLY) continue;
             if (stage != Stage.LIVE || watched != null || z.isBaby() || z.isPassenger()
                     || !z.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || z.getHealth() != z.getMaxHealth()) continue;
             // Retain one real arrival only after admission, solely for the exposure and disk comparison.
@@ -177,6 +180,23 @@ public final class DayCity {
             DayFrame.request("FIRST", identity);
         }
         added.clear();
+        if (WORLD_ONLY) {
+            if (stage == Stage.LIVE) {
+                watched = DayWorld.choose(world, fresh);
+                if (watched == null) return;
+                identity = watched.getUUID();
+                site = watched.blockPosition();
+                watched.setPersistenceRequired();
+                watched.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
+                ticks = 0;
+                stage = Stage.LEAVE;
+            } else if (stage == Stage.OPEN && restored != null && p.tickCount > 20
+                    && world.getEntity(identity) == restored && DayWorld.rejoined(restored)) {
+                check(disk == 1 && restored.isAlive() && !restored.isOnFire(), "disk or exposure");
+                stage = Stage.EXIT;
+            }
+            return;
+        }
         if (stage == Stage.OPEN) {
             if (p.tickCount < 30 || restored == null || world.getEntity(identity) != restored) return;
             check(restored.blockPosition().equals(site) && disk == 1, "disk mismatch");
@@ -207,6 +227,7 @@ public final class DayCity {
         lastAge = z.tickCount;
         lastTime = world.getGameTime();
         bright++;
+        totalBright++;
         if (bright < 210) return;
         if (stage == Stage.LIVE && DayFrame.complete("FIRST") && fresh.size() >= 2 && capped > 0) {
             LogUtils.getLogger().info("AF_DAY SAFE uuid={} ticks={} heldCycles={} fresh={}", identity, bright, capped, fresh.size());

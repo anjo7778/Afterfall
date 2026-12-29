@@ -33,7 +33,7 @@ public final class DayFrame {
     private static final java.util.Set<Zombie> inWorld = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     static void request(String label, UUID uuid) {
-        DayCity.check(pending == null, "overlapping previews");
+        DayCity.check(!DayCity.WORLD_ONLY && pending == null, "overlapping previews");
         pending = new Request(label, uuid);
     }
 
@@ -50,7 +50,7 @@ public final class DayFrame {
         }
     }
 
-    private static long hash(net.minecraft.client.renderer.texture.AbstractTexture texture) {
+    static long hash(net.minecraft.client.renderer.texture.AbstractTexture texture) {
         var image = ((net.minecraft.client.renderer.texture.DynamicTexture) texture).getPixels();
         DayCity.check(image != null && image.getWidth() == 64 && image.getHeight() == 64, "palette missing");
         long fingerprint = 1;

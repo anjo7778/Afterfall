@@ -15,6 +15,8 @@ sourceSets.main.java.srcDir 'tools/alpha1-day-city'
 runs.client.workingDirectory profile
 tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
+    def worldSkins = providers.gradleProperty('worldSkins').isPresent()
+    systemProperty 'afterfall.worldSkins', worldSkins
     timeout = Duration.ofMinutes(20)
     maxHeapSize = '5G'
     doFirst {
@@ -22,6 +24,7 @@ tasks.withType(JavaExec).configureEach {
         new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = false\n'
         new File(profile, 'options.txt').text = '''version:3955
 onboardAccessibility:false
+fov:1.0
 tutorialStep:none
 pauseOnLostFocus:false
 renderDistance:7
@@ -34,6 +37,16 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (worldSkins) {
+            def events = log.readLines().findAll { it.contains('AF_MODEL ') }.collect {
+                it.substring(it.indexOf('AF_MODEL ') + 9).split(' ')[0]
+            }
+            if (events != ['FIRST', 'REJOIN', 'PASS'] || log.contains('AF_LOOK DRAW') ||
+                    log.count('All dimensions are saved') != 2 || !log.contains('AF_ADD tick=')) {
+                throw new GradleException('Expected two normal custom model observations and no previews')
+            }
+            return
+        }
         def markers = log.readLines().findAll { it.contains('AF_DAY ') }.collect {
             it.substring(it.indexOf('AF_DAY ') + 7).split(' ')[0]
         }

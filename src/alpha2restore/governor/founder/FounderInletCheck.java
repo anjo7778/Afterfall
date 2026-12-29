@@ -19,6 +19,8 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.server.level.ChunkLevel;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
@@ -50,6 +52,11 @@ public final class FounderInletCheck {
     private static final UUID SUCCESSOR = new UUID(62, 3);
     private static final UUID NEW_OWNER = new UUID(62, 4);
     private static final Office OTHER = new Office(new UUID(63, 1), new UUID(63, 2), new UUID(63, 3));
+    // A chunk can leave the player's view but remain in the dependency area of ticking chunks.
+    // Place the outer inlet beyond that area, accounting for a block across a chunk boundary.
+    private static final int SIMULATION = 5;
+    private static final int MARGIN = ChunkLevel.MAX_LEVEL - ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING);
+    private static final int SEPARATION = SIMULATION + MARGIN + 2;
     private static volatile boolean narrow, sendOptions, sentOptions;
     private static volatile int clientRange = -1;
     private static int unsynced;
@@ -75,7 +82,8 @@ public final class FounderInletCheck {
                     && "true".equals(System.getenv("GITHUB_ACTIONS")), "runner");
             require(BOOT >= 1 && BOOT <= 3, "phase");
             // Only the disposable profile changes. No movement, input or chunk tickets.
-            mc.options.renderDistance().set(12);
+            mc.options.renderDistance().set(SEPARATION + 2);
+            clientRange = mc.options.renderDistance().get();
             started = true;
             if (BOOT > 1) {
                 mc.createWorldOpenFlows().openWorld(WORLD, () -> {
@@ -200,7 +208,7 @@ public final class FounderInletCheck {
     }
 
     private static BlockPos distantPos() {
-        return new ChunkPos((pos.getX() >> 4) + 10, pos.getZ() >> 4).getMiddleBlockPosition(pos.getY());
+        return new ChunkPos((pos.getX() >> 4) + SEPARATION, pos.getZ() >> 4).getMiddleBlockPosition(pos.getY());
     }
 
     private static boolean loaded(ServerLevel level) {
@@ -258,12 +266,12 @@ public final class FounderInletCheck {
                 + "-request-" + count(founder.requestedViewDistance())
                 + "-view-" + count(list.getViewDistance())
                 + "-sim-" + count(list.getSimulationDistance())
-                + "-gap-" + count(gap)
+                + "-gap-" + count(gap) + "-margin-" + count(MARGIN)
                 + (founder.getChunkTrackingView().contains(key) ? "-tracked" : "-outside")
                 + (chunk == null ? "-absent" : "-visible")
                 + (level.isPositionEntityTicking(far) ? "-ticking" : "-idle")
                 + (level.areEntitiesLoaded(key.toLong()) ? "-entities" : "-noentities")
-                + (distant.isRemoved() ? "-removed" : "-retained")
+                + (distant == null ? "-waiting" : distant.isRemoved() ? "-removed" : "-retained")
                 + (level.getForcedChunks().contains(key.toLong()) ? "-forced" : "-unforced")
                 + (sentOptions ? "-sent" : sendOptions ? "-pending" : "-automatic")
                 + (hiddenSeen ? "-sawabsence" : "-noabsence")
@@ -275,7 +283,11 @@ public final class FounderInletCheck {
         var data = settlements(level);
         var previous = new Office(HOME, founder.getUUID(), RESIDENT);
         if (distant == null) {
-            if (!loaded(level)) return;
+            var key = new ChunkPos(far);
+            if (!loaded(level) || !founder.getChunkTrackingView().contains(key)) return;
+            int simulation = level.getServer().getPlayerList().getSimulationDistance();
+            require(simulation == SIMULATION && Math.abs(key.x - founder.chunkPosition().x) > simulation + MARGIN,
+                    "insufficient-separation");
             // Secondary fixture stock uses the native office setup API. Only the nearby inlet
             // is within player reach. Never pretend a remote block action came from the player.
             require(level.isEmptyBlock(far) && level.setBlockAndUpdate(far,
@@ -389,7 +401,7 @@ public final class FounderInletCheck {
         var server = event.getServer();
         require(!server.isDedicatedServer(), "integrated-only");
         if (++ticks > 1200) require(false, founder == null ? "connection-deadline"
-                : distant == null ? "visibility-deadline" : unloadState(server.overworld()));
+                : unloadState(server.overworld()));
         var id = connected;
         var player = id == null ? null : server.getPlayerList().getPlayer(id);
         if (founder == null && (player == null || player.tickCount < 100 || !player.onGround())) return;

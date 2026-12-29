@@ -296,7 +296,22 @@ def observe():
         clean = completed(proc, log, adapter["FATAL"])
     except Exception:
         clean = False
-    result = adapter["assess"](log, returncode=proc.returncode, clean=clean, street_summary=street)
+    try:
+        result = adapter["assess"](log, returncode=proc.returncode, clean=clean, street_summary=street)
+    except Exception as exc:
+        import traceback
+        context = log + "\n" + proc.stdout.decode(errors="replace")
+        keys = ("AF_ARRIVAL_HOST ", "search state=FOUND", "search state=LOST", "search state=NONE",
+                "result=no_site", "result=verified", "ended without a handover", "AF_ARRIVAL ", "AF_CURB ",
+                "All dimensions are saved", "OutOfMemoryError", "exit value 137", "ModLoadingException",
+                "NoClassDefFoundError", "ClassNotFoundException", "IllegalStateException", "NoSuchMethodError",
+                "MixinApplyError", "NullPointerException", "Exception in server tick loop", "Failed to load registries")
+        print(json.dumps({"exit":proc.returncode,"clean":clean,"stages":[log.count(k) for k in keys[:10]],
+              "errors":[k for k in keys[10:] if k in context],
+              "check":[x.lineno for x in traceback.extract_tb(exc.__traceback__) if Path(x.filename).name in
+                       ("arrival_evidence.py","street_evidence.py")],
+              "frames":re.findall(r"(?:ArrivalHost|ArrivalObserver|ResidentStreet|ArrivalCity|DaylightCycle)\.java:[0-9]+",context)[:6]}),file=sys.__stdout__,flush=True)
+        raise
     status, passed, counts = result["status"], result["passed"], result.get("counts", {})
     require(status in OUTCOMES and type(passed) is bool and passed == (status == "street_witness"))
     require(isinstance(counts, dict) and all(re.fullmatch(r"[a-z][a-z0-9_]{0,60}", k)

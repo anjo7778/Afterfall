@@ -17,13 +17,13 @@ jobs:
     if: github.event_name == 'push' && github.event.before == '806a62ccd2335d29b1c9075a5f756b1cefd48213' && github.event.head_commit.message == '[bd2-none] Check four residents without guard grants' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd2-none.yml
   arrival:
-    if: github.event_name == 'push' && github.event.before == '8cb55d4d058c7563ba3dbfd1b54aba2e1c0e34eb' && github.event.head_commit.message == '[arrival] Observe daylight zombie admissions near the first ZCT owner' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    if: github.event_name == 'push' && github.event.before == 'e2985abcee442357dd3ecaef5fc560985f9aa9f8' && github.event.head_commit.message == '[arrival] Classify missing arrival evidence and startup failures' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-arrival.yml
   founder-split:
     if: github.event_name == 'push' && github.event.before == '33d222eefbb80bdac723ecc6250573a989bdf6fc' && github.event.head_commit.message == '[water-split] Verify combined founder water across five sessions' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-founder-split.yml
   core:
-    if: github.event_name != 'push' || github.event.before != '33d222eefbb80bdac723ecc6250573a989bdf6fc' || github.event.head_commit.message != '[water-split] Verify combined founder water across five sessions'
+    if: github.event_name != 'push' || github.event.before != 'e2985abcee442357dd3ecaef5fc560985f9aa9f8' || github.event.head_commit.message != '[arrival] Classify missing arrival evidence and startup failures'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

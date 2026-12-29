@@ -21,7 +21,7 @@ jobs:
       OBSERVER_REV: 2173862dc0e5c6073cb7ea264c1c70860797dbcc
       # Only the supervisor can fill this after reviewing Phase 1's arrival.gradle.
       OBSERVER_PACKAGE_SHA256: 43e81cd84b47b43fe2b81aabbb52ebc4ce8995e8f61a5f040a05a8cfcc960560
-      QA_SHA256: 98716eb03810c4c516712cdc7942869595bb99c6a3379720884f2d3f8dc9d4a8
+      QA_SHA256: 289ea7914f5f571355d307415af16d22f1d97134c38ace1c96ab127e3de85532
     steps:
       - name: Require approved public pins and one hosted combined push
         env:

@@ -61,8 +61,16 @@ public final class DoorCheck {
         level.setBlockAndUpdate(pos.south(2).below(), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(pos, controller.defaultBlockState());
         var unit = (BarrelBlockEntity) level.getBlockEntity(pos);
-        FridgeEnergy.install(unit, false);
-        mode.start(unit, temp);
+        if (controller == Blocks.BARREL) {
+            FridgeEnergy.install(unit, false);
+            mode.start(unit, temp);
+        } else {
+            h.assertTrue(mode.read(unit).equals(new RoomClimate.Reading(mode, level.getGameTime(),
+                    0, temp, true, false)), "Placement did not start at ambient");
+            h.assertTrue(FridgeEnergy.read(unit).equals(new FridgeEnergy.State(false, 0, 0)),
+                    "Placement granted FE");
+            LogUtils.getLogger().info("AF_PLACED mode={} ambient={} held=0 spent=0", mode, temp);
+        }
         var room = new Room(unit, mode, door);
         room.set(false);
         h.assertTrue(RoomClimate.volume(unit) == 0, "Default room policy changed");

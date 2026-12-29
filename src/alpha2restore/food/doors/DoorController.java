@@ -74,6 +74,22 @@ public final class DoorController extends BarrelBlock {
         event.modify(BlockEntityType.BARREL, cooler);
     }
 
+    // Only a new server block transition may commission a controller. Never repair or
+    // replace a partial record on load, a repeated notification or a barrel state change.
+    @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState previous, boolean moving) {
+        super.onPlace(state, level, pos, previous, moving);
+        if (!(level instanceof ServerLevel) || moving || previous.is(this) || !state.is(this)
+                || !(level.getBlockEntity(pos) instanceof BarrelBlockEntity unit)
+                || unit.isRemoved() || !unit.getBlockState().is(this)) return;
+        var tags = unit.getPersistentData();
+        if (tags.contains("afterfall:fridge_fe_v1") || tags.contains("afterfall:room_heat_trial_v1")
+                || tags.contains("afterfall:room_cool_trial_v1")) return;
+        // Existing RoomClimate ambient endpoints in tenths C. No conditioning credit.
+        mode.start(unit, mode == RoomClimate.HEATING ? 100 : 320);
+        FridgeEnergy.install(unit, false);
+    }
+
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
         if (level.isClientSide) return null;

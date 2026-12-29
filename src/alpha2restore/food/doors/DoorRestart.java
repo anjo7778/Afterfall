@@ -19,6 +19,15 @@ public final class DoorRestart {
     private static final BlockPos A = new BlockPos(260, 72, 8);
     private static final BlockPos B = A.east(7);
 
+    private static final String SAVED = "afterfall:door_test_snapshot";
+
+    private static long[] snapshot(DoorCheck.Room room) {
+        var r = room.mode().read(room.unit());
+        var p = FridgeEnergy.read(room.unit());
+        return new long[]{r.through(), r.unknown(), r.temperature(), r.demand() ? 1 : 0,
+                r.active() ? 1 : 0, p.source() ? 1 : 0, p.charge(), p.spent()};
+    }
+
     private static void meter(GameTestHelper h, DoorCheck.Room room, int spent, int held) {
         h.assertTrue(FridgeEnergy.read(room.unit()).equals(new FridgeEnergy.State(false, held, spent)),
                 "Unexpected controller energy");
@@ -33,6 +42,11 @@ public final class DoorRestart {
         var room = new DoorCheck.Room(unit, mode, heating ? Blocks.OAK_DOOR : Blocks.IRON_DOOR);
         block.trace("reopened", level, unit);
         var prior = mode.read(unit);
+        var saved = unit.getPersistentData().getLongArray(SAVED);
+        h.assertTrue(java.util.Arrays.equals(saved, snapshot(room)), "Reload changed saved controller");
+        h.assertTrue(prior.active() && prior.temperature() == (heating ? 103 : 317), "Reload lost conditioned state");
+        LogUtils.getLogger().info("AF_RESUMED mode={} temp={} through={} held=10 spent=10", mode,
+                prior.temperature(), prior.through());
         meter(h, room, 10, 10);
         h.assertTrue(RoomClimate.volume(unit, true) == 0, "Expected saved open doorway");
         h.runAtTickTime(80, () -> {
@@ -78,11 +92,6 @@ public final class DoorRestart {
             long[] initial = new long[2];
             // A forced chunk can be resident before block entities are dispatched. Observe a
             // vanilla transfer before commissioning, never wait for the tested controller itself.
-            // Request both factories before the readiness gate, even if dispatch is delayed.
-            level.setBlockAndUpdate(A, DoorController.heater.defaultBlockState());
-            level.setBlockAndUpdate(B, DoorController.cooler.defaultBlockState());
-            DoorController.heater.trace("uncommissioned", level, (BarrelBlockEntity) level.getBlockEntity(A));
-            DoorController.cooler.trace("uncommissioned", level, (BarrelBlockEntity) level.getBlockEntity(B));
             var probe = A.north(4);
             level.setBlockAndUpdate(probe.below(), Blocks.BARREL.defaultBlockState());
             level.setBlockAndUpdate(probe, Blocks.HOPPER.defaultBlockState());
@@ -104,8 +113,8 @@ public final class DoorRestart {
                             return;
                         }
                         start[0] = now;
-                        rooms[0] = DoorCheck.build(h, A, RoomClimate.HEATING, Blocks.OAK_DOOR, 160, DoorController.heater);
-                        rooms[1] = DoorCheck.build(h, B, RoomClimate.COOLING, Blocks.IRON_DOOR, 260, DoorController.cooler);
+                        rooms[0] = DoorCheck.build(h, A, RoomClimate.HEATING, Blocks.OAK_DOOR, 100, DoorController.heater);
+                        rooms[1] = DoorCheck.build(h, B, RoomClimate.COOLING, Blocks.IRON_DOOR, 320, DoorController.cooler);
                         for (int i = 0; i < rooms.length; i++)
                             initial[i] = rooms[i].mode().read(rooms[i].unit()).through();
                         DoorController.heater.trace("installed", level, rooms[0].unit());
@@ -132,12 +141,20 @@ public final class DoorRestart {
                             h.assertTrue(!power.source(), label + " wrong port");
                             h.assertTrue(power.spent() == 10, label + " first debit mismatch");
                             h.assertTrue(power.charge() == 0, label + " first balance mismatch");
-                            h.assertTrue(reading.temperature() == (i == 0 ? 162 : 258), label + " first temperature mismatch");
+                            h.assertTrue(reading.temperature() == (i == 0 ? 103 : 317), label + " first temperature mismatch");
                         }
                         for (var room : rooms) {
                             room.set(true);
                             room.fill(h);
                             meter(h, room, 10, 10);
+                            var unit = room.unit();
+                            var saved = snapshot(room);
+                            var state = unit.getBlockState();
+                            // Replay a fresh-placement notification with existing records.
+                            state.onPlace(level, unit.getBlockPos(), Blocks.AIR.defaultBlockState(), false);
+                            h.assertTrue(java.util.Arrays.equals(saved, snapshot(room)), "Placement replay reset state");
+                            unit.getPersistentData().putLongArray(SAVED, saved);
+                            unit.setChanged();
                         }
                         finish(h, chunk, phase);
                     }

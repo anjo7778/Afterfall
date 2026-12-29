@@ -1,0 +1,367 @@
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -33,1 +33,222 @@
+-    private static final int PASS=1;
++    private static volatile int PASS=1;
++    private static final String END=System.getenv("A4_BD9_END");
++    private static final boolean LEFT="left".equals(END);
++    private static volatile boolean inspect;
++    private static Thread serverThread;
++    private static ResidentPermitReopen observer;
++    private static net.minecraft.nbt.ListTag inventory;
++    private static java.util.Set<String> issued;
++    private static Path pinned;
++    private static int calm,checked,healthy;
++    private static boolean restored;
++    private static Runnable collector;
++    private static volatile boolean failed;
++
++    private static Path root(ServerLevel l) {
++        try {
++            var world=l.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                    .toAbsolutePath().normalize();
++            require(world.equals(Path.of("saves",WORLD).toAbsolutePath().normalize())
++                    && world.equals(world.toRealPath()),"world path");
++            return world;
++        } catch(Exception bad) {
++            throw new IllegalStateException("BD9_HOLD world");
++        }
++    }
++
++    private static void regular(Path file,long max) throws java.io.IOException {
++        require(Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
++                && Files.size(file)>0 && Files.size(file)<=max,"checkpoint file");
++    }
++
++    // Run while the server is stopped. Check the actual ledger before any history reconciliation.
++    private static void disk() throws java.io.IOException {
++        require(!failed && stopping && stopped && healthy==PASS && checked+1==PASS && pinned.equals(pinned.toRealPath()),"disk order");
++        var root=pinned;
++        var data=root.resolve("data");
++        var history=data.resolve("afterfall_deliveries/guard_history");
++        for(var dir:List.of(root,data,history.getParent(),history))
++            require(Files.isDirectory(dir,java.nio.file.LinkOption.NOFOLLOW_LINKS),"checkpoint directory");
++        regular(IDS,1024);
++        regular(root.resolve("level.dat"),32L*1024*1024);
++        require(grant.founder().equals(connected) && grant.home().equals(home) && grant.member().equals(member)
++                && grant.role()==SettlementRoster.Role.POLICE && grant.id().equals(key)
++                && grant.bell().pos().equals(bell) && grant.bell().identity().equals(marker),"original binding");
++        require(Files.readAllLines(IDS).equals(List.of(connected.toString(),member.toString(),key.toString(),
++                home.toString(),Long.toString(post.asLong()),Long.toString(bell.asLong()),marker.toString(),
++                Long.toString(depot.asLong()),receipt.request().toString(),permit.gun().gun().toString(),
++                permit.depot().barrel().toString())) && writes==3,"checkpoint changed");
++
++        String stamp=key+" "+member+" "+home+" "+connected+" POLICE closed "+bell.asLong()+" "+marker;
++        var state=history.resolve(member+".state");
++        regular(state,stamp.length());
++        require(Files.readString(state).equals(stamp),"saved revocation");
++        var keys=new java.util.HashSet<String>();
++        try(var files=Files.newDirectoryStream(history)) {
++            for(var file:files) {
++                String name=file.getFileName().toString();
++                if(name.equals(member+".state")) continue;
++                require(issued.contains(name) && Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
++                        && Files.size(file)==0
++                        && keys.add(name),"history files");
++            }
++        }
++        require(keys.size()==3 && issued.equals(keys),"grant changed");
++        var file=data.resolve(SettlementData.FILE_NAME+".dat");
++        regular(file,8L*1024*1024);
++        var envelope=net.minecraft.nbt.NbtIo.readCompressed(file,net.minecraft.nbt.NbtAccounter.create(16L*1024*1024));
++        require(envelope.contains("data",Tag.TAG_COMPOUND),"ledger envelope");
++        var saved=envelope.getCompound("data");
++        require(saved.contains("Version",Tag.TAG_INT) && saved.getInt("Version")==SaveVersion.CURRENT,"ledger version");
++        var sites=saved.getList("Settlements",Tag.TAG_COMPOUND);
++        var people=saved.getList("Survivors",Tag.TAG_COMPOUND);
++        var site=sites.getCompound(0);
++        var person=people.getCompound(0);
++        require(!saved.contains("ResidentGuardDutyV1") && !saved.contains("Depots")
++                && !saved.contains("SupplyWarehouses") && sites.size()==1 && people.size()==1
++                && home.toString().equals(site.getString("Id")) && connected.toString().equals(site.getString("Owner"))
++                && "PLAYER".equals(site.getString("Kind")) && !site.contains("Project")
++                && site.contains("X",Tag.TAG_INT) && site.getInt("X")==post.getX()
++                && site.contains("Z",Tag.TAG_INT) && site.getInt("Z")==post.getZ()
++                && (!site.contains("Queue") || site.contains("Queue",Tag.TAG_LIST)
++                        && ((net.minecraft.nbt.ListTag)site.get("Queue")).isEmpty())
++                && member.toString().equals(person.getString("Id")) && "POLICE".equals(person.getString("Role"))
++                && home.toString().equals(person.getString("Settlement")),"saved membership");
++        var host=net.minecraft.nbt.NbtIo.readCompressed(root.resolve("level.dat"),
++                net.minecraft.nbt.NbtAccounter.create(32L*1024*1024)).getCompound("Data").getCompound("Player");
++        require(connected.equals(host.getUUID("UUID")) && inventory.equals(host.get("Inventory")),"saved founder");
++        checked++;
++        LogUtils.getLogger().info("AF4_BD9 disk={} closed=1 citizen=1 founder=1 writes=3",PASS);
++    }
++
++    // Only inspect the already active roster and loaded bell. Never initiate ledger attachment here.
++    private static ResidentPermitReopen.Identity records(ServerLevel l,UUID who) {
++        require(l==active && l.getServer().isSameThread() && who.equals(member)
++                && first.level()==l && l.getEntity(who)==first && first.isAlive() && !first.isRemoved()
++                && SettlementData.guardLedger(l)==ledger.guards && ledger.guards.current(who)==null
++                && !ledger.losses.contains(who),"records");
++        var site=ledger.memberHome(who);
++        require(site!=null && site==ledger.settlement(home) && grant.founder().equals(site.owner())
++                && site.x()==post.getX() && site.z()==post.getZ() && site.queue().isEmpty()
++                && site.project().isEmpty(),"records home");
++        var chunk=l.getChunkSource().getChunkNow(bell.getX()>>4,bell.getZ()>>4);
++        require(chunk!=null && chunk.getBlockState(bell).is(Blocks.BELL),"records bell");
++        var block=chunk.getBlockEntities().get(bell);
++        require(block instanceof net.minecraft.world.level.block.entity.BellBlockEntity,"records anchor");
++        var tag=block.getPersistentData();
++        var revision=ResidentGuardDuty.revision(first);
++        require(!block.isRemoved() && tag.hasUUID("afterfall_guard_bell_v1")
++                && marker.equals(tag.getUUID("afterfall_guard_bell_v1")) && key.equals(revision),"records revision");
++        return new ResidentPermitReopen.Identity(site.id(),block.getBlockPos().immutable(),
++                tag.getUUID("afterfall_guard_bell_v1"),revision.toString());
++    }
++
++    private static void endpoint() {
++        records(active,member);
++        require(active==active.getServer().overworld() && first.getUUID().equals(member)
++                && first.availableForOrders() && bell.closerToCenterThan(first.position(),16)
++                && ResidentGuardDuty.live(active,member).isEmpty() && ResidentGuardDuty.liveBell(active,member).isEmpty()
++                && GuardGoal.afterWrite==collector && writes==3 && active.hasChunkAt(depot) && first.isAlive() && first.order()==null
++                && !first.onDuty() && active.getEntity(member)==first && ledger.guards.current(member)==null
++                && first.goalSelector.getAvailableGoals().stream().noneMatch(g->g.getGoal() instanceof BellGuardGoal
++                        || (g.getGoal() instanceof GuardGoal && (!LEFT || g.isRunning()))),"stale goal");
++        var answer=SupplyPermit.look(first);
++        require(AfterfallConfig.ALPHA5_LOGISTICS.get()==(LEFT || logistics) && answer.permit()==null
++                && answer.answer()==((LEFT || logistics)?SupplyPermit.Answer.NOT_GRANTED:SupplyPermit.Answer.SWITCHED_OFF),
++                "revoked permit");
++        var tags=first.getPersistentData();
++        if(!LEFT) {
++            require(!tags.contains(GuardGoal.GUARD) && !tags.contains("AfterfallPermitProbeHand")
++                    && active.isEmptyBlock(depot) && active.getBlockEntity(depot)==null
++                    && first.getOffhandItem().isEmpty()
++                    && original.saveOptional(active.registryAccess()).equals(first.getMainHandItem().saveOptional(active.registryAccess())),
++                    "cleanup changed");
++        } else {
++            require(active.getBlockEntity(depot) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity store
++                    && permit.depot().barrel().equals(store.getPersistentData().getUUID(SupplyPermit.STORE_ID))
++                    && paidLedger.equals(store.getPersistentData().get(SupplyPermit.LEDGER))
++                    && assignment.equals(tags.get(GuardGoal.GUARD)) && tags.contains("AfterfallPermitProbeHand")
++                    && GunId.of(first.getMainHandItem()).filter(permit.gun().gun()::equals).isPresent(),"payment changed");
++        }
++    }
++
++    private static void second(ServerTickEvent.Post event) throws Exception {
++        var server=event.getServer();
++        var l=server.overworld();
++        var p=server.getPlayerList().getPlayer(grant.founder());
++        if(!initialized) {
++            require(server.getTickCount()<2100 && writes==3,"reopen deadline");
++            if(connected==null || p==null || !l.hasChunkAt(bell) || !l.hasChunkAt(depot)
++                    || !(l.getEntity(member) instanceof Responder next) || !l.isPositionEntityTicking(next.blockPosition())) return;
++            require(connected.equals(grant.founder()) && l!=active && server!=active.getServer() && next!=first
++                    && member.equals(next.getUUID()) && key.equals(grant.id()),"wrong opening");
++            require(checked==1 && pinned.equals(root(l)) && server.isSameThread() && SquadOrder.enabled()
++                    && AfterfallConfig.ALPHA5_LOGISTICS.get()==(LEFT || logistics),"reopen context");
++            serverThread=Thread.currentThread();
++            active=l;
++            first=next;
++            ledger=SettlementData.get(server).orElseThrow();
++            initialized=true;
++            founderCheck(p);
++            observer.reopened(l,first);
++            // No commands or repeated setup on this opening. Sample on the next post tick.
++            observed=l.getGameTime();
++            return;
++        }
++        require(l==active && p!=null && l.getGameTime()==observed+1,"reopen continuity");
++        observed=l.getGameTime();
++        founderCheck(p);
++        boolean complete=observer.unchanged();
++        // NORMAL observes the result of LOWEST from the previous tick. Tick 201 acknowledges sample 200.
++        require(++calm<=201 && complete==(calm==201),"observation length");
++        if(!complete) return;
++        founderCheck(p);
++        LogUtils.getLogger().info("AF4_BD9 second={} samples=200 polls=201 duty=closed citizen=1 writes=3",END);
++        done=true;
++    }
++
++    private static void founderCheck(ServerPlayer p) {
++        require(connected!=null && connected.equals(grant.founder()) && p.getUUID().equals(connected)
++                && !p.hasDisconnected() && p.serverLevel()==active && active.getServer().isSameThread()
++                && GovernorCommands.founder(active,connected) && !p.createCommandSourceStack().hasPermission(2)
++                && active.getServer().getPlayerList().getPlayerCount()==1 && SquadOrder.enabled()
++                && (!LEFT || AfterfallConfig.ALPHA5_LOGISTICS.get())
++                && inventory.equals(p.getInventory().save(new net.minecraft.nbt.ListTag()))
++                && active.isPositionEntityTicking(first.blockPosition()) && ResidentGuardDuty.live(active,member).isEmpty(),
++                "reopened founder");
++        ownership(active,SettlementData.get(active.getServer()).orElseThrow());
++        endpoint();
++    }
++
++    private static void abort(Throwable failure) {
++        if(failed) return;
++        failed=true;
++        try {
++            if(PASS==1 && probe!=null) {
++                // close() reads the original barrel. Never seek it in an unloaded or retired level.
++                require(!stopped && Thread.currentThread()==serverThread && active.getServer().isSameThread()
++                        && active.getServer().overworld()==active && first.level()==active
++                        && active.getEntity(member)==first && !first.isRemoved()
++                        && active.getChunkSource().getChunkNow(depot.getX()>>4,depot.getZ()>>4)!=null,
++                        "cleanup unavailable");
++                probe.close();
++            }
++        } catch(Throwable cleanup) {
++            failure.addSuppressed(new IllegalStateException("BD9_HOLD cleanup"));
++        } finally {
++            try { resetSettings(); }
++            catch(Throwable bad) { failure.addSuppressed(new IllegalStateException("BD9_HOLD settings")); }
++        }
++    }
++
++    private static void resetSettings() {
++        if(restored) return;
++        restored=true;
++        if(previousWrite!=null) GuardGoal.afterWrite=previousWrite;
++        if(initialized || previousWrite!=null) {
++            AfterfallConfig.ALPHA4_SETTLEMENTS.set(settlement);
++            AfterfallConfig.PERSONNEL.set(personnel);
++            AfterfallConfig.ALPHA1_OUTBREAK.set(outbreak);
++            AfterfallConfig.ALPHA5_LOGISTICS.set(logistics);
++        }
++    }
+@@ -162,8 +383,19 @@
+-    @SubscribeEvent
+-    public static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent e) {
+-        if(!closing || !done) return;
+-        require(!stopping && e.getServer().overworld()==active && revoked && ledger.guards.current(member)==null
+-                && active.getEntity(member)==first && first.isAlive() && first.order()==null && ledger.survivors().size()==1
+-                && net.minecraft.world.item.ItemStack.matches(original,first.getMainHandItem())
+-                && first.getOffhandItem().isEmpty() && active.isEmptyBlock(depot),"stop state");
+-        stopping=true;
++    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
++    public static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent e) {
++        try {
++            // Phase 5 checks the live endpoint at NORMAL. A recorded failure must stop this opening here.
++            require(!failed && !stopping && !stopped && observer!=null && healthy==checked && checked+1==PASS
++                    && Thread.currentThread()==serverThread && e.getServer().isSameThread()
++                    && e.getServer().overworld()==active,"stop context");
++            observer.checkHealthy();
++            require(closing && done && revoked
++                    && (PASS==1 || calm==201) && ledger.survivors().size()==1 && ledger.settlement(home)!=null
++                    && ledger.memberHome(member)==ledger.settlement(home) && !ledger.losses.contains(member),"stop state");
++            endpoint();
++            healthy=PASS;
++            stopping=true;
++            LogUtils.getLogger().info("AF4_BD9 health={} writes=3",PASS);
++        } catch(RuntimeException | Error failure) {
++            abort(failure);
++            throw failure;
++        }
+@@ -174,1 +406,12 @@
+-        if(closing && stopping && active.getServer()==e.getServer()) stopped=true;
++        try {
++            require(!failed && closing && stopping && !stopped && healthy==PASS && checked+1==PASS
++                    && Thread.currentThread()==serverThread && active.getServer()==e.getServer()
++                    && writes==3 && GuardGoal.afterWrite==collector,"stop accounting");
++            stopped=true;
++        } catch(RuntimeException | Error failure) {
++            failed=true;
++            throw failure;
++        } finally {
++            // Never act on entities after shutdown. Leave the hook installed across the first save.
++            if(!stopped || PASS==2) resetSettings();
++        }
+@@ -196,1 +439,22 @@
+-        if (closing || mc.getOverlay()!=null) return;
++        if(mc.getOverlay()!=null) return;
++        if(inspect) {
++            require(!failed && healthy==PASS,"unverified stop");
++            if(!(mc.screen instanceof TitleScreen) || mc.level!=null || mc.getSingleplayerServer()!=null
++                    || serverThread.isAlive()) return;
++            require(!failed && stopping && stopped && done && closing,"stop order");
++            inspect=false;
++            try { disk(); }
++            catch(Exception failure) { failed=true; throw new IllegalStateException("BD9_HOLD disk"); }
++            if(PASS==2) {
++                mc.stop();
++                return;
++            }
++            require(PASS==1 && checked==1,"unexpected reopen");
++            PASS=2;
++            connected=null;
++            initialized=false;
++            stopping=stopped=done=closing=false;
++            mc.createWorldOpenFlows().openWorld(WORLD,()->{throw new IllegalStateException("BD9 reopen cancelled");});
++            return;
++        }
++        if(closing) return;
+@@ -202,1 +466,3 @@
+-                    && "github-hosted".equals(System.getenv("AF_FOUNDER_RUNNER")),"BD8 only");
++                    && "github-hosted".equals(System.getenv("AF_FOUNDER_RUNNER"))
++                    && "github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))
++                    && (LEFT || "cleaned".equals(END)),"BD9 only");
+@@ -221,2 +487,2 @@
+-            require(stopped && stopping,"server ended without checked save");
+-            mc.stop();
++            require(!failed && stopped && stopping && healthy==PASS,"server ended without checked save");
++            inspect=true;
+@@ -285,30 +551,21 @@
+-        boolean normal=false;
+-        try {
+-            observe(event);
+-            normal=true;
+-        } finally {
+-            if(!normal || finished) {
+-                try {
+-                    if(probe!=null) probe.close();
+-                    if(normal) {
+-                        ownership(active,ledger);
+-                        require(active.isEmptyBlock(depot) && first.getOffhandItem().isEmpty()
+-                                && net.minecraft.world.item.ItemStack.matches(original,first.getMainHandItem())
+-                                && !first.getPersistentData().contains(GuardGoal.GUARD)
+-                                && !first.getPersistentData().contains("AfterfallPermitProbeHand")
+-                                && AfterfallConfig.ALPHA5_LOGISTICS.get()==logistics && writes==3,"cleanup");
+-                    }
+-                } finally {
+-                    if(previousWrite!=null) GuardGoal.afterWrite=previousWrite;
+-                    if(initialized) {
+-                        AfterfallConfig.ALPHA4_SETTLEMENTS.set(settlement);
+-                        AfterfallConfig.PERSONNEL.set(personnel);
+-                        AfterfallConfig.ALPHA1_OUTBREAK.set(outbreak);
+-                    }
+-                }
+-            }
+-        }
+-        if(finished) {
+-            LogUtils.getLogger().info("AF4_BD8 citizen=1 duty=closed replay=denied accounted=122 restored=1");
+-            done=true;
+-        }
++        require(!failed,"failed opening");
++        try {
++            if(PASS==2) {
++                second(event);
++                return;
++            }
++            observe(event);
++            if(finished) {
++                if(!LEFT) probe.close();
++                ownership(active,ledger);
++                require(inventory.equals(active.getServer().getPlayerList().getPlayer(connected)
++                        .getInventory().save(new net.minecraft.nbt.ListTag())),"founder inventory");
++                endpoint();
++                observer.leaving();
++                LogUtils.getLogger().info("AF4_BD9 first={} citizen=1 duty=closed replay=denied accounted=122",END);
++                done=true;
++            }
++        } catch(Exception | Error failure) {
++            abort(failure);
++            throw failure;
++        }
+@@ -409,2 +666,10 @@
+-                GuardGoal.afterWrite=()->{ writes++; previousWrite.run(); };
+-                probe=ResidentPermitProbe.begin(l,first,depot);
++                collector=()->{ writes++; previousWrite.run(); };
++                GuardGoal.afterWrite=collector;
++                require(l.getServer().isSameThread(),"server thread");
++                serverThread=Thread.currentThread();
++                pinned=root(l);
++                issued=java.util.Set.of(old.id()+".issued",unbound+".issued",bound.id()+".issued");
++                inventory=p.getInventory().save(new net.minecraft.nbt.ListTag());
++                observer=ResidentPermitReopen.before(l,first,depot);
++                probe=ResidentPermitProbe.begin(l,first,depot);
++                observer.records(ResidentGuardProof::records);

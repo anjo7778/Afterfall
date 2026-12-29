@@ -105,6 +105,34 @@ jobs:
       github.event.head_commit.message == '[inlet-metadata] Read Mojang and NeoForged publisher metadata only'
     permissions: {}
     uses: ./.github/workflows/alpha03-inlet-metadata.yml
+  bd9-cleaned:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'e6311ae56751d9b65d16c13825073f901ada8816' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[bd9] Verify cleaned then retained founder revocation across two openings each'
+    uses: ./.github/workflows/alpha03-bd9-founder.yml
+    with:
+      ending: cleaned
+  bd9-left:
+    needs: bd9-cleaned
+    if: >-
+      needs.bd9-cleaned.result == 'success' &&
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == 'e6311ae56751d9b65d16c13825073f901ada8816' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[bd9] Verify cleaned then retained founder revocation across two openings each'
+    uses: ./.github/workflows/alpha03-bd9-founder.yml
+    with:
+      ending: left
   core:
     if: >-
       github.event_name != 'push' ||
@@ -116,7 +144,8 @@ jobs:
        (github.event.before != 'd9ca5c155689c54f656890c9ee8f95658ec8a031' || github.event.head_commit.message != '[district-road] Compile the attached road observer and check synthetic birth evidence') &&
        (github.event.before != '68e0738361cbbba8a7b1e9b8533815a6f9114183' || github.event.head_commit.message != '[district-road-visibility] Verify public access before road compilation and synthetic controls') &&
        (github.event.before != '78594187a39123b9b08315491a4d262dcf494ccb' || github.event.head_commit.message != '[district-1015] Observe one fresh district birth cohort with road context') &&
-       (github.event.before != 'e066ea4d9ed2cf0e393ce6f3f19980d41ad00bab' || github.event.head_commit.message != '[inlet-metadata] Read Mojang and NeoForged publisher metadata only'))
+       (github.event.before != 'e066ea4d9ed2cf0e393ce6f3f19980d41ad00bab' || github.event.head_commit.message != '[inlet-metadata] Read Mojang and NeoForged publisher metadata only') &&
+       (github.event.before != 'e6311ae56751d9b65d16c13825073f901ada8816' || github.event.head_commit.message != '[bd9] Verify cleaned then retained founder revocation across two openings each'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

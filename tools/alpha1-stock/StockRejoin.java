@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
@@ -33,12 +34,14 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import static dev.afterfall.DistrictService.*;
 
-/** Three integrated server lifetimes. Only the first creates providers or supplies. No input or player route. */
+/** Three integrated server lifetimes, one set of providers and deliveries. No input or player route. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class StockRejoin {
     private enum Phase { TITLE, RUN, LEAVE, CLOSED, DONE }
@@ -131,7 +134,7 @@ public final class StockRejoin {
         if (session == 2) {
             LogUtils.getLogger().info("AF_STOCK RESTORED kits=3 hospital=1 military=1 staff=2");
             // A local collapse on Day 1 leaves the adjacent district open. No changes to world time.
-            for (int n = 0; n < District.MAX_LOSSES; n++) data.recordLoss(home);
+            closeDuringCare(p, data);
             require(data.useAid(SEED, neighbor), "unrelated district lost service");
             verify(p, data, true);
         }
@@ -150,6 +153,32 @@ public final class StockRejoin {
                     session == 2 ? "CLOSED" : "DENIED");
         }
         phase = Phase.LEAVE;
+    }
+
+    // Use the real synchronous heal callback, without replacing the game's event handler.
+    private static void closeDuringCare(ServerPlayer p, RegionalOutbreak data) {
+        int[] attempts = {0};
+        Consumer<LivingHealEvent> during = event -> {
+            if (event.getEntity() != p) return;
+            require(event.getAmount() == 4 && p.getHealth() == 14 && ++attempts[0] <= 2, "unexpected heal");
+            if (attempts[0] == 1) {
+                event.setCanceled(true);
+                return;
+            }
+            require(!data.useAid(SEED, home), "second debit inside one district's treatment");
+            for (int n = 0; n < District.MAX_LOSSES; n++) data.recordLoss(home);
+            require(data.report(SEED, home).stage() == District.Stage.OFFLINE, "still accepting new patients");
+        };
+        NeoForge.EVENT_BUS.addListener(LivingHealEvent.class, during);
+        try {
+            require(EmergencyCare.treat(p, data, SEED, home).equals("failed") && attempts[0] == 1
+                    && p.getHealth() == 14 && data.report(SEED, home).aid() == 3, "charged cancelled heal");
+            require(EmergencyCare.treat(p, data, SEED, home).equals("treated") && attempts[0] == 2
+                    && p.getHealth() == 18, "interrupted approved treatment");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(during);
+        }
+        LogUtils.getLogger().info("AF_STOCK HEAL vetoSpent=0 nestedDebit=0 closedInside=true health=18");
     }
 
     private static UUID place(ServerLevel level, BlockPos at, VillagerProfession profession) {
@@ -190,7 +219,7 @@ public final class StockRejoin {
         var inv = p.getInventory();
         require(owner.equals(p.getUUID()) && p.getPersistentData().hasUUID(KEY)
                 && STAMP.equals(p.getPersistentData().getUUID(KEY))
-                && p.getHealth() == 14 && inv.countItem(Afterfall.BANDAGE.get()) == 1
+                && p.getHealth() == (closed ? 18 : 14) && inv.countItem(Afterfall.BANDAGE.get()) == 1
                 && inv.countItem(Items.COOKED_BEEF) == 1, "lost, duplicated or restored supplies");
         require(level.getBlockState(bell).is(Blocks.BELL) && arrivals.equals(Set.of(cleric, relief))
                 && level.getEntity(cleric) instanceof Villager medic && level.getEntity(relief) instanceof Villager worker
@@ -214,7 +243,8 @@ public final class StockRejoin {
         try {
             var player = NbtIo.readCompressed(dir.resolve("playerdata").resolve(owner + ".dat"),
                     NbtAccounter.create(8_388_608L));
-            require(owner.equals(player.getUUID("UUID")) && player.getFloat("Health") == 14, "disk owner or health");
+            require(owner.equals(player.getUUID("UUID")) && player.getFloat("Health") == (session == 1 ? 14 : 18),
+                    "disk owner or health");
             var root = NbtIo.readCompressed(dir.resolve("data/afterfall_outbreak.dat"),
                     NbtAccounter.create(8_388_608L)).getCompound("data");
             var entries = root.getList("Districts", Tag.TAG_COMPOUND);
@@ -228,7 +258,7 @@ public final class StockRejoin {
                 if (district.equals(home)) {
                     var calls = row.getCompound("DispatchV1");
                     require(calls.contains("hospital", Tag.TAG_INT) && calls.contains("military", Tag.TAG_INT)
-                            && row.getInt("Used") == 1 && row.getInt("Losses") == (session == 1 ? 0 : 8)
+                            && row.getInt("Used") == (session == 1 ? 1 : 2) && row.getInt("Losses") == (session == 1 ? 0 : 8)
                             && calls.size() == 3 && calls.contains("police", Tag.TAG_INT) && calls.getInt("police") == 0
                             && calls.getInt("hospital") == 1 && calls.getInt("military") == 1, "lost local debit");
                 } else {
@@ -236,8 +266,8 @@ public final class StockRejoin {
                             && row.getInt("Losses") == 0 && !row.contains("DispatchV1"), "neighbor debit");
                 }
             }
-            LogUtils.getLogger().info("AF_STOCK DISK session={} used=1 police=0 hospital=1 military=1 losses={}",
-                    session, session == 1 ? 0 : 8);
+            LogUtils.getLogger().info("AF_STOCK DISK session={} used={} police=0 hospital=1 military=1 losses={}",
+                    session, session == 1 ? 1 : 2, session == 1 ? 0 : 8);
         } catch (IOException error) {
             throw new IllegalStateException("AF_STOCK ERROR incomplete save", error);
         }

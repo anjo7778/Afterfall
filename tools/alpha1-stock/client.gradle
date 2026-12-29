@@ -34,7 +34,7 @@ autoJump:false
         def markers = log.readLines().findAll { it.contains('AF_STOCK ') }.collect {
             it.substring(it.indexOf('AF_STOCK ') + 9).split(' ')[0]
         }
-        if (markers != ['ISSUED', 'DISK', 'RESTORED', 'CLOSED', 'DISK', 'DENIED', 'DISK', 'PASS']
+        if (markers != ['ISSUED', 'DISK', 'RESTORED', 'HEAL', 'CLOSED', 'DISK', 'DENIED', 'DISK', 'PASS']
                 || !log.contains('AF_STOCK PASS sessions=3 checks=3 diskVillagers=4')
                 || log.count('All dimensions are saved') != 3) {
             throw new GradleException('Missing district conservation or clean shutdown proof')

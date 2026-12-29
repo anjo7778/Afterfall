@@ -1,0 +1,45 @@
+diff --git a/src/main/java/dev/afterfall/RegionalOutbreak.java b/src/main/java/dev/afterfall/RegionalOutbreak.java
+--- a/src/main/java/dev/afterfall/RegionalOutbreak.java
++++ b/src/main/java/dev/afterfall/RegionalOutbreak.java
+@@ -5,3 +5,5 @@
+ import java.util.HashMap;
++import java.util.HashSet;
+ import java.util.Map;
++import java.util.Set;
+ import java.util.function.BooleanSupplier;
+@@ -37,2 +39,3 @@
+     private final Map<District, History> history = new HashMap<>();
++    private final Set<District> treating = new HashSet<>();
+     private long day = 1;
+@@ -97,6 +100,17 @@
+     boolean useAid(long seed, District district) {
+-        if (!readable || report(seed, district).aid() == 0) return false;
+-        history.computeIfAbsent(district, key -> new History(0, 0)).used++;
+-        setDirty();
+-        return true;
++        return useAid(seed, district, () -> true);
++    }
++
++    boolean useAid(long seed, District district, BooleanSupplier treatment) {
++        if (!readable || report(seed, district).aid() == 0 || !treating.add(district)) return false;
++        try {
++            // The heal hook may close the district. Commit a delivered treatment against its original
++            // authorization exactly once, even if nobody else can now start treatment here.
++            if (!treatment.getAsBoolean()) return false;
++            history.computeIfAbsent(district, key -> new History(0, 0)).used++;
++            setDirty();
++            return true;
++        } finally {
++            treating.remove(district);
++        }
+     }
+diff --git a/src/main/java/dev/afterfall/EmergencyCare.java b/src/main/java/dev/afterfall/EmergencyCare.java
+--- a/src/main/java/dev/afterfall/EmergencyCare.java
++++ b/src/main/java/dev/afterfall/EmergencyCare.java
+@@ -75,5 +75,3 @@
+         if (!Wounds.needsCare(player)) return "healthy";
+-        if (!Wounds.treat(player, 4)) return "failed";
+-        data.useAid(seed, district);
+-        return "treated";
++        return data.useAid(seed, district, () -> Wounds.treat(player, 4)) ? "treated" : "failed";
+     }

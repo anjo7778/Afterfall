@@ -29,11 +29,16 @@ jobs:
           pin Wounds 8992b42076825f2b557f3eb05774147521bd66d2
           echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - name: Apply only the two-file treatment candidate on the disposable runner
+        run: |
+          git apply --whitespace=error tools/alpha1-stock/closure.patch
+          git diff --check -- src/main/java
+          git hash-object src/main/java/dev/afterfall/{RegionalOutbreak,EmergencyCare}.java
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Reopen the same disposable world before and after district closure
+      - name: Verify a cancelled heal and a district closing during approved care across reopens
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'

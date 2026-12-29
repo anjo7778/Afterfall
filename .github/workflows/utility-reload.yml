@@ -1,12 +1,12 @@
-name: Check TaCZ reload and refill across respawn
+name: Verify two mounted TaCZ guns through interrupted draw and rejoin
 on:
   push:
     branches: [codex/ci-alpha5-logistics]
     paths:
       - '.github/workflows/utility-reload.yml'
       - 'tools/utility-refill*.gradle'
-      - 'tools/owner-respawn-check.init.gradle'
-      - 'src/alpha5/ownerrespawncheck/**'
+      - 'tools/mount-use-check.init.gradle'
+      - 'src/alpha5/mountusecheck/**'
 permissions:
   contents: read
 jobs:
@@ -31,7 +31,7 @@ jobs:
             printf '%s\n' '{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/paper"}}' > "$root/afterfall/models/item/reserve_box_$n.json"
           done
           printf '%s\n' '{"trial.placeholder":"Synthetic test only"}' > "$root/afterfall_packmounts/lang/en_us.json"
-      - name: Verify selector refusal and native respawn behavior
+      - name: Check loaded pack removal and native gun use
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -41,17 +41,11 @@ jobs:
           jar="$RUNNER_TEMP/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
           curl --proto '=https' --proto-redir '=https' -fsSL --max-time 100 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o "$jar"
           echo "b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  $jar" | sha256sum -c -
-          check_owner() {
-            ./gradlew -I tools/owner-respawn-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain -Palpha1GameTestCheck "-Palpha5Run=ro1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" "$1"
-          }
-          if check_owner help > "$RUNNER_TEMP/refused.txt" 2>&1; then exit 1; fi
-          grep -F 'Apply tools/replaced-player.patch first' "$RUNNER_TEMP/refused.txt" || { tail -40 "$RUNNER_TEMP/refused.txt"; exit 1; }
           git apply tools/replaced-player.patch
           status=0
-          log="$RUNNER_TEMP/ro1.log"
-          check_owner runGameTestServer > "$log" 2>&1 || status=$?
+          log="$RUNNER_TEMP/mu1.log"
+          LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null xvfb-run -a ./gradlew -I tools/mount-use-check.init.gradle --no-daemon --max-workers=1 --no-configuration-cache --console=plain "-Palpha5Run=mu1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "-PtaczJar=$jar" runClient > "$log" 2>&1 || status=$?
           grep -A10 '^FAILURE' "$log" || true
-          grep -E 'error:|symbol:|location:|OutOfMemory|required tests|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$log" | tail -60 || true
+          grep -E 'error:|symbol:|location:|OutOfMemory|Caused by:|[Ff]ailed|AF5 |Exception in thread' "$log" | tail -60 || true
           test "$status" = 0
-          grep -F 'AF5 owner selector: java=9 resources=6' "$log"
-          grep -F 'All 3 required tests passed' "$log"
+          grep -F 'AF5 mount use PASS ' "$log"

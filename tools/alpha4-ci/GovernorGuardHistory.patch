@@ -1,0 +1,302 @@
+--- a/src/main/java/dev/afterfall/SettlementData.java
++++ b/src/main/java/dev/afterfall/SettlementData.java
+@@ -132,1 +132,7 @@
+-    void openReceipts(java.nio.file.Path directory) {
++    static ResidentGuardDuty guardLedger(ServerLevel level) {
++        var data=level.getDataStorage().get(FACTORY,FILE_NAME);
++        return data!=null && data.readable ? data.guards : null;
++    }
++
++    void openReceipts(java.nio.file.Path directory) {
++        guards.attach(directory);
+--- a/src/main/java/dev/afterfall/SquadOrder.java
++++ b/src/main/java/dev/afterfall/SquadOrder.java
+@@ -18,1 +18,2 @@
+-record SquadOrder(Mode mode, UUID issuer, BlockPos anchor) {
++record SquadOrder(Mode mode, UUID issuer, BlockPos anchor, UUID dutyRevision) {
++    SquadOrder(Mode mode, UUID issuer, BlockPos anchor) { this(mode,issuer,anchor,null); }
+@@ -59,1 +60,1 @@
+-            guard.order(new SquadOrder(mode, player.getUUID(), guard.blockPosition()));
++            guard.order(new SquadOrder(mode, player.getUUID(), guard.blockPosition(), ResidentGuardDuty.revision(guard)));
+@@ -71,1 +72,6 @@
+-        if (mode == Mode.FOLLOW) {
++        // An older entity save may still carry a squad instruction from before guard duty.
++        if (!java.util.Objects.equals(dutyRevision, ResidentGuardDuty.revision(guard))) {
++            guard.order(null);
++            return;
++        }
++        if (mode == Mode.FOLLOW) {
+@@ -130,1 +136,2 @@
+-        tag.put(KEY, order);
++        if (dutyRevision != null) order.putUUID("DutyRevision", dutyRevision);
++        tag.put(KEY, order);
+@@ -139,1 +146,3 @@
+-                return new SquadOrder(mode, order.getUUID("Issuer"), BlockPos.of(order.getLong("Anchor")));
++                if (order.contains("DutyRevision") && !order.hasUUID("DutyRevision")) return null;
++                return new SquadOrder(mode, order.getUUID("Issuer"), BlockPos.of(order.getLong("Anchor")),
++                        order.hasUUID("DutyRevision") ? order.getUUID("DutyRevision") : null);
+--- /dev/null
++++ b/src/main/java/dev/afterfall/GuardHistory.java
+@@ -0,0 +1,89 @@
++package dev.afterfall;
++
++import java.io.IOException;
++import java.nio.ByteBuffer;
++import java.nio.channels.FileChannel;
++import java.nio.file.*;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++import java.util.UUID;
++
++/** Per-world denial evidence. Only SavedData can grant duty. No file IO on a duty query. */
++final class GuardHistory {
++    private final Map<UUID,String> latest=new HashMap<>();
++    private final Set<UUID> broken=new HashSet<>();
++    private Path root;
++    private boolean unavailable;
++
++    boolean held(UUID member) { return root==null || unavailable || broken.contains(member); }
++
++    UUID revision(UUID member) {
++        var row=latest.get(member);
++        return row==null ? null : UUID.fromString(row.substring(0,36));
++    }
++
++    private static String stamp(ResidentGuardDuty.Grant g,boolean revoked) {
++        return g.id()+" "+g.member()+" "+g.home()+" "+g.founder()+" "+g.role()+" "+(revoked ? "closed":"open");
++    }
++
++    boolean confirms(ResidentGuardDuty.Grant g) {
++        return !held(g.member()) && stamp(g,false).equals(latest.get(g.member()));
++    }
++
++    boolean superseded(ResidentGuardDuty.Grant g) {
++        return !held(g.member()) && latest.containsKey(g.member())
++                && (!g.id().equals(revision(g.member())) || stamp(g,true).equals(latest.get(g.member())));
++    }
++
++    void attach(Path directory) {
++        if(root!=null) return;
++        root=directory.resolve("guard_history");
++        if(Files.notExists(root)) return;
++        try(var files=Files.newDirectoryStream(root,"*.state")) {
++            for(Path file:files) {
++                String name=file.getFileName().toString();
++                UUID member;
++                try { member=UUID.fromString(name.substring(0,name.length()-6)); }
++                catch(IllegalArgumentException malformed) { continue; }
++                try {
++                    if(!name.equals(member+".state") || Files.size(file)>256) throw new IOException();
++                    String row=Files.readString(file);
++                    String[] v=row.split(" ");
++                    if(v.length!=6) throw new IOException();
++                    var g=new ResidentGuardDuty.Grant(UUID.fromString(v[0]),UUID.fromString(v[2]),
++                            UUID.fromString(v[3]),member,SettlementRoster.Role.valueOf(v[4]));
++                    if(!stamp(g,v[5].equals("closed")).equals(row) || !Files.isRegularFile(root.resolve(g.id()+".issued")))
++                        throw new IOException();
++                    latest.put(member,row);
++                } catch(IOException | RuntimeException bad) { broken.add(member); }
++            }
++        } catch(IOException | RuntimeException error) { unavailable=true; }
++    }
++
++    // Reserve even failed IDs. Publish the new revision before acknowledging the command.
++    boolean publish(ResidentGuardDuty.Grant g,boolean revoke) {
++        UUID member=g.member();
++        if(held(member) || (revoke && latest.containsKey(member) && !confirms(g))) return false;
++        try {
++            Files.createDirectories(root);
++            var issued=root.resolve(g.id()+".issued");
++            if(!revoke || !latest.containsKey(member)) Files.createFile(issued);
++            String row=stamp(g,revoke);
++            var draft=Files.createTempFile(root,"duty-", ".tmp");
++            var bytes=ByteBuffer.wrap(row.getBytes(java.nio.charset.StandardCharsets.UTF_8));
++            try(var out=FileChannel.open(draft,StandardOpenOption.WRITE)) {
++                while(bytes.hasRemaining()) out.write(bytes);
++                out.force(true);
++            }
++            Files.move(draft,root.resolve(member+".state"),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
++            latest.put(member,row);
++            return true;
++        } catch(IOException | RuntimeException failure) {
++            broken.add(member);
++            com.mojang.logging.LogUtils.getLogger().error("Guard history unavailable for {}",member,failure);
++            return false;
++        }
++    }
++}
+--- a/src/main/java/dev/afterfall/ResidentGuardDuty.java
++++ b/src/main/java/dev/afterfall/ResidentGuardDuty.java
+@@ -27,1 +27,26 @@
+-    private Tag invalid;
++    private Tag invalid;
++    private final ListTag quarantined=new ListTag();
++    private final HashSet<UUID> blocked=new HashSet<>();
++    private final GuardHistory history=new GuardHistory();
++
++    private boolean attached;
++
++    void attach(java.nio.file.Path directory) {
++        if(attached) return;
++        history.attach(directory);
++        attached=true;
++        if(records.values().removeIf(history::superseded)) data.setDirty();
++    }
++
++    // Only query the current world ledger. This is roster authority, never a bell or equipment grant.
++    static java.util.Optional<Grant> live(net.minecraft.server.level.ServerLevel level, UUID member) {
++        if(!level.getServer().isSameThread() || level.dimension()!=Level.OVERWORLD
++                || !SquadOrder.enabled() || !(level.getEntity(member) instanceof Responder guard)
++                || !member.equals(guard.getUUID()) || guard.level()!=level || !guard.availableForOrders() || guard.order()!=null) return java.util.Optional.empty();
++        var book=SettlementData.guardLedger(level);
++        if(book==null) return java.util.Optional.empty();
++        var g=book.current(member);
++        if(g==null || !book.history.confirms(g) || !GovernorCommands.founder(level,g.founder())
++                || CampGuard.role(guard)!=g.role()) return java.util.Optional.empty();
++        return java.util.Optional.of(g);
++    }
+@@ -47,1 +72,7 @@
+-        return data!=null && data.guards.invalid==null && !data.guards.records.containsKey(guard.getUUID());
++        UUID member=guard.getUUID();
++        return data!=null && !data.guards.blocked.contains(member)
++                && !data.guards.history.held(member) && !data.guards.records.containsKey(member);
++    }
++
++    static UUID revision(Responder guard) {
++        return SettlementData.guardLedger((net.minecraft.server.level.ServerLevel)guard.level()).history.revision(guard.getUUID());
+@@ -59,1 +90,2 @@
+-            removed(record.member());
++            if(!history.publish(record,true)) return false;
++            removed(record.member());
+@@ -67,2 +99,2 @@
+-        if(records.isEmpty()) return;
+-        var rows=new ListTag();
++        if(records.isEmpty() && quarantined.isEmpty()) return;
++        var rows=quarantined.copy();
+@@ -84,16 +116,26 @@
+-        try {
+-            if(!(raw instanceof ListTag rows)) throw new IllegalArgumentException();
+-            var ids=new HashSet<UUID>();
+-            var members=new HashSet<UUID>();
+-            for(var entry:rows) {
+-                if(!(entry instanceof CompoundTag row) || !row.hasUUID("Duty") || !row.hasUUID("Member")
+-                        || !row.hasUUID("Home") || !row.hasUUID("Founder")) throw new IllegalArgumentException();
+-                var item=new Grant(row.getUUID("Duty"),row.getUUID("Home"),row.getUUID("Founder"),
+-                        row.getUUID("Member"),Role.valueOf(row.getString("Role")));
+-                if(!ids.add(item.id()) || !members.add(item.member())) throw new IllegalArgumentException();
+-                if(matches(item)) records.put(item.member(),item);
+-            }
+-        } catch(IllegalArgumentException failure) {
+-            records.clear();
+-            invalid=raw.copy();
+-        }
++        if(!(raw instanceof ListTag rows) || (!rows.isEmpty() && rows.getElementType()!=Tag.TAG_COMPOUND)) {
++            invalid=raw.copy();
++            return;
++        }
++        var ids=new HashSet<UUID>();
++        var duplicates=new HashSet<UUID>();
++        var members=new HashSet<UUID>();
++        for(var entry:rows) {
++            var row=(CompoundTag)entry;
++            if(row.hasUUID("Duty") && !ids.add(row.getUUID("Duty"))) duplicates.add(row.getUUID("Duty"));
++            if(row.hasUUID("Member") && !members.add(row.getUUID("Member"))) blocked.add(row.getUUID("Member"));
++        }
++        for(var entry:rows) {
++            var row=(CompoundTag)entry;
++            try {
++                if(!row.hasUUID("Duty") || !row.hasUUID("Member") || !row.hasUUID("Home") || !row.hasUUID("Founder")
++                        || duplicates.contains(row.getUUID("Duty")) || blocked.contains(row.getUUID("Member")))
++                    throw new IllegalArgumentException();
++                var item=new Grant(row.getUUID("Duty"),row.getUUID("Home"),row.getUUID("Founder"),
++                        row.getUUID("Member"),Role.valueOf(row.getString("Role")));
++                if(matches(item)) records.put(item.member(),item);
++            } catch(IllegalArgumentException malformed) {
++                if(row.hasUUID("Member")) blocked.add(row.getUUID("Member"));
++                quarantined.add(row.copy());
++            }
++        }
+@@ -130,1 +172,1 @@
+-                return say(player,0,"No matching current duty.");
++                return say(player,0,"No matching current duty or revocation could not be recorded. Check status.");
+@@ -131,1 +173,1 @@
+-            return say(player,1,"Guard duty revoked. Save and quit to keep the change.");
++            return say(player,1,"Guard duty revoked. Save and quit to update the roster.");
+@@ -138,3 +180,2 @@
+-                var entity=level.getEntity(record.member());
+-                String state=entity instanceof Responder guard && guard.availableForOrders()
+-                        && guard.order()==null && CampGuard.role(guard)==record.role() ? "present" : "unavailable";
++                String state=live(level,record.member()).isPresent() ? "present"
++                        : book.history.confirms(record) ? "unavailable" : "unverified";
+@@ -156,1 +197,3 @@
+-        if(home==null || !data.mutable(home)) return 0;
++        if(home==null || !data.mutable(home)) return 0;
++        if(book.blocked.contains(member) || book.history.held(member))
++            return say(player,0,"Duty history unavailable for this resident.");
+@@ -167,1 +210,2 @@
+-        book.records.put(member,record);
++        if(!book.history.publish(record,false)) return say(player,0,"Could not record guard duty.");
++        book.records.put(member,record);
+--- a/src/main/java/dev/afterfall/ResidentGuardProof.java
++++ b/src/main/java/dev/afterfall/ResidentGuardProof.java
+@@ -113,1 +113,12 @@
+-        var removed=SettlementData.load(root,l.registryAccess());
++        changed=root.copy();
++        var rows=changed.getList("ResidentGuardDutyV1",Tag.TAG_COMPOUND);
++        var other=rows.getCompound(0).copy();
++        other.putUUID("Member",UUID.randomUUID());
++        other.putUUID("Duty",UUID.randomUUID());
++        other.putString("Role","UNKNOWN");
++        rows.add(other);
++        var isolated=SettlementData.load(changed,l.registryAccess());
++        require(isolated.guards.current(member)!=null && isolated.guards.current(member).id().equals(key)
++                && isolated.save(new CompoundTag(),l.registryAccess()).getList("ResidentGuardDutyV1",Tag.TAG_COMPOUND)
++                        .contains(other),"unrelated malformed row");
++        var removed=SettlementData.load(root,l.registryAccess());
+@@ -152,1 +163,1 @@
+-            first=Responder.Role.SOLDIER.type.get().create(l);
++            first=Responder.Role.POLICE.type.get().create(l);
+@@ -157,1 +168,1 @@
+-            var role=SettlementRoster.Role.MILITARY;
++            var role=SettlementRoster.Role.POLICE;
+@@ -165,1 +176,6 @@
+-            var old=data.guards.current(member);
++            var old=data.guards.current(member);
++            require(ResidentGuardDuty.live(l,member).orElseThrow().equals(old),"registered police");
++            p.setGameMode(GameType.ADVENTURE);
++            require(ResidentGuardDuty.live(l,member).isEmpty(),"founder eligibility lost");
++            p.setGameMode(GameType.SURVIVAL);
++            require(ResidentGuardDuty.live(l,member).orElseThrow().equals(old),"founder restored");
+@@ -170,1 +186,6 @@
+-            snapshots(data,l);
++            snapshots(data,l);
++            require(ResidentGuardDuty.live(l,member).orElseThrow().id().equals(key),"new grant");
++            first.order(new SquadOrder(SquadOrder.Mode.HOLD,connected,post));
++            require(ResidentGuardDuty.live(l,member).isEmpty() && !ResidentGuardDuty.permitsSquad(connected,first),
++                    "stale instruction must not grant authority");
++            first.order(null);
+@@ -181,1 +202,2 @@
+-            var chunk=new ChunkPos(post);
++            if(PASS==2) require(ResidentGuardDuty.live(l,member).isEmpty() && !l.hasChunkAt(post),"no remote authority");
++            var chunk=new ChunkPos(post);
+@@ -191,1 +213,17 @@
+-            var guard=(Responder)l.getEntity(member);
++            var guard=(Responder)l.getEntity(member);
++            require(ResidentGuardDuty.live(l,member).isEmpty() && data.guards.current(member)==null
++                    && run(p,"guard revoke "+key)==0 && key.equals(ResidentGuardDuty.revision(guard)),
++                    "rolled back ledger restored revoked guard");
++            var oldTag=new CompoundTag();
++            new SquadOrder(SquadOrder.Mode.HOLD,connected,post).save(oldTag);
++            guard.order(SquadOrder.load(oldTag));
++            require(guard.order()!=null,"legacy order");
++            guard.order().tick(l,guard);
++            require(guard.order()==null,"stale squad order resumed");
++            var freshTag=new CompoundTag();
++            new SquadOrder(SquadOrder.Mode.HOLD,connected,post,key).save(freshTag);
++            guard.order(SquadOrder.load(freshTag));
++            guard.order().tick(l,guard);
++            require(guard.order()!=null && key.equals(guard.order().dutyRevision()),"fresh order lost");
++            guard.order(null);
++            LogUtils.getLogger().info("AF_AUTH police=true rollback=blocked stale=blocked fresh=kept");

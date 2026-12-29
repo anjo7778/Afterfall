@@ -3,6 +3,8 @@ from pathlib import Path
 import re
 import unittest
 
+import chute_full_fixture as fixture
+import chute_pack_check
 import chute_pack_jar
 import profile_check
 
@@ -29,6 +31,41 @@ class FullProfileTests(unittest.TestCase):
         self.assertEqual([64, 128], [len(value) for value in hashes])
         for value in hashes:
             self.assertIn(f"<<< '{value}  build-inputs/", accepted)
+
+
+class FixtureTests(unittest.TestCase):
+    def test_only_the_start_changes(self):
+        frozen = (TOOLS.parent / chute_pack_jar.CHECK / fixture.NAME).read_text(encoding="utf8")
+        derived = fixture.derive(frozen)
+        # Taking the three changes back gives the frozen file, so every later step, limit and record is the same.
+        restored = derived
+        for old, new in fixture.REPLACED:
+            self.assertEqual(1, restored.count(new))
+            restored = restored.replace(new, old)
+        self.assertEqual(frozen, restored)
+        with self.assertRaises(ValueError):
+            fixture.derive(derived)
+        # The same screen as in the accepted gun trial, and no other one.
+        accepted = (TOOLS.parent / "src/guncity/java/dev/afterfall/GunCityCheck.java").read_text(encoding="utf8")
+        line = f'private static final String PROFILE_SCREEN = "{fixture.PROFILE_SCREEN}";'
+        for source in (accepted, derived):
+            self.assertIn(line, source)
+            self.assertIn("client.screen instanceof TitleScreen || screenName(client).equals(PROFILE_SCREEN)", source)
+        for text in ("catch", "setScreen(", "mouseClicked", "keyPressed", "import com.jamjoy"):
+            self.assertNotIn(text, derived)
+
+    def test_the_copy_replaces_the_frozen_check_only_in_this_trial(self):
+        script, setup = ((TOOLS / name).read_text(encoding="utf8")
+                         for name in ("alpha3-chute-full.sh", "alpha3-chute-full-fixture.init.gradle"))
+        order = [script.index(text) for text in ("alpha3/chute_full_fixture.py\n", "-I tools/alpha3-chute-pack.init.gradle",
+                                                 "-I tools/alpha3-chute-full-fixture.init.gradle", "./gradlew")]
+        self.assertEqual(sorted(order), order)
+        self.assertIn(f"'{fixture.DERIVED}'", setup)
+        self.assertIn(f"'{fixture.NAME}'", setup)
+        create_only = (TOOLS / "alpha3-chute-pack.sh").read_text(encoding="utf8")
+        self.assertNotIn("chute-full", create_only)
+        # The added line is no record that the judge counts.
+        self.assertEqual([], chute_pack_check.EVENT.findall(f"AF_CHUTE_PACK start screen={fixture.PROFILE_SCREEN} distance=8"))
 
 
 if __name__ == "__main__":

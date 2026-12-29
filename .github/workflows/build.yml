@@ -64,14 +64,14 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 376 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 386 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
     strategy:
       fail-fast: false
       matrix:
-        trial: [coal, chute]
+        trial: [growth, chute]
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')
     runs-on: ubuntu-latest
@@ -89,11 +89,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check ZCT fuel or full chute profile
+      - name: Check vanilla growth or full chute profile
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           chmod +x gradlew
+          if [[ "${{ matrix.trial }}" == "growth" ]]; then
+            bash tools/alpha3-growth-control.sh
+            exit 0
+          fi
           mkdir build-inputs
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o build-inputs/tacz.jar
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 'https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar' -o build-inputs/lrtactical.jar

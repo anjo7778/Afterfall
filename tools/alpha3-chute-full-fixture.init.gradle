@@ -1,0 +1,15 @@
+// Used only by tools/alpha3-chute-full.sh, always AFTER -I tools/alpha3-chute-pack.init.gradle.
+// Compiles the derived chute check in place of the frozen one, as alpha3-zct-chute-guard.init.gradle does for the gun fixture.
+rootProject { project ->
+    project.afterEvaluate {
+        // The build of the opt-in JAR has no check in it, so there is nothing to replace.
+        if (project.providers.gradleProperty('chuteCheck').getOrElse('') != 'on') return
+        def java = project.sourceSets.main.java
+        def name = 'dev/afterfall/ChutePackCheck.java'
+        def derived = project.file('build/alpha3-chute-full-fixture/java')
+        if (!new File(derived, name).isFile()) throw new GradleException('Run chute_full_fixture.py first')
+        def frozen = java.srcDirs.findAll { new File(it, name).isFile() }
+        if (frozen.size() != 1) throw new GradleException("Expected the frozen chute check once, found ${frozen}")
+        java.setSrcDirs(java.srcDirs.findAll { !(it in frozen) } + [derived])
+    }
+}

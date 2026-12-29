@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hosted runners only, in a separate job and new checkout. The packaged chute guard trial once more, now with all nine mods of
 # the ZCT profile: three chunk replacements within one tick and one trip to the Nether, in a new flat world of its own.
-# No ZCT building is visited or changed. Check, guard, rules and judge are the submitted ones.
+# No ZCT building is visited or changed. Guard, rules and judge are the submitted ones. The check is a copy that can also start
+# from ZCT's first-run screen, see chute_full_fixture.py.
 # Needs build-inputs/tacz.jar and build-inputs/lrtactical.jar, see docs/ALPHA3_TACZ_SETUP.md. Both are verified here.
 # Never upload, install or publish a JAR of this script.
 # Exit 0 pass, 1 failure, 2 not tried or evidence missing, 5 no proof that the game used the JAR.
@@ -25,8 +26,10 @@ export ORG_GRADLE_PROJECT_neo_version=21.1.262 # As in the earlier chute and gun
 mkdir -p "$work"
 
 flags=(--no-daemon --no-configuration-cache)
-# The order matters, see alpha3-chute-full.init.gradle.
-pack=(-I tools/alpha3-chute-full.init.gradle -I tools/alpha3-chute-pack.init.gradle -PchuteGuard=on)
+python3 -B tools/alpha3/chute_full_fixture.py
+# The order matters, see alpha3-chute-full.init.gradle and alpha3-chute-full-fixture.init.gradle.
+pack=(-I tools/alpha3-chute-full.init.gradle -I tools/alpha3-chute-pack.init.gradle
+    -I tools/alpha3-chute-full-fixture.init.gradle -PchuteGuard=on)
 ./gradlew "${pack[@]}" jar "${flags[@]}"
 jars=(build/libs/*-chute-guard-on.jar)
 if [[ ${#jars[@]} != 1 || ! -f ${jars[0]} ]]; then echo 'Expected exactly one opt-in JAR'; exit 1; fi
@@ -45,6 +48,8 @@ grep -a -E 'AF_CHUTE_(PACK|GUARD)' "$log" || true
 if [[ $client != 0 ]]; then tail -n 70 "$log"; fi
 # All three are always reported.
 echo 'This game had all nine mods of the ZCT profile. The judge still says "Create alone", because it is unchanged' | tee "$report"
+# The first screen, and the reason if the check stopped itself. For reading only, the judge decides.
+grep -a -o -E 'AF_CHUTE_PACK (start|failed) .*' "$log" | sort -u | tee -a "$report" || true
 result=0
 python3 -B tools/alpha3/chute_pack_check.py "$log" "$client" 2>&1 | tee -a "$report" || result=$?
 origin=0

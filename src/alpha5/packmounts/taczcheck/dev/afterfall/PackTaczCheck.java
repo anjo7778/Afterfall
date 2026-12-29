@@ -2,6 +2,7 @@ package dev.afterfall;
 
 import com.mojang.logging.LogUtils;
 import com.tacz.guns.api.TimelessAPI;
+import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.GunTabType;
 import com.tacz.guns.api.item.IAmmo;
 import com.tacz.guns.api.item.IAmmoBox;
@@ -25,6 +26,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -50,16 +52,31 @@ public final class PackTaczCheck {
         isolated(helper);
         var sizes = new TreeMap<PackMounts.Size, Integer>();
         var seen = new HashSet<ResourceLocation>();
+        // Everything is collected and logged before the first assertion, so that one run names every open class and gun.
+        var classes = new TreeMap<String, List<String>>();
+        var unknown = new ArrayList<String>();
         for (var gun : guns()) {
             var id = ((AbstractGunItem) gun.getItem()).getGunId(gun);
             var size = PackHost.current().size(gun);
-            helper.assertTrue(size.isPresent(), "no size for " + id);
-            sizes.merge(size.get(), 1, Integer::sum);
+            var kind = TaczPackHost.classOf(gun).orElse("no index");
+            classes.computeIfAbsent(kind, each -> new ArrayList<>()).add(id.toString());
             seen.add(id);
+            if (size.isEmpty()) {
+                unknown.add(id + " class=\"" + kind + "\"");
+                continue;
+            }
+            sizes.merge(size.get(), 1, Integer::sum);
             if (size.get() == PackMounts.Size.COMPACT) LogUtils.getLogger().info("AF5 pack compact {}", id);
         }
+        LogUtils.getLogger().info("AF5 pack tabs {}", List.of(GunTabType.values()));
+        classes.forEach((kind, ids) -> LogUtils.getLogger().info("AF5 pack class \"{}\" {}", kind, ids));
+        helper.assertTrue(unknown.isEmpty(), "no size for " + unknown);
+        var hidden = new ArrayList<String>();
+        TimelessAPI.getAllCommonGunIndex().forEach(each -> {
+            if (!seen.contains(each.getKey())) hidden.add(each.getKey() + " class=\"" + each.getValue().getType() + "\"");
+        });
         int all = TimelessAPI.getAllCommonGunIndex().size();
-        helper.assertTrue(seen.size() == all, seen.size() + " of " + all + " guns are in a tab");
+        helper.assertTrue(seen.size() == all, seen.size() + " of " + all + " guns are in a tab, not " + hidden);
         helper.assertTrue(sizes.containsKey(PackMounts.Size.COMPACT) && sizes.containsKey(PackMounts.Size.LONG), "sizes " + sizes);
         LogUtils.getLogger().info("AF5 pack sizes {}", sizes);
         helper.succeed();
@@ -95,9 +112,33 @@ public final class PackTaczCheck {
     }
 
     private static void move(GameTestHelper helper, ServerPlayer player, PackActions.Action action) {
+        // Taken before the request, because the request may already change some of it.
+        var state = state(player);
         PackActions.request(player, action, 0);
-        helper.assertTrue(PackActions.active(player), action + " refused");
+        helper.assertTrue(PackActions.active(player), action + " refused, " + state);
         for (int i = 0; i < PackActions.ticks(PackHost.current(), action); i++) PackActions.tick(player);
+    }
+
+    /** Every condition for which PackActions can refuse to stow or draw, and the gun it is about. */
+    private static String state(ServerPlayer player) {
+        var host = PackHost.current();
+        var pack = host.read(player, host.packSlot());
+        var hand = player.getMainHandItem();
+        // While drawing, the gun is on the pack.
+        var gun = hand.isEmpty() ? PackMounts.gun(pack, 0) : hand;
+        var id = gun.getItem() instanceof AbstractGunItem item ? item.getGunId(gun).toString() : gun.toString();
+        var kind = host.kind(pack);
+        var size = host.size(gun);
+        var operator = IGunOperator.fromLivingEntity(player);
+        return "gun=" + id + " class=" + TaczPackHost.classOf(gun) + " size=" + size + " count=" + gun.getCount()
+                + " inHand=" + !hand.isEmpty() + " pack=" + kind + " packLoaded=" + PackMounts.loaded(pack)
+                + " mountRefusal=" + kind.map(each -> String.valueOf(PackMounts.refusal(pack, each, gun, size))).orElse("no pack")
+                + " locked=" + host.locked(player) + " reload=" + operator.getSynReloadState().getStateType()
+                + " bolting=" + operator.getSynIsBolting() + " drawCoolDown=" + operator.getSynDrawCoolDown()
+                + " enabled=" + AfterfallConfig.ALPHA5_LOGISTICS.get() + " alreadyActive=" + PackActions.active(player)
+                + " alive=" + player.isAlive() + " removed=" + player.isRemoved() + " spectator=" + player.isSpectator()
+                + " sprinting=" + player.isSprinting() + " sleeping=" + player.isSleeping() + " using=" + player.isUsingItem()
+                + " ownMenu=" + (player.containerMenu == player.inventoryMenu);
     }
 
     /** Chamber, magazine and a sight that is not the default one. */
@@ -112,24 +153,72 @@ public final class PackTaczCheck {
         return gun;
     }
 
-    /** TaCZ must not find rounds in a box, or a reload in combat would skip the magazines. Loose rounds are the control. */
+    /**
+     * TaCZ must not find rounds in a box, or a reload in combat would skip the magazines. Loose rounds are the control.
+     *
+     * <p>TaCZ asks in two ways. canReload is the one before a reload and refuses guns that fire straight from the inventory.
+     * hasInventoryAmmo is only for those and says no to every gun with a magazine, whatever the player carries.
+     */
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
     public static void aReloadDoesNotSeeTheBox(GameTestHelper helper) {
         playing(helper, player -> {
-            var caliber = TimelessAPI.getCommonGunIndex(GUN).orElseThrow().getGunData().getAmmoId();
-            var gun = GunItemBuilder.create().setId(GUN).setAmmoCount(0).build().copy();
-            var item = (AbstractGunItem) gun.getItem();
-            var box = ReserveBox.empty(1);
-            helper.assertTrue(ReserveBox.put(box, AmmoItemBuilder.create().setId(caliber).setCount(30).build().copy()) == 30, "not filled");
-            helper.assertTrue(!(box.getItem() instanceof IAmmo) && !(box.getItem() instanceof IAmmoBox), "the box is TaCZ ammunition");
-            player.getInventory().setItem(0, gun);
-            player.getInventory().setItem(9, box);
-            helper.assertTrue(!item.hasInventoryAmmo(player, gun, true), "TaCZ finds rounds in the box");
-            player.getInventory().setItem(10, AmmoItemBuilder.create().setId(caliber).setCount(1).build().copy());
-            helper.assertTrue(item.hasInventoryAmmo(player, gun, true), "TaCZ does not find loose rounds either, so this proves nothing");
+            var fitted = GunItemBuilder.create().setId(GUN).setAmmoCount(0).build().copy();
+            helper.assertTrue(!((AbstractGunItem) fitted.getItem()).useInventoryAmmo(fitted), GUN + " has no magazine");
+            onlyLooseRoundsCount(helper, player, fitted);
+            int direct = 0;
+            for (var entry : TimelessAPI.getAllCommonGunIndex()) {
+                var gun = GunItemBuilder.create().setId(entry.getKey()).setAmmoCount(0).build().copy();
+                if (!((AbstractGunItem) gun.getItem()).useInventoryAmmo(gun)) continue;
+                onlyLooseRoundsCount(helper, player, gun);
+                direct++;
+            }
+            LogUtils.getLogger().info("AF5 pack box unseen by {} and {} guns fed from the inventory", GUN, direct);
             helper.succeed();
         });
+    }
+
+    /** Nothing, then the box, then one loose round beside it: only the last one may count, and only it may be taken. */
+    private static void onlyLooseRoundsCount(GameTestHelper helper, ServerPlayer player, ItemStack gun) {
+        var item = (AbstractGunItem) gun.getItem();
+        var caliber = TimelessAPI.getCommonGunIndex(item.getGunId(gun)).orElseThrow().getGunData().getAmmoId();
+        var loose = AmmoItemBuilder.create().setId(caliber).setCount(1).build().copy();
+        helper.assertTrue(loose.getItem() instanceof IAmmo ammo && caliber.equals(ammo.getAmmoId(loose)), "the control is no round of " + caliber);
+        var box = box(helper, loose, 30);
+        helper.assertTrue(!(box.getItem() instanceof IAmmo) && !(box.getItem() instanceof IAmmoBox), "the box is TaCZ ammunition");
+
+        var inventory = player.getInventory();
+        inventory.clearContent();
+        inventory.setItem(0, gun);
+        // The same inventory that TaCZ asks the player for.
+        var handler = player.getCapability(Capabilities.ItemHandler.ENTITY);
+        helper.assertTrue(handler != null, "the pretend player has no inventory for TaCZ");
+        helper.assertTrue(!finds(player, gun), "rounds without any, so this proves nothing, " + ammo(player, gun));
+        inventory.setItem(9, box);
+        helper.assertTrue(ItemStack.matches(handler.getStackInSlot(9), box), "TaCZ is not shown the box, so this proves nothing");
+        helper.assertTrue(!finds(player, gun), "TaCZ finds rounds in the box, " + ammo(player, gun));
+        helper.assertTrue(item.findAndExtractInventoryAmmo(handler, gun, 5) == 0 && ReserveBox.count(inventory.getItem(9)) == 30,
+                "TaCZ takes rounds out of the box, " + ammo(player, gun));
+        inventory.setItem(10, loose.copy());
+        helper.assertTrue(finds(player, gun), "TaCZ does not find loose rounds either, so this proves nothing, " + ammo(player, gun));
+        helper.assertTrue(item.findAndExtractInventoryAmmo(handler, gun, 5) == 1 && inventory.getItem(10).isEmpty()
+                && ReserveBox.count(inventory.getItem(9)) == 30, "not exactly the loose round was taken, " + ammo(player, gun));
+    }
+
+    /** The question TaCZ itself asks for this kind of gun. */
+    private static boolean finds(ServerPlayer player, ItemStack gun) {
+        var item = (AbstractGunItem) gun.getItem();
+        return item.useInventoryAmmo(gun) ? item.hasInventoryAmmo(player, gun, true) : item.canReload(player, gun);
+    }
+
+    private static String ammo(ServerPlayer player, ItemStack gun) {
+        var item = (AbstractGunItem) gun.getItem();
+        var data = TimelessAPI.getCommonGunIndex(item.getGunId(gun)).orElseThrow().getGunData();
+        return "gun=" + item.getGunId(gun) + " ammo=" + data.getAmmoId() + " feed=" + data.getReloadData().getType()
+                + " infinite=" + data.getReloadData().isInfinite() + " dummy=" + item.useDummyAmmo(gun)
+                + " loaded=" + item.getCurrentAmmoCount(gun) + " of " + data.getAmmoAmount() + " canReload=" + item.canReload(player, gun)
+                + " hasInventoryAmmo=" + item.hasInventoryAmmo(player, gun, true) + " slot9=" + player.getInventory().getItem(9)
+                + " slot10=" + player.getInventory().getItem(10) + " " + player.getInventory().getItem(10).getComponentsPatch();
     }
 
     /** Every caliber through box and field magazine, with another one beside it. */

@@ -14,19 +14,26 @@ import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 /** TaCZ as the weapon mod of the trial. Only reads from it. The two static methods serve a private host as well. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 public final class TaczPackHost extends TrialPacks.Host {
+    /** The class the gun pack itself gives the gun, the text TaCZ sorts its creative tabs by. Empty for everything unknown to TaCZ. */
+    static Optional<String> classOf(ItemStack stack) {
+        if (!(stack.getItem() instanceof AbstractGunItem gun)) return Optional.empty();
+        return TimelessAPI.getCommonGunIndex(gun.getGunId(stack)).map(index -> String.valueOf(index.getType()));
+    }
+
     /**
-     * By the class the gun pack itself gives each gun, the same text TaCZ sorts its creative tabs by. Only pistols count as
-     * compact. Any other gun needs its ID in the settings. An unknown class is refused, not guessed.
+     * Only pistols count as compact. Any other gun needs its ID in the settings. An unknown class is refused, not guessed.
+     *
+     * <p>PM2 showed that this TaCZ has a class besides the first seven, for tacz:sks_tactical. That it is called "dmr", marksman
+     * rifles, is not proven yet. Under another name the gun is still refused, and PackTaczCheck prints the name.
      */
     static Optional<PackMounts.Size> sizeOf(ItemStack stack) {
-        if (!(stack.getItem() instanceof AbstractGunItem gun)) return Optional.empty();
-        var id = gun.getGunId(stack);
-        var index = TimelessAPI.getCommonGunIndex(id);
-        if (index.isEmpty()) return Optional.empty();
+        var kind = classOf(stack);
+        if (kind.isEmpty()) return Optional.empty();
+        var id = ((AbstractGunItem) stack.getItem()).getGunId(stack);
         if (PackConfig.COMPACT_GUNS.get().contains(id.toString())) return Optional.of(PackMounts.Size.COMPACT);
-        return switch (String.valueOf(index.get().getType())) {
+        return switch (kind.get()) {
             case "pistol" -> Optional.of(PackMounts.Size.COMPACT);
-            case "smg", "rifle", "sniper", "shotgun", "mg" -> Optional.of(PackMounts.Size.LONG);
+            case "smg", "rifle", "dmr", "sniper", "shotgun", "mg" -> Optional.of(PackMounts.Size.LONG);
             case "rpg" -> Optional.of(PackMounts.Size.HEAVY);
             default -> Optional.empty();
         };

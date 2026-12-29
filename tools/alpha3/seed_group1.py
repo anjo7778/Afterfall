@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-SEED = 1002
+SEED = 1003
 ROOT = Path("build/arrivalSeed")
 PROFILE = Path("build/seed-imports")
 INIT = "src/arrivalseed/arrival-seed.init.gradle"
@@ -115,10 +115,10 @@ def evidence(log, seed, judge):
     arrival = re.fullmatch(rf"arrival seed={seed} x=(-?\d+) y=-?\d+ z=(-?\d+) spawn=(-?\d+),-?\d+,(-?\d+) radius=(\S+)", rows[1])
     require(arrival)
     phase = "radius"
-    require(arrival[5] == "10" and diagnostics["radius"] == 10)
+    require(arrival[5] == "3" and diagnostics["radius"] == 3)
     phase = "spawn_offset"
     x, z, sx, sz = map(int, arrival.groups()[:4])
-    require(max(abs(x-sx), abs(z-sz)) <= 10)
+    require(max(abs(x-sx), abs(z-sz)) <= 3)
     phase = "save_count"
     require(log.count(save) == 1)
     phase = "save_order"
@@ -139,7 +139,8 @@ def evidence(log, seed, judge):
     phase = "measurement_bounds"
     possible, fit, actual, refused, site = measured.groups()
     possible, fit = int(possible), int(fit)
-    require(0 <= fit <= possible <= 441 and int(refused) <= 8281 * 12)
+    require(0 <= fit <= possible <= 49 and int(refused) <= 8281 * 12)
+    diagnostics.update(observed_fit=fit, observed_possible=possible, observed_actual=int(actual == "true"))
     phase = "site"
     if actual == "true":
         require(re.fullmatch(r"Site\[x=-?\d+, y=-?\d+, z=-?\d+, heading=[XZ], city=\["

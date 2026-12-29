@@ -1,4 +1,4 @@
-name: ZCT arrival diagnostic seed 1002
+name: ZCT arrival diagnostic seed 1003
 on:
   workflow_call:
 
@@ -16,9 +16,9 @@ jobs:
       run:
         shell: bash
     env:
-      BASE: e09d4e3008aa5bd0354826a843340a1b83b95790
+      BASE: 5932aa880384ae772d546d5c43e4abee7ae6d934
     steps:
-      - name: Require the first dedicated seed 1002 diagnostic push
+      - name: Require the first dedicated seed 1003 diagnostic push
         env:
           HOST: ${{ runner.environment }}
           BEFORE: ${{ github.event.before }}
@@ -92,7 +92,7 @@ jobs:
           eff3f0ed64be624d5d9cceaf3ac6cb84ca338584cc9eb04013d77b147e441484 src/arrivalseed/arrival-seed.sh
           ea4d250f8b9fdf144bd5348b9548b93c9ec44f2bcdcac28bdd803ee01f44db2c tools/alpha3/arrival_seed_check.py
           82d233c77052be2957d9c5c47baece57f0dbba8eae5a050ffe5a420c57251660 tools/alpha3/test_arrival_seed.py
-          cc9161339ac288cad2e71577d8421df09311a92930481f8d0c161a0eaf882e99 tools/alpha3/seed_group1.py
+          df8757a5657a51a095ab368bbcba40104f4efcd53cc6ed3176f31007f72235ca tools/alpha3/seed_group1.py
           FIXTURE
           printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
           curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
@@ -101,7 +101,7 @@ jobs:
           tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
           echo "STAGE=$stage" >> "$GITHUB_ENV"
 
-      - name: Diagnose seed 1002 once with screened evidence
+      - name: Diagnose seed 1003 once with screened evidence
         env:
           HOST: ${{ runner.environment }}
         run: |

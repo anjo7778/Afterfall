@@ -1,0 +1,58 @@
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the dedicated hosted client trial is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def profile = new File(runner, 'city-render')
+if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
+def probe = file('src/main/resources/cityrender.mixins.json')
+if (probe.exists()) throw new GradleException('Unexpected existing mixin')
+probe.text = groovy.json.JsonOutput.toJson([required: true, minVersion: '0.8',
+    'package': 'dev.afterfall.cityprobe', compatibilityLevel: 'JAVA_21', mixins: ['NoonScoreMixin', 'StreetSunMixin']])
+file('src/main/resources/META-INF/neoforge.mods.toml') << '\n[[mixins]]\nconfig="cityrender.mixins.json"\n'
+dependencies {
+    localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
+}
+sourceSets.main.java {
+    srcDir 'tools/alpha1-city-render'
+    srcDir(new File(runner, 'street-helpers'))
+}
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    systemProperty 'afterfall.cityStreet', 'true'
+    systemProperty 'afterfall.cityNoon', 'true'
+    timeout = Duration.ofMinutes(21)
+    maxHeapSize = '5G'
+    doFirst {
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:7
+simulationDistance:7
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def lines = new File(profile, 'logs/latest.log').readLines('UTF-8')
+        def expected = ['DAY', 'DRAW', 'DISK', 'DRAW', 'NIGHT', 'DRAW', 'PASS']
+        def actual = lines.findAll { it.contains('AF_SKIN ') }.collect {
+            it.substring(it.indexOf('AF_SKIN ') + 8).split(' ')[0]
+        }
+        if (actual != expected || lines.count { it.contains('All dimensions are saved') } != 2
+                || lines.count { it.contains('AF_CITY SAFE ticks=210 ') } != 1
+                || lines.count { it.contains('AF_CITY NATURAL ') && it.contains('chunkSpawner=true fresh=true') } != 1
+                || lines.any { it.contains("Couldn't parse element") && it.contains("minecraft:loot_table") && it.contains("zct:") }) {
+            throw new GradleException('Incomplete ZCT spawn and client proof')
+        }
+    }
+}

@@ -1,0 +1,65 @@
+name: Alpha 1 ZCT city spawns and client skin draws
+on:
+  push:
+    branches: [codex/ci-alpha1-checks]
+    paths:
+      - .github/workflows/alpha1-city-render.yml
+      - tools/alpha1-city-render/**
+
+permissions:
+  contents: read
+
+jobs:
+  city:
+    runs-on: ubuntu-latest
+    timeout-minutes: 31
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify public source pins and Gradle checksums
+        run: |
+          mkdir "$RUNNER_TEMP/street-helpers"
+          take() {
+            test "$(git hash-object "tools/alpha1-zct/$1.java")" = "$2"
+            cp "tools/alpha1-zct/$1.java" "$RUNNER_TEMP/street-helpers/"
+          }
+          test "$(git hash-object src/main/java/dev/afterfall/DaylightAdmission.java)" = e2f998663a35ef098e7851cd3f041b027c1b4fe9
+          take CityNoon fef7338bf2ccd164aad00a22c39f5129023f6817
+          take NoonScoreMixin 4207d43515245e73d4082f9c3b7ffcd3abe377fb
+          take CityStreet b982304b3024bca49c2d635070783d35a4bdef55
+          take CityBend 2708e1d671bec6cd619c1d56f29e68e569827b7e
+          take CityPursuit 510a30ef309a89dee2caf7419968a66862f54390
+          take StreetSunMixin fbcf6b2096817325504df6e0ad2347e40870916e
+          echo '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          echo 'distributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f' >> gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify ZCT Cities 0.58.0, TaCZ 1.2.0-hotfix2 and LesRaisins 0.4.4 on the runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://edge.forgecdn.net/files/10564/822/zct_cities-0.58.0.jar -o zct.jar
+          echo '3f48a94baa2aa31646a9ff4d3a13d172a3fbc976bb45ee324ee603dc3ae70245  zct.jar' | sha256sum --check
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar -o tacz.jar
+          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum --check
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 --retry 2 \
+            --user-agent 'Afterfall/1 (github.com/anjo7778/Afterfall)' \
+            https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar -o lrtactical.jar
+          echo 'f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a  lrtactical.jar' | sha512sum --check
+      - name: Observe the same city client before and after save on a virtual display
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 'true'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          # Keep the enrolled subject alive for the disk check instead of running the previous ignition control.
+          file="$RUNNER_TEMP/street-helpers/CityStreet.java"
+          test "$(grep -c 'unprotectedAt = lastTick;' "$file")" = 1
+          sed -i 's/unprotectedAt = lastTick;/return 1;/' "$file"
+          printf "\napply from: 'tools/alpha1-city-render/client.gradle'\n" >> build.gradle
+          xvfb-run -a bash gradlew runClient -Pneo_version=21.1.262 --no-daemon --no-parallel --max-workers=1 --no-configuration-cache

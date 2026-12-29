@@ -1,0 +1,79 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-awaymeals";
++    private static final String WORLD="afterfall-breadtrip";
+@@ -35,1 +35,1 @@
+-    private static int meals,prevA=-1,prevB=-1,previous=6,pickups,drops;
++    private static int meals,prevA=-1,prevB=-1,previous=8,pickups,drops;
+@@ -50,1 +50,1 @@
+-    private static long absentSince=-1;
++    private static long absentSince=-1; private static int initialHunger;
+@@ -126,1 +126,1 @@
+-                new SettlementRoster.Skills(skill,1,1),new SettlementRoster.Needs(0,0,0),
++                new SettlementRoster.Skills(skill,1,1),new SettlementRoster.Needs(20,0,0),
+@@ -212,1 +212,1 @@
+-                    && stock+held==8 && pantry==0 && (authorized || stock==8) && w.trip==null && !data.assigned(s) && d.stone()==3 && d.prepared()==0
++                    && stock==8 && pantry==0 && held==0 && !data.assigned(s) && d.stone()==3 && d.prepared()==0
+@@ -214,1 +214,16 @@
+-            if(!absent(l)) { require(PASS==1 && absentSince<0,"forced load"); return; }
++            if(PASS==1 && firstOfficer==null) {
++                if(!authorized) {
++                    require(command("auto")==1,"enable courier");
++                    authorized=true;
++                    return;
++                }
++                if(w.trip==null || !w.trip.carrying()) return;
++                carrier=w.trip.carrier();
++                require(w.pickup.closerToCenterThan(l.getEntity(carrier).position(),2.5)
++                        && command("paused")==1,"pause at pickup");
++                authorized=false;
++                withdrawView(l);
++            }
++            require(w.trip!=null && w.trip.carrying() && w.trip.good()==FOOD && w.trip.order()==null
++                    && w.trip.carrier().equals(carrier) && data.memberHome(carrier)==s,"lost bread carrier");
++            if(!absent(l)) { require(PASS==1 && absentSince<0,"forced load"); return; }
+@@ -220,1 +235,1 @@
+-            if(PASS==1 && (a<24 || b<24)) return;
++            if(PASS==1 && now-absentSince<40) return;
+@@ -224,1 +239,2 @@
+-                authorized=true;
++                initialHunger=a+b;
++                authorized=true;
+@@ -227,5 +243,6 @@
+-            if(PASS==2 && stock!=6) { require(now-absentSince<440,"no remote ration"); return; }
+-            require(held==(PASS==1?0:2) && data.ration(officer).bread()==data.ration(builder).bread()
+-                    && !l.hasChunkAt(w.pickup) && !l.hasChunkAt(w.drop),"ration split");
+-            checkReceipts(l,ORDER,0,0,0);
+-            LogUtils.getLogger().info("AF_AWAYMEAL pass={} stock={} held={} paid=0",PASS,stock,held);
++            if(PASS==2) {
++                if(now-absentSince<420) return;
++                require(a+b>=initialHunger+16 && command("paused")==1 && absent(l),"inactive ration clock");
++            }
++            checkReceipts(l,ORDER,0,0,0);
++            LogUtils.getLogger().info("AF_BREADTRIP pass={} carrying=1 stock=8 pantry=0 paid=0",PASS);
+@@ -236,1 +253,1 @@
+-                && office.mode()==(PASS==3?Governor.Mode.AUTO:Governor.Mode.PAUSED),"return");
++                && office.mode()==(authorized?Governor.Mode.AUTO:Governor.Mode.PAUSED),"return");
+@@ -239,1 +256,14 @@
+-            if(now==start) require(held==2 && stock==6 && pantry==0,"missing saved rations");
++            if(!authorized) {
++                require(stock==8 && held==0 && pantry==0 && paid==0 && !data.assigned(s)
++                        && s.queue().equals(List.of(ORDER)) && d.stone()==3 && d.prepared()==0
++                        && w.trip!=null && w.trip.carrying() && w.trip.good()==FOOD
++                        && w.trip.carrier().equals(carrier),"paused return");
++                if(now-start<80) return;
++                require(command("auto")==1,"resume");
++                authorized=true;
++                moving=carrier;
++                pickups=1;
++                return;
++            }
++            if(drops==0 && stock==8) require(w.trip!=null && w.trip.carrying()
++                    && w.trip.carrier().equals(carrier),"restarted trip");
+@@ -257,1 +287,1 @@
+-            require(pickups==drops+(moving!=null?1:0) && drops+stock==6,"double debit");
++            require(pickups==drops+(moving!=null?1:0) && drops+stock==8,"double debit");
+@@ -337,1 +367,1 @@
+-                withdrawView(l);
++                // Shrink view after the native bread pickup.

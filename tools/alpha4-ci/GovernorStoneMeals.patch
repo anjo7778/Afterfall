@@ -1,0 +1,101 @@
+--- a/src/main/java/dev/afterfall/SupplyWarehouse.java
++++ b/src/main/java/dev/afterfall/SupplyWarehouse.java
+@@ -100,2 +100,3 @@
+-        w.stock[g.ordinal()]--;
+-        w.trip=null;
++        w.stock[g.ordinal()]--;
++        // Feeding an absent resident must not complete an unrelated material haul.
++        if (w.trip!=null && w.trip.good()==g) w.trip=null;
+@@ -144,1 +145,2 @@
+-        if (w == null || w.trip != null || w.count(Good.BREAD) == 0 || !data.mutable(s)
++        if (w == null || (w.trip != null && w.trip.good() == Good.BREAD)
++                || w.count(Good.BREAD) == 0 || !data.mutable(s)
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,7 @@
+-    private static final String WORLD="afterfall-awaymeals";
++    private static final String WORLD="afterfall-stonemeals";
++    private static final SupplyWarehouse.Good ROCK=SupplyWarehouse.Good.STONE;
++    private static boolean rockDelivered;
++    private static void cargo(SupplyWarehouse.Store w) {
++        require(w.count(ROCK)==1 && w.trip!=null && w.trip.carrier().equals(carrier)
++                && w.trip.carrying() && w.trip.good()==ROCK && ORDER.id().equals(w.trip.order()),"lost stone trip");
++    }
+@@ -35,1 +41,1 @@
+-    private static int meals,prevA=-1,prevB=-1,previous=6,pickups,drops;
++    private static int meals,prevA=-1,prevB=-1,previous=4,pickups,drops;
+@@ -193,1 +199,2 @@
+-        if(PASS==4 && prevA<0) {
++        if((PASS==2 || PASS==3) && prevA<0) meals=2;
++        if(PASS==4 && prevA<0) {
+@@ -210,1 +217,18 @@
+-        if(PASS<=2) {
++        if(PASS==1 && firstOfficer==null) {
++            require(w.count(ROCK)==1 && stock==6 && d.stone()==2 && !data.assigned(s),"material reserve");
++            if(!authorized) {
++                require(command("auto")==1,"enable material haul");
++                authorized=true;
++                return;
++            }
++            if(w.trip==null || !w.trip.carrying()) return;
++            carrier=w.trip.carrier();
++            cargo(w);
++            require(w.pickup.closerToCenterThan(l.getEntity(carrier).position(),2.5)
++                    && command("paused")==1,"pause loaded stone");
++            authorized=false;
++            withdrawView(l);
++            return;
++        }
++        if(PASS<=2) {
++            cargo(w);
+@@ -212,1 +236,1 @@
+-                    && stock+held==8 && pantry==0 && (authorized || stock==8) && w.trip==null && !data.assigned(s) && d.stone()==3 && d.prepared()==0
++                    && (authorized || stock==6) && !data.assigned(s) && d.stone()==2 && d.prepared()==0
+@@ -220,1 +244,1 @@
+-            if(PASS==1 && (a<24 || b<24)) return;
++            if(PASS==1 && (a<20 || b<20 || meals!=2)) return;
+@@ -227,1 +251,2 @@
+-            if(PASS==2 && stock!=6) { require(now-absentSince<440,"no remote ration"); return; }
++            if(PASS==2 && stock!=4) { require(now-absentSince<440,"no remote ration"); return; }
++            require(pantry==0 && meals==2 && (PASS!=2 || command("paused")==1),"paused after meals");
+@@ -231,1 +256,1 @@
+-            LogUtils.getLogger().info("AF_AWAYMEAL pass={} stock={} held={} paid=0",PASS,stock,held);
++            LogUtils.getLogger().info("AF_STONEFOOD pass={} stock={} held={} meals=2 stone=1 paid=0",PASS,stock,held);
+@@ -236,1 +261,1 @@
+-                && office.mode()==(PASS==3?Governor.Mode.AUTO:Governor.Mode.PAUSED),"return");
++                && office.mode()==(authorized?Governor.Mode.AUTO:Governor.Mode.PAUSED),"return");
+@@ -239,1 +264,16 @@
+-            if(now==start) require(held==2 && stock==6 && pantry==0,"missing saved rations");
++            if(!rockDelivered) {
++                require(stock==4 && pantry==0 && paid==0 && held+meals==4,"return balance");
++                if(w.count(ROCK)==1) {
++                    cargo(w);
++                    require(!data.assigned(s) && d.stone()==2,"depot changed before drop");
++                    if(!authorized && meals==4) {
++                        require(command("auto")==1,"resume fed carrier");
++                        authorized=true;
++                    }
++                    return;
++                }
++                require(authorized && w.count(ROCK)==0 && w.trip==null && d.stone()==3
++                        && w.drop.closerToCenterThan(l.getEntity(carrier).position(),2.5),"unproven stone drop");
++                rockDelivered=true;
++                LogUtils.getLogger().info("AF_STONEFOOD meals=4 singleDrop=1 stone=3");
++            }
+@@ -257,1 +297,1 @@
+-            require(pickups==drops+(moving!=null?1:0) && drops+stock==6,"double debit");
++            require(pickups==drops+(moving!=null?1:0) && drops+stock==4,"double debit");
+@@ -273,1 +313,2 @@
+-        require(d==null && s.queue().isEmpty() && !g.managed(s),"unfinished");
++        require(w.count(ROCK)==0 && (PASS!=3 || rockDelivered),"duplicate material");
++        require(d==null && s.queue().isEmpty() && !g.managed(s),"unfinished");
+@@ -333,2 +374,3 @@
+-                        && data.warehouse.mark(site(),connected,h.north(12)),"setup");
+-                for(int i=0;i<8;i++) require(data.deposit(site(),connected,now)
++                        && data.warehouse.mark(site(),connected,h.north(6))
++                        && data.warehouse.reserve(site(),connected,ROCK),"setup");
++                for(int i=0;i<6;i++) require(data.deposit(site(),connected,now)
+@@ -336,2 +378,1 @@
+-                carrier=officer;
+-                withdrawView(l);
++                require(data.deposit(site(),connected,now) && data.deposit(site(),connected,now),"two pantry meals");

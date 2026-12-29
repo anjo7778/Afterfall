@@ -1,0 +1,57 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-entity-life.sh. As alpha3-same-save-guns.init.gradle, plus a watcher that only reads.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck'].each {
+            if (project.providers.gradleProperty(it).isPresent()) {
+                throw new GradleException("Run the entity diagnosis without -P${it}")
+            }
+        }
+        def part = project.providers.gradleProperty('alpha3GrowthPart').getOrElse('')
+        if (!(part in ['1', '2', '3'])) throw new GradleException('Use -Palpha3GrowthPart=1, =2 or =3')
+        def derived = project.layout.buildDirectory.dir('alpha3-entity-life/java').get().asFile
+        if (!new File(derived, 'dev/afterfall/GrowthCheck.java').isFile()) {
+            throw new GradleException('Run entity_life.py prepare first')
+        }
+        project.sourceSets.main.java.srcDir derived
+        project.sourceSets.main.java.srcDir 'src/entitylife/java'
+        def gameDir = project.layout.buildDirectory.dir('alpha3EntityLife').get().asFile
+        def fixtures = ['GrowthCheck', 'EntityLifeWatch'].collect {
+            project.layout.buildDirectory.file("classes/java/main/dev/afterfall/${it}.class").get().asFile
+        }
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(15)
+            maxHeapSize = '5G' // As in the gun trials.
+            systemProperty 'afterfall.growthPart', part
+            doFirst {
+                // Without the fixture the client would wait at the menu until the time limit.
+                if (!fixtures.every { it.isFile() }) throw new GradleException('GrowthCheck or EntityLifeWatch was not compiled')
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                def world = new File(gameDir, 'saves/zct-same')
+                def copies = [1, 2].collect { new File(gameDir, "copies/${it}/level.dat").isFile() }
+                if (part == '1' ? new File(gameDir, 'saves').exists() || new File(gameDir, 'copies').exists()
+                        : !new File(world, 'level.dat').isFile() || copies != [true, part == '3']) {
+                    throw new GradleException("Wrong worlds for part ${part}. Start from a new checkout.")
+                }
+                if (part == '1') {
+                    new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+                }
+            }
+        }
+    }
+}

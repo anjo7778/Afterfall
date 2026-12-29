@@ -184,6 +184,10 @@ public final class HydroFood {
 
     private void run(String phase) {
         String climate = System.getenv("AF_ROOM_CLIMATE");
+        if (climate != null && climate.startsWith("SHARED_")) {
+            new SharedRoomCheck(h, this, climate).run(phase);
+            return;
+        }
         if ("BOUNDS".equals(climate)) {
             new RoomBounds(h, this).run(phase);
             return;

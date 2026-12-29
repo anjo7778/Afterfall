@@ -39,7 +39,7 @@ rootProject { p ->
             from('src/main/resources/data/afterfall/structure/empty.nbt') { into "data/${namespace}/structure" }
         }
         def climate = System.getenv('AF_ROOM_CLIMATE')
-        if (climate && (!hydro || live || !(climate in ['HEATING', 'COOLING', 'BOUNDS'])))
+        if (climate && (!hydro || live || !(climate in ['HEATING', 'COOLING', 'BOUNDS', 'SHARED_HEATING', 'SHARED_COOLING', 'SHARED_MIXED'])))
             throw new GradleException('Standalone room profile required')
         def target = new File(System.getenv('RUNNER_TEMP'), climate ? "room-${climate}" : 'food-restart')
         def metadata = new File(target, 'world/level.dat')

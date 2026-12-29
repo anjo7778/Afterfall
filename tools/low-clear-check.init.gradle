@@ -1,0 +1,109 @@
+// GitHub-hosted only, passed with -I and without another check. Starts the client in a new folder next to the real TaCZ 1.2.0-hotfix2 and
+// ParCool 4.0.1.6. LowClearCheck creates its own single-player world there and crawls under a ceiling one block high.
+// Exactly two settings differ from the defaults, both only in that folder and both undone by a player in a file or a menu:
+//   need_learning = false under [action.parcool.crawl], in the file of ParCool given as -PparcoolConfig, the same as in PC6
+//   TaCZ's own prone without a key, in options.txt, the same as in PC9
+// The mods are compiled against and never packaged. Writes no EULA file, because a single-player world does not ask for one, opens no
+// port and sends no input through the operating system.
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck',
+         'alpha1DedicatedCheck', 'alpha1Profile', 'proneCase'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def text = { String name -> providers.gradleProperty(name).getOrElse('').trim() }
+    def id = text('alpha5Run')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+    // The file name is not known in this checkout. A wrong one would only be ignored, so it is never guessed.
+    def setting = text('parcoolConfig')
+    if (!(setting ==~ /(config|defaultconfigs)(\/[A-Za-z0-9_-]+)?\/[A-Za-z0-9_-]+\.toml/) || !setting.toLowerCase().contains('parcool'))
+        throw new GradleException('Set -PparcoolConfig to the file of PC6, for example config/<name>.toml')
+
+    def verified = { String name, String path, String expected ->
+        def file = new File(path)
+        if (!file.isAbsolute() || !file.isFile() || !file.name.endsWith('.jar')) throw new GradleException("${name}: no staged JAR")
+        if (file.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath()))
+            throw new GradleException("${name}: keep the JAR outside the checkout")
+        if (!(expected ==~ /[0-9a-f]{128}/)) throw new GradleException("${name}: set its SHA-512")
+        def digest = MessageDigest.getInstance('SHA-512')
+        file.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+        if (digest.digest().encodeHex().toString() != expected) throw new GradleException("${name}: wrong SHA-512")
+        file
+    }
+    def taczJar = verified('taczJar', text('taczJar'), 'f234fc10d5b36f32a0b3aabbfeb0d3e0e749cebf558e5115356d009622274d6a' +
+            '558933e3d386005cb251ac637eb103a0c072a952dec5399ed1a1d554ada1bf40')
+    if (taczJar.name != 'tacz-neoforge-1.21.1-1.2.0-hotfix2.jar') throw new GradleException('Wrong name of the TaCZ JAR')
+    // Only what ParCool itself asks for, the same as in PC9. Usually empty.
+    def list = { String name -> text(name).split(',').collect { it.trim() }.findAll { it } }
+    def paths = list('libraryJars'), hashes = list('librarySha512')
+    if (paths.size() != hashes.size()) throw new GradleException('Every library needs its SHA-512')
+    def staged = [taczJar, verified('parcool', text('parcoolJar'), text('parcoolSha512')),
+                  *[paths, hashes].transpose().collect { verified('library', it[0], it[1]) }]
+    if (staged*.name.toSet().size() != staged.size()) throw new GradleException('Two JARs have the same name')
+
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(staged) }
+        sourceSets.main.java {
+            srcDir 'src/alpha5/lowclearcheck'
+            // Only ProneRival, which reads what ParCool does. Unchanged from row TP1.
+            srcDir 'src/alpha5/pronecheck/parcool'
+        }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/low-clear-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(14)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (['mods', 'saves', 'config', 'defaultconfigs'].any { new File(root, it).exists() })
+                    throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from staged; into new File(root, 'mods') }
+                new File(root, 'config').mkdirs()
+                new File(root, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+                def file = new File(root, setting)
+                file.parentFile.mkdirs()
+                file.text = '[action.parcool.crawl]\nneed_learning = false\n'
+                // The same as in the earlier client checks, and one key less.
+                new File(root, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+key_key.tacz.crawl.desc:key.keyboard.unknown
+'''
+            }
+            doLast {
+                // ParCool rewrites its file. A setting it did not know would be gone or back at its default.
+                def section = '', learning = null
+                new File(root, setting).getText('UTF-8').eachLine { line ->
+                    def table = line =~ /^\s*\[([^\]]+)\]\s*(#.*)?$/
+                    if (table.matches()) section = table.group(1).replaceAll(/["'\s]/, '')
+                    def value = line =~ /^\s*"?need_learning"?\s*=\s*(\w+).*$/
+                    if (section == 'action.parcool.crawl' && value.matches()) learning = value.group(1)
+                }
+                logger.lifecycle("AF5 clear config ${setting} need_learning=${learning}")
+                def lines = new File(root, 'logs/latest.log').getText('UTF-8').readLines().findAll { it.contains('AF5 clear ') }
+                def result = lines.find { it.contains('AF5 clear end ways=') }
+                if (!result) throw new GradleException('The client ended without a result')
+                if (learning != 'false') throw new GradleException("ParCool's setting did not stay, need_learning=${learning}")
+                if (!lines.last().contains('AF5 clear PASS ')) throw new GradleException("${lines.last()} ${result}")
+                ['HAND_RELEASE', 'GUN_THROUGH', 'GUN_RELEASE'].each { way ->
+                    if (!lines.any { it.contains("AF5 clear way ${way} good=true ") }) throw new GradleException("The client ended without: ${way}")
+                }
+                if (!lines.any { it.contains('AF5 clear shots=1 ') }) throw new GradleException('The client ended without one shot')
+                logger.lifecycle("${lines.last()} ${result}")
+            }
+        }
+    }
+}

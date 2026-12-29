@@ -77,6 +77,7 @@ public final class ClientSurvivalCheck {
         fps = client.getFps();
         if (screenSeen && client.screen instanceof PlateScreen screen) screen.onClose();
         if (client.getOverlay() != null) return;
+        if (stage==Stage.GENERATING && client.screen instanceof TitleScreen) throw new IllegalStateException("world creation failed");
         if (stage==Stage.TRAILS) { TrailProfile.client(client); return; }
         if (stage == Stage.PLAYING && !profileStarted) {
             ModelCheck.run(client);

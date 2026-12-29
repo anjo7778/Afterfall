@@ -60,7 +60,7 @@ final class Backcountry {
         double north=Math.abs(x-12*Math.sin(b)+192);
         north=Math.abs(north-SPAN*Math.rint(north/SPAN));
         double trunk=Math.min(east,north);
-        double spur=u<=-half || u>170?Math.abs(v-trailZ):Double.MAX_VALUE;
+        double spur=u< -half || u>170?Math.abs(v-trailZ):Double.MAX_VALUE;
         double river=Math.abs(u+151-6*Math.sin(b*1.5));
         double waves=Math.sin(a*1.7)*Math.cos(b*1.4);
         double local=switch(s.land) {
@@ -82,7 +82,7 @@ final class Backcountry {
         if (road==Road.NONE) return new Column(ground,ground,8,road,plot,verge,
                 s.farm && edge>=1 && edge<8 && v>half && Math.abs(u)<half);
         double bump=road==Road.GRAVEL?.035:road==Road.DIRT?.075:.115;
-        double height=grade+bump*Math.sin(.57*x+.42*z+phase);
+        double height=grade+1-.5*ramp(edge,8)+bump*Math.sin(.57*x+.42*z+phase);
         int eighths=(int)Math.round(height*8);
         int top=Math.floorDiv(eighths+7,8);
         if (river<16 && top>ground+1) road=Road.DECK;

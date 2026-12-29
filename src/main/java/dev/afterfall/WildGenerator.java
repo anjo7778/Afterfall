@@ -24,13 +24,13 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
             NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(WildGenerator::generatorSettings)
     ).apply(b,WildGenerator::new));
     private static final ResourceLocation SALT=ResourceLocation.fromNamespaceAndPath("afterfall","backcountry");
-    private final List<Holder<Biome>> land;
-    private final Holder<Biome> river;
+    private final java.util.function.Supplier<List<Holder<Biome>>> palette;
     WildGenerator(BiomeSource source,Holder<NoiseGeneratorSettings> settings) {
         super(source,settings);
-        land=List.of(Biomes.PLAINS,Biomes.FOREST,Biomes.BIRCH_FOREST,Biomes.STONY_PEAKS,Biomes.SWAMP,Biomes.MEADOW)
-                .stream().map(k->source.possibleBiomes().stream().filter(h->h.is(k)).findFirst().orElseThrow()).toList();
-        river=source.possibleBiomes().stream().filter(h->h.is(Biomes.RIVER)).findFirst().orElseThrow();
+        // Registry holders are still unbound while Minecraft decodes world presets.
+        palette=com.google.common.base.Suppliers.memoize(()->List.of(Biomes.PLAINS,Biomes.FOREST,
+                Biomes.BIRCH_FOREST,Biomes.STONY_PEAKS,Biomes.SWAMP,Biomes.MEADOW,Biomes.RIVER)
+                .stream().map(k->source.possibleBiomes().stream().filter(h->h.is(k)).findFirst().orElseThrow()).toList());
     }
     @Override protected MapCodec<? extends ChunkGenerator> codec() { return WILD; }
     static Backcountry plan(RandomState state) {
@@ -42,7 +42,8 @@ public final class WildGenerator extends NoiseBasedChunkGenerator {
         var map=plan(state);
         int x=chunk.getPos().getMinBlockX(),z=chunk.getPos().getMinBlockZ();
         var site=map.site(x,z);
-        var biome=land.get(site.land().ordinal());
+        var biome=palette.get().get(site.land().ordinal());
+        var river=palette.get().get(6);
         boolean[] water=new boolean[16];
         for (int i=0;i<16;i++) water[i]=map.sample(site,x+4*(i&3),z+4*(i>>2)).ground()<63;
         chunk.fillBiomesFromNoise((a,b,c,s)->water[(a&3)+4*(c&3)]?river:biome,state.sampler());

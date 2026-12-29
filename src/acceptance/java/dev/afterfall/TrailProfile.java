@@ -22,6 +22,7 @@ final class TrailProfile {
     private static int tick;
 
     static void client(Minecraft mc) {
+        if (phase==Phase.LOADING && mc.screen instanceof TitleScreen) throw new IllegalStateException("profile world failed");
         if (phase==Phase.MENU && mc.screen instanceof TitleScreen title && mc.getSingleplayerServer()==null) {
             String name="trail-"+UUID.randomUUID();
             var settings=new LevelSettings(name,GameType.SPECTATOR,false,Difficulty.PEACEFUL,false,

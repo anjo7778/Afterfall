@@ -1,0 +1,131 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -32,1 +32,2 @@
+-    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
++    private static final int PASS=SESSION==32?3:SESSION;
+@@ -33,1 +34,1 @@
+-    private static final String WORLD="afterfall-farstock";
++    private static final String WORLD="afterfall-carrierloss";
+@@ -41,1 +42,4 @@
+-    private static UUID officer,builder,carrier;
++    private static UUID officer,builder,carrier,replacement;
++    private static Villager lost;
++    private static boolean cleared,resumed;
++    private static final java.nio.file.Path RELIEF=IDS.resolveSibling("relief-id");
+@@ -100,1 +104,1 @@
+-            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
++            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);
+@@ -114,1 +118,3 @@
+-        v.setPersistenceRequired();
++        // Stable selection by the native UUID tie-break, before adding this synthetic resident.
++        if(skill==1) v.setUUID(new UUID(Long.MIN_VALUE,UUID.randomUUID().getLeastSignificantBits()));
++        v.setPersistenceRequired();
+@@ -224,1 +230,2 @@
+-                builder=citizen(l,h.east(2),4).getUUID();
++                builder=citizen(l,h.east(2),4).getUUID();
++                carrier=citizen(l,h.north(6),1).getUUID();
+@@ -241,1 +248,2 @@
+-                carrier=UUID.fromString(EXPECT.get(7));
++                carrier=UUID.fromString(EXPECT.get(7));
++                if(SESSION>=3 && SESSION!=32) replacement=UUID.fromString(java.nio.file.Files.readString(RELIEF));
+@@ -260,1 +268,17 @@
+-        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
++        if(stage==9) {
++            require(o.mode()==Governor.Mode.PAUSED && total==3 && reserve==1 && d.planks()==8 && d.logs()==8
++                    && new SupplyWarehouse.Trip(carrier,PLANK,NEXT.id(),true).equals(w.trip),"changed while dying");
++            if(lost.getRemovalReason()!=Entity.RemovalReason.KILLED) {
++                require(now-start<160,"death not confirmed");
++                return;
++            }
++            require(l.getEntity(carrier)==null && data.memberHome(carrier)==null && data.ration(carrier)==null,
++                    "confirmed death cleanup");
++            LogUtils.getLogger().info("AF_LOSS confirmed KILLED paid=3 reserve=1");
++            withdrawView(l);
++        }
++        boolean beforeLoss=PASS==1 && lost==null;
++        require(beforeLoss?data.memberHome(carrier)==s && data.ration(carrier)!=null:
++                data.memberHome(carrier)==null && data.ration(carrier)==null && l.getEntity(carrier)==null,"lost identity");
++        if(replacement!=null) require(!replacement.equals(carrier) && data.memberHome(replacement)==s,"replacement membership");
++        require(!data.disputed(s) && o.citizen().equals(officer) && connected.equals(s.owner())
+@@ -263,1 +287,1 @@
+-                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==2,"identity");
++                && data.survivors().stream().filter(p->p.settlement().filter(SITE::equals).isPresent()).count()==(beforeLoss?3:2),"identity");
+@@ -266,1 +290,17 @@
+-        if(stage==8 || distantPass()) {
++        if(SESSION==32 && stage==8) {
++            require(total==3 && o.mode()==Governor.Mode.PAUSED && d.planks()==8 && d.logs()==8
++                    && reserve==1 && !data.assigned(s) && d.prepared()==0
++                    && new SupplyWarehouse.Trip(replacement,PLANK,NEXT.id(),true).equals(w.trip),"replacement drift");
++            if(!absent(l)) { require(absentSince<0,"unexpected load"); return; }
++            if(absentSince<0) absentSince=now;
++            if(now-absentSince<440) return;
++            require(firstOfficer.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK
++                    && firstBuilder.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"unload");
++            checkReceipts(l,ORDER,0,3,3);
++            checkReceipts(l,NEXT,3,0,3);
++            java.nio.file.Files.writeString(RELIEF,replacement.toString(),java.nio.file.StandardOpenOption.CREATE_NEW);
++            LogUtils.getLogger().info("AF_LOSS replacement carrying on unload paid=3 reserve=1");
++            save(3);
++            return;
++        }
++        if(stage==8 || distantPass()) {
+@@ -267,1 +307,1 @@
+-            require(o.mode()==Governor.Mode.AUTO && w.count(SupplyWarehouse.Good.LOG)==0
++            require(o.mode()==(PASS<=2?Governor.Mode.PAUSED:Governor.Mode.AUTO) && w.count(SupplyWarehouse.Good.LOG)==0
+@@ -324,1 +364,12 @@
+-        require(o.mode()==Governor.Mode.AUTO,"lost delegation");
++        if(PASS==3 && !resumed) {
++            UUID expected=SESSION==32?carrier:replacement;
++            require(o.mode()==Governor.Mode.PAUSED && total==3 && d.logs()==8 && d.planks()==8
++                    && reserve==1 && d.prepared()==0 && !data.assigned(s)
++                    && new SupplyWarehouse.Trip(expected,PLANK,NEXT.id(),true).equals(w.trip),"pause or trip lost");
++            if(now-start<220) return;
++            require(!g.setMode(s,builder,Governor.Mode.AUTO) && command("auto")==1
++                    && command("warehouse recall")==0,"founder gate");
++            resumed=true;
++            return;
++        }
++        require(o.mode()==Governor.Mode.AUTO,"lost delegation");
+@@ -331,1 +382,19 @@
+-                if(PASS==3) require(trip!=null && trip.carrying() && trip.carrier().equals(carrier),"lost carrier");
++                if(SESSION==32) {
++                    if(trip==null) {
++                        require(replacement==null,"dropped successor");
++                        cleared=true;
++                    } else if(!cleared) {
++                        require(trip.carrying() && trip.carrier().equals(carrier),"inherited load");
++                    } else {
++                        if(replacement==null) replacement=trip.carrier();
++                        require(replacement.equals(trip.carrier()) && !replacement.equals(carrier)
++                                && data.memberHome(replacement)==s && GovernorCommands.available(l,data,s,replacement),
++                                "invalid reassignment");
++                        if(trip.carrying()) {
++                            require(w.pickup.closerToCenterThan(l.getEntity(replacement).position(),2.5)
++                                    && command("paused")==1,"fresh pickup");
++                            withdrawView(l);
++                        }
++                    }
++                }
++                if(SESSION==3) require(trip!=null && trip.carrying() && trip.carrier().equals(replacement),"lost replacement");
+@@ -335,1 +404,1 @@
+-                        carrier=trip.carrier();
++                        require(carrier.equals(trip.carrier()) && command("paused")==1,"pause at pickup");
+@@ -338,5 +407,9 @@
+-                        withdrawView(l);
+-                    }
+-                }
+-            }
+-            return;
++                        lost=(Villager)l.getEntity(carrier);
++                        lost.setInvulnerable(false);
++                        require(lost.hurt(l.damageSources().genericKill(),Float.MAX_VALUE) && lost.isDeadOrDying(),"damage");
++                        stage=9;
++                        start=now;
++                    }
++                }
++            }
++            return;
+@@ -345,1 +418,1 @@
+-            require(PASS==3 && w.trip==null && w.drop.closerToCenterThan(l.getEntity(carrier).position(),2.5)
++            require(SESSION==3 && w.trip==null && w.drop.closerToCenterThan(l.getEntity(replacement).position(),2.5)

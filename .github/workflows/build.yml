@@ -11,13 +11,13 @@ jobs:
     if: github.event_name == 'push' && github.event.before == 'd4c1766a42e702b3c72e9d02d1fc803371742bec' && github.event.head_commit.message == '[guard-loss] Verify resident death across four combined sessions' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-guard-death.yml
   bd2-founder:
-    if: github.event_name == 'push' && github.event.before == '4d51b194b0ca878e875ff2d7a147ab8f72a72152' && github.event.head_commit.message == '[bd2-graph] Validate founder task after registration' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    if: github.event_name == 'push' && github.event.before == 'd3007ee6408762e42037a261ee13ca2484ba6d71' && github.event.head_commit.message == '[bd2-evidence] Separate temporary paths from guard diagnostics' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd2-founder.yml
   bd2-none:
     if: github.event_name == 'push' && github.event.before == '806a62ccd2335d29b1c9075a5f756b1cefd48213' && github.event.head_commit.message == '[bd2-none] Check four residents without guard grants' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd2-none.yml
   core:
-    if: github.event_name != 'push' || github.event.before != '4d51b194b0ca878e875ff2d7a147ab8f72a72152' || github.event.head_commit.message != '[bd2-graph] Validate founder task after registration'
+    if: github.event_name != 'push' || github.event.before != 'd3007ee6408762e42037a261ee13ca2484ba6d71' || github.event.head_commit.message != '[bd2-evidence] Separate temporary paths from guard diagnostics'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

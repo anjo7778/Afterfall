@@ -244,20 +244,33 @@ jobs:
                   for detail in re.findall(r"OutOfMemoryError|This check runs on a GitHub-hosted runner only|Needs Phase 4|Execution failed for task|Could not get unknown property|Could not find method|The run ended without|Could not resolve|(?:[A-Za-z]+\.java:\d+: error: [^\r\n]{1,90})|AF5 resident bell: [A-Za-z ]{1,70}|BD2 (?:fixture|live mutation|loaded founder revoke|revoked mutation)|cannot find symbol|Could not compile initialization script", result.stdout.decode(errors="replace"))[:8]:
                       print(detail)
                   raise ValueError()
-              stage = "client-evidence"
+              stage = "client-count"
               console = result.stdout.decode(errors="replace")
               require(len(re.findall(r"^> Task :runClient[ \t]*$", console, re.M)) == 1)
+              stage = "build-result"
               require(console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console)
+              stage = "task-scope"
               require(not re.search(r"^> Task :(?:runServer|runGameTestServer|test|build)\b", console, re.M))
               log = latest.read_text(errors="replace")
-              require(not re.search(r"\bFATAL\b|Crash report saved|Encountered an unexpected exception|"
+              stage = "guard-diagnostics"
+              print("BD2 counts", log.count("AF5 resident bell live PASS"), log.count("AF5 resident bell revoked PASS"), log.count("AF4_BD2 founder=true"), log.count("All dimensions are saved"))
+              raw = log+"\n"+console
+              # A runner temp path contains the case name, including on routine library notices.
+              clean = raw.replace(str(root), "<temporary>")
+              forbidden = re.compile(r"\bFATAL\b|Crash report saved|Encountered an unexpected exception|"
                                     r"Exception in server tick loop|Guard history unavailable|Death marker unavailable|"
                                     r"Resident history unreadable|Keeping previous settlement checkpoint|Settlement data unavailable|"
                                     r"Error saving|Failed to (?:write|save|load) (?:chunk|level|world|player|entity|data)|"
                                     r"Couldn't save|Error executing task|AssertionError|AuthorityException|"
                                     r"(?:authority|ResidentBell|BD2).*?(?:exception|\bFAIL(?:ED)?\b)|"
                                     r"(?:Exception|Error).*(?:authority|ResidentBell|BD2)|"
-                                    r"^\s*at dev\.afterfall\.(?:ResidentBell|ResidentGuardProof)", log+"\n"+console, re.I | re.M))
+                                    r"^\s*at dev\.afterfall\.(?:ResidentBell|ResidentGuardProof)", re.I | re.M)
+              print("BD2 path-only matches",len(forbidden.findall(raw))-len(forbidden.findall(clean)))
+              for number,line in enumerate(clean.splitlines()):
+                  if forbidden.search(line):
+                      print("BD2 diagnostic",number,re.findall(r"(?i)FATAL|Exception|Error|failed|authority|ResidentBell|ResidentGuardProof|BD2|assertion|unavailable|checkpoint|unreadable|crash|save|load|chunk|level|world|player|entity|data",line)[:15])
+              require(not forbidden.search(clean))
+              stage = "crash-report"
               require(not any(Path(".").rglob("crash-reports/*.txt")) and not any(Path(".").rglob("hs_err_pid*")))
               stage = "founder"
               # The hook returns before the ordinary AF_BELL marker and the guard-loss checkpoint.

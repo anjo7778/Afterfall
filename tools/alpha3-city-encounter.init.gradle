@@ -1,0 +1,55 @@
+import java.time.Duration
+
+// Used only by tools/alpha3-city-encounter.sh, once for each of its two processes. build.gradle and the submitted checks stay unchanged.
+rootProject { project ->
+    project.afterEvaluate {
+        ['alpha1ClientCheck', 'alpha1DedicatedCheck', 'alpha1FieldCheck', 'alpha1GameTestCheck', 'alpha1PackagedCheck',
+         'alpha1Profile', 'alpha3Arrival', 'alpha3ReopenCheck', 'alpha3ExplorePart', 'alpha3HomePart'].each {
+            if (project.providers.gradleProperty(it).isPresent()) throw new GradleException("Run the encounter check without -P${it}")
+        }
+        def part = project.providers.gradleProperty('alpha3EncounterPart').getOrElse('')
+        if (!(part in ['1', '2'])) throw new GradleException('Set -Palpha3EncounterPart to 1 or 2')
+        project.sourceSets.main.java.srcDir 'src/cityencounter/java'
+        def gameDir = project.layout.buildDirectory.dir('alpha3Encounter').get().asFile
+        def classes = project.layout.buildDirectory.dir('classes/java/main/dev/afterfall').get().asFile
+        project.runs.client.workingDirectory gameDir
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            timeout = Duration.ofMinutes(25)
+            maxHeapSize = '5G' // As in the gun trials.
+            systemProperty 'afterfall.encounterPart', part
+            doFirst {
+                def built = { new File(classes, "${it}.class").isFile() }
+                if (!built('CityEncounter')) throw new GradleException('The fixture was not compiled')
+                if (['CityNight', 'CityStateCheck', 'GunCityCheck', 'BloodPackReload'].any(built)) {
+                    throw new GradleException('A fixture of another check is still there')
+                }
+                def jars = (new File(gameDir, 'mods').listFiles() ?: []).collect { it.name }.sort()
+                if (jars != ['lrtactical.jar', 'tacz.jar', 'zct_cities-0.58.0.jar']) {
+                    throw new GradleException("Expected ZCT Cities, TaCZ and LesRaisins, found ${jars}")
+                }
+                def copies = [1, 2].findAll { new File(gameDir, "copies/${it}/level.dat").isFile() }
+                if (copies != (part == '1' ? [] : [1])) throw new GradleException("Part ${part} found the copies ${copies}")
+                if (part == '1') {
+                    if (new File(gameDir, 'saves').exists()) throw new GradleException('Refusing to reuse a world. Start from a new checkout.')
+                    // The same switches and options as in alpha3-gun-state.init.gradle.
+                    def config = new File(gameDir, 'config')
+                    config.mkdirs()
+                    new File(config, 'afterfall-common.toml').text = '''alpha1Outbreak = true
+infection = true
+emergencyPersonnel = false
+'''
+                    new File(gameDir, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+'''
+                }
+            }
+        }
+    }
+}

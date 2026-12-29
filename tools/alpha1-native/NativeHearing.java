@@ -136,8 +136,13 @@ final class NativeHearing {
         if (!(event.getLevel() instanceof ServerLevel)) return;
         if (event.getEntity() instanceof LivingEntity actor) feet.remove(actor);
         if (event.getEntity() instanceof Zombie mob) {
-            if (active.remove(mob) != null) ((Investigation) mob.getNavigation()).afterfall$release();
-            next.remove(mob);
+            if (active.remove(mob) != null) {
+                var claim = (Investigation) mob.getNavigation();
+                if (claim.afterfall$owns() && !ZombieHearing.busy(mob)) mob.getNavigation().stop();
+                else claim.afterfall$release();
+            }
+            // Tracking can resume for this same object without a join event. Keep its weak cooldown.
+            if (mob.isRemoved()) next.remove(mob);
         }
     }
 

@@ -29,6 +29,14 @@ for method in ("busy", "eligible"):
 
 # Count requests before throttling, and accepted and expired paths separately.
 engine = trial / "NativeHearing.java"
+if os.environ.get("MODE") == "-PhiddenOnly":
+    # One matched comparison witness runs a819537's departure code, only in this disposable profile.
+    edit(engine, "if (active.remove(mob) != null) {", """if (HiddenProof.legacy(mob)) {
+                if (active.remove(mob) != null) ((Investigation) mob.getNavigation()).afterfall$release();
+                next.remove(mob);
+                return;
+            }
+            if (active.remove(mob) != null) {""")
 edit(engine, "if (level.isRainingAt(origin))", "NativeCheck.report(cue); FootProof.reported(cue, point);\n        if (level.isRainingAt(origin))")
 edit(engine, "active.put(mob,", "NativeCheck.routed(mob);\n                active.put(mob,")
 edit(engine, "nav.stop();", "NativeCheck.expired(zombie);\n                nav.stop();")

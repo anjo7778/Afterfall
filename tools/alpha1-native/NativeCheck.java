@@ -81,6 +81,7 @@ public final class NativeCheck {
         boolean dry() { return this == PLAYER_EMPTY || this == GUARD_EMPTY; }
     }
 
+    private static final boolean HIDDEN_ONLY = Boolean.getBoolean("afterfall.hiddenOnly");
     private static final boolean UNLOAD_ONLY = Boolean.getBoolean("afterfall.unloadOnly");
     private static final boolean BREAK_ONLY = Boolean.getBoolean("afterfall.breakOnly");
     private static final boolean FOOT_ONLY = Boolean.getBoolean("afterfall.footOnly");
@@ -102,7 +103,10 @@ public final class NativeCheck {
     static int count(NativeHearing.Cue cue) { return totals.getOrDefault(cue, 0); }
     static int routeCount() { return routes; }
     static int expiryCount() { return expired; }
-    private static boolean tracked(Zombie mob) { return UNLOAD_ONLY ? UnloadProof.tracks(mob) : mob == listener; }
+    private static boolean tracked(Zombie mob) {
+        if (HIDDEN_ONLY) return HiddenProof.tracks(mob);
+        return UNLOAD_ONLY ? UnloadProof.tracks(mob) : mob == listener;
+    }
     static void routed(Zombie mob) { if (tracked(mob)) routes++; }
     static void expired(Zombie mob) { if (tracked(mob)) expired++; }
 
@@ -129,6 +133,13 @@ public final class NativeCheck {
             stage = Stage.CLOSED;
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
+            if (HIDDEN_ONLY) {
+                check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0 && count(NativeHearing.Cue.BREAK) == 3
+                        && routes == 2 && expired == 1, "unexpected same-instance totals");
+                LogUtils.getLogger().info("AF_HIDDEN PASS shots=0 reports=3 routes=2 expired=1");
+                mc.stop();
+                return;
+            }
             if (UNLOAD_ONLY) {
                 check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0 && count(NativeHearing.Cue.BREAK) == 3
                         && routes == 2 && expired == 1, "unexpected unload totals");
@@ -385,8 +396,12 @@ public final class NativeCheck {
         var level = event.getServer().overworld();
         if (level.players().isEmpty()) return;
         var player = level.players().getFirst();
-        check(level.players().size() == 1 && level.getSeed() == 7221L && ++age < (UNLOAD_ONLY ? 1800 : BREAK_ONLY ? 700 : 450),
+        check(level.players().size() == 1 && level.getSeed() == 7221L && ++age < (UNLOAD_ONLY || HIDDEN_ONLY ? 1800 : BREAK_ONLY ? 700 : 450),
                 "deadline or wrong world");
+        if (HIDDEN_ONLY) {
+            if (HiddenProof.tick(level, player)) stage = Stage.QUIT;
+            return;
+        }
         if (UNLOAD_ONLY) {
             if (UnloadProof.tick(level, player)) stage = Stage.QUIT;
             return;

@@ -8,7 +8,8 @@ if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
 def footOnly = providers.gradleProperty('footOnly').isPresent()
 def breakOnly = providers.gradleProperty('breakOnly').isPresent()
 def unloadOnly = providers.gradleProperty('unloadOnly').isPresent()
-if ([footOnly, breakOnly, unloadOnly].count(true) > 1) throw new GradleException('Select one proof')
+def hiddenOnly = providers.gradleProperty('hiddenOnly').isPresent()
+if ([footOnly, breakOnly, unloadOnly, hiddenOnly].count(true) > 1) throw new GradleException('Select one proof')
 def runner = new File(System.getenv('RUNNER_TEMP'))
 def profile = new File(runner, 'native-awareness')
 if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
@@ -25,10 +26,11 @@ tasks.withType(JavaExec).configureEach {
     systemProperty 'afterfall.footOnly', footOnly.toString()
     systemProperty 'afterfall.breakOnly', breakOnly.toString()
     systemProperty 'afterfall.unloadOnly', unloadOnly.toString()
+    systemProperty 'afterfall.hiddenOnly', hiddenOnly.toString()
     maxHeapSize = '4G'
     doFirst {
         new File(profile, 'config').mkdirs()
-        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n[nativeHearing]\nenabled = true\nsearchTicks = ' + (unloadOnly ? '40' : '20') + '\n'
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n[nativeHearing]\nenabled = true\nsearchTicks = ' + (unloadOnly || hiddenOnly ? '40' : '20') + '\n'
         new File(profile, 'options.txt').text = '''version:3955
 onboardAccessibility:false
 tutorialStep:none
@@ -43,6 +45,18 @@ autoJump:false
     }
     doLast {
         def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        if (hiddenOnly) {
+            def marks = ['RETURN same=3 leaves=3 joins=0 removed=0',
+                         'DEADLINE oldActive=true fixedActive=false ordinaryActive=true',
+                         'COOLDOWN oldRestart=true fixedRestart=false ordinaryActive=true',
+                         'PASS shots=0 reports=3 routes=2 expired=1']
+            if (marks.any { log.count('AF_HIDDEN ' + it) != 1 } || log.contains('AF_HIDDEN ERROR') ||
+                    log.contains('AF_NATIVE ERROR') || log.contains('AF_UNLOAD ') || log.contains('AF_BREAK ') ||
+                    log.contains('AF_NATIVE CASE ') || log.contains('AF_STEP ') || log.count('All dimensions are saved') != 1) {
+                throw new GradleException('Missing same-instance hearing evidence')
+            }
+            return
+        }
         if (unloadOnly) {
             def marks = ['EDGE reports=1 paths=0 changedChunks=0', 'LEFT activeBefore=1 activeAfter=0',
                          'RESTORED disk=1 sameUUID=true newInstance=true quietTicks=65',

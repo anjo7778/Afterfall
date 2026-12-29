@@ -11,6 +11,7 @@ import java.util.List;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.IOUtilities;
 
 /** Hosted process interruption after saving assignments alone, leaving both inlet regions untouched. */
 final class CutLinkCheck {
@@ -75,14 +76,22 @@ final class CutLinkCheck {
 
         // Use native saved data only. No chunk flush, save substitution or injected metadata.
         level.getDataStorage().save();
-        for (var pos : List.of(OLD, NEW)) {
-            var assigned = stamp(ledger, pos);
-            h.assertTrue(!assigned.equals(stamp(baseline, pos))
-                    && assigned.equals(level.getBlockEntity(pos).getPersistentData().getUUID(MARK)),
-                    "assignment did not advance");
-        }
-        physical(h, OLD, stamp(ledger, OLD), 275, 35);
-        physical(h, NEW, stamp(ledger, NEW), 0, 0);
+        // NeoForge queues SavedData writes. Join that queue once before inspecting either assignment.
+        IOUtilities.waitUntilIOWorkerComplete();
+        var stocked = stamp(ledger, OLD);
+        var replaced = stamp(ledger, NEW);
+        boolean stockedChanged = !stocked.equals(stamp(baseline, OLD));
+        boolean stockedMatches = stocked.equals(level.getBlockEntity(OLD).getPersistentData().getUUID(MARK));
+        boolean replacedChanged = !replaced.equals(stamp(baseline, NEW));
+        boolean replacedMatches = replaced.equals(level.getBlockEntity(NEW).getPersistentData().getUUID(MARK));
+        System.err.println("AF_GOV flush joined stocked changed=" + stockedChanged + " live=" + stockedMatches);
+        System.err.println("AF_GOV flush joined replacement changed=" + replacedChanged + " live=" + replacedMatches);
+        h.assertTrue(stockedChanged, "stocked assignment unchanged");
+        h.assertTrue(stockedMatches, "stocked assignment differs from live marker");
+        h.assertTrue(replacedChanged, "replacement assignment unchanged");
+        h.assertTrue(replacedMatches, "replacement assignment differs from live marker");
+        physical(h, OLD, stocked, 275, 35);
+        physical(h, NEW, replaced, 0, 0);
         conserved(h);
         for (var region : List.of(REGION, REPLACEMENT_REGION))
             h.assertTrue(Files.mismatch(root.resolve(region), witness(root, region)) == -1,

@@ -19,16 +19,19 @@ def gameplay = tasks.named('jar', Jar) {
     archiveFileName = 'afterfall-city.jar'
     exclude '**/*GameTest.class', '**/*GameTest$*.class'
 }
+def paved = providers.gradleProperty('pavedStreet').isPresent()
 def compileObserver = tasks.register('compileCityObserver', JavaCompile) {
     source new File(toolsDir, 'CityHearing.java')
     source new File(toolsDir, 'StreetSurvey.java')
+    source new File(toolsDir, 'PavedProof.java')
+    if (paved) source new File(toolsDir, 'PavedObservers.java')
     classpath = sourceSets.main.compileClasspath + sourceSets.main.output
     javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(21) }
     destinationDirectory = layout.buildDirectory.dir('city-observer/classes')
 }
 def observer = tasks.register('cityObserverJar', Jar) {
     from compileObserver
-    from new File(toolsDir, 'check')
+    from new File(toolsDir, paved ? 'paved' : 'check')
     archiveFileName = 'city-observer.jar'
     destinationDirectory = layout.buildDirectory.dir('city-observer')
 }
@@ -37,6 +40,8 @@ tasks.withType(JavaExec).configureEach {
     if (name != 'runClient') return
     dependsOn gameplay, observer
     def survey = providers.gradleProperty('streetSurvey').isPresent()
+    if (paved && survey) throw new GradleException('Choose one city check')
+    systemProperty 'afterfall.pavedStreet', paved.toString()
     systemProperty 'afterfall.streetSurvey', survey.toString()
     maxHeapSize = '5G'
     timeout = Duration.ofMinutes(23)
@@ -48,7 +53,7 @@ tasks.withType(JavaExec).configureEach {
             def required = ['NativeHearing', 'Investigation', 'PaidNoise', 'shotprobe/InvestigationMixin',
                             'shotprobe/PaidPostMixin'].collect { prefix + it + '.class' }
             required.add('afterfall.hearing.mixins.json')
-            if (required.any { names.count(it) != 1 } || names.any { it =~ /(?:NativeCheck|HiddenProof|BreakProof|UnloadProof|FootProof|RouteTrace|CityHearing|ShotListener|GameTest).*\.class$/ }) {
+            if (required.any { names.count(it) != 1 } || names.any { it =~ /(?:NativeCheck|HiddenProof|BreakProof|UnloadProof|FootProof|RouteTrace|CityHearing|PavedProof|ReportObserver|MovementObserver|StreetSurvey|ShotListener|GameTest).*\.class$/ }) {
                 throw new GradleException('Missing hearing feature or development classes in game package')
             }
         }
@@ -60,7 +65,8 @@ tasks.withType(JavaExec).configureEach {
         classpath = classpath.minus(sourceSets.main.output)
         environment 'MOD_CLASSES', ''
         new File(profile, 'config').mkdirs()
-        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n[nativeHearing]\nenabled = true\nsearchTicks = 40\n'
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n' +
+                (paved ? 'emergencyPersonnel = true\n' : '') + '[nativeHearing]\nenabled = true\nsearchTicks = 40\n'
         new File(profile, 'options.txt').text = '''version:3955
 onboardAccessibility:false
 tutorialStep:none
@@ -78,11 +84,12 @@ autoJump:false
         def proof = log.readLines().findAll { it.contains('AF_URBAN ') }.collect {
             it.substring(it.indexOf('AF_URBAN ') + 9).split(' ')[0]
         }
-        def expected = survey ? [] : ['CITY', 'RETURN', 'COOLDOWN', 'EXPIRE', 'PASS']
+        def expected = survey ? [] : paved ? ['PAVEMENT', 'OUT', 'IN', 'NOISE', 'PASS'] :
+                ['CITY', 'RETURN', 'COOLDOWN', 'EXPIRE', 'PASS']
         if (survey && (log.count('AF_ROAD SURVEY ') != 1 || log.count('AF_ROAD SECTION ') != 56)) {
             throw new GradleException('Missing read-only surface evidence')
         }
-        if (proof != expected || log.count('All dimensions are saved') != 1 ||
+        if (proof != expected || log.contains('AF_PAVED ERROR') || log.count('All dimensions are saved') != 1 ||
                 log.contains('AF_HIDDEN ') || log.contains('AF_NATIVE ') || log.contains('AF_BREAK ') ||
                 !log.readLines().any { it.contains('afterfall-city.jar') && it.contains('mods folder locator') }) {
             throw new GradleException('Incomplete city or package evidence')

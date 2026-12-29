@@ -46,7 +46,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @Mod("af_city_hearing")
 @EventBusSubscriber(modid = "af_city_hearing", value = Dist.CLIENT)
 public final class CityHearing {
-    private enum Step { TITLE, START, LOAD, SETTLE, READY, STILL, HIDDEN, BACK, COOLDOWN, WAIT, MOVE, EXIT, DONE }
+    private enum Step { TITLE, START, LOAD, SETTLE, READY, STILL, HIDDEN, BACK, COOLDOWN, WAIT, MOVE, PAVED, EXIT, DONE }
     private static volatile Step step = Step.TITLE;
     private static final BlockPos STREET = new BlockPos(3188, 68, -1901);
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
@@ -266,8 +266,16 @@ public final class CityHearing {
                     level.getChunkSource().removeRegionTicket(TICKET, cell, 4, cell);
                     return;
                 }
+                if (Boolean.getBoolean("afterfall.pavedStreet")) {
+                    PavedProof.begin(level, player, CENTER, TICKET);
+                    step = Step.PAVED;
+                    return;
+                }
                 require(lane(level), "no clear lane");
                 step = Step.SETTLE;
+            }
+            case PAVED -> {
+                if (PavedProof.tick()) step = Step.EXIT;
             }
             case SETTLE -> {
                 // Wait for the actual test chunk, including both full navigation margins, before adding actors.

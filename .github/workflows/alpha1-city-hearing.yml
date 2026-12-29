@@ -55,7 +55,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           git cat-file -e "$BEFORE^{commit}"
-          if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-city-hearing/StreetSurvey.java; then
+          if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-city-hearing/PavedProof.java tools/alpha1-city-hearing/PavedObservers.java tools/alpha1-city-hearing/paved; then
+            echo 'CASE=-PpavedStreet' >> "$GITHUB_ENV"
+          elif ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-city-hearing/StreetSurvey.java; then
             echo 'CASE=-PstreetSurvey' >> "$GITHUB_ENV"
           fi
       - name: Load packaged jar in a fresh ZCT city

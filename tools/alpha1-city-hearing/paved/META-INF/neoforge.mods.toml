@@ -1,0 +1,19 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="af_city_hearing"
+version="1.0.0"
+displayName="Afterfall city hearing verification"
+description="Disposable single-player observation only."
+
+[[dependencies.af_city_hearing]]
+modId="afterfall"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[mixins]]
+config="afcity.observers.json"

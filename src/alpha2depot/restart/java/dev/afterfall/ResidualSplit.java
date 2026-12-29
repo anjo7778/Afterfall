@@ -185,14 +185,27 @@ final class ResidualSplit {
                         h.assertTrue(!pair.reconcile(), "Repeated settlement");
                     }
                 }
-                case "verify" -> {
+                case "acknowledge", "verify" -> {
                     if (ResidualAck.ENABLED) {
                         left.copied(true);
                         right.copied(false);
+                        if (ResidualAck.DURABLE && phase.equals("verify")) {
+                            debit.confirm("ack");
+                            credit.confirm("ack");
+                            for (var pair : pairs)
+                                h.assertTrue(!ResidualAck.matches(h, pair.target, "pending"), "Reopened authorization");
+                            LogUtils.getLogger().info("AF_DURABLE restored acknowledged=2 revoked=2 pending=0");
+                            break;
+                        }
                         debit.confirm("pending");
                         credit.confirm("pending");
                         ResidualAck.mark(h, debit.target, "ack");
                         ResidualAck.mark(h, credit.target, "ack");
+                        if (ResidualAck.DURABLE) {
+                            debit.confirm("ack");
+                            credit.confirm("ack");
+                            ResidualCut.afterAck(h);
+                        }
                         break;
                     }
                     if (ResidualReplacement.ENABLED) {

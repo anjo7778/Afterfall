@@ -123,7 +123,8 @@ jobs:
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/LaundryCut.java; then
             export AF_WASH_CUT=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualAck.java; then
-            phases="block settle release verify"
+            phases="block settle release acknowledge verify"
+            export AF_DURABLE_ACK=true
             export AF_SHARED_RECOVERY=true AF_RESIDUAL_LIMIT=true AF_RESIDUAL_CUT=true AF_RESIDUAL_SPLIT=true AF_RESIDUAL_ACK=true
           elif ! git diff --quiet HEAD^ HEAD -- src/alpha2depot/restart/java/dev/afterfall/ResidualReplacement.java; then
             phases="block settle release verify"
@@ -217,6 +218,18 @@ jobs:
             export AF_PRESS_RESTART=true
           fi
           for phase in $phases; do
+            if [[ "${AF_DURABLE_ACK:-}" == true && "$phase" == acknowledge ]]; then
+              set -o pipefail
+              durable="$RUNNER_TEMP/residual-durable.txt"
+              if bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  --init-script src/alpha2depot/restart/depot.gradle \
+                  -Pneo_version=21.1.262 "-PdepotBoot=$phase" 2>&1 | tee "$durable"; then
+                exit 1
+              fi
+              grep -F 'AF_DURABLE crash acknowledged=2 revoked=2 exit=90' "$durable"
+              grep -F 'non-zero exit value 90' "$durable"
+              continue
+            fi
             if [[ "${AF_RESIDUAL_ACK:-}" == true && "$phase" == release ]]; then
               set -o pipefail
               acklog="$RUNNER_TEMP/residual-ack.txt"
@@ -406,6 +419,7 @@ jobs:
               grep -F "AF_WASH_CUT PASS $phase washes=8 draw=2000 grey=1600 loss=400 held=1" "$RUNNER_TEMP/depot-restart/$phase/logs/latest.log"
             done
           elif [[ "${AF_RESIDUAL_ACK:-}" == true ]]; then
+            grep -F "AF_DURABLE restored acknowledged=2 revoked=2 pending=0" "$RUNNER_TEMP/depot-restart/verify/logs/latest.log"
             grep -F "AF_ACK PASS block pairs=4 each=8000" "$RUNNER_TEMP/depot-restart/block/logs/latest.log"
             grep -F "AF_ACK PASS verify held=2 settled=2 each=8000 replays=0" "$RUNNER_TEMP/depot-restart/verify/logs/latest.log"
           elif [[ "${AF_RESIDUAL_REPLACE:-}" == true ]]; then

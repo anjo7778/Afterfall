@@ -8,6 +8,7 @@ rootProject { p ->
         def shortage = ['interrupt', 'resume', 'confirm']
         def order = shortage.contains(phase) ? shortage : ['block', 'release', 'verify']
         if (System.getenv('AF_EVAC_CUT') == 'true' || System.getenv('AF_ARM_WINDOW') == 'true' || System.getenv('AF_SHARED_RECOVERY') == 'true' || System.getenv('AF_OUTLET_SHARED') == 'true' || System.getenv('AF_WASH_ACK') == 'true') order = ['block', 'settle', 'release', 'verify']
+        if (System.getenv('AF_DURABLE_ACK') == 'true') order = ['block', 'settle', 'release', 'acknowledge', 'verify']
         if (!order.contains(phase) || p.neo_version != '21.1.262' ||
                 p.gradle.startParameter.taskNames != ['runGameTestServer'] ||
                 p.gradle.startParameter.projectProperties.keySet().any { it.startsWith('alpha') }) {

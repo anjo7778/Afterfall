@@ -36,6 +36,15 @@ final class ResidualCut {
             throw new IllegalStateException("Unexpected interruption target");
     }
 
+    static void afterAck(GameTestHelper h) {
+        if (!ResidualAck.ENABLED || !ResidualAck.DURABLE) throw new IllegalStateException("Wrong interruption");
+        requireDisposableBoot(h, "acknowledge");
+        saveWithoutTickets(h);
+        System.err.println("AF_DURABLE crash acknowledged=2 revoked=2 exit=90");
+        System.err.flush();
+        Runtime.getRuntime().halt(90);
+    }
+
     static void checkpointAck(GameTestHelper h) {
         if (!ResidualAck.ENABLED) throw new IllegalStateException("Wrong interruption");
         requireDisposableBoot(h, "release");

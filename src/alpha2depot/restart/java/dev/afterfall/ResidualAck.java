@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 /** Closed trial only. A controlled replacement revokes its independent authorization first. */
 final class ResidualAck {
     static final boolean ENABLED = "true".equals(System.getenv("AF_RESIDUAL_ACK"));
+    static final boolean DURABLE = "true".equals(System.getenv("AF_DURABLE_ACK"));
     private static final String STATE = "TrialState";
 
     static void issue(GameTestHelper h, BlockPos p) {

@@ -1,0 +1,16 @@
+// Optional single-player source set. The normal build and existing integrations stay unchanged.
+if (!providers.gradleProperty('alpha1Daylight').isPresent()) return
+sourceSets.main.java.srcDir 'src/daylight/java'
+sourceSets.main.resources.srcDir 'src/daylight/resources'
+tasks.named('compileJava') {
+    doFirst {
+        if (!source.matching { include '**/OutbreakDay.java' }.isEmpty()) {
+            throw new GradleException('Select only one daylight scheduler')
+        }
+    }
+}
+tasks.named('processResources') {
+    filesMatching('META-INF/neoforge.mods.toml') {
+        filter { line -> line == '[[mods]]' ? '[[mixins]]\nconfig="afterfall.daylight.json"\n\n[[mods]]' : line }
+    }
+}

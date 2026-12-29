@@ -1,0 +1,46 @@
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the dedicated hosted client trial is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def profile = new File(runner, 'day-city')
+if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
+dependencies {
+    localRuntime files(new File(runner, 'zct.jar'), new File(runner, 'tacz.jar'), new File(runner, 'lrtactical.jar'))
+}
+sourceSets.main.java.srcDir 'tools/alpha1-day-city'
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(20)
+    maxHeapSize = '5G'
+    doFirst {
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = false\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:7
+simulationDistance:7
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def markers = log.readLines().findAll { it.contains('AF_DAY ') }.collect {
+            it.substring(it.indexOf('AF_DAY ') + 7).split(' ')[0]
+        }
+        if (markers != ['OFF', 'SAFE', 'DISK', 'SAFE_AGAIN', 'FIRE', 'PASS']
+                || log.count('AF_LOOK DRAW phase=FIRST ') != 1 || log.count('AF_LOOK DRAW phase=REJOIN ') != 1
+                || log.count('All dimensions are saved') != 2 || log.contains('AF_CITY ')) {
+            throw new GradleException('Missing daylight, disk or skin evidence')
+        }
+    }
+}

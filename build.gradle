@@ -239,3 +239,7 @@ idea {
 tasks.named('jar') {
     from('LICENSE') { into 'META-INF' }
 }
+
+if (providers.gradleProperty('alpha1Daylight').isPresent()) {
+    apply from: 'src/daylight/daylight.gradle'
+}

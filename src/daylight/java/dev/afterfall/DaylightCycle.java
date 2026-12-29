@@ -42,6 +42,7 @@ public final class DaylightCycle {
     private static void offer(ServerLevel world, ServerPlayer player) {
         var cycle = new DaylightAdmission(world, player.getBoundingBox());
         if (!cycle.available()) return;
+        var ranking = DaylightChoice.forObserver(player.blockPosition());
         var random = world.getRandom();
         double phase = random.nextDouble() * 2 * Math.PI;
         for (int i = 0; i < 12; i++) {
@@ -57,8 +58,14 @@ public final class DaylightCycle {
             if (zombie == null) return;
             zombie.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, random.nextFloat() * 360, 0);
             if (!world.noCollision(zombie) || !zombie.checkSpawnObstruction(world)) continue;
-            if (cycle.admit(zombie) || !cycle.available()) return;
+            if (ranking == null) {
+                if (cycle.admit(zombie) || !cycle.available()) return;
+            } else if (ranking.consider(world, zombie)) {
+                break;
+            }
         }
+        // One finalization at most in preference mode. A veto or late cap cannot trigger a second choice.
+        if (ranking != null) ranking.finish(cycle);
     }
 
     private static boolean eligible(ServerLevel world, ServerPlayer player, BlockPos site) {

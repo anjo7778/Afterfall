@@ -5,6 +5,9 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.PathNavigationRegion;
+import net.minecraft.world.level.pathfinder.PathFinder;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -39,7 +42,37 @@ final class CityReach {
         witness.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
         witness.setOnGround(true);
         DayCity.check(world.noCollision(witness) && witness.checkSpawnObstruction(world), "site obstructed");
-        ReachSearch.measure(name, world, witness, LO, HI, PRIMARY, TARGETS);
+        if (Boolean.getBoolean("afterfall.choiceCheck")) {
+            // Unlike the original one-point search, look for a positive witness to ANY known ground target.
+            var region = new PathNavigationRegion(world, LO, HI);
+            var path = new PathFinder(new WalkNodeEvaluator(), 8192).findPath(region, witness, TARGETS, 160, 0, 1);
+            int n = path == null ? 0 : path.getNodeCount();
+            var end = n == 0 ? null : path.getNodePos(n - 1);
+            boolean exact = n > 1 && path.canReach() && at.equals(path.getNodePos(0)) && TARGETS.contains(end);
+            boolean dry = exact;
+            for (int i = 0; dry && i < n; i++) {
+                var node = path.getNodePos(i);
+                dry = region.getFluidState(node).isEmpty() && region.getFluidState(node.above()).isEmpty();
+            }
+            LogUtils.getLogger().info("AF_PREFER PATH {} exact={} dry={} nodes={} end={}", name, exact, dry, n, end);
+
+            // Compare the elevated site with a real same-band arrival from the prior sample. No insertion.
+            var alternative = at.getY() == 79 ? new BlockPos(3167, 68, -1941) : new BlockPos(3186, 68, -1860);
+            var ground = EntityType.ZOMBIE.create(world);
+            DayCity.check(ground != null && world.getBlockState(alternative.below()).is(Blocks.GRASS_BLOCK),
+                    "changed reference floor");
+            ground.moveTo(alternative.getX() + 0.5, alternative.getY(), alternative.getZ() + 0.5, 0, 0);
+            DayCity.check(world.noCollision(ground) && ground.checkSpawnObstruction(world), "ground obstructed");
+            var rank = DaylightChoice.forObserver(PRIMARY);
+            witness.setOnGround(false);
+            DayCity.check(rank != null && !rank.consider(world, witness) && rank.consider(world, ground),
+                    "expected preference for the reachable ground alternative " + at);
+            DayCity.check(!ground.isAddedToLevel() && world.getEntity(ground.getUUID()) == null,
+                    "alternative must remain detached");
+            LogUtils.getLogger().info("AF_PREFER CITY {} alternative={} admissions=0", name, alternative);
+        } else {
+            ReachSearch.measure(name, world, witness, LO, HI, PRIMARY, TARGETS);
+        }
         DayCity.check(!witness.isAddedToLevel() && world.getEntity(witness.getUUID()) == null, "probe joined");
     }
 }

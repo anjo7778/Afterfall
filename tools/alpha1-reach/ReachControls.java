@@ -53,6 +53,10 @@ public final class ReachControls {
         var observer = new AABB(street.west(30));
         var area = observer.inflate(64, 32, 64);
         h.assertTrue(world.getEntitiesOfClass(Zombie.class, area).isEmpty(), "unexpected neighbors");
+        if (Boolean.getBoolean("afterfall.choiceControls")) {
+            PreferenceControl.run(h, zero, target, street, stair, roof);
+            return;
+        }
         var flat = candidate(h, street);
         var stairs = candidate(h, stair);
         var isolated = candidate(h, roof);
@@ -92,7 +96,7 @@ public final class ReachControls {
         }
     }
 
-    private static Zombie candidate(GameTestHelper h, BlockPos at) {
+    static Zombie candidate(GameTestHelper h, BlockPos at) {
         var w = h.getLevel();
         var z = EntityType.ZOMBIE.create(w);
         h.assertTrue(z != null && w.canSeeSky(at) && w.getBrightness(LightLayer.BLOCK, at) == 0

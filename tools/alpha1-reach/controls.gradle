@@ -11,17 +11,29 @@ sourceSets.main.java {
     srcDir 'src/gametest/java'
     exclude '**/*GameTest.java', '**/guard/*Test.java'
 }
-tasks.named('compileJava', JavaCompile) { source file('tools/alpha1-day-city/ReachSearch.java') }
+def choices = providers.gradleProperty('choiceControls').isPresent()
+tasks.named('compileJava', JavaCompile) {
+    source file('tools/alpha1-day-city/ReachSearch.java')
+    if (!providers.gradleProperty('alpha1Daylight').isPresent()) {
+        source file('src/daylight/java/dev/afterfall/DaylightChoice.java')
+    }
+}
 tasks.matching { it.name.endsWith('DownloadAssets') }.configureEach { enabled = false }
 tasks.withType(JavaExec).configureEach {
     if (name != 'runGameTestServer') return
+    systemProperty 'afterfall.choiceControls', choices
     timeout = Duration.ofMinutes(4)
     doFirst {
         workingDir Files.createTempDirectory(new File(System.getenv('RUNNER_TEMP')).toPath(), 'reach-').toFile()
     }
     doLast {
         def lines = new File(workingDir, 'logs/latest.log').readLines('UTF-8')
-        def proof = ['AF_REACH PASS controls=3 capacity=6',
+        def expected = choices ? 'AF_PREFER PASS defaultOff=true street=true stairs=true veto=true fallback=true lateCap=true'
+                               : 'AF_REACH PASS controls=3 capacity=6'
+        if (choices && lines.count { it.contains('AF_PREFER PICK ') } != 4) {
+            throw new GradleException('Incomplete choice verification')
+        }
+        def proof = [expected,
                      'All 1 required tests passed', 'Game test server shutting down', 'All dimensions are saved']
         for (def marker : proof) {
             if (lines.count { it.contains(marker) } != 1) throw new GradleException("Expected one ${marker}")

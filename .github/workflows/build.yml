@@ -64,14 +64,14 @@ jobs:
           import unittest
           suite = unittest.defaultTestLoader.discover("tools/alpha3")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun < 398 or result.skipped:
+          if not result.wasSuccessful() or result.testsRun < 405 or result.skipped:
               raise SystemExit("Incomplete Alpha 3 test suite")
           PY
   zct-reopen:
     strategy:
       fail-fast: false
       matrix:
-        trial: [repeat]
+        trial: [batch, serial]
     needs: alpha3-offline
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha3-zct' && !contains(github.event.head_commit.message, '[synthetic-only]')
     runs-on: ubuntu-latest
@@ -89,23 +89,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Account for every difference after world expansion
+      - name: Compare matched growth using batch and ordered chunk tickets
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           chmod +x gradlew
-          if [[ "${{ matrix.trial }}" == "repeat" ]]; then
-            bash tools/alpha3-growth-repeat.sh
-            exit 0
-          fi
-          mkdir build-inputs
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 'https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar' -o build-inputs/tacz.jar
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 'https://cdn.modrinth.com/data/AiwNM9O0/versions/8PKufdk5/lrtactical-neoforge-1.21.1-0.4.4.jar' -o build-inputs/lrtactical.jar
-          echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  build-inputs/tacz.jar' | sha256sum -c -
-          echo 'f37b58057b8041d7531587b3868f835e188b9c91fdf389f35c873fdc8884ed92ccde87970070af1162305c9352c2717d8d1f57263a92d5ed99976261b411cd9a  build-inputs/lrtactical.jar' | sha512sum -c -
-          if [[ "${{ matrix.trial }}" == "coal" ]]; then
-            bash tools/alpha3-candidate-jar.sh
-            bash tools/alpha3-reconciled.sh tools/alpha3-zct-chute-guard.sh
-          else
-            bash tools/alpha3-chute-full.sh
-          fi
+          bash tools/alpha3-growth-order.sh "${{ matrix.trial }}"

@@ -116,6 +116,17 @@ public final class FieldRescue {
                 && remaining(patient)>0 && enabled() && allowed(helper,patient) && helper.hasLineOfSight(patient);
     }
 
+    static boolean occupied(LivingEntity helper) { return actions.containsKey(helper); }
+
+    // Only the active rescuer's entity id crosses the wire. Joint positions stay local.
+    private static final Map<LivingEntity,Integer> grips=new WeakHashMap<>();
+    static int grip(LivingEntity actor) { return grips.getOrDefault(actor,0); }
+    static void grip(LivingEntity patient,int id) {
+        if (patient==null || grip(patient)==id) return;
+        if (id==0) grips.remove(patient); else grips.put(patient,id);
+        RescueSync.changed(patient);
+    }
+
     static boolean busy(LivingEntity patient) {
         return actions.values().stream().anyMatch(a -> a.patient.get()==patient);
     }
@@ -126,13 +137,15 @@ public final class FieldRescue {
     }
 
     static boolean begin(LivingEntity helper, LivingEntity patient, boolean drag) {
-        if (helper.level().isClientSide || !reachable(helper,patient) || busy(patient) || actions.containsKey(helper)) return false;
+        if (helper.level().isClientSide || !reachable(helper,patient) || busy(patient) || actions.containsKey(helper) || Remains.holding(helper)) return false;
         actions.put(helper,new Action(new WeakReference<>(patient),drag));
+        if (drag) grip(patient,helper.getId());
         return true;
     }
 
     static void stop(LivingEntity helper) {
         var action=actions.remove(helper);
+        if (action!=null) grip(action.patient.get(),0);
         if (action!=null && !action.drag && helper instanceof Player && helper.isUsingItem()
                 && helper.getUseItem().is(Afterfall.BANDAGE.get())) helper.stopUsingItem();
     }
@@ -182,8 +195,10 @@ public final class FieldRescue {
     }
 
     static boolean complete(LivingEntity helper) {
-        var a=actions.remove(helper);
+        var a=actions.get(helper);
         if (a==null || a.drag) return false;
+        actions.remove(helper);
+        grip(a.patient.get(),0);
         var patient=a.patient.get();
         if (!reachable(helper,patient) || !room(patient)) {
             if (helper instanceof Player p) status(p,"blocked");
@@ -208,7 +223,8 @@ public final class FieldRescue {
 
     // Mob movement uses the block collision solver. Players receive a standard velocity update.
     static boolean pull(LivingEntity helper, LivingEntity patient) {
-        if (!reachable(helper,patient) || patient instanceof Player p && p.isShiftKeyDown()) return false;
+        if (!assisting(helper,patient) || !reachable(helper,patient) || patient instanceof Player p && p.isShiftKeyDown()) return false;
+        grip(patient,helper.getId());
         Vec3 gap=helper.position().subtract(patient.position()).multiply(1,0,1);
         if (gap.lengthSqr()>1.21) {
             var motion=gap.normalize().scale(Math.min(.18,(gap.length()-1.1)*.5));

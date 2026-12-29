@@ -46,12 +46,13 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
           dir=build/anatomyLab
           mkdir -p "$dir/config"
-          printf '%s\n' 'alpha1Outbreak = true' 'infection = true' 'infectedAnatomy = true' 'infectedGoreDetails = true' 'fieldRescue = true' > "$dir/config/afterfall-common.toml"
+          printf '%s\n' 'alpha1Outbreak = true' 'infection = true' 'infectedAnatomy = true' 'infectedGoreDetails = true' 'fieldRescue = true' 'corpseSeconds = 6' > "$dir/config/afterfall-common.toml"
           printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' 'soundCategory_master:0.0' > "$dir/options.txt"
           timeout --kill-after=20s 8m xvfb-run -a ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/anatomy.log
           grep -Fq 'ANATOMY DONE' build/anatomy.log
           grep -Fq 'RESCUE PASS' build/anatomy.log
-          for name in 11-downed 12-drag 13-bandage 14-revived 15-medic; do test -s "$dir/screenshots/$name.png"; done
+          grep -Fq 'DRAG PASS' build/anatomy.log
+          for name in 16-corpse 17-trail 11-downed 12-drag 13-bandage 14-revived 15-medic; do test -s "$dir/screenshots/$name.png"; done
           for name in 01-before 02-after 03-organs 04-pair 05-blast 06-ground 07-squad 08-standing 08-falling 09-rest 10-clear; do test -s "$dir/screenshots/$name.png"; done
       - name: Save screenshots and test results
         if: always() && github.ref == 'refs/heads/codex/afterfall-anatomy-29'

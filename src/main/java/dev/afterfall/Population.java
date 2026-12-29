@@ -27,6 +27,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 final class Population {
     private static final DeferredRegister<EntityType<?>> TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, Afterfall.MOD_ID);
+    static final Supplier<EntityType<Remains>> REMAINS = TYPES.register("remains", () ->
+            EntityType.Builder.<Remains>of(Remains::new,MobCategory.MISC).sized(1.06F,.55F)
+                    .noSave().noSummon().clientTrackingRange(5).updateInterval(1).build("afterfall:remains"));
     static final Supplier<EntityType<Rover>> ROVER = TYPES.register("rover", () ->
             EntityType.Builder.of(Rover::new,MobCategory.MISC).sized(1.8F,1.85F)
                     .clientTrackingRange(8).updateInterval(2).build("afterfall:rover"));

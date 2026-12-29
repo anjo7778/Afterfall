@@ -32,6 +32,7 @@ public final class AnatomyProbe {
  static final List<Mob> mobs=new ArrayList<>();
  static Infected a,b;
  static Survivor medic;
+ static Remains dragged;
  static ServerLevel level;
  static UUID zId;
 
@@ -45,9 +46,12 @@ public final class AnatomyProbe {
     c.options.hideGui=false;
     if(t<850)c.getToasts().clear();
     if(t==899 || t==990)log("crosshair t="+t+" target="+c.crosshairPickEntity+" eye="+c.player.getEyePosition());
-    c.options.keyShift.setDown(t>=890 && t<962);
-    c.options.keyDown.setDown(t>=912 && t<952);
-    c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042);
+    c.options.keyShift.setDown(t>=890 && t<962 || t>=1240 && t<1318);
+    var view= t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 ?
+        net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
+    if(c.options.getCameraType()!=view)c.options.setCameraType(view);
+    c.options.keyDown.setDown(t>=912 && t<952 || t>=1262 && t<1309);
+    c.options.keyUse.setDown(t>=901 && t<907 || t>=992 && t<1042 || t>=1250 && t<1257);
   }
   if(stage.equals("title") && c.screen instanceof TitleScreen title){
     stage="play"; gore=ModList.get().isLoaded("activeragdoll");
@@ -68,6 +72,7 @@ public final class AnatomyProbe {
        require(c.crosshairPickEntity instanceof Survivor npc && FieldRescue.down(npc),"client targeting and down sync");
        log("confirmed downed survivor under crosshair");
     }
+    if(name.equals("12-drag") || name.equals("15-medic") || name.equals("16-corpse")) verifyDrag(name);
     if(name.equals("09-rest") || name.equals("10-clear")) verifyBodies(name);
     Screenshot.grab(c.gameDirectory,name+".png",c.getMainRenderTarget(),m->log("shot "+m.getString()));
   }
@@ -76,6 +81,31 @@ public final class AnatomyProbe {
     var f=(target==null?AfterfallRagdoll.class:target.getClass()).getDeclaredField(field);
     f.setAccessible(true);
     return f.get(target);
+ }
+ static void verifyDrag(String name) {
+    try {
+      var bodies=(Map<?,?>)read(null,"bodies");
+      for(var e:bodies.entrySet()){
+        var mob=(LivingEntity)e.getKey();
+        var body=e.getValue();
+        if(name.equals("12-drag") && !(mob instanceof Survivor)
+             || name.equals("15-medic") && mob!=Minecraft.getInstance().player
+             || name.equals("16-corpse") && !(mob instanceof Infected))continue;
+        float lift=(float)read(body,"lift");
+        require(lift>.6F,"rescuer grip not animated "+name+" lift="+lift);
+        var neck=(net.minecraft.world.phys.Vec3)read(read(body,"neck"),"pos");
+        var hip=(net.minecraft.world.phys.Vec3)read(read(body,"pelvis"),"pos");
+        require(Math.abs(neck.distanceTo(hip)-12)<1.15 && neck.y<hip.y-2,"lifted torso length");
+        var arms=(Object[])read(body,"elbows");
+        var legs=(Object[])read(body,"knees");
+        require(arms[0]!=null && (arms[1]==null)==(mob instanceof Infected)
+             && legs[0]!=null && legs[1]!=null,"joint count or severed arm");
+        if (mob instanceof Infected) require(read(body,"trail")!=null,"no trail");
+        log("ARTICULATION "+name+" lift="+lift+" torso="+neck.distanceTo(hip)+" elbow="+read(arms[0],"pos")+" knee="+read(legs[1],"pos"));
+        return;
+      }
+      require(false,"missing rig "+name);
+    } catch(ReflectiveOperationException ex){throw new IllegalStateException(ex);}
  }
  static void verifyBodies(String name) {
     try {
@@ -93,7 +123,8 @@ public final class AnatomyProbe {
         var hip=(net.minecraft.world.phys.Vec3)read(read(body,"pelvis"),"pos");
         float floor=(float)read(body,"floor");
         log("ragdoll "+mob.getType()+" removed="+mob.isRemoved()+" neck="+neck+" hip="+hip+" floor="+floor);
-        require(mob.isRemoved() && neck.y>floor-8 && neck.y<floor && hip.y>floor-8 && hip.y<floor
+        var r=(Remains)read(body,"remains");
+        require(r!=null && mob.level().getEntity(r.look().getInt("id"))==null && neck.y>floor-8 && neck.y<floor && hip.y>floor-8 && hip.y<floor
              && Math.abs(neck.distanceTo(hip)-12)<1.0,"ragdoll ground or torso constraint");
         var feet=(Object[])read(body,"feet");
         for(int i=0;i<feet.length;i++){
@@ -340,8 +371,8 @@ public final class AnatomyProbe {
    if(t==1063)shot="14-revived";
    if(t==1085){
      clear();
-     p.connection.teleport(0,y,11,0,11);
-     medic=npc(Survivor.MEDIC,0,12.55,true);
+     p.connection.teleport(0,y,11,0,22);
+     medic=npc(Survivor.MEDIC,0,12.55,false);
      medic.setCustomName(net.minecraft.network.chat.Component.literal("Mara"));
      medic.squad.command(p,false,null);
      medic.tactics.supply(p,net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -349,12 +380,54 @@ public final class AnatomyProbe {
      p.hurt(level.damageSources().generic(),60);
      require(p.isAlive() && FieldRescue.down(p),"downed player");
    }
+   if(t==1089)require(FieldRescue.begin(medic,p,false),"medic could not grip player");
+   if(t>=1090 && t<1125){
+      medic.move(MoverType.SELF,new net.minecraft.world.phys.Vec3(.022,0,.06));
+      require(FieldRescue.pull(medic,p),"medic drag");
+   }
    if(t==1110)shot="15-medic";
-   if(t==1180){
+   if(t==1125){
+      log("medic drag z="+p.getZ());
+      require(p.getZ()>11.6,"player did not follow medic");
+      FieldRescue.stop(medic);
+      medic.setNoAi(false);
+   }
+   if(t==1190){
      log("medic stock="+medic.tactics.stock()+" leader hp="+p.getHealth()+" down="+FieldRescue.down(p));
      require(!FieldRescue.down(p) && p.isAlive() && p.getHealth()>=6 && medic.tactics.stock()==0,"medic rescue");
      log("RESCUE PASS");
      clear();
+     p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+     p.connection.teleport(0,y,15,0,33);
+     b=zombie(Strain.WALKER,0,17,false);
+   }
+   if(t==1202)hit(b,-.23,1.31,10);
+   if(t==1210){
+     hit(b,0,1.76,22);
+     require(!b.isAlive(),"fatal injury");
+     dragged=level.getEntitiesOfClass(Remains.class,b.getBoundingBox().inflate(2)).getFirst();
+     int mask=dragged.look().getInt("injuries");
+     require(InfectedAnatomy.Part.LEFT_ARM.destroyed(mask) && InfectedAnatomy.Part.BRAIN.destroyed(mask),"corpse snapshot");
+   }
+   if(t==1244)p.connection.teleport(0,y,15,0,26);
+   if(t==1260){
+     log("corpse grip="+dragged.grip()+" helper="+p.getId());
+     require(Remains.holding(p) && dragged.grip()==p.getId(),"corpse interact");
+     p.connection.teleport(0,y,15,0,32);
+   }
+   if(t==1292)shot="16-corpse";
+   if(t==1313){
+     log("corpse drag z="+dragged.getZ()+" helper="+p.getZ());
+     require(dragged.getZ()<15.5 && Remains.holding(p),"corpse displacement");
+   }
+   if(t==1328){
+     require(!Remains.holding(p) && dragged.grip()==0 && !dragged.isRemoved(),"corpse release");
+     p.connection.teleport(2,y,dragged.getZ()-1.5,51,31);
+   }
+   if(t==1343)shot="17-trail";
+   if(t==1425){
+     require(dragged.isRemoved(),"body cleanup");
+     log("DRAG PASS");
      stage="leave";
    }
  }

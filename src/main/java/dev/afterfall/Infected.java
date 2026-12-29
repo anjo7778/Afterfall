@@ -59,6 +59,13 @@ final class Infected extends Zombie {
     int injuries() { return entityData.get(INJURIES); }
     boolean crawling() { return strain() == CRAWLER || InfectedAnatomy.collapse(injuries()); }
 
+    void restoreAppearance(net.minecraft.nbt.CompoundTag tag) {
+        configure(Strain.parse(tag.getString("strain")));
+        entityData.set(SHELL,tag.getInt("shell"));
+        entityData.set(PLATE,tag.getInt("plate"));
+        injuries(tag.getInt("injuries"));
+    }
+
     void injuries(int state) {
         entityData.set(INJURIES, state);
         if (!level().isClientSide) updateCapabilities();
@@ -70,9 +77,11 @@ final class Infected extends Zombie {
         int arms = InfectedAnatomy.arms(state);
         double speed = type.speed;
         if (InfectedAnatomy.collapse(state)) speed = Math.min(.115, speed);
+        if (InfectedAnatomy.Part.HEART.destroyed(state)) speed *= .75;
         if (crawling()) speed *= arms * .5;
         getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(speed);
-        getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(type.attack * (.5 + arms * .25));
+        getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(type.attack * (.5 + arms * .25)
+                * (InfectedAnatomy.Part.GUT.destroyed(state) ? .7 : 1));
         setCanBreakDoors(arms > 0 && !crawling() && (type == BRUTE || type == BULWARK));
     }
 

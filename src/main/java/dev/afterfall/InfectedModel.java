@@ -25,6 +25,8 @@ final class InfectedModel extends ZombieModel<Zombie> {
     private float pulse;
     private int injuries;
     private boolean details;
+    private final org.joml.Quaternionf[] joints=new org.joml.Quaternionf[4];
+    void bend(boolean arm,int side,org.joml.Quaternionf angle) { joints[(arm?0:2)+side]=angle; }
 
     InfectedModel(ModelPart rig) {
         super(rig);
@@ -35,6 +37,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
     }
 
     @Override public void setupAnim(Zombie entity, float swing, float amount, float age, float yaw, float pitch) {
+        java.util.Arrays.fill(joints,null);
         head.resetPose();
         body.resetPose();
         leftArm.resetPose();
@@ -153,9 +156,14 @@ final class InfectedModel extends ZombieModel<Zombie> {
         d.box(flesh, 0,(bottom+top)/2,0, 7.6F,bottom-top,7.4F);
         if (details && BRAIN.hurt(injuries)) {
             d.box(BONE,0,-6.1F,0,7.3F,.45F,7.35F);
-            d.box(flesh,0,-6.9F,1.5F,7.5F,1.8F,4.4F);
+            if (BRAIN.destroyed(injuries)) {
+                d.box(0x401627,0,-6.38F,0,6.7F,.35F,6.8F);
+                d.box(flesh,-1.6F,-6.76F,2.42F,4.3F,1.46F,2.52F);
+                d.tilt(BONE,.62F,-6.77F,2.46F,1.2F,1.4F,.66F,-.59F);
+                d.box(0x892433,2,-6.66F,-.32F,2.2F,.56F,3.4F);
+            } else d.box(flesh,0,-6.9F,1.5F,7.5F,1.8F,4.4F);
             d.box(flesh,-2.95F,-6.9F,-2,1.7F,1.8F,3.35F);
-            for (int i=0;i<4;i++)
+            for (int i=0;i<(BRAIN.destroyed(injuries)?2:4);i++)
                 d.box(i%2==0 ? 0x9b3945 : 0xdf7a76,-1.3F+1.22F*i,-6.77F,-2,1.17F,1.3F+(i%2)*.4F,2.8F);
         }
         d.box(INK, 0,-3.9F,-3.76F, 6.6F,1.65F,.4F);
@@ -247,11 +255,13 @@ final class InfectedModel extends ZombieModel<Zombie> {
             var leg = side < 0 ? RIGHT_LEG : LEFT_LEG;
             if (leg.destroyed(injuries)) stump(d, 0x353841, 3.85F, 1.25F);
             else {
-                d.box(0x353841,0,5,0,3.85F,10,3.9F);
+                d.box(0x353841,0,3,0,3.85F,6,3.9F);
+                if (details && leg.hurt(injuries)) d.tilt(WOUND,0,4,-2,3.1F,1,.5F,.32F);
+                d.hinge(side<0?2:3,6);
+                d.box(0x353841,0,8,0,3.85F,4,3.9F);
                 d.box(INK,0,10.5F,-.4F,4,3,4.8F);
                 if (type == RIOT_INFECTED || type == FALLEN_SOLDIER)
                     d.box(STEEL,0,6,-2,3.3F,3,1.5F);
-                if (details && leg.hurt(injuries)) d.tilt(WOUND,0,4,-2,3.1F,1,.5F,.32F);
             }
             d.end();
         }
@@ -259,9 +269,10 @@ final class InfectedModel extends ZombieModel<Zombie> {
 
     private void arm(Draw d, int coat, int flesh, int shell, float width, InfectedAnatomy.Part arm) {
         d.box(coat,0,1,0,width,6,width);
+        if (type == BULWARK && torso > 0) d.box(shell,0,1,0,7,7,7);
+        d.hinge(arm==RIGHT_ARM?0:1,4);
         d.box(flesh,0,7,0,width-.3F,6,width-.3F);
         if (type == BRUTE) d.box(flesh,0,8,0,6.6F,6,6.5F);
-        if (type == BULWARK && torso > 0) d.box(shell,0,1,0,7,7,7);
         if (type == NIGHT_HUNTER || type == STALKER)
             for (int i=-1;i<=1;i++) d.box(BONE,i*1.1F,11,-1,.6F,3,.75F);
         if (type == FRESH) d.box(WOUND,0,5,0,4,1.3F,4);
@@ -300,17 +311,32 @@ final class InfectedModel extends ZombieModel<Zombie> {
                 float h = lung.destroyed(injuries) ? 2.3F : 4.1F + pulse*.16F;
                 d.box(shade,side*1.58F,3.45F,-1.2F,2.35F,h,.84F);
                 d.tilt(0x722535,side*1.63F,3.55F,-1.66F,.34F,h*.76F,.22F,side*.34F);
+                if (lung.destroyed(injuries)) {
+                    d.tilt(BONE,side*2.84F,4.4F,-2.14F,1.3F,.41F,.62F,side*.76F);
+                    d.tilt(0x691925,side*1.27F,4.18F,-1.64F,.75F,2.24F,.61F,side*-.26F);
+                }
                 int ribs = lung.hurt(injuries) ? 2 : 3;
                 for (int i=0;i<ribs;i++)
                     d.tilt(BONE,side*2.37F,1.8F+i*1.48F,-1.89F,1.95F,.45F,.49F,side*.13F);
             }
             d.tilt(HEART.destroyed(injuries) ? 0x65182b : 0xaa2635,.28F,4.53F,-1.93F,1.95F,2.42F,1,.32F);
-            d.box(0xe15c53,.51F,3.43F,-2.05F,.65F,1.17F,.62F);
+            if (HEART.destroyed(injuries)) {
+                d.tilt(0x351321,.35F,4.48F,-2.49F,1.37F,1.23F,.28F,-.31F);
+                d.tilt(0xa03641,-.3F,5.2F,-2.55F,.53F,2.16F,.44F,.27F);
+            } else d.box(0xe15c53,.51F,3.43F,-2.05F,.65F,1.17F,.62F);
             d.box(BONE,0,1.71F,-1.8F,.74F,1.56F,.63F);
         }
         if (!gut) d.box(coat,0,9,-1.25F,width-1.92F,6,1.5F);
         else {
             d.box(0x4b1b26,0,9,-.8F,width-1.9F,6,.75F);
+            if (GUT.destroyed(injuries)) {
+                for (int i=0;i<3;i++) {
+                    float x=-1.8F+1.48F*i, length=i==1?4.36F:2.8F, z=-2.32F-.43F*i;
+                    d.tilt(0x912e3e,x,9.4F+length/2,z,.73F,length,.86F,.09F);
+                    d.tilt(0xc65d59,x+1.2F,9.4F+length/2,z,.81F,length,.91F,-.12F);
+                    d.box(0xb84e58,x+.6F,9.4F+length,z,2.1F,.84F,.9F);
+                }
+            }
             for (int i=0;i<4;i++) {
                 float side = i%2 == 0 ? 1 : -1;
                 d.tilt(i%2==0 ? 0xbe7168 : 0x9d4552,side*.26F,6.53F+i*.86F,-1.54F,4.5F,.72F,.91F,side*.08F);
@@ -329,6 +355,12 @@ final class InfectedModel extends ZombieModel<Zombie> {
             this.light = light;
             this.overlay = overlay;
             this.color = color;
+        }
+        void hinge(int index,int pivot) {
+            if (joints[index]==null) return;
+            pose.translate(0,pivot/16F,0);
+            pose.mulPose(joints[index]);
+            pose.translate(0,-pivot/16F,0);
         }
         void start(ModelPart joint) { pose.pushPose(); joint.translateAndRotate(pose); }
         void end() { pose.popPose(); }

@@ -11,7 +11,7 @@ public final class AfterfallConfig {
     public static final ModConfigSpec.BooleanValue GORE_DETAILS;
     public static final ModConfigSpec.BooleanValue RAGDOLLS;
     public static final ModConfigSpec.BooleanValue FIELD_RESCUE;
-    public static final ModConfigSpec.IntValue RESCUE_SECONDS;
+    public static final ModConfigSpec.IntValue CORPSE_SECONDS, RESCUE_SECONDS;
     public static final ModConfigSpec.BooleanValue ALPHA2_UTILITIES;
     public static final ModConfigSpec.BooleanValue ALPHA3_WORLDGEN;
     public static final ModConfigSpec.BooleanValue ALPHA4_SETTLEMENTS;
@@ -28,10 +28,12 @@ public final class AfterfallConfig {
                 .define("infectedAnatomy", false);
         GORE_DETAILS = builder.comment("Client. Show exposed tissue, blood and detached limbs. Disabled limbs and crawl poses remain readable.")
                 .define("infectedGoreDetails", true);
-        RAGDOLLS = builder.comment("Client. Simulate short-lived infected and survivor death poses when infectedAnatomy is enabled.")
+        RAGDOLLS = builder.comment("Client. Animate casualties and death poses. Disable for static poses.")
                 .define("afterfallRagdolls", true);
         FIELD_RESCUE = builder.comment("Down players and survivors before death. Requires alpha1Outbreak. Do not combine with other revive mods.")
                 .define("fieldRescue", false);
+        CORPSE_SECONDS = builder.comment("Draggable bodies with fieldRescue. Zero disables them. Unload removes them.")
+                .defineInRange("corpseSeconds",60,0,300);
         RESCUE_SECONDS = builder.comment("Time to reach and bandage a downed ally, in game seconds.")
                 .defineInRange("rescueSeconds",45,10,300);
         FATIGUE_MINUTES = builder

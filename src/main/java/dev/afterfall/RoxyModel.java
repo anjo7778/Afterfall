@@ -673,6 +673,11 @@ final class RoxyModel<T extends net.minecraft.world.entity.LivingEntity> extends
     }
     @Override public void setupAnim(T mob,float stride,float speed,float age,float yaw,float pitch) {
         for (var part : new ModelPart[]{head,body,leftArm,rightArm,leftLeg,rightLeg}) part.resetPose();
+        for (var arm:new ModelPart[]{leftArm,rightArm}) {
+            arm.getChild("elbow").resetPose();
+            arm.getChild("elbow").getChild("wrist").resetPose();
+        }
+        for (var leg:new ModelPart[]{leftLeg,rightLeg}) leg.getChild("knee").resetPose();
         super.setupAnim(mob,stride,speed,age,yaw,pitch);
         head.xScale=head.zScale=1.083f;
         head.yScale=1.041f;

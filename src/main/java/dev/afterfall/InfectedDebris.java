@@ -35,6 +35,7 @@ public final class InfectedDebris extends Particle {
             ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png"));
     private static final ModelPart CUBE = cube();
     private final boolean arm;
+    private InfectedAnatomy.Part fragment;
     private final float heading;
     private final int sleeve, skin;
 
@@ -67,6 +68,16 @@ public final class InfectedDebris extends Particle {
                     .add(left.scale(part.limb() ? sign*.24 : 0));
             if (part.limb() && part.destroyed(state))
                 Minecraft.getInstance().particleEngine.add(new InfectedDebris(level, point, left.scale(sign), arm, mob.strain()));
+            if (part.destroyed(state) && !part.limb()) {
+                for (int i=0;i<3;i++) {
+                    var dir=left.scale((i-1)*.82).add(Vec3.directionFromRotation(0,mob.yBodyRot).scale(.48+i*.2));
+                    var piece=new InfectedDebris(level,point,dir,false,mob.strain());
+                    piece.fragment=i==0 && part!=GUT && part!=HEART?SPINE:part;
+                    piece.yd=.08+i*.064;
+                    piece.setSize(.12F,.12F);
+                    Minecraft.getInstance().particleEngine.add(piece);
+                }
+            }
             Minecraft.getInstance().particleEngine.add(new Stain(level,point,part.destroyed(state)));
             var red = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.RED_CONCRETE.defaultBlockState());
             for (int i=0; i<(part.destroyed(state) ? 14 : 6); i++)
@@ -96,7 +107,7 @@ public final class InfectedDebris extends Particle {
     @Override public void render(VertexConsumer unused, Camera camera, float partial) {
         var eye = camera.getPosition();
         var pose = new PoseStack();
-        pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+.13, Mth.lerp(partial,zo,z)-eye.z);
+        pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+(fragment==null?.13:.06), Mth.lerp(partial,zo,z)-eye.z);
         pose.mulPose(Axis.YP.rotationDegrees(heading));
         pose.mulPose(Axis.XP.rotationDegrees(onGround ? 90 : (age+partial)*24));
         float scale = Math.min(1, (lifetime-age)/16F);
@@ -104,6 +115,20 @@ public final class InfectedDebris extends Particle {
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         var buffer = buffers.getBuffer(MAT);
         int light = getLightColor(partial);
+        if (fragment!=null) {
+            int color=switch(fragment) {
+                case BRAIN -> 0xd77879;
+                case GUT -> 0xb85752;
+                case HEART -> 0x8c172a;
+                case SPINE,JAW -> 0xe3cd9e;
+                default -> 0x9e3847;
+            };
+            segment(pose,buffer,light,color,-.34F,1.6F,1.54F);
+            pose.translate(.024,.02,.018);
+            segment(pose,buffer,light,0x651326,.59F,1.19F,1.37F);
+            buffers.endBatch(MAT);
+            return;
+        }
         segment(pose, buffer, light, arm ? sleeve : 0x353841, -1.6F,4,4.8F);
         segment(pose, buffer, light, arm ? skin : 0x24212a, 2.5F,3.8F,3.6F);
         segment(pose, buffer, light, 0x8d2635,-4.35F,3.7F,.8F);
@@ -119,10 +144,21 @@ public final class InfectedDebris extends Particle {
         pose.popPose();
     }
 
+    static void smear(ClientLevel level,Vec3 position,float yaw) {
+        if (!AfterfallConfig.GORE_DETAILS.get()) return;
+        var mark=new Stain(level,position.add(0,.04,0),true);
+        mark.orientation=-yaw+level.random.nextFloat()*12-6;
+        mark.xd=mark.zd=0;
+        mark.drag=true;
+        Minecraft.getInstance().particleEngine.add(mark);
+    }
+
     /** A bounded splash, using normal particle collisions. No decals are written to the save. */
     private static final class Stain extends Particle {
         private static final ParticleGroup STAINS = new ParticleGroup(48);
-        private final float orientation, size;
+        private float orientation;
+        private final float size;
+        private boolean drag;
 
         Stain(ClientLevel level, Vec3 pos, boolean severe) {
             super(level,pos.x,pos.y,pos.z);
@@ -146,7 +182,8 @@ public final class InfectedDebris extends Particle {
             pose.translate(x-eye.x, y-eye.y+.005, z-eye.z);
             pose.mulPose(Axis.YP.rotationDegrees(orientation));
             float width = size * Math.min(1F,Math.min(age/18F,(lifetime-age)/20F));
-            pose.scale(width,1,width);
+            if (drag) pose.scale(width*.72F,1,width*1.62F);
+            else pose.scale(width,1,width);
             var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             var buffer = buffers.getBuffer(MAT);
             int light = getLightColor(partial);

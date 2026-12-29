@@ -174,6 +174,103 @@ public final class RescueGameTest {
     }
 
     @GameTest(template="empty")
+    public static void claimRemains(GameTestHelper h) {
+        preview(h,()->{
+            var npc=victim(h);
+            var level=h.getLevel();
+            var area=npc.getBoundingBox().inflate(2);
+            java.util.function.Predicate<Remains> match=r->r.look().getUUID("source").equals(npc.getUUID());
+            h.assertTrue(level.getEntitiesOfClass(Remains.class,area,match).isEmpty(),"body before death");
+            var one=helper(h,npc);
+            var two=helper(h,npc);
+            npc.invulnerableTime=0;
+            npc.hurt(npc.damageSources().genericKill(),50);
+            var found=level.getEntitiesOfClass(Remains.class,area,match);
+            h.assertTrue(found.size()==1,"one body per death");
+            var body=found.getFirst();
+            for (var p:java.util.List.of(one,two)) {
+                p.setItemInHand(MAIN,ItemStack.EMPTY);
+                p.setShiftKeyDown(true);
+                p.interactOn(body,MAIN);
+            }
+            var before=body.position();
+            body.tick();
+            h.assertTrue(Remains.holding(one) && !Remains.holding(two) && body.getZ()>before.z,"exclusive corpse pull");
+            one.setShiftKeyDown(false);
+            body.tick();
+            h.assertTrue(!Remains.holding(one) && body.grip()==0,"drop on release");
+            two.interactOn(body,MAIN);
+            two.hurt(two.damageSources().generic(),3);
+            h.assertTrue(!Remains.holding(two) && body.grip()==0,"drop on damage");
+            var wall=body.blockPosition().south();
+            var old=level.getBlockState(wall);
+            var above=level.getBlockState(wall.above());
+            try {
+                level.setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(wall.above(),Blocks.STONE.defaultBlockState());
+                two.interactOn(body,MAIN);
+                h.assertTrue(!Remains.holding(two),"grab through a wall");
+            } finally {
+                level.setBlockAndUpdate(wall,old);
+                level.setBlockAndUpdate(wall.above(),above);
+            }
+            body.discard();
+            npc.discard();
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void remainsExpire(GameTestHelper h) {
+        preview(h,()->{
+            var seconds=AfterfallConfig.CORPSE_SECONDS;
+            int before=seconds.get();
+            try {
+                seconds.set(1);
+                var npc=victim(h);
+                var p=helper(h,npc);
+                npc.invulnerableTime=0;
+                npc.hurt(npc.damageSources().genericKill(),50);
+                var body=h.getLevel().getEntitiesOfClass(Remains.class,npc.getBoundingBox().inflate(2),
+                        r->r.look().getUUID("source").equals(npc.getUUID())).getFirst();
+                p.setItemInHand(MAIN,ItemStack.EMPTY);
+                p.setShiftKeyDown(true);
+                p.interactOn(body,MAIN);
+                for(int i=0;i<24;i++) body.tick();
+                h.assertTrue(!body.isRemoved() && Remains.holding(p),"expired while held");
+                p.setShiftKeyDown(false);
+                for(int i=0;i<42 && !body.isRemoved();i++) body.tick();
+                h.assertTrue(body.isRemoved() && !Remains.holding(p),"expired body leaked");
+                npc.discard();
+            } finally { seconds.set(before); }
+        });
+    }
+
+    @GameTest(template="empty")
+    public static void severeOrganDamage(GameTestHelper h) {
+        preview(h,()->{
+            var z=h.spawnWithNoFreeWill(Population.ZOMBIE.get(),3,1,3);
+            z.configure(Strain.WALKER);
+            var move=net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED;
+            var attack=net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE;
+            double speed=z.getAttribute(move).getBaseValue(),power=z.getAttribute(attack).getBaseValue();
+            z.injuries(InfectedAnatomy.Part.HEART.set(0,1));
+            h.assertTrue(z.getAttribute(move).getBaseValue()==speed,"minor injury slowed infected");
+            int mask=InfectedAnatomy.Part.HEART.set(InfectedAnatomy.Part.GUT.set(0,2),2);
+            z.injuries(mask);
+            z.injuries(mask);
+            h.assertTrue(Math.abs(z.getAttribute(move).getBaseValue()-speed*.75)<.0001
+                    && Math.abs(z.getAttribute(attack).getBaseValue()-power*.7)<.0001,"organ effects stacked or missing");
+            z.hurt(z.damageSources().genericKill(),50);
+            var body=h.getLevel().getEntitiesOfClass(Remains.class,z.getBoundingBox().inflate(2),
+                    r->r.look().getUUID("source").equals(z.getUUID())).getFirst();
+            h.assertTrue(body.look().getInt("injuries")==mask && !body.canBeHitByProjectile()
+                    && !body.isAttackable() && !body.look().contains("Inventory"),"bad snapshot");
+            body.discard();
+            z.discard();
+        });
+    }
+
+    @GameTest(template="empty")
     public static void stockedMedic(GameTestHelper h) {
         preview(h,()->{
             var patient=h.spawnWithNoFreeWill(Population.HUMAN.get(),3,1,3);

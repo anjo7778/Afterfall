@@ -200,6 +200,7 @@ final class Tactics extends Goal {
         if (refuge!=null && npc.distanceToSqr(refuge)>3 && until-npc.tickCount>60
                 && FieldRescue.remaining(focus)>60 && !npc.getNavigation().isDone()
                 && FieldRescue.pull(npc,focus)) return;
+        FieldRescue.grip(focus,0);
         refuge=null;
         npc.getNavigation().stop();
         if (++firstAid>40) {

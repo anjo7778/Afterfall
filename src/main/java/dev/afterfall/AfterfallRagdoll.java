@@ -6,6 +6,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -28,228 +30,389 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import static dev.afterfall.InfectedAnatomy.Part.*;
 
-/** Cosmetic death bodies. Client ticks simulate in model pixels, block collisions run in world space. */
+/** World collision is evaluated in blocks. Skeletal constraints use each model's pixel lengths. */
 @EventBusSubscriber(modid = Afterfall.MOD_ID, value = Dist.CLIENT)
 public final class AfterfallRagdoll {
-    private static final int LIMIT = 12, LIFETIME = 120;
-    private static final Map<LivingEntity, AfterfallRagdoll> bodies = new IdentityHashMap<>();
+    private static final int LIMIT=12, LIFETIME=120;
+    private static final Map<LivingEntity,AfterfallRagdoll> bodies=new IdentityHashMap<>();
     private final LivingEntity mob;
-    private final Vec3 anchor, left, back;
-    private final float heading, sx, sy, floor;
-    private final Point neck, pelvis, skull;
-    private final Point[] hands = new Point[2], feet = new Point[2];
-    private final float armSpan, legLength;
-    private int age, still;
+    private Remains remains;
+    private final boolean casualty;
+    private Vec3 anchor,left,back,trail;
+    private float heading,lastHeading,lift;
+    private final float sx,sy,floor,armSpan,legLength;
+    private final Point neck,pelvis,skull;
+    private final Point[] hands=new Point[2],feet=new Point[2],elbows=new Point[2],knees=new Point[2];
+    private int age,still;
+    private boolean pinned;
 
-    @SubscribeEvent public static void replace(RenderLivingEvent.Pre<?, ?> event) {
-        LivingEntity actor = event.getEntity();
-        if (!(actor instanceof Infected || actor instanceof Survivor) || !actor.isDeadOrDying()
-                || actor.isInvisible() || actor.isBaby() || !InfectedAnatomy.enabled()
-                || !AfterfallConfig.RAGDOLLS.get()) return;
-        if (!bodies.containsKey(actor)) {
-            if (bodies.size() >= LIMIT || actor.deathTime > 4 || actor.distanceToSqr(
-                    Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()) > 32*32) return;
-            bodies.put(actor, new AfterfallRagdoll(actor));
+    @SubscribeEvent public static void replace(RenderLivingEvent.Pre<?,?> event) {
+        LivingEntity actor=event.getEntity();
+        if (actor.isInvisible() || actor.isBaby()) return;
+        if (actor.isAlive() && FieldRescue.down(actor) && AfterfallConfig.RAGDOLLS.get()) {
+            if (actor.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())>40*40) return;
+            var old=bodies.get(actor);
+            if (old==null || !old.casualty) bodies.put(actor,new AfterfallRagdoll(actor,true));
+            event.setCanceled(true);
+            return;
+        }
+        if (!actor.isDeadOrDying()) return;
+        for (var b:bodies.values()) if (b.remains!=null && b.remains.look().getInt("id")==actor.getId()
+                && b.mob.getUUID().equals(actor.getUUID())) {
+            event.setCanceled(true);
+            return;
+        }
+        if (!(actor instanceof Infected || actor instanceof Survivor)
+                || !InfectedAnatomy.enabled() || !AfterfallConfig.RAGDOLLS.get()) return;
+        var old=bodies.get(actor);
+        if (old==null || old.casualty) {
+            if (bodies.size()>=LIMIT || actor.deathTime>4 || actor.distanceToSqr(
+                    Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())>32*32) return;
+            bodies.put(actor,new AfterfallRagdoll(actor,false));
         }
         event.setCanceled(true);
     }
 
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
-        bodies.clear();
+    static void track(Remains r) {
+        if (r.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())>40*40) return;
+        for (var b:bodies.values()) if (b.remains==r) return;
+        var tag=r.look();
+        Entity source=r.level().getEntity(tag.getInt("id"));
+        if (!(source instanceof net.minecraft.world.entity.player.Player) && source instanceof LivingEntity actor
+                && actor.getUUID().equals(tag.getUUID("source")) && actor.isDeadOrDying()) {
+            var old=bodies.get(actor);
+            if (old!=null && !old.casualty && old.remains==null) {
+                old.remains=r;
+                return;
+            }
+        }
+        LivingEntity display=RemainsRenderer.mirror(r);
+        if (source!=null && source.getUUID().equals(display.getUUID())) display.setDeltaMovement(source.getDeltaMovement());
+        var b=new AfterfallRagdoll(display,false);
+        b.remains=r;
+        if (r.level().getGameTime()-tag.getLong("born")>12 || !AfterfallConfig.RAGDOLLS.get()) b.rest();
+        bodies.put(display,b);
+    }
+
+    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { bodies.clear(); }
+
+    private boolean expired(Minecraft mc) {
+        if (mob.level()!=mc.level) return true;
+        if (casualty) return !mob.isAlive() || mob.isRemoved() || !FieldRescue.down(mob) || !AfterfallConfig.RAGDOLLS.get()
+                || mob.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition())>42*42;
+        if (remains!=null) return remains.isRemoved() || remains.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition())>42*42;
+        return !mob.isDeadOrDying() || age>=LIFETIME || !AfterfallConfig.RAGDOLLS.get() || !InfectedAnatomy.enabled();
     }
 
     @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        var mc = Minecraft.getInstance();
+        var mc=Minecraft.getInstance();
         if (mc.isPaused() || bodies.isEmpty()) return;
-        bodies.values().removeIf(body -> body.mob.level() != mc.level || !body.mob.isDeadOrDying()
-                || !AfterfallConfig.RAGDOLLS.get() || !InfectedAnatomy.enabled() || ++body.age >= LIFETIME);
-        for (var body : bodies.values()) if (body.still < 6) body.step();
+        bodies.values().removeIf(body->body.expired(mc));
+        for (var b:bodies.values()) {
+            b.age++;
+            if (b.casualty || b.remains!=null && (b.pinned || b.age>=15 || b.remains.grip()!=0)) b.follow();
+            else if (b.still<6) b.step();
+        }
     }
 
     @SubscribeEvent public static void frame(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || bodies.isEmpty()) return;
-        var mc = Minecraft.getInstance();
-        var dispatcher = mc.getEntityRenderDispatcher();
-        var buffers = mc.renderBuffers().bufferSource();
-        var eye = event.getCamera().getPosition();
-        var pose = event.getPoseStack();
-        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        for (var body : bodies.values()) {
-            var actor = body.mob;
-            if (actor.level() != mc.level || actor.isInvisible() || eye.distanceToSqr(body.anchor) > 40*40) continue;
-            int light = dispatcher.getPackedLightCoords(actor, partial);
-            Object renderer = dispatcher.getRenderer(actor);
+        if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES || bodies.isEmpty()) return;
+        var mc=Minecraft.getInstance();
+        var dispatcher=mc.getEntityRenderDispatcher();
+        var buffers=mc.renderBuffers().bufferSource();
+        var eye=event.getCamera().getPosition();
+        var pose=event.getPoseStack();
+        float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        for (var b:bodies.values()) {
+            var actor=b.mob;
+            if (b.expired(mc) || actor.isInvisible() || eye.distanceToSqr(b.anchor)>40*40
+                    || actor==event.getCamera().getEntity() && !event.getCamera().isDetached()) continue;
+            var root=b.remains==null ? actor : b.remains;
+            int light=dispatcher.getPackedLightCoords(root,partial);
+            Object renderer=dispatcher.getRenderer(actor);
             pose.pushPose();
-            Vec3 origin = body.anchor.subtract(eye);
+            Vec3 origin=(b.pinned?root.getPosition(partial):b.anchor).subtract(eye);
             pose.translate(origin.x,origin.y,origin.z);
-            pose.mulPose(Axis.YP.rotationDegrees(180 - body.heading));
-            pose.scale(-body.sx,-body.sy,body.sx);
-            pose.translate(0,-body.floor/16,0);
+            pose.mulPose(Axis.YP.rotationDegrees(180-Mth.rotLerp(partial,b.lastHeading,b.heading)));
+            pose.scale(-b.sx,-b.sy,b.sx);
+            pose.translate(0,-b.floor/16,0);
             if (renderer instanceof InfectedRenderer infected)
-                infected.corpse(body, (Infected)actor, pose, buffers, light, partial);
+                infected.corpse(b,(Infected)actor,pose,buffers,light,partial);
             else if (renderer instanceof SurvivorRenderer survivor)
-                survivor.corpse(body, (Survivor)actor, pose, buffers, light, partial);
+                survivor.corpse(b,(Survivor)actor,pose,buffers,light,partial);
+            else if (actor instanceof AbstractClientPlayer player) {
+                var model=CasualtyPlayerModel.of(player);
+                b.draw(player,model,model.getTextureLocation(player),model.layers,pose,buffers,light,partial);
+            }
             pose.popPose();
         }
         buffers.endLastBatch();
     }
 
-    private AfterfallRagdoll(LivingEntity actor) {
-        mob = actor;
-        boolean npc = actor instanceof Survivor;
-        boolean heavy = actor instanceof Infected z && z.strain().heavy();
-        boolean prone = actor instanceof Infected z && z.crawling();
-        int wounds = actor instanceof Infected z ? z.injuries() : 0;
-        heading = mob.yBodyRot;
-        left = Vec3.directionFromRotation(0, heading - 90);
-        back = Vec3.directionFromRotation(0, heading).scale(-1);
-        anchor = actor.position();
-        sx = npc ? RoxyModel.SCALE : heavy ? 1.32F : 1;
-        sy = npc ? RoxyModel.SCALE : heavy ? 1.14F : 1;
-        floor = 24 + (npc ? RoxyModel.LEG_EXTRA : 0);
-        armSpan = heavy ? 6.7F : 5;
-        legLength = floor - 14;
-        double side = (actor.getId() % 2 == 0 ? 1 : -1);
-        Vec3 velocity = local(actor.getDeltaMovement());
-        if (velocity.length() > 5) velocity = velocity.normalize().scale(5);
-        Vec3 force = velocity.add(.29*side, -.08, prone ? -.45 : velocity.z < -.3 ? -1.85 : 1.85);
-        neck = new Point(prone ? new Vec3(0,19,-5) : new Vec3(0,.2,-1), force, 2.6);
-        pelvis = new Point(prone ? new Vec3(0,21,7) : new Vec3(0,12,0), force.scale(.38), 2.35);
-        skull = new Point(neck.pos.add(0,prone ? 0 : -4,prone ? -4 : 0), force.scale(1.12), npc ? 4.65 : 4);
-        for (int i=0; i<2; i++) {
-            int sign = 2*i-1;
-            if (!(i==0 ? RIGHT_ARM : LEFT_ARM).destroyed(wounds)) {
-                Vec3 wrist = neck.pos.add(sign*(armSpan+2),prone ? 1 : 9,prone ? -8 : -6);
-                hands[i] = new Point(wrist, force.scale(.63).add(sign*.76,0,side*sign*.52), 2);
+    private void axes(float yaw) {
+        heading=yaw;
+        left=Vec3.directionFromRotation(0,yaw-90);
+        back=Vec3.directionFromRotation(0,yaw).scale(-1);
+    }
+
+    private AfterfallRagdoll(LivingEntity actor,boolean living) {
+        mob=actor;
+        casualty=living;
+        boolean npc=actor instanceof Survivor;
+        boolean heavy=actor instanceof Infected z && z.strain().heavy();
+        boolean prone=actor instanceof Infected z && z.crawling();
+        int wounds=actor instanceof Infected z ? z.injuries() : 0;
+        axes(actor.yBodyRot);
+        lastHeading=heading;
+        anchor=actor.position();
+        sx=npc?RoxyModel.SCALE:heavy?1.32F:1;
+        sy=npc?RoxyModel.SCALE:heavy?1.14F:1;
+        floor=24+(npc?RoxyModel.LEG_EXTRA:0);
+        armSpan=heavy?6.7F:5;
+        legLength=floor-14;
+        double side=actor.getId()%2==0?1:-1;
+        Vec3 velocity=local(actor.getDeltaMovement());
+        if (velocity.length()>5) velocity=velocity.normalize().scale(5);
+        Vec3 force=velocity.add(.29*side,-.08,prone?-.45:velocity.z<-.3?-1.85:1.85);
+        neck=new Point(prone?new Vec3(0,19,-5):new Vec3(0,.2,-1),force,2.6);
+        pelvis=new Point(prone?new Vec3(0,21,7):new Vec3(0,12,0),force.scale(.38),2.35);
+        skull=new Point(neck.pos.add(0,prone?0:-4,prone?-4:0),force.scale(1.12),npc?4.65:4);
+        for (int i=0;i<2;i++) {
+            int sign=2*i-1;
+            if (!(i==0?RIGHT_ARM:LEFT_ARM).destroyed(wounds)) {
+                Vec3 wrist=neck.pos.add(sign*(armSpan+2),prone?1:9,prone?-8:-6);
+                hands[i]=new Point(wrist,force.scale(.63).add(sign*.76,0,side*sign*.52),2);
+                elbows[i]=new Point(neck.pos.add(sign*armSpan,2,0).lerp(wrist,.45),force.scale(.8),1.8);
             }
-            if (!(i==0 ? RIGHT_LEG : LEFT_LEG).destroyed(wounds))
-                feet[i] = new Point(new Vec3(sign*2.3,floor-2,prone ? 17 : sign*.85),
-                        velocity.scale(.26).add(sign*.31,0,0),2);
+            if (!(i==0?RIGHT_LEG:LEFT_LEG).destroyed(wounds)) {
+                feet[i]=new Point(new Vec3(sign*2.3,floor-2,prone?17:sign*.85),velocity.scale(.26).add(sign*.31,0,0),2);
+                knees[i]=new Point(pelvis.pos.lerp(feet[i].pos,.55).add(sign,0,-1.5),force.scale(.3),1.9);
+            }
+        }
+        if (living) rest();
+    }
+
+    private void rest() {
+        pinned=true;
+        neck.place(new Vec3(0,floor-2.8,6));
+        pelvis.place(new Vec3(0,floor-2.4,-6));
+        skull.place(new Vec3(0,floor-skull.radius,9.7));
+        for (int i=0;i<2;i++) {
+            int sign=2*i-1;
+            if (hands[i]!=null) {
+                elbows[i].place(new Vec3(sign*(armSpan+2.6),floor-2,1));
+                hands[i].place(new Vec3(sign*(armSpan+3.5),floor-2,-3.7));
+            }
+            if (feet[i]!=null) {
+                knees[i].place(new Vec3(sign*3,floor-3,-6-legLength*.54));
+                feet[i].place(new Vec3(sign*3.8,floor-2,-5.7-legLength));
+            }
         }
     }
 
     private Vec3 world(Vec3 p) {
         return left.scale(p.x*sx/16).add(back.scale(p.z*sx/16)).add(0,-p.y*sy/16,0);
     }
-
-    private Vec3 local(Vec3 v) {
-        return new Vec3(v.dot(left)*16/sx, -v.y*16/sy, v.dot(back)*16/sx);
-    }
+    private Vec3 local(Vec3 v) { return new Vec3(v.dot(left)*16/sx,-v.y*16/sy,v.dot(back)*16/sx); }
+    private Vec3 shift=Vec3.ZERO;
+    private float turn;
 
     private final class Point {
-        Vec3 pos, prev, next;
+        Vec3 pos,prev,next;
         final double radius;
-
-        Point(Vec3 pos, Vec3 speed, double radius) {
-            this.pos = next = pos;
-            prev = pos.subtract(speed);
-            this.radius = radius;
+        Point(Vec3 p,Vec3 speed,double radius) {
+            place(p);
+            prev=pos.subtract(speed);
+            this.radius=radius;
         }
-
+        void place(Vec3 p) { prev=pos=next=p; }
         void predict() {
-            next = pos.add(pos.subtract(prev).scale(.946)).add(0,.84,0);
+            next=pos.add(pos.subtract(prev).scale(pinned?.7:.946)).add(0,.84,0);
+            if (pinned) next=next.add(pos.yRot(turn).subtract(pos).subtract(shift).scale(.48));
         }
-
-        // Clamp a swept box against the actual block shapes, including steps and slabs.
+        void spring(Vec3 target,double strength) { next=next.lerp(target,strength); }
         double commit() {
-            Vec3 center = anchor.add(world(pos.add(0,-floor,0)));
-            Vec3 move = world(next.subtract(pos));
-            AABB box = AABB.ofSize(center, radius*sx/8, radius*sy/8, radius*sx/8);
-            Vec3 allowed = Entity.collideBoundingBox(null,move,box,mob.level(),List.of());
-            boolean landed = allowed.y > move.y + 1e-6;
-            Vec3 delta = local(allowed);
-            prev = pos;
-            pos = pos.add(delta);
-            if (landed) prev = prev.lerp(pos,.58);
-            return delta.lengthSqr();
+            // Sweep from the previous world location, including displacement of the whole body.
+            Vec3 start=pinned?pos.yRot(turn).subtract(shift):pos;
+            Vec3 center=anchor.add(world(start.add(0,-floor,0)));
+            Vec3 move=world(next.subtract(start));
+            AABB box=AABB.ofSize(center,radius*sx/8,radius*sy/8,radius*sx/8);
+            Vec3 allowed=Entity.collideBoundingBox(null,move,box,mob.level(),List.of());
+            prev=pos;
+            pos=start.add(local(allowed));
+            if (pinned && pos.y>floor-radius) pos=new Vec3(pos.x,floor-radius,pos.z);
+            double motion=pos.distanceToSqr(prev);
+            if (allowed.y>move.y+1e-6) prev=prev.lerp(pos,.58);
+            return motion;
         }
-
-        Vec3 sample(float partial) {
-            return age == 0 || still >= 6 ? pos : prev.lerp(pos,partial);
-        }
+        Vec3 sample(float partial) { return age==0 || still>=6?pos:prev.lerp(pos,partial); }
     }
 
-    private static void link(Point a, Point b, Vec3 offset, double length, double weight) {
-        if (b == null) return;
-        Vec3 delta = b.next.subtract(a.next).subtract(offset);
-        double distance = delta.length();
-        if (distance < 1e-6) return;
-        Vec3 correction = delta.scale((distance-length)/distance);
-        a.next = a.next.add(correction.scale(weight));
-        b.next = b.next.subtract(correction.scale(1-weight));
+    private void follow() {
+        var root=remains==null?mob:remains;
+        int id=remains==null?mob.getPersistentData().getInt(RescueSync.GRIP):remains.grip();
+        var helper=id==0?null:mob.level().getEntity(id);
+        lastHeading=heading;
+        if (!pinned) {
+            // A forward fall can leave the head at the opposite end. Preserve that orientation.
+            if (neck.pos.z<pelvis.pos.z) {
+                axes(heading+180);
+                lastHeading=heading;
+                for (var p:List.of(neck,pelvis,skull)) p.place(p.pos.multiply(-1,1,-1));
+                for (var chain:List.of(elbows,knees,hands,feet)) for (Point p:chain)
+                    if (p!=null) p.place(p.pos.multiply(-1,1,-1));
+            }
+            pinned=true;
+            still=0;
+        }
+        Vec3 delta=root.position().subtract(anchor);
+        anchor=root.position();
+        if (delta.lengthSqr()>4) { rest(); delta=Vec3.ZERO; }
+        if (!AfterfallConfig.RAGDOLLS.get()) return;
+        if (helper!=null) {
+            Vec3 v=helper.position().subtract(anchor);
+            if (v.horizontalDistanceSqr()>.05)
+                axes(Mth.approachDegrees(heading,(float)Math.toDegrees(Math.atan2(v.x,-v.z)),14));
+        }
+        turn=(heading-lastHeading)*Mth.DEG_TO_RAD;
+        shift=local(delta);
+        if (helper==null && lift<.005 && shift.lengthSqr()<.0001 && still>=6) return;
+        lift=Mth.lerp(.32F,lift,helper==null?0:1);
+        if (helper!=null || shift.lengthSqr()>.0001) still=0;
+        if (remains!=null && mob instanceof Infected z && z.injuries()!=0 && helper!=null && (remains.onGround() || !remains.level().noCollision(remains,remains.getBoundingBox().move(0,-.06,0)))
+                && (trail==null || trail.distanceToSqr(anchor)>.115)) {
+            InfectedDebris.smear((net.minecraft.client.multiplayer.ClientLevel)mob.level(),anchor,heading);
+            trail=anchor;
+        }
+        step();
     }
 
-    // A minimum neck-to-ankle distance limits the angle between the spine and thigh.
-    // Without this unilateral constraint, a planted foot can fold the chest into the knees.
-    private void hipLimit(Point foot, Vec3 offset) {
-        if (foot == null) return;
-        double minSqr = 12*12 + legLength*legLength + 24*legLength*.5; // cos(60 degrees)
-        if (foot.next.subtract(neck.next).subtract(offset).lengthSqr() < minSqr)
-            link(neck,foot,offset,Math.sqrt(minSqr),.34);
+    private static void link(Point a,Point b,Vec3 offset,double length,double weight) {
+        Vec3 delta=b.next.subtract(a.next).subtract(offset);
+        double distance=delta.length();
+        if (distance<1e-6) return;
+        Vec3 correction=delta.scale((distance-length)/distance);
+        a.next=a.next.add(correction.scale(weight));
+        b.next=b.next.subtract(correction.scale(1-weight));
+    }
+
+    // Project two distance constraints and limit folding at the elbow or knee.
+    private void chain(Point root,Vec3 offset,Point mid,Point end,double upper,double lower,boolean arm,int side) {
+        if (end==null) return;
+        Vec3 start=root.next.add(offset);
+        Vec3 axis=end.next.subtract(start);
+        double span=upper+lower;
+        double min=span*(arm?.53:.78);
+        if (axis.length()<min) link(root,end,offset,min,.06);
+        if (axis.length()>span*.996) link(root,end,offset,span*.996,.06);
+        Vec3 pole=arm?new Vec3(side,0,0):new Vec3(side*.3,-1,0);
+        if (pinned) {
+            // Keep knees above the shins and the elbows clear of the rib cage.
+            var center=start.lerp(end.next,upper/span);
+            double bend=mid.next.subtract(center).dot(pole);
+            if (bend<.35) mid.next=mid.next.add(pole.scale(.35-bend));
+        }
+        link(root,mid,offset,upper,.045);
+        link(mid,end,Vec3.ZERO,lower,.42);
     }
 
     private void step() {
-        neck.predict();
-        pelvis.predict();
-        skull.predict();
-        for (var p : hands) if (p!=null) p.predict();
-        for (var p : feet) if (p!=null) p.predict();
-        for (int pass=0; pass<6; pass++) {
-            link(neck,pelvis,Vec3.ZERO,12,.5);
-            Vec3 down = pelvis.next.subtract(neck.next).normalize();
-            link(neck,skull,down.scale(-2.9),1.1,.19);
-            for (int i=0; i<2; i++) {
-                int side = i*2-1;
-                link(neck,hands[i],down.scale(2).add(side*armSpan,0,0),9,.17);
-                Vec3 hipOffset = new Vec3(side*2,0,0);
-                link(pelvis,feet[i],hipOffset,legLength,.19);
-                hipLimit(feet[i],hipOffset);
+        neck.predict(); pelvis.predict(); skull.predict();
+        for (var row:List.of(hands,feet,elbows,knees)) for (var p:row) if (p!=null) p.predict();
+        if (pinned) {
+            double chest=floor-2.75-lift*5.6;
+            neck.spring(new Vec3(0,chest,6+lift*1.35),.68);
+            pelvis.spring(new Vec3(0,floor-2.45,-6+lift*2.55),.4);
+            skull.spring(new Vec3(0,Math.min(floor-skull.radius,chest+.2),10+lift),.4);
+            for (int i=0;i<2;i++) {
+                int side=2*i-1;
+                if (hands[i]!=null) {
+                    elbows[i].spring(new Vec3(side*(armSpan+2.75),floor-2-lift*2,.8),.3);
+                    hands[i].spring(new Vec3(side*(armSpan+3.25),floor-2,-3.3+i*.5),.16);
+                }
+                if (feet[i]!=null) {
+                    knees[i].spring(new Vec3(side*3,floor-3.9,-5.5-legLength*.54),.28);
+                    feet[i].spring(new Vec3(side*(3.8+i*.6),floor-2,-5.7-legLength),.13);
+                }
             }
         }
-        double motion = neck.commit()+pelvis.commit()+skull.commit();
-        for (var p : hands) if (p!=null) motion += p.commit();
-        for (var p : feet) if (p!=null) motion += p.commit();
-        still = motion < .018 ? still+1 : 0;
+        boolean npc=mob instanceof Survivor;
+        for (int pass=0;pass<7;pass++) {
+            link(neck,pelvis,Vec3.ZERO,12,.5);
+            Vec3 down=pelvis.next.subtract(neck.next).normalize();
+            link(neck,skull,down.scale(-2.9),1.1,.19);
+            for (int i=0;i<2;i++) {
+                int side=i*2-1;
+                chain(neck,down.scale(2).add(side*armSpan,0,0),elbows[i],hands[i],npc?3.66:4,npc?4.8:5.4,true,side);
+                if (feet[i]==null) continue;
+                Vec3 hipOffset=new Vec3(side*2,0,0);
+                double upper=npc?8.43:6;
+                chain(pelvis,hipOffset,knees[i],feet[i],upper,legLength-upper,false,side);
+                double minSqr=144+legLength*legLength+12*legLength;
+                if (feet[i].next.subtract(neck.next).subtract(hipOffset).lengthSqr()<minSqr)
+                    link(neck,feet[i],hipOffset,Math.sqrt(minSqr),.34);
+            }
+        }
+        double motion=neck.commit()+pelvis.commit()+skull.commit();
+        for (var row:List.of(hands,feet,elbows,knees)) for (var p:row) if (p!=null) motion+=p.commit();
+        still=motion<.018?still+1:0;
     }
 
-    private static void orient(ModelPart part, Vec3 pivot, Vec3 axis) {
-        part.setPos((float)pivot.x,(float)pivot.y,(float)pivot.z);
-        float pitch = (float)Math.atan2(axis.z,axis.y);
-        float roll = (float)-Math.atan2(axis.x,Math.hypot(axis.y,axis.z));
-        Vector3f angles = new Quaternionf().rotationX(pitch).rotateZ(roll).getEulerAnglesZYX(new Vector3f());
+    private static Quaternionf rotation(Vec3 axis) {
+        float pitch=(float)Math.atan2(axis.z,axis.y);
+        float roll=(float)-Math.atan2(axis.x,Math.hypot(axis.y,axis.z));
+        return new Quaternionf().rotationX(pitch).rotateZ(roll);
+    }
+    private static void rotate(ModelPart part,Quaternionf q) {
+        Vector3f angles=q.getEulerAnglesZYX(new Vector3f());
         part.setRotation(angles.x,angles.y,angles.z);
     }
+    private static Quaternionf orient(ModelPart part,Vec3 pivot,Vec3 axis) {
+        part.setPos((float)pivot.x,(float)pivot.y,(float)pivot.z);
+        var q=rotation(axis);
+        rotate(part,q);
+        return q;
+    }
 
-    // Prepare the same model and armor layers used alive. Never draw held items after the server drops them.
-    <T extends LivingEntity, M extends HumanoidModel<T>> void draw(T actor, M model, ResourceLocation texture,
-            List<RenderLayer<T,M>> layers, PoseStack pose, MultiBufferSource buffers, int light, float partial) {
-        model.attackTime = 0;
-        model.riding = model.young = false;
+    private void bend(HumanoidModel<?> model,ModelPart part,Vec3 pivot,Point mid,Point end,
+                      Vec3 down,float partial,boolean arm,int side) {
+        if (end==null) { orient(part,pivot,down); return; }
+        Vec3 joint=mid.sample(partial);
+        Quaternionf parent=orient(part,pivot,joint.subtract(pivot));
+        Quaternionf hinge=parent.conjugate().mul(rotation(end.sample(partial).subtract(joint)));
+        if (model instanceof InfectedModel infected) infected.bend(arm,side,hinge);
+        else {
+            var child=part.getChild(arm?"elbow":"knee");
+            rotate(child,hinge);
+            if (arm && mob instanceof Survivor)
+                child.getChild("wrist").setRotation(-.12F-lift*.24F,0,(2*side-1)*.09F);
+        }
+    }
+
+    <T extends LivingEntity,M extends HumanoidModel<T>> void draw(T actor,M model,ResourceLocation texture,
+            List<RenderLayer<T,M>> layers,PoseStack pose,MultiBufferSource buffers,int light,float partial) {
+        model.attackTime=0;
+        model.riding=model.young=false;
         model.setupAnim(actor,0,0,actor.tickCount,0,0);
-        Vec3 n = neck.sample(partial), hip = pelvis.sample(partial);
-        Vec3 down = hip.subtract(n).normalize();
+        Vec3 n=neck.sample(partial),hip=pelvis.sample(partial);
+        Vec3 down=hip.subtract(n).normalize();
         orient(model.body,n,down);
         orient(model.head,n,n.subtract(skull.sample(partial)));
         model.hat.copyFrom(model.head);
-        for (int i=0; i<2; i++) {
-            int sign = 2*i-1;
-            Vec3 shoulder = n.add(down.scale(2)).add(sign*armSpan,0,0);
-            Vec3 thigh = hip.add(sign*2,0,0);
-            ModelPart arm = i==0 ? model.rightArm : model.leftArm;
-            ModelPart leg = i==0 ? model.rightLeg : model.leftLeg;
-            orient(arm,shoulder,hands[i]==null ? down : hands[i].sample(partial).subtract(shoulder));
-            orient(leg,thigh,feet[i]==null ? down : feet[i].sample(partial).subtract(thigh));
-            if (actor instanceof Survivor) {
-                arm.getChild("elbow").xRot = -.08F;
-                leg.getChild("knee").xRot = .04F;
-            }
+        for (int i=0;i<2;i++) {
+            int sign=2*i-1;
+            bend(model,i==0?model.rightArm:model.leftArm,n.add(down.scale(2)).add(sign*armSpan,0,0),
+                    elbows[i],hands[i],down,partial,true,i);
+            bend(model,i==0?model.rightLeg:model.leftLeg,hip.add(sign*2,0,0),
+                    knees[i],feet[i],down,partial,false,i);
         }
         if (actor instanceof Survivor) {
-            model.head.getChild("eyes").visible = false;
-            model.head.getChild("closed").visible = true;
+            model.head.getChild("eyes").visible=false;
+            model.head.getChild("closed").visible=true;
         }
+        if (actor instanceof AbstractClientPlayer player && model instanceof CasualtyPlayerModel skin) skin.dress(player);
         model.renderToBuffer(pose,buffers.getBuffer(model.renderType(texture)),light,OverlayTexture.NO_OVERLAY,-1);
-        for (var layer : layers) if (layer instanceof HumanoidArmorLayer || layer instanceof PlateLayer)
+        for (var layer:layers) if (layer instanceof HumanoidArmorLayer || layer instanceof PlateLayer)
             layer.render(pose,buffers,light,actor,0,0,partial,actor.tickCount,0,0);
     }
 }

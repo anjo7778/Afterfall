@@ -58,6 +58,13 @@ public final class SplitLinkCheck {
         if (!"observeRead".equals(System.getProperty("afterfall.waterCheck"))) return;
         var copy = profile("observeRead");
         var original = copy.resolveSibling("observeWrite");
+        if (BalanceCheck.enabled()) {
+            if (Files.exists(copy.resolve("world/session.lock"))) throw new IOException("Expected unopened profile");
+            for (var name : List.of(LEDGER, REGION, "world/region/r.4.0.mca"))
+                if (Files.mismatch(copy.resolve(name), original.resolve(name)) != -1)
+                    throw new IOException("Changed balance input");
+            return;
+        }
         if (PartialLinkCheck.enabled()) {
             PartialLinkCheck.beforeOpen(copy, original);
             return;
@@ -240,7 +247,8 @@ public final class SplitLinkCheck {
         AfterfallConfig.ALPHA2_UTILITIES.set(true);
         AfterfallConfig.ALPHA4_SETTLEMENTS.set(true);
         try {
-            if (PartialLinkCheck.enabled()) PartialLinkCheck.run(h);
+            if (BalanceCheck.enabled()) BalanceCheck.run(h);
+            else if (PartialLinkCheck.enabled()) PartialLinkCheck.run(h);
             else if (CutLinkCheck.enabled()) CutLinkCheck.run(h);
             else switch (System.getProperty("afterfall.waterCheck")) {
                 case "observeWrite" -> write(h);

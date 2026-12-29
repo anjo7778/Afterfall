@@ -179,6 +179,25 @@ jobs:
             exit 0
           fi
           export AF_NATIVE_OFFICE=true
+          guard=src/alpha2restore/governor/inlet-balances.patch
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/BalanceCheck.java "$guard"; then
+            test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
+            git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/BalanceCheck.java' ':!src/alpha2restore/governor/inlet-balances.patch' ':!src/alpha2restore/governor/SplitLinkCheck.java' ':!.github/workflows/alpha2-restore.yml'
+            test "$(git hash-object src/main/java/dev/afterfall/ShelterInlet.java)" = eed7c997511dd496ef8b917d2fd0ee80ddce7fc4
+            test "$(git hash-object src/alpha2restore/governor/GovernorSupply.java)" = 1a934faf2cf70970a086e5159f4ec01630683f08
+            git apply --whitespace=error "$guard"
+            export AF_BALANCE_RUNNER="${{ runner.environment }}"
+            for phase in observeWrite observeRead; do
+              trace="$RUNNER_TEMP/balances-$phase"
+              if ! bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
+                  -Pneo_version=21.1.262 "-Palpha2WaterCheck=$phase" >"$trace" 2>&1; then
+                grep -Eo 'observe failed at [^[:cntrl:]]+|error: [^[:cntrl:]]+|Execution failed for task [^ ]+|IOException: [A-Za-z ]+|IllegalStateException: [A-Za-z ]+' "$trace" | tail -8 || true
+                exit 1
+              fi
+              grep -Fo "AF_GOV PASS $phase unknown=8 controls=4 live=1375+625 raw=preserved tickets=0" "build/alpha2-water-check/water-check/$phase/logs/latest.log"
+            done
+            exit 0
+          fi
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/governor/PartialLinkCheck.java; then
             test "$(git rev-parse HEAD^)" = "${{ github.event.before }}"
             git diff --quiet HEAD^ HEAD -- . ':!src/alpha2restore/governor/PartialLinkCheck.java' ':!src/alpha2restore/governor/SplitLinkCheck.java' ':!src/alpha2restore/governor/GovernorInlets.java' ':!.github/workflows/alpha2-restore.yml'

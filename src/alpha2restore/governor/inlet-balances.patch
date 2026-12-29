@@ -1,0 +1,88 @@
+diff --git a/src/main/java/dev/afterfall/ShelterInlet.java b/src/main/java/dev/afterfall/ShelterInlet.java
+--- a/src/main/java/dev/afterfall/ShelterInlet.java
++++ b/src/main/java/dev/afterfall/ShelterInlet.java
+@@ -7,5 +7,6 @@
+ import net.minecraft.core.registries.BuiltInRegistries;
+ import net.minecraft.core.registries.Registries;
+-import net.minecraft.nbt.CompoundTag;
++import net.minecraft.nbt.CompoundTag;
++import net.minecraft.nbt.Tag;
+ import net.minecraft.resources.ResourceLocation;
+ import net.minecraft.network.chat.Component;
+@@ -97,5 +98,10 @@
+     private final Port output = new Port(false);
+     private int charge;
+-    private int pureMb;
++    private int pureMb;
++    private CompoundTag disputed;
++
++    boolean balancesValid() {
++        return disputed == null;
++    }
+ 
+     private ShelterInlet(BlockPos pos, BlockState state) {
+@@ -139,5 +145,6 @@
+     private boolean active() {
+         // A neighbor ticket can keep this entity in memory after its chunk becomes inaccessible.
+-        return !isRemoved() && level != null && !level.isClientSide && AfterfallConfig.ALPHA2_UTILITIES.get()
++        return balancesValid() && !isRemoved() && level != null && !level.isClientSide
++                && AfterfallConfig.ALPHA2_UTILITIES.get()
+                 && level.getChunkSource().getChunkNow(worldPosition.getX() >> 4, worldPosition.getZ() >> 4) != null;
+     }
+@@ -160,6 +167,12 @@
+     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+         super.saveAdditional(tag, registries);
+-        tag.putInt("Charge", charge);
+-        tag.putInt("PureMb", pureMb);
++        if (disputed != null) {
++            tag.remove("Charge");
++            tag.remove("PureMb");
++            tag.merge(disputed);
++            return;
++        }
++        tag.putInt("Charge", charge);
++        tag.putInt("PureMb", pureMb);
+     }
+ 
+@@ -167,6 +180,19 @@
+     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+         super.loadAdditional(tag, registries);
+-        charge = Math.clamp(tag.getInt("Charge"), 0, CAPACITY);
+-        pureMb = Math.clamp(tag.getInt("PureMb"), 0, CAPACITY);
++        boolean energyValid = validBalance(tag, "Charge");
++        boolean waterValid = validBalance(tag, "PureMb");
++        charge = energyValid ? tag.getInt("Charge") : 0;
++        pureMb = waterValid ? tag.getInt("PureMb") : 0;
++        disputed = null;
++        if (!energyValid || !waterValid) {
++            // Preserve the original types and absent fields. Neither balance is available for transfer.
++            disputed = new CompoundTag();
++            if (tag.contains("Charge")) disputed.put("Charge", tag.get("Charge").copy());
++            if (tag.contains("PureMb")) disputed.put("PureMb", tag.get("PureMb").copy());
++        }
++    }
++
++    private static boolean validBalance(CompoundTag tag, String key) {
++        return tag.contains(key, Tag.TAG_INT) && tag.getInt(key) >= 0 && tag.getInt(key) <= CAPACITY;
+     }
+ 
+@@ -197,5 +223,7 @@
+         @Override public int getTanks() { return 1; }
+         @Override public int getTankCapacity(int tank) { return CAPACITY; }
+-        @Override public FluidStack getFluidInTank(int tank) { return pure(pureMb); }
++        @Override public FluidStack getFluidInTank(int tank) {
++            return balancesValid() ? pure(pureMb) : FluidStack.EMPTY;
++        }
+ 
+         @Override
+diff --git a/src/alpha2restore/governor/GovernorSupply.java b/src/alpha2restore/governor/GovernorSupply.java
+--- a/src/alpha2restore/governor/GovernorSupply.java
++++ b/src/alpha2restore/governor/GovernorSupply.java
+@@ -71,5 +71,6 @@
+         if (!(owner instanceof ShelterInlet) || owner.isRemoved() || owner.getLevel() != level) return unknown;
+         var inlet = (ShelterInlet) owner;
+-        if (!matches.test(inlet)) return new Reading(Status.STALE, 0);
++        if (!matches.test(inlet)) return new Reading(Status.STALE, 0);
++        if (!inlet.balancesValid()) return unknown;
+         // Both faces alias one tank. Resolve its output once, using the already loaded state and owner.
+         var port = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, state, owner, Direction.DOWN);

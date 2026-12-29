@@ -56,13 +56,59 @@
 -            data.governors.load(tag);
 +            data.governors.load(tag);
 +            data.receipts.loadPermitHolds(tag,data);
+--- a/src/main/java/dev/afterfall/GovernorCommands.java
++++ b/src/main/java/dev/afterfall/GovernorCommands.java
+@@ -80,1 +80,3 @@
+-        } else if (gov.office(site) == null) {
++        } else if (gov.office(site) == null) {
++            if(action.equals("status") && data.disputed(site))
++                return fail(player,"No governor. Construction supplies are on hold. Use /afterfall build status.");
+@@ -88,2 +90,6 @@
+-            if(!gov.revokeRain(site,owner)) return fail(player,"No unused rain plot. For queued work use /afterfall build cancel 1.");
+-            player.sendSystemMessage(Component.literal("Rain plot revoked. Depot supplies kept."));
++            if(!gov.revokeRain(site,owner)) return fail(player,data.disputed(site)
++                    ?"No unused rain plot. Supplies remain on hold."
++                    :"No unused rain plot. For queued work use /afterfall build cancel 1.");
++            player.sendSystemMessage(Component.literal(data.disputed(site)
++                    ?"Rain plot revoked. Supplies remain on hold."
++                    :"Rain plot revoked. Depot supplies kept."));
+@@ -112,1 +118,3 @@
+-        if(gov.rainPlot(site)!=null && office.mode()!=Governor.Mode.PAUSED) detail="Conditional rain shelter marked.";
++        boolean held=data.disputed(site);
++        if(held) detail="Construction supplies are on hold. The listed stock cannot be spent. Use /afterfall build status.";
++        else if(gov.rainPlot(site)!=null && office.mode()!=Governor.Mode.PAUSED) detail="Conditional rain shelter marked.";
+@@ -122,1 +130,3 @@
+-        if(rain!=null) player.sendSystemMessage(Component.literal("Rain shelter allowed once at "+rain.x()+", "+rain.y()+", "+rain.z()+". Auto needs rain on a builder, clear access, 8 oak logs and 9 oak planks. /afterfall governor unmark"));
++        if(held) {
++            if(rain!=null) player.sendSystemMessage(Component.literal("Revoke the unused plot with /afterfall governor unmark. This will not release supplies."));
++        } else if(rain!=null) player.sendSystemMessage(Component.literal("Rain shelter allowed once at "+rain.x()+", "+rain.y()+", "+rain.z()+". Auto needs rain on a builder, clear access, 8 oak logs and 9 oak planks. /afterfall governor unmark"));
 --- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
 +++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
-@@ -32,1 +32,48 @@
+@@ -32,1 +32,74 @@
 -    private static final int PASS=Integer.parseInt(System.getenv("A4_PASS"));
 +    private static final int SESSION=Integer.parseInt(System.getenv("A4_PASS"));
 +    private static final int PASS=SESSION==1?1:2;
 +    private static byte[] proof;
++    private static final java.util.Queue<String> chat=new java.util.concurrent.ConcurrentLinkedQueue<>();
++    @SubscribeEvent
++    public static void notice(net.neoforged.neoforge.client.event.ClientChatReceivedEvent event) {
++        if(SESSION>=4) chat.add(event.getMessage().getString());
++    }
++    private static void checkWarnings() {
++        var lines=chat.stream().filter(line->line.startsWith("Governor ")).toList();
++        require(lines.size()==(SESSION==4?5:2)
++                && lines.stream().allMatch(line->line.contains("Construction supplies are on hold.")
++                        && line.contains("/afterfall build status"))
++                && lines.stream().filter(line->line.contains("advisory")).count()==(SESSION==4?2:0)
++                && chat.stream().noneMatch(line->line.contains("Conditional rain shelter marked")
++                        || line.contains("Rain shelter allowed once") || line.contains("Optional rain shelter"))
++                && chat.stream().filter(line->line.startsWith("Revoke the unused plot")).count()==(SESSION==4?4:0)
++                && chat.contains("No unused rain plot. Supplies remain on hold.")
++                && chat.contains("Rain plot revoked. Supplies remain on hold.")==(SESSION==4)
++                && chat.stream().anyMatch(line->line.startsWith("Construction paused after an interrupted save.")),
++                "missing or misleading hold warning");
++        LogUtils.getLogger().info("AF_HOLD session={} warnings={} staleRevoke=blocked",SESSION,lines.size());
++    }
 +
 +    private static void cut(ServerLevel l,int paid) throws java.io.IOException {
 +        var server=l.getServer();
@@ -99,23 +145,29 @@
 +            require((SESSION==4?ORDER.equals(g.rainPlot(home)):g.rainPlot(home)==null)
 +                    && !data.update(home,d,d.change(Construction.Material.OAK_LOG,-1))
 +                    && !data.enqueue(home,ORDER) && command("supply")==0,"unauthorized change");
-+            if(SESSION==4) require(command("unmark")==1,"revoke held permission");
++            require(command("status")==1,"held status");
++            if(SESSION==4) {
++                require(command("advisory")==1 && command("status")==1 && ORDER.equals(g.rainPlot(home))
++                        && command("paused")==1 && command("unmark")==1,"revoke held permission");
++            }
++            require(command("unmark")==0 && command("status")==1 && data.disputed(home),"stale revoke");
 +            require(command("rainplot")==0 && data.depot(home)==d && g.rainPlot(home)==null,"reissue held stock");
 +            stage=2;
 +        }
 +        if(now-start<240) return;
++        checkWarnings();
 +        LogUtils.getLogger().info("AF_PERMIT held={} debit=blocked stock=17 logs=3 planks=5 residents=2",SESSION);
 +        AfterfallConfig.ALPHA4_SETTLEMENTS.set(original);
 +        done=true;
 +    }
-@@ -33,1 +80,1 @@
+@@ -33,1 +106,1 @@
 -    private static final String WORLD="afterfall-center";
 +    private static final String WORLD="afterfall-permitcut";
-@@ -89,1 +136,2 @@
+@@ -89,1 +162,2 @@
 -        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
 +        if(SESSION>=4) { conflict(l,now); return; }
 +        require(now-start<9800 && !data.disputed(s) && s.owner().equals(connected) && office.citizen().equals(officer)
-@@ -110,2 +158,19 @@
+@@ -110,2 +184,19 @@
 -                require(office.mode()==Governor.Mode.PAUSED && d.planks()==9 && founder.blockPosition().equals(plot),
 -                        "restored permit");
 +                require(office.mode()==Governor.Mode.PAUSED,"saved pause");
@@ -137,16 +189,16 @@
 +                    LogUtils.getLogger().info("AF_PERMIT restored fixture occupancy session={}",SESSION);
 +                }
 +                require(founder.blockPosition().equals(plot),"center before Auto");
-@@ -133,1 +198,4 @@
+@@ -133,1 +224,4 @@
 -                stage=6;
 +                require(paid==0 && office.mode()==Governor.Mode.AUTO && !data.assigned(s),"already paid");
 +                proof=DeliveryReceipts.proof(s,d);
 +                if(SESSION==2) cut(l,0);
 +                stage=6;
-@@ -137,1 +205,2 @@
+@@ -137,1 +231,2 @@
 -            return;
 +            if(SESSION==3 && paid==1) cut(l,paid);
 +            return;
-@@ -219,1 +288,1 @@
+@@ -219,1 +314,1 @@
 -            LogUtils.getLogger().info("AF_HAUL closed pass={}",PASS);
 +            LogUtils.getLogger().info("AF_HAUL closed pass={}",SESSION);

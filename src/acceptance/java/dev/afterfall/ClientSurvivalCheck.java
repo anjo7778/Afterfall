@@ -80,6 +80,13 @@ public final class ClientSurvivalCheck {
         if (stage==Stage.GENERATING && client.screen instanceof TitleScreen) throw new IllegalStateException("world creation failed");
         if (stage==Stage.TRAILS) { TrailProfile.client(client); return; }
         if (stage == Stage.PLAYING && !profileStarted) {
+            String profile=System.getenv("AF_PROFILE");
+            if (profile!=null) {
+                boolean optimized=profile.equals("optimized");
+                var mods=List.of("sodium","lithium","ferritecore","modernfix","immediatelyfast","entityculling");
+                for (var id:mods) require(ModList.get().isLoaded(id)==optimized,"unexpected mod state: "+id);
+                LogUtils.getLogger().info("AF_PERF {} verified six optimization mods present={}",profile,optimized);
+            }
             ModelCheck.run(client);
             require(ModList.get().isLoaded("parcool") && ModList.get().isLoaded("sound_physics_remastered"), "movement and audio providers");
             LogUtils.getLogger().info("AF_OPS PASS ParCool and Sound Physics Remastered loaded");

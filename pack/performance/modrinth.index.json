@@ -1,0 +1,133 @@
+{
+  "formatVersion": 1,
+  "game": "minecraft",
+  "versionId": "1.21.1-1",
+  "name": "Afterfall performance dependencies",
+  "summary": "Client dependencies for Afterfall. Afterfall itself is built separately.",
+  "files": [
+    {
+      "path": "mods/sodium-neoforge-0.8.15+mc1.21.1.jar",
+      "hashes": {
+        "sha1": "68c5a80d9b4d9a11ff585862cc2ad4b5d44f1d2e",
+        "sha512": "6908e26136de93527135ac8985e2db6908a44f4d6177caae384a435a9cc1ca5f8f9bea8caa074ccee683284c5ee3512d30129011ae990eebacdab7a5ef8715a4"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/AANobbMI/versions/npJ9iftz/sodium-neoforge-0.8.15%2Bmc1.21.1.jar"
+      ],
+      "fileSize": 1298426,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/lithium-neoforge-0.15.4+mc1.21.1.jar",
+      "hashes": {
+        "sha1": "97212e45c963730bbfc7c44780df99317814c21b",
+        "sha512": "2735da2088b88a8bdcd4ad02a2b6fffbfd3925557cefd4fa54b5477dfb9e582ea7f521300c060f57dff1325dd21bff276b7333363ad3371ed6893e3de9eca9cd"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/gvQqBUqZ/versions/DDUrRVCA/lithium-neoforge-0.15.4%2Bmc1.21.1.jar"
+      ],
+      "fileSize": 774220,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/ferritecore-7.0.3-neoforge.jar",
+      "hashes": {
+        "sha1": "9563692efb708b6b568df27a01ec52f6311928ef",
+        "sha512": "19af89a2075bb10a63884fa853ebf84b02c79dc3242430ecdad056fd764fdcde367a7303276b329df01b0736e2ef264c5d80c7dc92c6aebd244f556a230bb417"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/uXXizFIs/versions/x7kQWVju/ferritecore-7.0.3-neoforge.jar"
+      ],
+      "fileSize": 121559,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/modernfix-neoforge-5.29.2+mc1.21.1.jar",
+      "hashes": {
+        "sha1": "c67a981224ddb21df19b08a62e7c30352f1a87da",
+        "sha512": "5772379ce63ce857cde1ae6d3d37cb4630604193a660d7f49e2e1bb9e01d4fe70e3233bf9c091a7aa65a747c55cc58b479748fd068723cfe6336e5ad12bd86f1"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/nmDcB62a/versions/sKWZJdbL/modernfix-neoforge-5.29.2%2Bmc1.21.1.jar"
+      ],
+      "fileSize": 633044,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/ImmediatelyFast-NeoForge-1.6.16+1.21.1.jar",
+      "hashes": {
+        "sha1": "a65c7290cfee7d3fab908130b1b4a40e90c1aa29",
+        "sha512": "549abcd0ea1847757fa1572e4c3b93ee93ab99555549b5fb9f9b79c44667e368a2aada6b7462b92f698ad7e67bc1321f30bc47554a134273baab3bccf0c35abf"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/5ZwdcRci/versions/I578nxbz/ImmediatelyFast-NeoForge-1.6.16%2B1.21.1.jar"
+      ],
+      "fileSize": 367825,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/entityculling-neoforge-1.12.3-mc1.21.1.jar",
+      "hashes": {
+        "sha1": "70b0e98f8f44c7b2d00d9249a2c88b07ae2cf604",
+        "sha512": "4cf3d3ff4ff604d40ad8695dbcda02c1bf1663a0674747f34182c2d7a06f3bcafd47719a9a434b0166f9035163037d7bac27ba5ab99003c84e5cb911d08e5e2f"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/NNAgCjsB/versions/pp9lpd91/entityculling-neoforge-1.12.3-mc1.21.1.jar"
+      ],
+      "fileSize": 1526850,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/ParCool-1.21.1-4.0.2.0.jar",
+      "hashes": {
+        "sha1": "34f1f737127c523c2f228557caac1b1c14edf0c1",
+        "sha512": "9616bfac6f6385dbb4de46a2db1d0220911cf066559f10aa89b8391412dae9a15faa505626198981233dafd4dd7a37845003143b94eb618ca15643ea33b4fc9b"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/Fsvx2bdR/versions/kMBO0X7s/ParCool-1.21.1-4.0.2.0.jar"
+      ],
+      "fileSize": 1265497,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    },
+    {
+      "path": "mods/sound-physics-remastered-neoforge-1.21.1-1.5.5.jar",
+      "hashes": {
+        "sha1": "e6e44dad18ace04a0fe7579a54af65a983a9b7bb",
+        "sha512": "970410d5b9eeaf2f821c5656a7ccd546c3bc8f84b914e8f502e7e71d4ee1ab4f527c12e13398508b75cdd78cf4ce457ff751651330c330e344d74c947bdf9567"
+      },
+      "downloads": [
+        "https://cdn.modrinth.com/data/qyVF9oeo/versions/FzWntP3D/sound-physics-remastered-neoforge-1.21.1-1.5.5.jar"
+      ],
+      "fileSize": 207659,
+      "env": {
+        "client": "required",
+        "server": "unsupported"
+      }
+    }
+  ],
+  "dependencies": {
+    "minecraft": "1.21.1",
+    "neoforge": "21.1.248"
+  }
+}

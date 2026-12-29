@@ -20,18 +20,14 @@ jobs:
       - name: In-game tests
         timeout-minutes: 15
         run: ./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon
-      - name: Alpha 1 client save and rejoin
+      - name: Compare Afterfall single-player clients with and without six performance mods
         if: >-
           !cancelled() && steps.compile.outcome == 'success' &&
           ((github.event_name == 'push' && github.ref == 'refs/heads/codex/outbreak-evolution-28') ||
           (github.event_name == 'pull_request' && (github.head_ref == 'codex/alpha1-outbreak-clock' || github.head_ref == 'codex/alpha1-thirst2-trial')))
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
-          bash tools/field-providers.sh
-          bash tools/alpha1-client-check.sh
-          grep -F "AF_OPS PASS" build/alpha1-client.log
-          grep -F "AF_ARMOR PASS" build/alpha1-client.log
-          grep -F "AF_WORN PASS" build/alpha1-client.log
-          grep -F "AF_SCREEN PASS" build/alpha1-client.log
-          grep -F "AF_AMMO PASS" build/alpha1-client.log
-          grep -F "AF_ROUTE PASS" build/alpha1-client.log
+          python3 tools/performance.py install
+          bash tools/alpha1-client-check.sh optimized
+          bash tools/alpha1-client-check.sh baseline
+          python3 tools/performance.py compare

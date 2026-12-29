@@ -191,7 +191,8 @@ if (providers.gradleProperty('alpha1Profile').isPresent() || providers.gradlePro
 // Explicit development-only check. Ordinary builds exclude all acceptance sources.
 if (providers.gradleProperty('alpha1ClientCheck').isPresent()) {
     sourceSets.main.java.srcDir 'src/acceptance/java'
-    runs.client.workingDirectory project.layout.buildDirectory.dir('alpha1ClientCheck').get().asFile
+    def profileDir = providers.gradleProperty('performanceCheck').isPresent() ? 'performanceClientCheck' : 'alpha1ClientCheck'
+    runs.client.workingDirectory project.layout.buildDirectory.dir(profileDir).get().asFile
 }
 
 // The runner's chunk margin and stall guard are absent from the released mod.

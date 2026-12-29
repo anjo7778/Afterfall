@@ -150,6 +150,18 @@ jobs:
           if seen != (wanted | {Path(init).name}):
               raise SystemExit("BD2 HOLD missing screened input")
           PY
+          python3 -I - <<'PY'
+          from pathlib import Path
+          script = Path("tools/resident-bell-check.init.gradle")
+          text = script.read_text()
+          old = 'if (live != null && !tasks.names.contains(live)) throw new GradleException("There is no task '+chr(36)+'{live}")'
+          assert text.count(old) == 1
+          script.write_text(text.replace(old, """println "BD2 earlyTask=" + tasks.names.contains(live)
+                  gradle.taskGraph.whenReady { graph ->
+                      if (!graph.allTasks.any { it.name == live }) throw new GradleException('BD2 missing task')
+                      println 'BD2 graph ready'
+                  }"""))
+          PY
           cat >> build.gradle <<'GRADLE'
 
           sourceSets.main.java.srcDir 'src/proof/java'
@@ -221,7 +233,13 @@ jobs:
                   "renderDistance:14\nsimulationDistance:13\nenableVsync:false\nmaxFps:30\n")
               result = subprocess.run(command, env=env, timeout=1270, stdin=subprocess.DEVNULL,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+              diagnostic = result.stdout.decode(errors="replace")
+              for mark in re.findall(r"BD2 earlyTask=(?:true|false)|BD2 graph ready|BD2 missing task|^> Task :[A-Za-z]+ FAILED|Use a fresh run folder|[a-z.-]+\.gradle' line: \d+|[A-Za-z]+Exception|finished with non-zero exit value \d+", diagnostic, re.M)[:15]:
+                  print(mark)
               if result.returncode:
+                  if latest.is_file():
+                      for mark in re.findall(r"AF5 resident bell (?:live PASS|revoked PASS|[a-zA-Z ]{1,65})|AF4_BD2|AF_GUARD closed|BD2 (?:fixture|live mutation|loaded founder revoke|revoked mutation)|OutOfMemoryError|[A-Za-z]+Exception|(?:ResidentGuardProof|ResidentBellCheck)\.java:\d+",latest.read_text(errors="replace"))[-15:]:
+                          print(mark)
                   print("BD2 exit",result.returncode)
                   for detail in re.findall(r"OutOfMemoryError|This check runs on a GitHub-hosted runner only|Needs Phase 4|Execution failed for task|Could not get unknown property|Could not find method|The run ended without|Could not resolve|(?:[A-Za-z]+\.java:\d+: error: [^\r\n]{1,90})|AF5 resident bell: [A-Za-z ]{1,70}|BD2 (?:fixture|live mutation|loaded founder revoke|revoked mutation)|cannot find symbol|Could not compile initialization script", result.stdout.decode(errors="replace"))[:8]:
                       print(detail)

@@ -31,8 +31,11 @@ jobs:
   bd5-founder:
     if: github.event_name == 'push' && github.event.before == '66bd41678de5246f0f3ba65fe38a837bdc8dd911' && github.event.head_commit.message == '[bd5] Verify one guard supply pickup across three world openings' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd5-founder.yml
+  bd6-founder:
+    if: github.event_name == 'push' && github.event.before == '49a30d831c97383d43fa08ee414de330d86ee7b1' && github.event.head_commit.message == '[bd6] Verify TaCZ guard reload and patrol across three world openings' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-bd6-founder.yml
   core:
-    if: github.event_name != 'push' || github.event.before != '66bd41678de5246f0f3ba65fe38a837bdc8dd911' || github.event.head_commit.message != '[bd5] Verify one guard supply pickup across three world openings'
+    if: github.event_name != 'push' || github.event.before != '49a30d831c97383d43fa08ee414de330d86ee7b1' || github.event.head_commit.message != '[bd6] Verify TaCZ guard reload and patrol across three world openings'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

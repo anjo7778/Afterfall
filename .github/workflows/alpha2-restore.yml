@@ -212,7 +212,10 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/java/dev/afterfall/TransitFoodTransfer.java; then
             export AF_FOOD_TRANSIT=true
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/seal_guard.py; then
+            export AF_SEAL_RUNNER="${{ runner.environment }}"
+          fi
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro src/alpha2restore/food/seal_guard.py; then
             test "${{ runner.environment }}" = github-hosted
             export AF_HYDRO_FOOD=true
             mkdir "$RUNNER_TEMP/fridge-providers"
@@ -308,6 +311,9 @@ jobs:
           for phase in $phases; do
             bash gradlew runGameTestServer --no-daemon --no-configuration-cache \
               --init-script src/alpha2restore/food/food.gradle -Pneo_version=21.1.262 "-PfoodBoot=$phase"
+            if [[ "${AF_SEAL_RUNNER:-}" == github-hosted && "$phase" != verify ]]; then
+              python3 src/alpha2restore/food/seal_guard.py "$phase"
+            fi
           done
           if [[ "${AF_LIVE_SHARED:-}" == true ]]; then
             grep -F 'AF_FOOD PASS verify live-room controllers=2 tickets=0' "$RUNNER_TEMP/food-restart/logs/latest.log"

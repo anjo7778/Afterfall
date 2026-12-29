@@ -1,0 +1,211 @@
+name: Inlet publisher metadata only
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  inlet-metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Require a first public combined push on hosted Linux
+        shell: bash
+        env:
+          HOST: ${{ runner.environment }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_ACTIONS" != true || "$HOST" != github-hosted || "$RUNNER_ENVIRONMENT" != github-hosted ||
+                "$RUNNER_OS/$RUNNER_ARCH" != Linux/X64 || "$GITHUB_REPOSITORY" != anjo7778/Afterfall ||
+                "$GITHUB_REF" != refs/heads/codex/ci-alpha03-combined || "$GITHUB_EVENT_NAME" != push ||
+                "$VISIBILITY" != public || "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo AF_METADATA_HOLD scope
+            exit 1
+          fi
+      - name: Read three Mojang documents and twelve NeoForged checksum sidecars
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          /usr/bin/env -i LC_ALL=C.UTF-8 /usr/bin/timeout --kill-after=5s 300s /usr/bin/python3 -I -B -S - 2>/dev/null <<'PY'
+          import hashlib
+          import http.client
+          import json
+          import re
+          import ssl
+          import sys
+
+          # URLs from the reviewed inventory. There are no runtime inputs or dependency resolvers.
+          MOJANG = "piston-meta.mojang.com"
+          NEO = "maven.neoforged.net"
+          VERSION = "1.21.1"
+          LAUNCHER = "/mc/game/version_manifest_v2.json"
+          SIDECARS = (
+              ("ng_marker", "/releases/net/neoforged/gradle/userdev/net.neoforged.gradle.userdev.gradle.plugin/7.1.38/net.neoforged.gradle.userdev.gradle.plugin-7.1.38.pom.sha256"),
+              ("ng_pom", "/releases/net/neoforged/gradle/userdev/7.1.38/userdev-7.1.38.pom.sha256"),
+              ("ng_module", "/releases/net/neoforged/gradle/userdev/7.1.38/userdev-7.1.38.module.sha256"),
+              ("ng_plugin", "/releases/net/neoforged/gradle/userdev/7.1.38/userdev-7.1.38.jar.sha256"),
+              ("nf_pom", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262.pom.sha256"),
+              ("nf_module", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262.module.sha256"),
+              ("nf_moddev", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-moddev-config.json.sha256"),
+              ("nf_userdev", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-userdev.jar.sha256"),
+              ("nf_universal", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-universal.jar.sha256"),
+              ("nf_sources", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-sources.jar.sha256"),
+              ("neoform", "/releases/net/neoforged/neoform/1.21.1-20240808.144430/neoform-1.21.1-20240808.144430.zip.sha256"),
+              ("patcher", "/releases/net/neoforged/installertools/binarypatcher/2.1.2/binarypatcher-2.1.2-fatjar.jar.sha256"),
+          )
+          MIB = 1024 * 1024
+          LIMITS = (MIB, 2 * MIB, 16 * MIB) + (128,) * 12
+          TOTAL = 20 * MIB
+          requested = set()
+          received = 0
+          stage = "start"
+
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def fetch(host, path):
+              global received
+              request = (host, path)
+              index = len(requested)
+              require(index < 15 and request not in requested)
+              if index == 0:
+                  require(request == (MOJANG, LAUNCHER))
+              elif index < 3:
+                  name = r"1\.21\.1" if index == 1 else r"[0-9]{1,6}"
+                  require(host == MOJANG and re.fullmatch(r"/v1/packages/[0-9a-f]{40}/" + name + r"\.json", path))
+              else:
+                  require(host == NEO and path == SIDECARS[index - 3][1] and path.endswith(".sha256"))
+              requested.add(request)
+              cap = min(LIMITS[index], TOTAL - received)
+              require(cap > 0)
+              conn = http.client.HTTPSConnection(host, timeout=12, context=ssl.create_default_context())
+              try:
+                  conn.request("GET", path, headers={"Accept-Encoding": "identity", "Connection": "close",
+                                                     "User-Agent": "Afterfall-Metadata-Review/1"})
+                  with conn.getresponse() as reply:
+                      require(reply.status == 200 and reply.getheader("Content-Encoding", "identity").lower() == "identity")
+                      size = reply.getheader("Content-Length")
+                      if size is not None:
+                          require(re.fullmatch(r"[0-9]{1,10}", size) and 0 < int(size) <= cap)
+                      data = reply.read(cap + 1)
+                      require(0 < len(data) <= cap and (size is None or int(size) == len(data)))
+                      received += len(data)
+                      return data
+              finally:
+                  conn.close()
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  require(key not in result)
+                  result[key] = value
+              return result
+
+          def parse(data):
+              def invalid(_):
+                  raise ValueError()
+              result = json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+              require(type(result) is dict)
+              return result
+
+          def sha1(value):
+              require(type(value) is str and re.fullmatch("[0-9a-f]{40}", value))
+              return value
+
+          def positive(value):
+              require(type(value) is int and 0 < value < 2**40)
+              return value
+
+          def package(ref, name):
+              # Reconstruct the sole permitted metadata path. Never request a URL supplied by the manifest.
+              digest = sha1(ref["sha1"])
+              path = "/v1/packages/" + digest + "/" + name + ".json"
+              require(ref["url"] == "https://" + MOJANG + path)
+              if name != VERSION:
+                  require(positive(ref["size"]) <= LIMITS[2])
+              data = fetch(MOJANG, path)
+              require(hashlib.sha1(data).hexdigest() == digest)
+              if name != VERSION:
+                  require(len(data) == ref["size"])
+              return parse(data), hashlib.sha256(data).hexdigest()
+
+          def table_hash(value):
+              canonical = json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+              return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+          def declared(row):
+              positive(row["size"])
+              return sha1(row["sha1"])
+
+          def discover():
+              global stage
+              stage = "manifest"
+              require(len(SIDECARS) == 12 and len(set(SIDECARS)) == 12)
+              versions = parse(fetch(MOJANG, LAUNCHER))["versions"]
+              require(type(versions) is list and 0 < len(versions) <= 10000)
+              matches = [v for v in versions if v["id"] == VERSION]
+              require(len(matches) == 1 and matches[0]["type"] == "release")
+              ref = matches[0]
+              stage = "version"
+              version, version_hash = package(ref, VERSION)
+              require(version["id"] == VERSION and version["type"] == "release")
+              require(version["javaVersion"]["majorVersion"] == 21)
+              values = [("release_sha1", ref["sha1"]), ("release_sha256", version_hash)]
+              for key in ("client", "client_mappings", "server", "server_mappings"):
+                  values.append((key + "_sha1", declared(version["downloads"][key])))
+              values.append(("logging_sha1", declared(version["logging"]["client"]["file"])))
+              stage = "libraries"
+              libraries = version["libraries"]
+              require(type(libraries) is list and 0 < len(libraries) <= 2048)
+              natives = []
+              for lib in libraries:
+                  name = lib["name"]
+                  require(type(name) is str and 0 < len(name) <= 512)
+                  downloads = lib["downloads"]
+                  declared(downloads["artifact"])
+                  classifiers = downloads.get("classifiers", {})
+                  require(type(classifiers) is dict)
+                  for entry in classifiers.values():
+                      declared(entry)
+                  if ":natives-" in name or lib.get("natives") or classifiers:
+                      natives.append(lib)
+              require(natives)
+              values.extend([("libraries_sha256", table_hash(libraries)), ("native_candidates_sha256", table_hash(natives))])
+              stage = "index"
+              index = version["assetIndex"]
+              require(re.fullmatch("[0-9]{1,6}", index["id"]) and index["id"] == version["assets"])
+              assets, index_hash = package(index, index["id"])
+              objects = assets["objects"]
+              require(type(objects) is dict and 0 < len(objects) <= 100000)
+              sizes = {}
+              for record in objects.values():
+                  key = sha1(record["hash"])
+                  size = record["size"]
+                  require(type(size) is int and 0 <= size < 2**40 and sizes.setdefault(key, size) == size)
+              values.extend([("asset_index_sha1", index["sha1"]), ("asset_index_sha256", index_hash),
+                             ("asset_records_sha256", table_hash(objects))])
+              for label, path in SIDECARS:
+                  stage = label
+                  body = fetch(NEO, path)
+                  require(re.fullmatch(rb"[a-fA-F0-9]{64}(?:\r?\n)?", body))
+                  values.append((label + "_sha256", body[:64].decode("ascii").lower()))
+              stage = "output"
+              require(len(requested) == 15 and len(values) == 24 and len(dict(values)) == 24)
+              lines = []
+              for label, digest in values:
+                  length = 40 if label.endswith("_sha1") else 64
+                  require(re.fullmatch("[a-z0-9_]+", label) and re.fullmatch("[a-f0-9]{%d}" % length, digest))
+                  lines.append("AF_METADATA " + label + "=" + digest)
+              # No output until all three documents and all twelve publisher sidecars have passed.
+              return "\n".join(lines + ["AF_METADATA_ONLY mc=1.21.1 neoforge=21.1.262 neogradle=7.1.38"])
+
+          try:
+              result = discover()
+          except Exception:
+              print("AF_METADATA_HOLD " + stage)
+              sys.exit(1)
+          print(result)
+          PY

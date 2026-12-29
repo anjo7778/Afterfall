@@ -1,0 +1,201 @@
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index 44cabcb..d090a3f 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -57,7 +57,7 @@ public final class OpenDay {
+     private enum Phase { TITLE, OPEN, WATCH, QUIT, DONE }
+     private static volatile Phase phase = Phase.TITLE;
+     private static final long START = System.nanoTime();
+-    private static final long SEED = 1015L;
++    private static final long SEED = 1016L;
+     private static final String PICK = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen";
+     private static final StackWalker WALKER = StackWalker.getInstance();
+     // Ten opportunities with a full 210-tick follow-up, plus the two intervening boundaries.
+@@ -71,6 +71,7 @@ public final class OpenDay {
+     private static long first = -1, last = -1, boundary = -1;
+     private static int flags, frames, slots;
+     private static Counts before;
++    private static String atOffer;
+     private static Zombie pending;
+     private static UUID identity;
+ 
+@@ -401,7 +402,11 @@ public final class OpenDay {
+             first = now;
+         }
+         check(slots < cohort.length && now == first + slots * 100L, "cadence");
+-        ((BirthWindow) edges).beforeOffer(now);
++        var window = (BirthWindow) edges;
++        window.beforeOffer(now);
++        // Record readiness before the scheduler runs, even on a capped or rejected offer.
++        atOffer = window.roads.state();
++        check(window.available() == "TAKEN".equals(atOffer), "edge state");
+         before = counts(owner, null);
+         boundary = now;
+     }
+@@ -436,7 +441,7 @@ public final class OpenDay {
+             status = "LIVE";
+         }
+         emit("SLOT " + slots + " " + now + " " + before.total() + " " + before.sky() + " "
+-                + after.total() + " " + after.sky() + " " + status + " " + flags);
++                + after.total() + " " + after.sky() + " " + status + " " + flags + " " + atOffer);
+         slots++;
+         pending = null;
+         candidate = origin = null;
+@@ -459,6 +464,7 @@ public final class OpenDay {
+         final List<Start> common;
+         final int[] inDistrict;
+         final EdgeEvidence edge;
++        final boolean ownerHeight;
+         int districtBest, edgeBest;
+         boolean visitor;
+ 
+@@ -470,6 +476,7 @@ public final class OpenDay {
+             common = List.copyOf(intersection);
+             inDistrict = new int[common.size()];
+             shared = common.size();
++            ownerHeight = at.getY() == home.getY();
+             edge = edgeAt(at, intersection);
+             ground = material(at);
+             reach = route(mob, at);
+@@ -523,7 +530,8 @@ public final class OpenDay {
+ 
+         void report(int i) {
+             emit("BIRTH " + i + " " + birthRefs + " " + shared + " " + ground + " " + reach
+-                    + " " + (visitor ? 1 : 0) + " " + districtBest);
++                    + " " + (visitor ? 1 : 0) + " " + districtBest
++                    + " " + (ownerHeight ? 1 : 0) + " " + edgeBest + " " + edge.bucket());
+             emit("LIGHT " + i + " " + intervals + " " + (adult ? 1 : 0) + " " + (bare ? 1 : 0)
+                     + " " + best + " " + (burned ? 1 : 0) + " " + (sensitive ? 1 : 0)
+                     + " " + lost + " " + gaps + " " + unsuitable + " " + shaded);
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 605859e..007ebf9 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -15,9 +15,11 @@ BASE = "1fbc3dcd253a7eddbfa727769754bbc8f11e8c8a"
+ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+-    "OpenDay.java": "8e8e97b24fd93298fd4e9d14dde9cd1306869781ccac3f964b651ed3b73c174b",
++    "OnceReady.java": "c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0",
++    "OpenDay.java": "e96d3805f7144ed7665d62dc57b2abbdf900f24d631bb63d7fb803ec505ff212",
+     "ResidentStreet.java": "40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0",
+-    "RoadBirths.java": "b085f46000a7f8e77cb5ea37d5279fa6deaf263e3763927d51357727b24e1dc5",
++    "RoadBirths.java": "37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98",
++    "RoadReady.java": "502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939",
+     "RoadEdges.java": "7d288e62319ac54ee03293e2ae085f2b516353b8b2e19e1f3135585ff69c2cdb",
+     "RoadLand.java": "4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73",
+     "RoadRows.java": "e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea",
+@@ -110,12 +112,21 @@ def assess(log):
+     outcomes = dict.fromkeys(("TOTAL_CAP", "SKY_CAP", "NO_FINALIST", "SPAWN_VETO",
+                               "JOIN_VETO", "NO_JOIN", "NOT_ADDED", "LIVE"), 0)
+     live = []
++    readiness = []
++    birth_groups = {}
++    window = dict(waiting_offers=0, ready_offers=0, failed_offers=0, pre_capture_births=0,
++                  ready_births=0, same_y_shared=0, same_y_ready=0, same_y_road_matches=0,
++                  protected_matches=0)
+     peak = exposed = init_cancel = 0
+     for i, row in enumerate(rows[1:13]):
+-        slot = re.fullmatch(r"SLOT (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) ([A-Z_]+) ([0-7])", row)
++        slot = re.fullmatch(r"SLOT (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) ([A-Z_]+) ([0-7]) (WAITING|TAKEN|FAILED)", row)
+         require(slot, "Missing slot")
+         index, tick, total, sky, after, outside = map(int, slot.groups()[:6])
+         state, flags = slot[7], int(slot[8])
++        require(not readiness or readiness[-1] == "WAITING" or readiness[-1] == slot[9],
++                "Road snapshot state changed after terminal offer")
++        readiness.append(slot[9])
++        window[{"WAITING": "waiting_offers", "TAKEN": "ready_offers", "FAILED": "failed_offers"}[slot[9]]] += 1
+         if not i:
+             first = tick
+         require(i == index and tick == first + 100 * i and tick % 100 == 0
+@@ -143,13 +154,34 @@ def assess(log):
+     visitors = shared_sun = qualified = best_shared = 0
+     for i, entry, row in zip(live, rows[13:edge_start:2], rows[14:edge_start:2], strict=True):
+         site = re.fullmatch(r"BIRTH (\d+) (\d+) (\d+) (GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER) "
+-                            r"(DRY|PARTIAL|UNKNOWN) ([01]) (\d+)", entry)
++                            r"(DRY|PARTIAL|UNKNOWN) ([01]) (\d+) ([01]) (\d+) ([A-Z_]+(?: [A-Z_]+){0,5})", entry)
+         require(site and int(site[1]) == i, "Unknown birth or wrong slot")
+         refs, common, visitor, sunlight = map(int, (site[2], site[3], site[6], site[7]))
+         ground, reach = site[4], site[5]
+         require(0 <= refs <= 64 and 0 <= common <= min(owner_refs, refs)
+                 and (not visitor or owner_refs and not common)
+                 and (not sunlight or common), "Inconsistent district")
++        # Use only the state seen before this offer and the immutable edge recorded at insertion.
++        captured = readiness[i] == "TAKEN"
++        same_y, edge_best, bucket = site[8] == "1", int(site[9]), site[10]
++        window["ready_births" if captured else "pre_capture_births"] += 1
++        window["same_y_shared"] += int(bool(common) and same_y)
++        window["same_y_ready"] += int(bool(common) and same_y and captured)
++        require((bucket == "UNSHARED") == (not common) and edge_best <= sunlight, "Edge start mismatch")
++        if common and not same_y:
++            require(bucket == "OTHER_Y", "Wrong elevation classification")
++        elif common and not captured:
++            require(bucket in ("OFF_RING", "UNBOUND"), "Road attributed before capture")
++        if captured:
++            require(bucket != "UNBOUND", "Missing captured index")
++        matched = " " in bucket
++        if matched:
++            require(common and same_y and captured and bucket.split()[1] == ground, "Wrong road birth")
++        else:
++            require(edge_best == 0, "Exposure without a road")
++        group = birth_groups.setdefault(bucket, [0, 0])
++        group[0] += 1
++        window["same_y_road_matches"] += int(matched)
+         kind = ("shared" if common else "noncity" if not refs else
+                 "other_city" if owner_refs else "city_without_owner_refs")
+         births[kind] += 1
+@@ -168,6 +200,9 @@ def assess(log):
+             if reach == "DRY":
+                 qualified += 1
+                 qualified_by_floor[ground] = qualified_by_floor.get(ground, 0) + 1
++                if matched and edge_best >= 210:
++                    group[1] += 1
++                    window["protected_matches"] += 1
+         stats["witnesses"] += int(best >= 210 and adult and bare and not fire and not sensitive)
+         stats["best"] = max(stats["best"], best)
+         stats["nonadult_or_mounted"] += 1 - adult
+@@ -180,6 +215,9 @@ def assess(log):
+         stats["shade_ticks"] += shade
+     edges = edge_summary(rows[edge_start:-3], len(live), births["shared"], materials["shared"],
+                          qualified, qualified_by_floor)
++    require(edges["groups"] == birth_groups and edges["context"] == window["same_y_road_matches"]
++            and edges["dry_shared_sun"] == window["protected_matches"], "Birth and edge groups disagree")
++    edges["window"] = window
+     print("AF_EDGE_COUNTS " + json.dumps(edges, separators=(",", ":"), sort_keys=True), flush=True)
+     outcome = ("unsafe" if stats["fire"] or stats["sensitive"] else
+                "outside_city" if not owner_refs else "no_admissions" if not live else
+@@ -226,6 +264,8 @@ def evidence(profile, game, wiring):
+             if name.endswith(".java"):
+                 package = "dev/afreach/mixin/" if name == "SunQuery.java" else "dev/afreach/"
+                 require(z.namelist().count(package + name[:-5] + ".class") == 1, "Observer class missing or duplicated")
++        for name in ("OpenDay$BirthWindow", "RoadReady$Place", "OnceReady$State"):
++            require(z.namelist().count("dev/afreach/" + name + ".class") == 1, "Missing nested observer class")
+     settings = tomllib.loads((profile / "config/afterfall-common.toml").read_text())
+     require(settings.get("alpha1Outbreak") is True and settings.get("preferReachableDaylight") is True,
+             "Common opt-ins missing")
+@@ -321,8 +361,8 @@ side="CLIENT"
+             "=https", "--max-time", "240", "-o", str(mods / name), url)
+     verify_imports(mods)
+     os.environ.update(GRADLE_USER_HOME=str(root / "gradle-home"), LIBGL_ALWAYS_SOFTWARE="true", ALSOFT_DRIVERS="null")
+-    init = workspace / "qa/tools/alpha03-district-1015/road-client.gradle"
+-    pin(init, "7aea968b2d00f84b6742e73384cb0908491780ece624a42bd3fedb00d5f6904c")
++    init = workspace / "qa/tools/alpha03-district-1016/road-client.gradle"
++    pin(init, "15619faaeb4aa69bbe0920560bb4e209bba23b520c5f0dd44477c60d61151023")
+     command = ["timeout", "--kill-after=30s", "24m", "xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
+                "bash", "gradlew", "-I", str(init), "--no-daemon", "--no-parallel", "--no-build-cache", "--no-scan",
+                "--max-workers=1", "--no-configuration-cache", "--console=plain",
+@@ -341,10 +381,12 @@ side="CLIENT"
+         for key in ("profile", "resident chunk", "reference limit", "changed district", "route mutation",
+                     "deadline", "package", "second world", "selector stack", "finalization", "rejoin", "join",
+                     "unloaded census", "cap", "session", "owner", "settings", "continuity", "cadence", "boundary",
+-                    "ambiguous", "identity", "open origin", "clock", "samples", "client owner", "disconnect"):
++                    "ambiguous", "identity", "open origin", "clock", "samples", "client owner", "disconnect",
++                    "edge binding", "edge session", "edge cadence", "edge capture", "edge readiness", "edge state",
++                    "unavailable lookup"):
+             if "AF_OPEN ERROR " + key in console:
+                 print("Failed observation " + key)
+-        for number in re.findall(r"(?:OpenDay|SunQuery)\.java:(\d+): error:", console)[:6]:
++        for number in re.findall(r"(?:OpenDay|SunQuery|OnceReady|RoadReady|RoadBirths)\.java:(\d+): error:", console)[:6]:
+             print("Observer compiler error at line " + number)
+         print("Client command exit", result.returncode)
+         raise SystemExit("Hosted daylight client failed")

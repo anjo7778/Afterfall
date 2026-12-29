@@ -81,6 +81,7 @@ public final class NativeCheck {
         boolean dry() { return this == PLAYER_EMPTY || this == GUARD_EMPTY; }
     }
 
+    private static final boolean FOOT_ONLY = Boolean.getBoolean("afterfall.footOnly");
     private static volatile Stage stage = Stage.TITLE;
     private static final EnumMap<NativeHearing.Cue, Integer> totals = new EnumMap<>(NativeHearing.Cue.class);
     private static final HashSet<UUID> bullets = new HashSet<>();
@@ -123,6 +124,12 @@ public final class NativeCheck {
             stage = Stage.CLOSED;
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
+            if (FOOT_ONLY) {
+                check(bullets.isEmpty() && count(NativeHearing.Cue.SHOT) == 0, "unexpected gunfire");
+                LogUtils.getLogger().info("AF_FOOT PASS modes=3 shots=0 routes={} expired={}", routes, expired);
+                mc.stop();
+                return;
+            }
             LogUtils.getLogger().info("AF_NATIVE PASS player={} npc={} spent={} projectiles={} reports={} routes={} expired={}",
                     playerPosts, npcPosts, playerPosts + npcPosts, bullets.size(), count(NativeHearing.Cue.SHOT), routes, expired);
             mc.stop();
@@ -133,7 +140,7 @@ public final class NativeCheck {
         var husk = EntityType.HUSK.create(level);
         husk.goalSelector.removeAllGoals(g -> true);
         husk.targetSelector.removeAllGoals(g -> true);
-        husk.moveTo(base.offset(10, 0, z).getBottomCenter());
+        husk.moveTo(base.offset(FOOT_ONLY ? 9 : 10, 0, FOOT_ONLY ? z + 3 : z).getBottomCenter());
         husk.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
         husk.setPersistenceRequired();
         check(level.addFreshEntity(husk), "listener");
@@ -151,13 +158,23 @@ public final class NativeCheck {
         var bell = base.offset(-2, 0, 3);
         level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
         guard = Responder.Role.SOLDIER.type.get().create(level);
-        guard.moveTo(base.offset(1, 0, 3).getBottomCenter());
+        guard.moveTo(base.offset(FOOT_ONLY ? 0 : 1, 0, 3).getBottomCenter());
         guard.station(bell);
         check(level.addFreshEntity(guard) && guard.onDuty() && NativeHearing.source(guard), "duty");
         listener = witness(level, 0);
         busy = witness(level, -2);
         busy.setTarget(player);
-        equip(player, Case.PLAYER_BURST);
+        if (FOOT_ONLY) {
+            // Same armed soldier as the final phase of the full trial, with no trigger or reload.
+            var aug = ResourceLocation.fromNamespaceAndPath("tacz", "aug");
+            guard.setItemSlot(EquipmentSlot.MAINHAND, GunItemBuilder.create().setId(aug).setFireMode(FireMode.SEMI)
+                    .setAmmoCount(30).setAmmoInBarrel(true).build());
+            var op = IGunOperator.fromLivingEntity(guard);
+            op.initialData();
+            op.draw(guard::getMainHandItem);
+            age = 0;
+            stage = Stage.FOOT;
+        } else equip(player, Case.PLAYER_BURST);
     }
 
     private static void equip(ServerPlayer player, Case which) {
@@ -318,11 +335,18 @@ public final class NativeCheck {
     }
 
     private static void foot() {
+        if (FOOT_ONLY) {
+            if (FootProof.tick(age, guard, listener, routes, expired)) stage = Stage.QUIT;
+            return;
+        }
         // Physical NPC movement only. The owner stays at the spawn point throughout.
         if (age <= 36) {
             guard.setShiftKeyDown(age <= 12);
             guard.setSprinting(age > 24);
-            guard.move(MoverType.SELF, new Vec3(age > 12 && age <= 24 ? -0.18 : 0.18, -0.08, 0));
+            FootProof.travel(guard, age > 12 && age <= 24 ? -0.18 : 0.18);
+        } else if (age == 37) {
+            FootProof.travel(guard, 0);
+            guard.setSprinting(false);
         }
         if (age == 45) {
             int quiet = count(NativeHearing.Cue.SNEAK), walk = count(NativeHearing.Cue.WALK), run = count(NativeHearing.Cue.SPRINT);

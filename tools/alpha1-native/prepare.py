@@ -29,9 +29,13 @@ for method in ("busy", "eligible"):
 
 # Count requests before throttling, and accepted and expired paths separately.
 engine = trial / "NativeHearing.java"
-edit(engine, "if (level.isRainingAt(origin))", "NativeCheck.report(cue);\n        if (level.isRainingAt(origin))")
+edit(engine, "if (level.isRainingAt(origin))", "NativeCheck.report(cue); FootProof.reported(cue, point);\n        if (level.isRainingAt(origin))")
 edit(engine, "active.put(mob,", "NativeCheck.routed(mob);\n                active.put(mob,")
 edit(engine, "nav.stop();", "NativeCheck.expired(zombie);\n                nav.stop();")
+
+edit(engine, "if (!walker.onGround()", "FootProof.sample(walker, false, false, 0);\n        if (!walker.onGround()")
+edit(engine, "if (distance >= 1.6)", """FootProof.sample(walker, true, last != null && last.tick() == now - 1, distance);
+        if (distance >= 1.6)""")
 
 with (resources / "nativecheck.mixins.json").open("x") as file:
     json.dump(dict(required=True, minVersion="0.8", package="dev.afterfall.shotprobe",

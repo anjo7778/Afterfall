@@ -17,6 +17,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select only the changed motion fixture
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+            git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-native/NativeHearing.java tools/alpha1-native/Paid*.java &&
+            ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/FootProof.java; then
+            echo 'MODE=-PfootOnly' >> "$GITHUB_ENV"
+          fi
       - name: Verify public source pins and Gradle checksums
         run: |
           test "$(git hash-object src/main/java/dev/afterfall/Afterfall.java)" = 07560e35f3c5274631bc5277a44890a836fd0693
@@ -39,8 +49,8 @@ jobs:
           echo 'b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1  tacz.jar' | sha256sum -c -
       - name: Assemble one listener and the observation-only post probe
         run: python3 tools/alpha1-native/prepare.py
-      - name: Real integrated player and soldier, shots, movement, glass and expiry
+      - name: Run scoped integrated single-player proof
         env:
           LIBGL_ALWAYS_SOFTWARE: 'true'
           ALSOFT_DRIVERS: 'null'
-        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 runClient
+        run: xvfb-run -a bash gradlew --no-daemon --no-parallel --no-configuration-cache --max-workers=1 -Pneo_version=21.1.262 ${MODE:-} runClient

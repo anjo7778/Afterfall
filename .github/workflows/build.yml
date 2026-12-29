@@ -85,9 +85,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Trace container and block changes across Calvale restarts
+      - name: Verify effective item limits and strict continuity across Calvale restarts
         run: |
           set -euo pipefail
           printf '%s\n' 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889' 'numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
           chmod +x gradlew
-          bash tools/alpha3-explore-change.sh
+          bash tools/alpha3-explore-limit.sh

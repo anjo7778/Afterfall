@@ -1,0 +1,16 @@
+// Used only by tools/alpha3-explore-limit.sh, together with the unchanged init scripts of the exploration and evidence runs.
+// The trial fix lies in the folder that alpha3-explore.init.gradle already compiles. This adds the watcher, which only reads.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/stacklimit/java'
+        def classes = ['BloodPackReload', 'StackLimitWatch'].collect {
+            project.layout.buildDirectory.file("classes/java/main/dev/afterfall/${it}.class").get().asFile
+        }
+        project.tasks.withType(JavaExec).configureEach {
+            if (name != 'runClient') return
+            doFirst {
+                if (!classes.every { it.isFile() }) throw new GradleException('The trial fix or its watcher was not compiled')
+            }
+        }
+    }
+}

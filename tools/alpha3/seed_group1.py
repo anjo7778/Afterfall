@@ -1,4 +1,4 @@
-"""One hosted diagnostic. No group ranking or replay."""
+"""Hosted fallback only. Stop at the first confirmed actual street, incomplete row or failure."""
 import hashlib
 import json
 import os
@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-SEED = 1003
+SEEDS = range(1004, 1011)
 ROOT = Path("build/arrivalSeed")
 PROFILE = Path("build/seed-imports")
 INIT = "src/arrivalseed/arrival-seed.init.gradle"
@@ -157,7 +157,7 @@ def evidence(log, seed, judge):
 def run_one(seed, judge):
     global phase
     phase = "fresh"
-    require(seed == SEED and not ROOT.exists())
+    require(seed in SEEDS and not ROOT.exists())
     # Create a durable per-job claim before launch. Each finished client keeps its own entire directory.
     claim = Path(f"build/attempt-{seed}")
     claim.mkdir()
@@ -169,7 +169,9 @@ def run_one(seed, judge):
     command = ["timeout", "--kill-after=20s", "13m", "xvfb-run", "-a", "bash", "./gradlew",
                "-I", INIT, "-Pneo_version=21.1.262", f"-ParrivalSeed={seed}", "--no-daemon",
                "--no-configuration-cache", "--no-build-cache", "--no-parallel", "--no-scan",
-               "--max-workers=1", "--console=plain", "-Porg.gradle.java.installations.auto-download=false", "runClient"]
+               "--max-workers=1", "--console=plain", "-Porg.gradle.java.installations.auto-download=false",
+               # Keep the executed compile gate and its source checks on later seeds as well.
+               "compileJava", "--rerun", "runClient"]
     proc = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     console = proc.stdout.decode(errors="replace")
     if proc.returncode:
@@ -227,17 +229,27 @@ def report(status, exc=None):
 
 
 def main():
-    global current, phase
+    global current, phase, diagnostics
     judge = stage()
-    current = SEED
-    kind, fit, possible, actual = run_one(current, judge)
-    diagnostics.update(fit=fit, possible=possible, actual=actual)
-    if kind == "incomplete":
-        phase = "incomplete"
-        report("INCOMPLETE code=2")
-        return 2
-    phase = "complete"
-    report("DIAGNOSTIC_COMPLETE")
+    for count, current in enumerate(SEEDS, 1):
+        diagnostics = {"radius": None, "counts": {}, "attempt": count}
+        kind, fit, possible, actual = run_one(current, judge)
+        diagnostics.update(fit=fit, possible=possible, actual=actual)
+        if kind == "incomplete":
+            phase = "incomplete"
+            report("INCOMPLETE code=2")
+            return 2
+        phase = "decision"
+        require(kind in ("no_city", "none", "street") and actual in (0, 1))
+        if actual:
+            require(kind == "street" and 1 <= fit <= possible <= 49)
+            phase = "complete"
+            report("ACTUAL_STREET code=0")
+            return 0
+        # A fit at another possible column cannot end the search.
+        phase = "complete"
+        report("CHECKED")
+    print("AF3_GROUP1 NO_ACTUAL_STREET code=3 completed=7", flush=True)
     return 0
 
 

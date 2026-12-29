@@ -1,4 +1,4 @@
-name: ZCT arrival diagnostic seed 1003
+name: ZCT arrival fallback seeds 1004 through 1010
 on:
   workflow_call:
 
@@ -11,14 +11,14 @@ concurrency:
 jobs:
   survey:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 115
     defaults:
       run:
         shell: bash
     env:
-      BASE: 5932aa880384ae772d546d5c43e4abee7ae6d934
+      BASE: 20500394ced120a39db1d01d3eb07eea206ae5f8
     steps:
-      - name: Require the first dedicated seed 1003 diagnostic push
+      - name: Require the first dedicated fallback push
         env:
           HOST: ${{ runner.environment }}
           BEFORE: ${{ github.event.before }}
@@ -92,7 +92,7 @@ jobs:
           eff3f0ed64be624d5d9cceaf3ac6cb84ca338584cc9eb04013d77b147e441484 src/arrivalseed/arrival-seed.sh
           ea4d250f8b9fdf144bd5348b9548b93c9ec44f2bcdcac28bdd803ee01f44db2c tools/alpha3/arrival_seed_check.py
           82d233c77052be2957d9c5c47baece57f0dbba8eae5a050ffe5a420c57251660 tools/alpha3/test_arrival_seed.py
-          df8757a5657a51a095ab368bbcba40104f4efcd53cc6ed3176f31007f72235ca tools/alpha3/seed_group1.py
+          1bbd664271f728354312c08fbf1fe8c191e76e9273e18efbe322e81fc6ce24d1 tools/alpha3/seed_group1.py
           FIXTURE
           printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
           curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
@@ -101,7 +101,7 @@ jobs:
           tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
           echo "STAGE=$stage" >> "$GITHUB_ENV"
 
-      - name: Diagnose seed 1003 once with screened evidence
+      - name: Check seeds 1004 through 1010 in order until an actual street or a stop
         env:
           HOST: ${{ runner.environment }}
         run: |
@@ -111,4 +111,4 @@ jobs:
             GRADLE_USER_HOME="$STAGE/gradle" LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
-            timeout --kill-after=30s 24m python3 -I -B tools/alpha3/seed_group1.py
+            timeout --kill-after=30s 106m python3 -I -B tools/alpha3/seed_group1.py

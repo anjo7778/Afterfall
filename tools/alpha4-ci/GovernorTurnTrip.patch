@@ -1,0 +1,92 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -34,1 +34,17 @@
+-    private static final String WORLD="afterfall-carrierloss";
++    private static final String WORLD="afterfall-turntrip";
++    private static boolean closing, veto;
++    private static int rejected, posts;
++
++    @SubscribeEvent
++    public static void reject(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
++        if(veto && event.getLevel() instanceof ServerLevel && !event.loadedFromDisk()
++                && event.getEntity() instanceof net.minecraft.world.entity.monster.ZombieVillager) {
++            rejected++;
++            event.setCanceled(true);
++        }
++    }
++
++    @SubscribeEvent
++    public static void converted(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post event) {
++        if(event.getEntity().getUUID().equals(carrier)) posts++;
++    }
+@@ -101,1 +117,3 @@
+-        } else if (done) {
++        } else if (done) {
++            if(closing) return;
++            closing=true;
+@@ -272,1 +290,1 @@
+-            if(lost.getRemovalReason()!=Entity.RemovalReason.KILLED) {
++            if(lost.getRemovalReason()!=Entity.RemovalReason.DISCARDED) {
+@@ -277,1 +295,2 @@
+-            LogUtils.getLogger().info("AF_LOSS confirmed KILLED paid=3 reserve=1");
++            require(data.losses.contains(carrier) && rejected==1 && posts==1,"unconfirmed conversion");
++            LogUtils.getLogger().info("AF_TRIP converted=1 veto=1 paid=3 reserve=1");
+@@ -282,1 +301,3 @@
+-        if(replacement!=null) require(!replacement.equals(carrier) && data.memberHome(replacement)==s,"replacement membership");
++        if(PASS>1) require(data.losses.contains(carrier) && !data.losses.contains(builder)
++                && !data.losses.contains(officer) && posts==0,"conversion history");
++        if(replacement!=null) require(!replacement.equals(carrier) && data.memberHome(replacement)==s,"replacement membership");
+@@ -386,1 +407,2 @@
+-                    } else if(!cleared) {
++                    } else if(!cleared) {
++                        require(data.civilianHome(carrier)==null && reserve==1 && d.planks()==8,"stale delivery");
+@@ -389,1 +411,5 @@
+-                        if(replacement==null) replacement=trip.carrier();
++                        if(replacement==null) {
++                            require(cleared && reserve==1 && d.planks()==8,"inherited pickup");
++                            replacement=trip.carrier();
++                            LogUtils.getLogger().info("AF_TRIP oldCleared=1 freshAssignment=1 reserve=1");
++                        }
+@@ -408,2 +434,18 @@
+-                        lost.setInvulnerable(false);
+-                        require(lost.hurt(l.damageSources().genericKill(),Float.MAX_VALUE) && lost.isDeadOrDying(),"damage");
++                        var originalTrip=w.trip;
++                        var food=data.ration(carrier);
++                        AfterfallConfig.ALPHA1_OUTBREAK.set(true);
++                        AfterfallConfig.INFECTION.set(true);
++                        lost.getPersistentData().putInt("afterfall:infection_seconds_v1",1);
++                        veto=true;
++                        Infection.second(lost);
++                        veto=false;
++                        require(rejected==1 && posts==0 && data.memberHome(carrier)==s && lost.isAlive()
++                                && food.equals(data.ration(carrier)) && !data.losses.contains(carrier)
++                                && originalTrip.equals(w.trip) && w.count(PLANK)==1 && data.depot(s).equals(d)
++                                && g.office(s).mode()==Governor.Mode.PAUSED,"veto lost cargo");
++                        Infection.second(lost);
++                        require(posts==1 && data.losses.contains(carrier) && data.memberHome(carrier)==null
++                                && data.ration(carrier)==null && originalTrip.equals(w.trip) && w.count(PLANK)==1
++                                && data.depot(s).equals(d) && g.office(s).mode()==Governor.Mode.PAUSED,"conversion debit");
++                        AfterfallConfig.INFECTION.set(false);
++                        AfterfallConfig.ALPHA1_OUTBREAK.set(false);
+@@ -429,1 +471,20 @@
+-                require(PASS>=5,"premature completion");
++                require(PASS>=5,"premature completion");
++                if(PASS==6) {
++                    require(EXPECT.size()==31 && total==20 && s.queue().isEmpty() && s.project().isEmpty()
++                            && !data.assigned(s) && data.ration(officer)!=null && data.ration(builder)!=null,"final");
++                    var live=new java.util.HashSet<UUID>();
++                    for(var entity:l.getAllEntities()) {
++                        if(entity instanceof Villager v && v.getPersistentData().contains("AwayRole"))
++                            require(v.isAlive() && live.add(v.getUUID()),"duplicate or dead fixture resident");
++                    }
++                    require(live.equals(java.util.Set.of(officer,builder)) && live.contains(replacement)
++                            && !data.recruit(carrier,SITE),"survivor drift");
++                    check(l,ORDER,3,0,20);
++                    check(l,NEXT,17,3,20);
++                    var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
++                            .resolve("data/afterfall_deliveries").resolve(SITE.toString());
++                    try(var bills=java.nio.file.Files.walk(root)) {
++                        require(bills.filter(p->p.getFileName().toString().endsWith(".paid")).count()==20,"debits");
++                    }
++                    LogUtils.getLogger().info("AF_SPLIT final dead=1 citizens=2 paid=20 stock=0");
++                }

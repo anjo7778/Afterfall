@@ -79,12 +79,12 @@ final class PallbearerProbe {
         }
     }
 
-    private static void view(ServerPlayer p,double x,double h,double z,double tx,double th,double tz) {
+    static void view(ServerPlayer p,double x,double h,double z,double tx,double th,double tz) {
         double dx=tx-x,dz=tz-z;
         p.connection.teleport(x,y+h-1.62,z,(float)Math.toDegrees(Math.atan2(-dx,dz)),
                 (float)Math.toDegrees(Math.atan2(h-th,Math.hypot(dx,dz))));
     }
-    private static Remains corpse(double x,double z,Strain type) {
+    static Remains corpse(double x,double z,Strain type) {
         var dead=zombie(type,x,z,false);
         dead.injuries(HEART.set(LEFT_ARM.set(0,1),2));
         dead.hurt(dead.damageSources().genericKill(),100);
@@ -100,6 +100,7 @@ final class PallbearerProbe {
         require(target.destroyed(patient.wounds()),"pallbearer "+target+" "+patient.wounds());
     }
     static void frame(int t,ServerPlayer p) {
+        if (HoundProbe.active()) { HoundProbe.frame(t,p); return; }
         if (t==0) {
             AfterfallConfig.CORPSE_SECONDS.set(60);
             p.setGameMode(GameType.SPECTATOR);
@@ -199,7 +200,7 @@ final class PallbearerProbe {
             log("PALL ANATOMY PASS mask="+patient.wounds());
             p.setGameMode(GameType.CREATIVE);
             p.connection.teleport(12,y,13,0,0);
-            stage="leave";
+            HoundProbe.start(t,p);
         }
     }
     private static boolean walking,hauling;

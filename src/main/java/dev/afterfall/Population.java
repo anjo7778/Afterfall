@@ -36,6 +36,9 @@ final class Population {
     static final Supplier<EntityType<Infected>> ZOMBIE = TYPES.register("zombie", () ->
             EntityType.Builder.of(Infected::new, MobCategory.MONSTER).sized(0.6F, 1.95F)
                     .clientTrackingRange(8).build("afterfall:zombie"));
+    static final Supplier<EntityType<CarrionHound>> HOUND = TYPES.register("carrion_hound", () ->
+            EntityType.Builder.of(CarrionHound::new,MobCategory.MONSTER).sized(1.38F,1.48F)
+                    .clientTrackingRange(8).updateInterval(2).build("afterfall:carrion_hound"));
     static final Supplier<EntityType<Pallbearer>> PALLBEARER = TYPES.register("pallbearer", () ->
             EntityType.Builder.of(Pallbearer::new,MobCategory.MONSTER).sized(1.32F,2.73F)
                     .clientTrackingRange(8).updateInterval(2).build("afterfall:pallbearer"));
@@ -57,7 +60,7 @@ final class Population {
 
     // NaturalSpawner checks that the selected entry is still in the pool by identity.
     private static MobSpawnSettings.SpawnerData pack;
-    private static MobSpawnSettings.SpawnerData solitary, bearer;
+    private static MobSpawnSettings.SpawnerData solitary, bearer, hounds;
 
     private static void placements(RegisterSpawnPlacementsEvent event) {
         event.register(ZOMBIE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
@@ -71,6 +74,11 @@ final class Population {
                 (type, world, reason, pos, random) -> Pallbearer.habitat(world.getLevel(),pos)
                         && Monster.checkMonsterSpawnRules(type,world,reason,pos,random),
                 RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        event.register(HOUND.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                (type, world, reason, pos, random) -> CarrionHound.habitat(world.getLevel(),pos)
+                        && Monster.checkMonsterSpawnRules(type,world,reason,pos,random),
+                RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        hounds = new MobSpawnSettings.SpawnerData(HOUND.get(), 6, 2, 3);
         bearer = new MobSpawnSettings.SpawnerData(PALLBEARER.get(), 1, 1, 1);
         solitary = new MobSpawnSettings.SpawnerData(KNELLBACK.get(), 1, 1, 1);
     }
@@ -88,12 +96,16 @@ final class Population {
                 || entry.type == ZOMBIE.get());
         for (int i = entries.size() - 1; i >= 0; i--) event.removeSpawnerData(entries.get(i));
         if (zombieHabitat) event.addSpawnerData(pack);
+        if (zombieHabitat && AfterfallConfig.HOUND_ENCOUNTERS.get()) event.addSpawnerData(hounds);
         if (zombieHabitat && Pallbearer.encounters()) event.addSpawnerData(bearer);
         if (zombieHabitat && AfterfallConfig.KNELLBACK_ENCOUNTERS.get()) event.addSpawnerData(solitary);
     }
 
     private static void attributes(EntityAttributeCreationEvent event) {
         event.put(ZOMBIE.get(), Zombie.createAttributes().build());
+        event.put(HOUND.get(), Monster.createMonsterAttributes()
+                .add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,.31)
+                .add(Attributes.FOLLOW_RANGE,20).add(Attributes.ATTACK_DAMAGE,4).build());
         event.put(PALLBEARER.get(), Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH,32).add(Attributes.MOVEMENT_SPEED,.212)
                 .add(Attributes.FOLLOW_RANGE,24).add(Attributes.ATTACK_DAMAGE,3)
@@ -112,7 +124,7 @@ final class Population {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof Mob mob)
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         var type = mob.getType();
-        if (type == HUMAN.get() || type == ZOMBIE.get() || type == PALLBEARER.get() || type == KNELLBACK.get()) return;
+        if (type == HUMAN.get() || type == ZOMBIE.get() || type == HOUND.get() || type == PALLBEARER.get() || type == KNELLBACK.get()) return;
         event.setCanceled(true);
         if (type == EntityType.ZOMBIE || type == EntityType.HUSK || type == EntityType.DROWNED
                 || type == EntityType.ZOMBIE_VILLAGER || type == EntityType.VILLAGER

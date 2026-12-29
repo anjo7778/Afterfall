@@ -12,10 +12,8 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Quaternionf;
 import static dev.afterfall.InfectedAnatomy.Part.*;
 
 /** One sculpt for a live scavenger, a collapsing body and a late observer's snapshot. */
@@ -78,7 +76,7 @@ final class PallbearerRenderer extends MobRenderer<Pallbearer,PallbearerRenderer
             }
         }
         @Override public void renderToBuffer(PoseStack pose,VertexConsumer out,int light,int overlay,int tint) {
-            var d=new Draw(pose,out,light,overlay,tint);
+            var d=new CreatureMesh(cube,pose,out,light,overlay,tint);
             gore=AfterfallConfig.GORE_DETAILS.get();
             boolean dead=rig!=null;
             Vec3 neck=dead?rig.pallNeck(partial):new Vec3(.81*sway,-11.75+.54*breath+5*crouch+Math.abs(stride)-threat,-2.45-2.6*crouch);
@@ -102,7 +100,7 @@ final class PallbearerRenderer extends MobRenderer<Pallbearer,PallbearerRenderer
             }
         }
 
-        private void face(Draw d) {
+        private void face(CreatureMesh d) {
             // Hood, a sunken porcelain face with uneven sockets, exposed pegs and a split lower jaw.
             d.box(SHADOW,0,-.7,1.1,11,11,9);
             d.box(COAT,0,-5.44,1,10.22,2.53,8.66);
@@ -142,7 +140,7 @@ final class PallbearerRenderer extends MobRenderer<Pallbearer,PallbearerRenderer
             for(int i=0;i<3;i++) d.box(LEATHER,-3.23+i*.83,-4.68+i*.99,-5.7,1.43,.29,.23);
         }
 
-        private void torso(Draw d) {
+        private void torso(CreatureMesh d) {
             boolean dead=rig!=null;
             // Scapular mantle, the vertebral ridge and projecting broken ribs.
             d.box(SHADOW,0,6.6,0,11.49,15.85,8);
@@ -222,7 +220,7 @@ final class PallbearerRenderer extends MobRenderer<Pallbearer,PallbearerRenderer
             return start.lerp(end,.49).add(out.scale(Math.sqrt(Math.max(.64,length*length-.25*delta.lengthSqr()))));
         }
 
-        private void arm(Draw d,int s,Vec3 shoulder) {
+        private void arm(CreatureMesh d,int s,Vec3 shoulder) {
             boolean dead=rig!=null;
             boolean pulling=grip!=null && (s<0 || RIGHT_ARM.destroyed(wounds));
             Vec3 elbow,wrist;
@@ -276,7 +274,7 @@ final class PallbearerRenderer extends MobRenderer<Pallbearer,PallbearerRenderer
             d.end();
         }
 
-        private void leg(Draw d,int s,Vec3 root) {
+        private void leg(CreatureMesh d,int s,Vec3 root) {
             Vec3 knee,ankle;
             if (rig!=null) {
                 knee=rig.pallJoint(s,false,false,partial);
@@ -304,49 +302,13 @@ final class PallbearerRenderer extends MobRenderer<Pallbearer,PallbearerRenderer
             d.box(INK,0,1.62,-1.48,5.56,1.07,8.59);
             d.end();
         }
-        private void stump(Draw d,Vec3 base,int s,boolean dead) {
+        private void stump(CreatureMesh d,Vec3 base,int s,boolean dead) {
             Vec3 end=base.add(1.04*s,dead?0:3.07,dead?-2.84:0);
             d.link(SHADOW,base,end,5.37,5.37);
             if (gore) {
                 d.box(BLOOD,end,4.63,3.4,3.6);
                 d.link(BONE,end,end.add(.67*s,dead?-.2:2.6,dead?-2.19:-.54),1.53,1.53);
                 d.link(MEAT,end.add(-s*1.72,0,.52),end.add(-s*1.52,dead?.22:4,dead?-2.54:.8),.86,.86);
-            }
-        }
-
-        private final class Draw {
-            final PoseStack pose;
-            final VertexConsumer out;
-            final int light,overlay,color;
-            Draw(PoseStack p,VertexConsumer v,int l,int o,int c) { pose=p; out=v; light=l; overlay=o; color=c; }
-            void begin(Vec3 p,float x,float y,float z) {
-                pose.pushPose();
-                pose.translate(p.x/16,p.y/16,p.z/16);
-                pose.mulPose(new Quaternionf().rotationYXZ(y,x,z));
-            }
-            double between(Vec3 a,Vec3 b) {
-                Vec3 v=b.subtract(a);
-                pose.pushPose();
-                pose.translate(a.x/16,a.y/16,a.z/16);
-                if(v.lengthSqr()>.00001) pose.mulPose(new Quaternionf().rotationTo(0,1,0,(float)v.x,(float)v.y,(float)v.z));
-                return v.length();
-            }
-            void end() { pose.popPose(); }
-            void line(int rgb,double x,double y,double z,double a,double b,double c,double w) {
-                link(rgb,new Vec3(x,y,z),new Vec3(a,b,c),w,w);
-            }
-            void link(int rgb,Vec3 a,Vec3 b,double w,double depth) {
-                double len=between(a,b);
-                box(rgb,0,len*.5,0,w,len+.28,depth);
-                end();
-            }
-            void box(int rgb,Vec3 v,double w,double h,double dep) { box(rgb,v.x,v.y,v.z,w,h,dep); }
-            void box(int rgb,double x,double y,double z,double w,double h,double dep) {
-                pose.pushPose();
-                pose.translate(x/16,y/16,z/16);
-                pose.scale((float)w,(float)h,(float)dep);
-                cube.render(pose,out,light,overlay,FastColor.ARGB32.multiply(color,0xff000000|rgb));
-                pose.popPose();
             }
         }
     }

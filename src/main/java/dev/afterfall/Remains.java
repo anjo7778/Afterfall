@@ -30,6 +30,7 @@ public final class Remains extends Entity {
     private static final Map<Player,WeakReference<Remains>> links=new WeakHashMap<>();
     private Player helper;
     private Pallbearer carrier;
+    private CarrionHound scavenger;
     private boolean deposited;
     private int life, steps;
     private Vec3 target;
@@ -51,8 +52,29 @@ public final class Remains extends Entity {
     int grip() { return entityData.get(GRIP); }
 
     boolean availableTo(Pallbearer p) {
-        return !isRemoved() && !deposited && level()==p.level() && helper==null && carrier==null
+        return !isRemoved() && !deposited && level()==p.level() && helper==null && carrier==null && scavenger==null
                 && look().contains("strain") && tickCount>=16;
+    }
+
+    boolean carrion() {
+        // Do not interfere with player bodies, allies awaiting rescue, or a player's current grip.
+        return !isRemoved() && tickCount>=16 && helper==null && scavenger==null
+                && (look().contains("strain") || look().getBoolean("survivor"));
+    }
+    Pallbearer rival() { return carrier; }
+    boolean inJaws(CarrionHound h) { return scavenger==h && !isRemoved(); }
+    boolean take(CarrionHound h) {
+        if (level().isClientSide || !carrion() || carrier!=null || h.level()!=level() || !h.canBite()
+                || !h.hasLineOfSight(this) || distanceToSqr(h)>3.61 || !FieldRescue.enabled()) return false;
+        deposited=false;
+        scavenger=h;
+        entityData.set(GRIP,h.getId());
+        return true;
+    }
+    void dropFrom(CarrionHound h) {
+        if (scavenger!=h) return;
+        scavenger=null;
+        entityData.set(GRIP,0);
     }
 
     boolean collect(Pallbearer p) {
@@ -82,14 +104,14 @@ public final class Remains extends Entity {
         if (event.isCanceled() || !(actor.level() instanceof ServerLevel level) || !FieldRescue.enabled()
                 || AfterfallConfig.CORPSE_SECONDS.get()==0 || actor.isRemoved() || actor.isSpectator()
                 || actor.isInvisible() || actor.isBaby()
-                || !(actor instanceof Infected || actor instanceof Pallbearer || actor instanceof Knellback || actor instanceof Survivor || actor instanceof Player)) return;
+                || !(actor instanceof Infected || actor instanceof CarrionHound || actor instanceof Pallbearer || actor instanceof Knellback || actor instanceof Survivor || actor instanceof Player)) return;
         var nearby=level.getEntitiesOfClass(Remains.class,actor.getBoundingBox().inflate(32));
         // Player.die can forward to LivingEntity.die and publish the same death twice.
         if (nearby.stream().anyMatch(r->r.look().getInt("id")==actor.getId()
                 && r.look().getLong("born")==level.getGameTime()
                 && r.look().getUUID("source").equals(actor.getUUID()))) return;
         if (nearby.size()>=12) {
-            var oldest=nearby.stream().filter(r->r.helper==null && r.carrier==null)
+            var oldest=nearby.stream().filter(r->r.helper==null && r.carrier==null && r.scavenger==null)
                     .max(java.util.Comparator.comparingInt(r->r.tickCount)).orElse(null);
             if (oldest==null) return;
             oldest.discard();
@@ -100,7 +122,12 @@ public final class Remains extends Entity {
         tag.putInt("id",actor.getId());
         tag.putLong("born",level.getGameTime());
         tag.putFloat("yaw",actor.yBodyRot);
-        if (actor instanceof Pallbearer p) {
+        if (actor instanceof Survivor) tag.putBoolean("survivor",true);
+        if (actor instanceof CarrionHound h) {
+            h.release();
+            tag.putInt(CarrionHound.KEY,h.wounds());
+            tag.putInt("coat",h.coat());
+        } else if (actor instanceof Pallbearer p) {
             p.release(false);
             tag.putInt(Pallbearer.WOUNDS_KEY,p.wounds());
         } else if (actor instanceof Knellback k) {
@@ -145,6 +172,7 @@ public final class Remains extends Entity {
                     && !holding(p) && !FieldRescue.occupied(p)) {
                 // A valid player grip always wins, including during the walk back.
                 if (carrier!=null) carrier.release(false);
+                if (scavenger!=null) scavenger.release();
                 helper=p;
                 links.put(p,new WeakReference<>(this));
                 entityData.set(GRIP,p.getId());
@@ -156,6 +184,7 @@ public final class Remains extends Entity {
 
     private void release() {
         if (carrier!=null) putDown(carrier,false);
+        if (scavenger!=null) dropFrom(scavenger);
         if (helper==null) return;
         links.remove(helper);
         helper=null;
@@ -173,6 +202,7 @@ public final class Remains extends Entity {
     @SubscribeEvent public static void leave(EntityLeaveLevelEvent e) {
         if (e.getLevel().isClientSide) return;
         if (e.getEntity() instanceof Remains r) r.release();
+        if (e.getEntity() instanceof CarrionHound h) h.release();
         if (e.getEntity() instanceof Pallbearer p) p.release(false);
         if (e.getEntity() instanceof Player p) drop(p);
     }
@@ -187,7 +217,7 @@ public final class Remains extends Entity {
             if (steps>0) setPos(position().lerp(target,1.0/steps--));
             return;
         }
-        if (!FieldRescue.enabled() || AfterfallConfig.CORPSE_SECONDS.get()==0 || helper==null && carrier==null && --life<=0) {
+        if (!FieldRescue.enabled() || AfterfallConfig.CORPSE_SECONDS.get()==0 || helper==null && carrier==null && scavenger==null && --life<=0) {
             release();
             discard();
             return;
@@ -195,6 +225,8 @@ public final class Remains extends Entity {
         if (helper!=null && !valid(helper)) release();
         if (carrier!=null && (!carrier.canCarry() || !carrier.owns(this) || carrier.level()!=level()
                 || distanceToSqr(carrier)>7.84 || !carrier.hasLineOfSight(this))) release();
+        if (scavenger!=null && (!scavenger.canBite() || !scavenger.owns(this) || scavenger.level()!=level()
+                || distanceToSqr(scavenger)>9 || !scavenger.hasLineOfSight(this))) release();
         Vec3 pull=Vec3.ZERO;
         if (helper!=null) {
             helper.setSprinting(false);
@@ -206,6 +238,11 @@ public final class Remains extends Entity {
             var gap=carrier.position().subtract(position()).multiply(1,0,1);
             double len=gap.length();
             if (len>1.42) pull=gap.scale(Math.min(.22,(len-1.42)*.64)/len);
+        }
+        if (scavenger!=null) {
+            var gap=scavenger.position().subtract(position()).multiply(1,0,1);
+            double len=gap.length();
+            if (len>1.89) pull=gap.scale(Math.min(.24,(len-1.89)*.74)/len);
         }
         var before=position();
         double vy=Math.max(-2,(getDeltaMovement().y-.08)*.98);

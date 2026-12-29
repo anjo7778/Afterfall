@@ -29,7 +29,12 @@ final class RemainsRenderer extends EntityRenderer<Remains> {
         var tag=body.look();
         var id=tag.getUUID("source");
         LivingEntity actor;
-        if (tag.contains(Pallbearer.WOUNDS_KEY)) {
+        if (tag.contains(CarrionHound.KEY)) {
+            var h=new CarrionHound(Population.HOUND.get(),level);
+            h.coat(tag.getInt("coat"));
+            h.wounds(tag.getInt(CarrionHound.KEY));
+            actor=h;
+        } else if (tag.contains(Pallbearer.WOUNDS_KEY)) {
             var bearer=new Pallbearer(Population.PALLBEARER.get(),level);
             bearer.wounds(tag.getInt(Pallbearer.WOUNDS_KEY));
             actor=bearer;

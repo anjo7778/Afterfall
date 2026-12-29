@@ -39,6 +39,7 @@ public final class AfterfallRagdoll {
     private Remains remains;
     private final boolean casualty;
     private final KnellbackRig knell;
+    private final HoundRig hound;
     private Vec3 anchor,left,back,trail;
     private float heading,lastHeading,lift;
     private final float sx,sy,floor,armSpan,legLength;
@@ -73,7 +74,7 @@ public final class AfterfallRagdoll {
             event.setCanceled(true);
             return;
         }
-        if (!(actor instanceof Infected || actor instanceof Survivor || actor instanceof Pallbearer || actor instanceof Knellback)
+        if (!(actor instanceof Infected || actor instanceof Survivor || actor instanceof Pallbearer || actor instanceof CarrionHound || actor instanceof Knellback)
                 || !InfectedAnatomy.enabled() || !AfterfallConfig.RAGDOLLS.get()) return;
         var old=bodies.get(actor);
         if (old==null || old.casualty) {
@@ -159,7 +160,7 @@ public final class AfterfallRagdoll {
         bodies.values().removeIf(body->body.expired(mc));
         for (var b:bodies.values()) {
             b.age++;
-            if (b.knell!=null || b.casualty || b.remains!=null && (b.pinned || b.age>=15 || b.remains.grip()!=0)) b.follow();
+            if (b.hound!=null || b.knell!=null || b.casualty || b.remains!=null && (b.pinned || b.age>=15 || b.remains.grip()!=0)) b.follow();
             else if (b.still<6) b.step();
         }
     }
@@ -187,6 +188,8 @@ public final class AfterfallRagdoll {
             pose.translate(0,-b.floor/16,0);
             if (renderer instanceof PallbearerRenderer bearer)
                 bearer.corpse(b,(Pallbearer)actor,pose,buffers,light,partial);
+            else if (renderer instanceof CarrionHoundRenderer dog)
+                dog.corpse(b.hound,(CarrionHound)actor,pose,buffers,light,partial);
             else if (renderer instanceof KnellbackRenderer monster)
                 monster.corpse(b.knell,(Knellback)actor,pose,buffers,light,partial);
             else if (renderer instanceof InfectedRenderer infected)
@@ -223,6 +226,14 @@ public final class AfterfallRagdoll {
         floor=24+(npc?RoxyModel.LEG_EXTRA:0);
         armSpan=pall?9:heavy?6.7F:5;
         legLength=pall?17:floor-14;
+        if (actor instanceof CarrionHound dog) {
+            neck=pelvis=skull=null;
+            pinned=true;
+            knell=null;
+            hound=new HoundRig(this,dog.wounds());
+            return;
+        }
+        hound=null;
         if (actor instanceof Knellback beast) {
             neck=pelvis=skull=null;
             pinned=true;
@@ -268,6 +279,7 @@ public final class AfterfallRagdoll {
 
     private void rest() {
         pinned=true;
+        if (hound!=null) { hound.rest(); return; }
         if (knell!=null) { knell.rest(); return; }
         boolean pall=mob instanceof Pallbearer;
         neck.place(pall?new Vec3(0,floor-6.3,8):new Vec3(0,floor-2.8,6));
@@ -353,12 +365,12 @@ public final class AfterfallRagdoll {
         if (helper!=null) {
             Vec3 v=helper.position().subtract(anchor);
             if (v.horizontalDistanceSqr()>.05)
-                axes(Mth.approachDegrees(heading,(float)Math.toDegrees(Math.atan2(v.x,-v.z))+(knell==null?0:180),14));
+                axes(Mth.approachDegrees(heading,(float)Math.toDegrees(Math.atan2(v.x,-v.z))+(knell==null && hound==null?0:180),14));
         }
         turn=(heading-lastHeading)*Mth.DEG_TO_RAD;
         shift=local(delta);
         boolean bleeding=mob instanceof Infected z && z.injuries()!=0 || mob instanceof Knellback k && k.wounds()!=0
-                || mob instanceof Pallbearer p && p.wounds()!=0;
+                || mob instanceof Pallbearer p && p.wounds()!=0 || mob instanceof CarrionHound h && h.wounds()!=0;
         if (!pooled && bleeding && age>=23
                 && remains!=null && remains.level().getGameTime()-remains.look().getLong("born")<60) {
             pooled=true;
@@ -375,7 +387,8 @@ public final class AfterfallRagdoll {
             InfectedDebris.smear((net.minecraft.client.multiplayer.ClientLevel)mob.level(),anchor,heading);
             trail=anchor;
         }
-        if (knell==null) step();
+        if (hound!=null) still=hound.tick(lift)<.018?still+1:0;
+        else if (knell==null) step();
         else still=knell.tick(lift)<.018?still+1:0;
     }
 

@@ -35,6 +35,7 @@ public final class InfectedDebris extends Particle {
             ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png"));
     private static final ModelPart CUBE = cube();
     private final boolean arm,large;
+    private boolean paw;
     private int knellPiece=-1, morsel;
     private InfectedAnatomy.Part fragment;
     private final float heading;
@@ -55,6 +56,9 @@ public final class InfectedDebris extends Particle {
         if (mob instanceof Infected z) {
             before=z.lastClientInjuries; state=z.injuries(); z.lastClientInjuries=state;
             strain=z.strain();
+        } else if (mob instanceof CarrionHound h) {
+            before=h.lastClientWounds; state=h.wounds(); h.lastClientWounds=state;
+            strain=null;
         } else if (mob instanceof Pallbearer p) {
             before=p.lastClientWounds; state=p.wounds(); p.lastClientWounds=state;
             strain=null;
@@ -77,8 +81,14 @@ public final class InfectedDebris extends Particle {
                     .add(left.scale(part.limb() ? sign*(strain==null?.5:.24) : 0));
             if (strain==null && (part==BRAIN || part==JAW))
                 point=point.add(Vec3.directionFromRotation(0,mob.yBodyRot).scale(.65));
-            if (part.limb() && part.destroyed(state))
-                Minecraft.getInstance().particleEngine.add(new InfectedDebris(level, point, left.scale(sign), arm, strain));
+            if (mob instanceof CarrionHound && part.limb())
+                point=mob.position().add(0,.52,0).add(left.scale(sign*.35))
+                        .add(Vec3.directionFromRotation(0,mob.yBodyRot).scale(arm?.44:-.45));
+            if (part.limb() && part.destroyed(state)) {
+                var piece=new InfectedDebris(level,point,left.scale(sign),arm,strain);
+                piece.paw=mob instanceof CarrionHound;
+                Minecraft.getInstance().particleEngine.add(piece);
+            }
             if (part.destroyed(state) && !part.limb()) {
                 for (int i=0;i<3;i++) {
                     var dir=left.scale((i-1)*.82).add(Vec3.directionFromRotation(0,mob.yBodyRot).scale(.48+i*.2));
@@ -270,6 +280,21 @@ public final class InfectedDebris extends Particle {
             segment(pose,buffer,light,color,-.34F,1.6F,1.54F);
             pose.translate(.024,.02,.018);
             segment(pose,buffer,light,0x651326,.59F,1.19F,1.37F);
+            buffers.endBatch(MAT);
+            return;
+        }
+        if (paw) {
+            segment(pose,buffer,light,0x8a2230,-4.29F,3.63F,1.75F);
+            segment(pose,buffer,light,0xd1bc94,-5.52F,1.04F,1.95F);
+            segment(pose,buffer,light,0x503a31,-1.32F,3.84F,4.93F);
+            pose.mulPose(Axis.ZP.rotationDegrees(-24));
+            segment(pose,buffer,light,0x302126,2.39F,2.85F,5.31F);
+            segment(pose,buffer,light,0x211c22,5.36F,3.95F,2.46F);
+            pose.translate(-.08,0,0);
+            for(int i=0;i<3;i++) {
+                segment(pose,buffer,light,0xd7b68a,6.94F,.68F,1.62F);
+                pose.translate(.08,0,0);
+            }
             buffers.endBatch(MAT);
             return;
         }

@@ -5,6 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class AfterfallConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue ALPHA1_OUTBREAK;
+    public static final ModConfigSpec.BooleanValue HOUND_ENCOUNTERS;
     public static final ModConfigSpec.BooleanValue PALLBEARER_ENCOUNTERS;
     public static final ModConfigSpec.BooleanValue KNELLBACK_ENCOUNTERS;
     public static final ModConfigSpec.IntValue FATIGUE_MINUTES;
@@ -24,6 +25,8 @@ public final class AfterfallConfig {
         builder.comment("Unfinished alphas stay off. Save data uses SaveVersion.CURRENT and is not a config toggle.");
         ALPHA1_OUTBREAK = builder.comment("Fresh worlds only. Removes other mobs including saved pets and replaces village residents. Back up first. Restart after changing.")
                 .define("alpha1Outbreak", false);
+        HOUND_ENCOUNTERS = builder.comment("Uncommon outdoor Carrion Hounds from outbreak day 14. Weight 6, groups of 2-3. Summons work with this off.")
+                .define("carrionHoundEncounters", false);
         PALLBEARER_ENCOUNTERS = builder.comment("Rare night scavengers from day 21. Requires outbreak, field rescue and temporary bodies. Summons always work.")
                 .define("pallbearerEncounters", false);
         KNELLBACK_ENCOUNTERS = builder.comment("Rare solitary Knellbacks at night from outbreak day 35. Leave off for outdoor settlements. Summons still work.")

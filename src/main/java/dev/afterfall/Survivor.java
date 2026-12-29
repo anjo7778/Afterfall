@@ -108,10 +108,14 @@ final class Survivor extends PathfinderMob {
         goalSelector.addGoal(2, new AvoidEntityGoal<>(this, Infected.class, 10, 1.1, 1.35) {
             @Override public boolean canUse() { return role() != GUARD && super.canUse(); }
         });
+        goalSelector.addGoal(2, new AvoidEntityGoal<>(this, CarrionHound.class, 9, 1.12, 1.36,
+                h -> h instanceof CarrionHound dog && dog.getTarget()==Survivor.this) {
+            @Override public boolean canUse() { return role()!=GUARD && super.canUse(); }
+        });
         goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.1, true));
         targetSelector.addGoal(1, new HurtByTargetGoal(this) {
             @Override public boolean canUse() {
-                return role() == GUARD && getLastHurtByMob() instanceof Infected && super.canUse();
+                return role() == GUARD && (getLastHurtByMob() instanceof Infected || getLastHurtByMob() instanceof CarrionHound) && super.canUse();
             }
         });
         goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.7));

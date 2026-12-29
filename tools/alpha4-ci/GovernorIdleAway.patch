@@ -1,0 +1,134 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final String WORLD="afterfall-idlecrew";
++    private static final String WORLD="afterfall-idleaway";
+@@ -34,1 +34,2 @@
+-    private static boolean closing,resumed;
++    private static boolean closing,resumed;
++    private static Villager recruit;
+@@ -51,4 +52,6 @@
+-        citizenRole(l,officer,2);
+-        citizenRole(l,builder,4);
+-        if(idle!=null) citizenRole(l,idle,8);
+-        require(data.survivors().size()==(idle==null?2:3),"roster changed");
++        require(office.mode()==Governor.Mode.AUTO && data.survivors().size()==(idle==null?2:3),"roster or authority");
++        if(PASS>=3) {
++            citizenRole(l,officer,2);
++            citizenRole(l,builder,4);
++            citizenRole(l,idle,8);
++        }
+@@ -56,34 +59,56 @@
+-        if(PASS==1) {
+-            require(office.mode()==Governor.Mode.AUTO,"unexpected stop");
+-            if(home.queue().size()==2) {
+-                require(home.queue().equals(List.of(ORDER,NEXT)) && d.stone()==6-paid
+-                        && d.worker().orElseThrow().equals(builder) && ORDER.id().equals(office.order()),"preemption");
+-                if(paid==1 && idle==null) {
+-                    checkReceipts(l,1);
+-                    idle=citizen(l,new BlockPos(home.x()-3,ORDER.y(),home.z()+3),8).getUUID();
+-                }
+-                return;
+-            }
+-            require(idle!=null && home.queue().equals(List.of(NEXT)) && paid==0 && d.stone()==3,"second order");
+-            if(!data.assigned(home)) return;
+-            require(gov.managed(home) && NEXT.id().equals(office.order()) && d.worker().orElseThrow().equals(idle)
+-                    && d.prepared()==0 && command("paused")==1,"idle assignment");
+-            wall(l,ORDER);
+-            checkReceipts(l,3);
+-            java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
+-                    officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
+-                    java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),idle.toString(),
+-                    java.util.Base64.getEncoder().encodeToString(receipts[1]),
+-                    java.util.Base64.getEncoder().encodeToString(receipts[2])));
+-            LogUtils.getLogger().info("AF_IDLE auto=1 paid=3 stone=3 paused=1");
+-        } else if(PASS==2 && !resumed) {
+-            require(office.mode()==Governor.Mode.PAUSED && NEXT.id().equals(office.order())
+-                    && home.queue().equals(List.of(NEXT)) && d.worker().orElseThrow().equals(idle)
+-                    && d.stone()==3 && paid==0 && d.prepared()==0,"pause lost");
+-            if(now-start<440) return;
+-            checkReceipts(l,3);
+-            require(!gov.setMode(home,builder,Governor.Mode.AUTO) && command("auto")==1,"resume");
+-            resumed=true;
+-            return;
+-        } else if(!home.queue().isEmpty()) {
+-            require(PASS==2 && home.queue().equals(List.of(NEXT)) && d.worker().orElseThrow().equals(idle)
++        if(PASS<=2) {
++            require(home.queue().equals(List.of(ORDER,NEXT)) && d.worker().orElseThrow().equals(builder)
++                    && ORDER.id().equals(office.order()) && gov.managed(home) && d.stone()==6-paid
++                    && paid<=1 && ahead()==0,"early handoff");
++            if(PASS==1 && idle==null) {
++                if(paid==0) return;
++                checkReceipts(l,1);
++                recruit=citizen(l,new BlockPos(home.x()-3,ORDER.y(),home.z()+3),8);
++                idle=recruit.getUUID();
++                firstOfficer=(Villager)l.getEntity(officer);
++                firstBuilder=(Villager)l.getEntity(builder);
++                shrink=true;
++                return;
++            }
++            require(paid==1 && d.stone()==5,"repeat payment");
++            if(PASS==1) {
++                if(!absent(l)) return;
++                for(var v:List.of(firstOfficer,firstBuilder,recruit))
++                    require(v.getRemovalReason()==Entity.RemovalReason.UNLOADED_TO_CHUNK,"native unload");
++                require(d.prepared()<2,"missed remote window");
++                java.nio.file.Files.write(IDS,List.of(SITE.toString(),ORDER.id().toString(),connected.toString(),
++                        officer.toString(),builder.toString(),Integer.toString(ORDER.y()),
++                        java.util.Base64.getEncoder().encodeToString(receipts[0]),NEXT.id().toString(),idle.toString(),
++                        Integer.toString(home.x()),Integer.toString(home.z()),Integer.toString(d.prepared())));
++            } else {
++                require(absent(l) && data.memberHome(idle)==home && data.memberHome(builder)==home
++                        && data.memberHome(officer)==home,"remote load or lost citizen");
++                if(observed<0) {
++                    credit=Integer.parseInt(EXPECT.get(11));
++                    observed=data.ration(builder).lastTick();
++                }
++                long tick=data.ration(builder).lastTick();
++                if(tick>observed) credit++;
++                observed=tick;
++                require(d.prepared()==credit,"extra work");
++                if(credit<2) return;
++            }
++            checkReceipts(l,1);
++            LogUtils.getLogger().info("AF_IDLEAWAY unloaded={} paid=1 stone=5 prepared={}",PASS,d.prepared());
++        } else if(PASS==3 && home.queue().size()==2) {
++            require(home.queue().equals(List.of(ORDER,NEXT)) && d.stone()==6-paid && d.prepared()==3-paid
++                    && paid>=1 && d.worker().orElseThrow().equals(builder) && ORDER.id().equals(office.order()),
++                    "preempted prepared job");
++            return;
++        } else if(PASS==3 && !resumed) {
++            require(home.queue().equals(List.of(NEXT)) && paid==0 && d.stone()==3,"unpaid second job");
++            if(!data.assigned(home)) return;
++            require(gov.managed(home) && NEXT.id().equals(office.order()) && d.worker().orElseThrow().equals(idle)
++                    && d.prepared()==0,"new dispatch");
++            wall(l,ORDER);
++            checkReceipts(l,3);
++            resumed=true;
++            LogUtils.getLogger().info("AF_IDLEAWAY reassigned=8 paid=3 stone=3");
++            return;
++        } else if(!home.queue().isEmpty()) {
++            require(PASS==3 && home.queue().equals(List.of(NEXT)) && d.worker().orElseThrow().equals(idle)
+@@ -93,1 +118,1 @@
+-            require(office.mode()==Governor.Mode.AUTO && office.order()==null && !gov.managed(home)
++            require((PASS==4 || resumed) && office.mode()==Governor.Mode.AUTO && office.order()==null && !gov.managed(home)
+@@ -100,1 +125,1 @@
+-            LogUtils.getLogger().info("AF_IDLE end={} paid=6 stock=0 citizens=3 idle=1",PASS);
++            LogUtils.getLogger().info("AF_IDLEAWAY end={} paid=6 stock=0 citizens=3 idle=1",PASS);
+@@ -216,1 +241,1 @@
+-    private static boolean distantPass() { return false; }
++    private static boolean distantPass() { return PASS==2; }
+@@ -238,1 +263,2 @@
+-                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
++                && l.getEntity(idle)==null && data.ration(idle).unloaded()
++                && data.ration(officer).unloaded() && data.ration(builder).unloaded();
+@@ -271,1 +297,1 @@
+-            if(PASS>1 && (l.getEntity(UUID.fromString(EXPECT.get(8)))==null || !l.isPositionEntityTicking(player.blockPosition().east(172))
++            if(PASS>=3 && (l.getEntity(UUID.fromString(EXPECT.get(8)))==null || !l.isPositionEntityTicking(player.blockPosition().east(172))
+@@ -304,2 +330,1 @@
+-                receipts[1]=java.util.Base64.getDecoder().decode(EXPECT.get(9));
+-                receipts[2]=java.util.Base64.getDecoder().decode(EXPECT.get(10));
++                // Slots nine and ten hold the unloaded footprint for the chunk event guard.
+@@ -313,1 +338,1 @@
+-        if(PASS<=3) { idleCrew(l,now); return; }
++        if(PASS<=4) { idleCrew(l,now); return; }

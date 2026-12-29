@@ -1,0 +1,57 @@
+--- a/src/main/java/dev/afterfall/GovernorDistanceProof.java
++++ b/src/main/java/dev/afterfall/GovernorDistanceProof.java
+@@ -33,1 +33,1 @@
+-    private static final int PASS=SESSION==32?3:SESSION;
++    private static final int PASS=SESSION==32 || SESSION==33?3:SESSION;
+@@ -34,1 +34,1 @@
+-    private static final String WORLD="afterfall-carrierloss";
++    private static final String WORLD="afterfall-dropcut";
+@@ -180,1 +180,23 @@
+-    private static boolean delivered;
++    private static boolean delivered;
++    private static final java.nio.file.Path CUT=IDS.resolveSibling("drop-cut");
++    private static final java.nio.file.Path SNAP=IDS.resolveSibling("drop-snapshot");
++    private static String snapshot() {
++        return SITE+" "+NEXT.id()+" "+officer+" "+builder+" "+carrier+" "+replacement+" "
++                +data.ration(officer)+" "+data.ration(builder)+" "+data.survivors().stream()
++                .filter(p->p.id().equals(officer)||p.id().equals(builder)).map(p->p.id()+" "+p.needs()).sorted().toList();
++    }
++    private static void cut(ServerLevel l) throws java.io.IOException {
++        var server=l.getServer();
++        var root=server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toRealPath();
++        require(SESSION==33 && !done && "github-hosted".equals(System.getenv("A4_RUNNER"))
++                && "true".equals(System.getenv("GITHUB_ACTIONS")) && server.isSingleplayer()
++                && !server.isPublished() && server.isSameThread() && server.getTickCount()<1800
++                && server.getPlayerList().getPlayer(connected)==founder && root.getFileName().toString().equals(WORLD)
++                && root.startsWith(java.nio.file.Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath()
++                    .resolve("candidate/run/client/saves")),"wrong fixture");
++        check(l,ORDER,3,0,3);
++        check(l,NEXT,0,3,3);
++        java.nio.file.Files.writeString(CUT,"unsaved delivery depot=9 reserve=0 paid=3",
++                java.nio.file.StandardOpenOption.CREATE_NEW);
++        Runtime.getRuntime().halt(86);
++    }
+@@ -253,1 +275,4 @@
+-                delivered=PASS>=4;
++                if(SESSION==33) java.nio.file.Files.writeString(SNAP,snapshot(),java.nio.file.StandardOpenOption.CREATE_NEW);
++                if(SESSION==3) require(java.nio.file.Files.readString(CUT).equals("unsaved delivery depot=9 reserve=0 paid=3")
++                        && java.nio.file.Files.readString(SNAP).equals(snapshot()),"identity or ration rollback mismatch");
++                delivered=PASS>=4;
+@@ -372,1 +397,2 @@
+-            resumed=true;
++            if(SESSION==3) LogUtils.getLogger().info("AF_DROP recovered paused replacement, founder resumed depot=8 reserve=1 paid=3");
++            resumed=true;
+@@ -400,1 +426,1 @@
+-                if(SESSION==3) require(trip!=null && trip.carrying() && trip.carrier().equals(replacement),"lost replacement");
++                if(SESSION==3 || SESSION==33) require(trip!=null && trip.carrying() && trip.carrier().equals(replacement),"lost replacement");
+@@ -418,1 +444,1 @@
+-            require(SESSION==3 && w.trip==null && w.drop.closerToCenterThan(l.getEntity(replacement).position(),2.5)
++            require((SESSION==3 || SESSION==33) && w.trip==null && w.drop.closerToCenterThan(l.getEntity(replacement).position(),2.5)
+@@ -420,1 +446,6 @@
+-            delivered=true;
++            if(SESSION==33) {
++                require(total==3 && reserve==0 && o.mode()==Governor.Mode.AUTO && data.memberHome(replacement)==s
++                        && data.memberHome(carrier)==null && data.ration(carrier)==null,"cut state");
++                cut(l);
++            }
++            delivered=true;

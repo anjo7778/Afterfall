@@ -46,11 +46,13 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @Mod("af_city_hearing")
 @EventBusSubscriber(modid = "af_city_hearing", value = Dist.CLIENT)
 public final class CityHearing {
-    private enum Step { TITLE, START, LOAD, READY, STILL, HIDDEN, BACK, COOLDOWN, WAIT, MOVE, EXIT, DONE }
+    private enum Step { TITLE, START, LOAD, SETTLE, READY, STILL, HIDDEN, BACK, COOLDOWN, WAIT, MOVE, EXIT, DONE }
     private static volatile Step step = Step.TITLE;
     private static final BlockPos STREET = new BlockPos(3188, 68, -1901);
     private static final BlockPos SHOP = new BlockPos(3186, 68, -1934);
-    private static final ChunkPos CELL = new ChunkPos(STREET);
+    private static final ChunkPos CENTER = new ChunkPos(STREET);
+    private static ChunkPos cell = CENTER;
+    private static BlockPos sourceSite;
     private static final TicketType<ChunkPos> TICKET =
             TicketType.create("af_city_hearing", Comparator.comparingLong(ChunkPos::toLong));
     private static Zombie fixed, ordinary;
@@ -127,40 +129,67 @@ public final class CityHearing {
     }
 
     private static boolean ready(ServerLevel level) {
-        if (!level.isPositionEntityTicking(STREET)) return false;
+        if (!level.isPositionEntityTicking(from == null ? STREET : from)) return false;
         for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++)
-            if (!level.getChunkSource().hasChunk(CELL.x + x, CELL.z + z)) return false;
+            if (!level.getChunkSource().hasChunk(cell.x + x, cell.z + z)) return false;
         return true;
     }
 
-    private static boolean open(ServerLevel level, BlockPos pos) {
-        return new ChunkPos(pos).equals(CELL) && level.getBlockState(pos).is(Blocks.AIR)
-                && level.getBlockState(pos.above()).is(Blocks.AIR)
+    private static boolean open(ServerLevel level, ChunkPos candidate, BlockPos pos) {
+        return new ChunkPos(pos).equals(candidate) && level.hasChunkAt(pos) && level.getBlockState(pos).isAir()
+                && level.getBlockState(pos.above()).isAir()
                 && level.getBlockState(pos.below()).isCollisionShapeFullBlock(level, pos.below())
                 && level.canSeeSky(pos);
     }
 
     // Read only. Do not clear roads, open containers or build a test platform.
     private static boolean lane(ServerLevel level) {
-        for (int height : new int[]{0, 1, -1, 2, -2}) for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
-            var p = CELL.getBlockAt(x, STREET.getY() + height, z);
-            if (!open(level, p)) continue;
+        int examined = 0;
+        // The validated shop stays in the original area. Search only the already loaded 7x7 margin.
+        for (int height : new int[]{0, 1, -1, 2, -2}) {
+            for (int ring = 0; ring <= 3; ring++) {
+                for (int dx = -ring; dx <= ring; dx++) for (int dz = -ring; dz <= ring; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    var candidate = new ChunkPos(CENTER.x + dx, CENTER.z + dz);
+                    if (!level.getChunkSource().hasChunk(candidate.x, candidate.z)) continue;
+                    examined++;
+                    if (!laneIn(level, candidate, STREET.getY() + height)) continue;
+                    if (!candidate.equals(CENTER)) {
+                        var chunks = level.getChunkSource();
+                        chunks.addRegionTicket(TICKET, candidate, 4, candidate);
+                        chunks.removeRegionTicket(TICKET, CENTER, 4, CENTER);
+                        cell = candidate;
+                    }
+                    LogUtils.getLogger().info("AF_SITE lane={} cell={} floorsChecked={} material={}",
+                            from, cell, examined, level.getBlockState(from.below()));
+                    return true;
+                }
+            }
+        }
+        LogUtils.getLogger().info("AF_SITE no lane floorsChecked={}", examined);
+        return false;
+    }
+
+    private static boolean laneIn(ServerLevel level, ChunkPos candidate, int y) {
+        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+            var p = candidate.getBlockAt(x, y, z);
+            if (!open(level, candidate, p)) continue;
             for (var dir : Direction.Plane.HORIZONTAL) {
                 var side = dir.getClockWise();
+                var goal = p.relative(dir, 6).relative(side);
+                if (!new ChunkPos(goal.relative(side)).equals(candidate)
+                        || !level.getBlockState(goal).is(Blocks.AIR)
+                        || !level.getBlockState(goal.relative(side)).is(Blocks.AIR)) continue;
                 boolean clear = true;
                 for (int i = 0; i <= 6 && clear; i++) for (int j = 0; j <= 2; j++) {
-                    if (!open(level, p.relative(dir, i).relative(side, j))) { clear = false; break; }
+                    if (!open(level, candidate, p.relative(dir, i).relative(side, j))) { clear = false; break; }
                 }
                 if (!clear) continue;
                 from = p;
                 other = p.relative(side, 2);
-                point = p.relative(dir, 6).relative(side);
+                point = goal;
                 second = point.relative(side);
-                source = EntityType.VILLAGER.create(level);
-                source.moveTo(point.relative(side.getOpposite()).getBottomCenter());
-                source.setNoAi(true);
-                source.setPersistenceRequired();
-                require(level.addFreshEntity(source), "villager");
+                sourceSite = point.relative(side.getOpposite());
                 return true;
             }
         }
@@ -181,7 +210,7 @@ public final class CityHearing {
 
     private static void disturb(ServerLevel level, BlockPos at) {
         // Only a temporary test stone, placed in empty air and removed by the villager event.
-        require(level.getEntity(source.getUUID()) == source && source.isAlive() && open(level, at)
+        require(level.getEntity(source.getUUID()) == source && source.isAlive() && open(level, cell, at) && level.getBlockState(at).is(Blocks.AIR)
                 && level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState())
                 && level.destroyBlock(at, false, source) && level.getBlockState(at).is(Blocks.AIR), "break");
         breaks++;
@@ -199,11 +228,11 @@ public final class CityHearing {
         var chunks = level.getChunkSource();
         long before = level.getGameTime();
         step = Step.HIDDEN;
-        chunks.removeRegionTicket(TICKET, CELL, 0, CELL);
+        chunks.removeRegionTicket(TICKET, cell, 0, cell);
         await(level, () -> witnesses.stream().allMatch(h -> level.getEntity(h.getUUID()) == null));
         require(leaves == 2 && witnesses.stream().allMatch(h -> !h.isRemoved() && !owned(h)), "hidden");
-        chunks.addRegionTicket(TICKET, CELL, 4, CELL);
-        await(level, () -> level.isPositionEntityTicking(STREET)
+        chunks.addRegionTicket(TICKET, cell, 4, cell);
+        await(level, () -> level.isPositionEntityTicking(from == null ? STREET : from)
                 && witnesses.stream().allMatch(h -> level.getEntity(h.getUUID()) == h));
         require(level.getGameTime() == before && leaves == 2 && joins == 0 && fixed.getNavigation().isDone()
                 && moving(ordinary) && !owned(ordinary) && witnesses.stream().allMatch(h -> !h.isRemoved()), "return");
@@ -223,7 +252,7 @@ public final class CityHearing {
         switch (step) {
             case START -> {
                 if (player.tickCount < 60) return;
-                level.getChunkSource().addRegionTicket(TICKET, CELL, 4, CELL);
+                level.getChunkSource().addRegionTicket(TICKET, cell, 4, cell);
                 step = Step.LOAD;
             }
             case LOAD -> {
@@ -232,6 +261,18 @@ public final class CityHearing {
                         && box.getLootTable() != null && box.getLootTable().location().toString().equals("zct:tier/common/shop"),
                         "missing original ZCT shop");
                 require(lane(level), "no clear lane");
+                step = Step.SETTLE;
+            }
+            case SETTLE -> {
+                // Wait for the actual test chunk, including both full navigation margins, before adding actors.
+                if (!ready(level) || !level.areEntitiesLoaded(cell.toLong())) return;
+                require(open(level, cell, from) && open(level, cell, other) && open(level, cell, sourceSite),
+                        "changed surface");
+                source = EntityType.VILLAGER.create(level);
+                source.moveTo(sourceSite.getBottomCenter());
+                source.setNoAi(true);
+                source.setPersistenceRequired();
+                require(level.addFreshEntity(source), "villager");
                 fixed = witness(level, from);
                 ordinary = witness(level, other);
                 witnesses = List.of(fixed, ordinary);
@@ -246,13 +287,13 @@ public final class CityHearing {
                 var path = nav.getPath();
                 require(nav.moveTo(path, 1) && path == nav.getPath() && !owned(ordinary), "ordinary takeover");
                 start = now;
-                level.getChunkSource().addRegionTicket(TICKET, CELL, 0, CELL);
-                level.getChunkSource().removeRegionTicket(TICKET, CELL, 4, CELL);
+                level.getChunkSource().addRegionTicket(TICKET, cell, 0, cell);
+                level.getChunkSource().removeRegionTicket(TICKET, cell, 4, cell);
                 step = Step.STILL;
             }
             case STILL -> {
                 if (now - start < 8) return;
-                require(!level.isPositionEntityTicking(STREET) && now < start + 40, "not standing still");
+                require(!level.isPositionEntityTicking(from == null ? STREET : from) && now < start + 40, "not standing still");
                 hide(level);
             }
             case BACK -> {
@@ -297,7 +338,7 @@ public final class CityHearing {
                 require(breaks == 4 && owned(fixed) && moving(fixed), "wrong movement owner");
                 LogUtils.getLogger().info("AF_URBAN PASS events={} same=2 closed={} ticks={} target=none", breaks, closed, now-start);
                 step = Step.EXIT;
-                level.getChunkSource().removeRegionTicket(TICKET, CELL, 4, CELL);
+                level.getChunkSource().removeRegionTicket(TICKET, cell, 4, cell);
             }
             default -> throw new IllegalStateException("AF_URBAN ERROR phase");
         }

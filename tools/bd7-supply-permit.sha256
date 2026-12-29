@@ -1,0 +1,3 @@
+6fcd88c82cb3d15735a222a99b1ad98a8fcaebcf051bdd018ff2ea4a468829de  src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+688a0900fbb5ae24590c938f3dfd7b93bcf10b9c13d0b0c9d028766497851c23  src/alpha5/supplypermitcheck/dev/afterfall/SupplyPermitCheck.java
+616a3380007ef90e03fa688cb3ad4bafb8500f1f281c4d669d8c670d014246a2  tools/supply-permit-check.init.gradle

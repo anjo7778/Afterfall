@@ -1,0 +1,20 @@
+name: BD7 synthetic supply permit
+on:
+  push:
+    branches: [codex/ci-alpha5-logistics]
+    paths: ['.github/workflows/bd7-supply-permit.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  permit:
+    if: >-
+      github.repository == 'anjo7778/Afterfall' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha5-logistics' &&
+      github.event.before == '066a7cd9b654353f24aca204e9c076d52fbec595' &&
+      github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[BD7] Check 127 synthetic supply permit cases' &&
+      github.event.forced == false && github.event.created == false &&
+      github.event.deleted == false && github.run_attempt == 1
+    uses: ./.github/workflows/bd7-supply-permit-check.yml

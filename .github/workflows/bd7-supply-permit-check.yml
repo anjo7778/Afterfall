@@ -1,0 +1,209 @@
+name: BD7 single synthetic permit GameTest
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha5-bd7-permit
+  cancel-in-progress: false
+
+jobs:
+  synthetic:
+    if: >-
+      github.repository == 'anjo7778/Afterfall' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/codex/ci-alpha5-logistics' &&
+      github.event.before == '066a7cd9b654353f24aca204e9c076d52fbec595' &&
+      github.event.head_commit.id == github.sha &&
+      github.event.head_commit.message == '[BD7] Check 127 synthetic supply permit cases' &&
+      github.event.forced == false && github.event.created == false &&
+      github.event.deleted == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: 066a7cd9b654353f24aca204e9c076d52fbec595
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - name: Require the first hosted submission from the dedicated caller
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha5-logistics ]]
+          [[ "$GITHUB_WORKFLOW" == "BD7 synthetic supply permit" ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" == "$BASE" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]{1,28}$ ]]
+          for tool in git curl tar timeout python3 sha256sum cmp; do command -v "$tool" >/dev/null; done
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/bd7-supply-permit-check.yml
+            /.github/workflows/bd7-supply-permit.yml
+            /LICENSE
+            /build.gradle
+            /gradle.properties
+            /gradle/wrapper/
+            /gradlew
+            /settings.gradle
+            /src/alpha5/guard/
+            /src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+            /src/alpha5/guardreload/dev/afterfall/GuardReloadPace.java
+            /src/alpha5/gunid/dev/afterfall/GunId.java
+            /src/alpha5/orders/dev/afterfall/SupplyOrders.java
+            /src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+            /src/alpha5/supplypermitcheck/dev/afterfall/SupplyPermitCheck.java
+            /src/gametest/java/dev/afterfall/guard/TestBatchChunks.java
+            /src/main/
+            /tools/bd7-supply-permit.sha256
+            /tools/guard-trial.init.gradle
+            /tools/supply-permit-check.init.gradle
+
+      - name: Verify the direct child, manifest, public dependencies and clean staging area
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$BASE" ]]
+          [[ "$(git rev-parse "$BASE:.github/workflows")" == a7995edc8087c0bf48a930e626e59bc52428aa55 ]]
+          stage=$(mktemp -d "$RUNNER_TEMP/bd7-XXXXXXXX")
+          git diff --no-renames --name-status "$BASE" HEAD | tr '\t' ' ' > "$stage/delta"
+          cmp -s - "$stage/delta" <<'DELTA'
+          A .github/workflows/bd7-supply-permit-check.yml
+          A .github/workflows/bd7-supply-permit.yml
+          A src/alpha5/supplypermit/dev/afterfall/SupplyPermit.java
+          A src/alpha5/supplypermitcheck/dev/afterfall/SupplyPermitCheck.java
+          A tools/bd7-supply-permit.sha256
+          A tools/supply-permit-check.init.gradle
+          DELTA
+          while read -r status file; do
+            [[ "$status" == A && -f "$file" && ! -L "$file" && "$(git ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$stage/delta"
+          while read -r blob file; do
+            [[ "$(git rev-parse "HEAD:$file")" == "$blob" && -e "$file" && ! -L "$file" ]]
+          done <<'PUBLIC'
+          f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 LICENSE
+          c964e167df104df1db93893c7a2d665aa26a5f09 build.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          d962e47886ba8a741c8e4cbac5c898e3f3f707ec gradle/wrapper
+          23d15a9367071145e9c79bb4ddf879d1fbe78b5d gradlew
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          1e9b791cc6d62585dde04ae51f70067b32216adb src/alpha5/guard
+          a96c3774c9ea5540b31fa186cee0be83b9044785 src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java
+          22c70058fd6d30aab946dc0852c3a8872119e504 src/alpha5/guardreload/dev/afterfall/GuardReloadPace.java
+          f9d7633147d702cd2b26564d72b6fa7980c1f367 src/alpha5/gunid/dev/afterfall/GunId.java
+          1efe573853d805640cc7be699e235d0e35b26270 src/alpha5/orders/dev/afterfall/SupplyOrders.java
+          766f55b62dbb54ccc239a5974020e577bdc3a20f src/gametest/java/dev/afterfall/guard/TestBatchChunks.java
+          ff386dd6d438b5b8f9b3fb92058a572a61608d3f src/main/resources/data/afterfall/structure/dispatch.nbt
+          f742fe3b81c43248e894a57155ff33c6a0c34005 tools/guard-trial.init.gradle
+          8b3b4e3f007bc45ecec2fd40232f4677c49a8014 src/main
+          PUBLIC
+          sha256sum --check --status <<'PINS'
+          06921a22a9519d0ed165f17e6e9c3807208961f491966773ccfa833841a28f9f  .github/workflows/bd7-supply-permit.yml
+          7e62ae83f863a2877f64c8f5f503722eac1effca5a03ce976eea08ce28e8afe3  tools/bd7-supply-permit.sha256
+          7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar
+          PINS
+          sha256sum --check --strict --status tools/bd7-supply-permit.sha256
+          mkdir "$stage/game" "$stage/home" "$stage/jdk"
+          git archive "$BASE" -- LICENSE build.gradle gradle.properties gradle/wrapper gradlew settings.gradle src/alpha5/guard src/alpha5/guarddiscard/dev/afterfall/GuardReplaced.java src/alpha5/guardreload/dev/afterfall/GuardReloadPace.java src/alpha5/gunid/dev/afterfall/GunId.java src/alpha5/orders/dev/afterfall/SupplyOrders.java src/gametest/java/dev/afterfall/guard/TestBatchChunks.java tools/guard-trial.init.gradle src/main | tar -xf - -C "$stage/game"
+          while read -r hash file; do
+            [[ ! -e "$stage/game/$file" ]]
+            install -D -m 0644 "$file" "$stage/game/$file"
+          done < tools/bd7-supply-permit.sha256
+          (cd "$stage/game" && sha256sum --check --strict --status) < tools/bd7-supply-permit.sha256
+          echo "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  $stage/game/gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --status
+          printf '\ndistributionSha256Sum=72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f\n' >> "$stage/game/gradle/wrapper/gradle-wrapper.properties"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$stage/jdk.tgz" \
+            'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  $stage/jdk.tgz" | sha256sum --check --status
+          tar -xzf "$stage/jdk.tgz" -C "$stage/jdk" --strip-components=1
+          echo "STAGE=$stage" >> "$GITHUB_ENV"
+
+      - name: Require one GameTest and exactly 127 synthetic permit cases
+        timeout-minutes: 23
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          cd "$STAGE/game"
+          [[ "$HOST" == github-hosted && ! -e build && ! -e run && ! -e .gradle && ! -e mods && ! -e eula.txt ]]
+          id="bd7-$GITHUB_RUN_ID"
+          status=0
+          env -i HOME="$STAGE/home" LANG=C.UTF-8 PATH="$STAGE/jdk/bin:$PATH" \
+            JAVA_HOME="$STAGE/jdk" GRADLE_USER_HOME="$STAGE/gradle" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" \
+            timeout --kill-after=20s 21m bash ./gradlew \
+            -I tools/guard-trial.init.gradle -I tools/supply-permit-check.init.gradle \
+            --no-daemon --max-workers=1 --no-parallel --no-configuration-cache --no-build-cache --no-scan \
+            --console=plain -Porg.gradle.java.installations.auto-download=false \
+            -Palpha1GameTestCheck "-Palpha5Run=$id" runGameTestServer > "$STAGE/console" 2>&1 || status=$?
+
+          python3 -I -B - "$status" "$STAGE/console" "build/alpha5/supply-permit-$id" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          def require(ok, stage):
+              if not ok:
+                  raise SystemExit("AF5_BD7 FAIL stage=" + stage)
+
+          def verify():
+              status, output, root = sys.argv[1:]
+              root = Path(root)
+              console = Path(output).read_text(encoding="utf-8", errors="replace")
+              path = root / "logs/latest.log"
+              log = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
+              both = console + "\n" + log
+              require(status not in ("124", "137"), "timeout")
+              for stage, pattern in (
+                  ("compile", r"^> Task :compileJava FAILED|\.java:\d+: error:"),
+                  ("mutation", r"asking changed something|a question loaded a chunk|the dispute is gone"),
+                  ("authority", r"wrong permit|two authorities|refused although all is approved|expected \w+ but got \w+"),
+                  ("timing", r"fixture: (?:a tick was missed|surroundings lost|everything around is loaded)|AF_TEST_CHUNKS still incomplete"),
+                  ("crash", r"\bFATAL\b|crash report (?:saved|written)|OutOfMemoryError|exception in server tick loop|encountered an unexpected exception|mixin apply failed"),
+                  ("save", r"(?:failed to|could not|couldn.t) (?:save|write (?:chunk|level|world|player))|(?:error|exception) (?:when |while )?saving"),
+                  ("test", r"AssertionError|GameTestAssert|GameTestTimeout|[1-9]\d* (?:required|optional) tests? failed|AF5 resident supply|AF5 bell guard"),
+              ):
+                  require(not re.search(pattern, both, re.I | re.M), stage)
+              require(status == "0" and console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console, "exit")
+              tasks = re.findall(r"^> Task :(\S+)([^\n]*)", console, re.M)
+              for name in ("compileJava", "processResources", "runGameTestServer"):
+                  require([tail.strip() for task, tail in tasks if task == name] == [""], "task")
+              require(not any(t in {"runServer", "runClient", "runData", "test", "build", "check"}
+                              or t.startswith("publish") or (t == "jar" and tail.strip() != "SKIPPED")
+                              for t, tail in tasks), "extra-task")
+              require(log and not root.is_symlink() and list(Path(".").rglob("logs/latest.log")) == [path], "fresh-log")
+              require(not any(p for pat in ("eula.txt", "hs_err_pid*", "crash-reports/*.txt", "build/libs/*.jar", "mods/*.jar")
+                              for p in Path(".").rglob(pat)), "output")
+              classes = Path("build/classes/java/main/dev/afterfall")
+              names = ("SupplyPermit", "SupplyPermitCheck", "GunId", "GuardReloadPace", "GuardTrial", "GuardGoal", "GuardDepot")
+              require(all((classes / (name + ".class")).is_file() for name in names), "classes")
+              require(not any(classes.rglob("*GameTest.class")) and
+                      not any((classes / (name + ".class")).exists() for name in
+                              ("ResidentSupplyPermit", "GunIdCheck", "GuardReloadCheck", "GameTestPace")), "isolation")
+              holders = [p for p in classes.rglob("*.class") if b"Lnet/minecraft/gametest/framework/GameTest;" in p.read_bytes()]
+              require(holders == [classes / "SupplyPermitCheck.class"], "registrations")
+              # One deliberately broken synthetic authority is handled and denied before the final success.
+              denied = "AF5 supply permit: unreadable evidence, nothing is allowed"
+              passed = "AF5 supply permit PASS cases=127"
+              for text in (log, console):
+                  require(text.count("AF5 supply permit") == 2 and text.count(denied) == 1, "denial")
+                  require(re.findall(r"AF5 supply permit PASS[^\n]*", text) == [passed], "cases")
+                  require(re.findall(r"\b(\d+) GAME TESTS? COMPLETE\b", text) == ["1"], "suite-size")
+                  require(re.findall(r"\bAll (\d+) required tests passed\b", text) == ["1"], "summary")
+                  require(text.index(denied) < text.index(passed), "order")
+                  complete = re.search(r"\b1 GAME TESTS? COMPLETE\b", text)
+                  require(text.index(passed) < complete.start() < text.index("All 1 required tests passed"), "completion")
+              print("AF5_BD7 PASS synthetic=1 cases=127 required=1 total=1")
+
+          try:
+              verify()
+          except Exception:
+              raise SystemExit("AF5_BD7 FAIL stage=screen") from None
+          PY

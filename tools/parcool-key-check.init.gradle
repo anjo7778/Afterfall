@@ -1,0 +1,90 @@
+// GitHub-hosted only, passed with -I and without another check. Starts the client in a new folder next to ParCool 4.0.1.6 alone, the
+// same screened file and parameters as in tools/crawl-check.init.gradle, without TaCZ. ParCoolKeyCheck creates its own single-player
+// world there and tries which key handling starts the crawl. ParCool is compiled against and never packaged, and its settings stay at
+// their own defaults. Writes no EULA file, because a single-player world does not ask for one, opens no port and sends no input
+// through the operating system. A diagnosis: it ends red unless ParCool really crawled and got up again.
+import java.security.MessageDigest
+import java.time.Duration
+
+rootProject {
+    if (System.getenv('GITHUB_ACTIONS') != 'true' || System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted')
+        throw new GradleException('This check starts a client and runs on a GitHub-hosted runner only')
+    if (['alpha5Armory', 'alpha5Trial', 'alpha5Connected', 'alpha1GameTestCheck', 'alpha1ClientCheck', 'alpha1FieldCheck',
+         'alpha1DedicatedCheck', 'alpha1Profile'].any { providers.gradleProperty(it).isPresent() })
+        throw new GradleException('Use this script without another check')
+    def text = { String name -> providers.gradleProperty(name).getOrElse('').trim() }
+    def id = text('alpha5Run')
+    if (!(id ==~ /[a-zA-Z0-9_-]{1,32}/)) throw new GradleException('Set a new -Palpha5Run')
+
+    def verified = { String name, String path, String expected ->
+        def file = new File(path)
+        if (!file.isAbsolute() || !file.isFile() || !file.name.endsWith('.jar')) throw new GradleException("${name}: no staged JAR")
+        if (file.canonicalFile.toPath().startsWith(rootDir.canonicalFile.toPath()))
+            throw new GradleException("${name}: keep the JAR outside the checkout")
+        if (!(expected ==~ /[0-9a-f]{128}/)) throw new GradleException("${name}: set its SHA-512")
+        def digest = MessageDigest.getInstance('SHA-512')
+        file.eachByte(1 << 16) { bytes, count -> digest.update(bytes, 0, count) }
+        if (digest.digest().encodeHex().toString() != expected) throw new GradleException("${name}: wrong SHA-512")
+        file
+    }
+    def parcoolJar = verified('parcool', text('parcoolJar'), text('parcoolSha512'))
+
+    // Only what ParCool itself asks for, the same as in the run of tools/crawl-check.init.gradle that loaded. Usually empty.
+    def list = { String name -> text(name).split(',').collect { it.trim() }.findAll { it } }
+    def paths = list('libraryJars'), hashes = list('librarySha512')
+    if (paths.size() != hashes.size()) throw new GradleException('Every library needs its SHA-512')
+    def libraries = [paths, hashes].transpose().collect { verified('library', it[0], it[1]) }
+    def staged = [parcoolJar, *libraries]
+    if (staged*.name.toSet().size() != staged.size()) throw new GradleException('Two JARs have the same name')
+
+    plugins.withId('java-library') {
+        // Compiled against, never packaged.
+        dependencies { compileOnly files(staged) }
+        sourceSets.main.java { srcDir 'src/alpha5/parcoolkeycheck' }
+        // The check must never end up in a JAR that someone plays with.
+        tasks.matching { it.name == 'jar' }.configureEach { enabled = false }
+    }
+    afterEvaluate {
+        def root = layout.buildDirectory.dir("alpha5/parcool-key-${id}").get().asFile
+        runs.client.workingDirectory root
+        tasks.matching { it.name == 'runClient' }.configureEach {
+            timeout = Duration.ofMinutes(12)
+            doFirst {
+                // Also protects any world: the folder has to be new.
+                if (new File(root, 'mods').exists() || new File(root, 'saves').exists())
+                    throw new GradleException('Use a fresh alpha5Run')
+                project.copy { from staged; into new File(root, 'mods') }
+                new File(root, 'config').mkdirs()
+                new File(root, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\n'
+                // The same as in the earlier client checks. No key is changed.
+                new File(root, 'options.txt').text = '''onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+lang:en_us
+renderDistance:6
+simulationDistance:5
+enableVsync:false
+soundCategory_master:0.0
+'''
+            }
+            doLast {
+                // The defaults that ParCool wrote for itself.
+                def folder = new File(root, 'config')
+                folder.eachFileRecurse { file ->
+                    if (file.isFile() && file.path.toLowerCase().contains('parcool') && file.name.endsWith('.toml')) {
+                        logger.lifecycle("AF5 parcool key config ${folder.toPath().relativize(file.toPath())}")
+                        file.getText('UTF-8').readLines().findAll { it =~ /(?i)^\s*\[|crawl|control|active|enable|permission|stamina|limit/ }
+                                .take(200).each { logger.lifecycle("  ${it.trim()}") }
+                    }
+                }
+                def lines = new File(root, 'logs/latest.log').getText('UTF-8').readLines().findAll { it.contains('AF5 parcool key ') }
+                def result = lines.find { it.contains('AF5 parcool key end works=') }
+                if (!result) throw new GradleException('The client ended without a result')
+                if (!lines.last().contains('AF5 parcool key CRAWLS ')) throw new GradleException("${lines.last()} ${result}")
+                ['MAPPING_STILL', 'BUTTON_STILL', 'BUTTON_MOVING', 'BUTTON_SPRINT', 'TAP_STILL', 'ALONE_STILL', 'ALONE_MOVING'].each { way ->
+                    if (!lines.any { it.contains("AF5 parcool key way ${way} ") }) throw new GradleException("The client ended without: ${way}")
+                }
+            }
+        }
+    }
+}

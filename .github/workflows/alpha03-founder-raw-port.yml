@@ -15,15 +15,17 @@ jobs:
       github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
       github.event.repository.visibility == 'public' && github.event.repository.private == false &&
       github.event.created == false && github.event.deleted == false && github.event.forced == false &&
-      github.event.before == 'c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128' &&
+      github.event.before == 'f0cefb56c3ed00c99a3a311249a4509e693fc72c' &&
       github.event.head_commit.id == github.sha &&
-      github.event.head_commit.message == '[founder-raw-port] Check nine typed pairs and 22 port orderings'
+      github.event.head_commit.message == '[founder-raw-port] Verify isolated task graph and fixture logging'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
     env:
+      PARENT: f0cefb56c3ed00c99a3a311249a4509e693fc72c
+      # The revised profile requires the original public build in the separate core checkout.
       CORE: c24e9b724bc3ea5dbd179ac34e2c5bd69a9e5128
       AF_RAW_VISIBILITY: ${{ github.event.repository.visibility }}
     steps:
@@ -39,15 +41,15 @@ jobs:
           [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
           [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
           [[ "$AF_RAW_VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
-          [[ "$BEFORE" == "$CORE" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$CORE" ]]
-          [[ "$SUBJECT" == '[founder-raw-port] Check nine typed pairs and 22 port orderings' ]]
+          [[ "$BEFORE" == "$PARENT" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$PARENT" && "$GITHUB_SHA" != "$CORE" ]]
+          [[ "$SUBJECT" == '[founder-raw-port] Verify isolated task graph and fixture logging' ]]
           stage=tools
           for tool in git cmp curl sha256sum tar unzip timeout python3; do command -v "$tool" >/dev/null; done
           stage=visibility
           curl --fail --silent --proto '=https' --max-time 30 https://api.github.com/repos/anjo7778/Afterfall |
             python3 -I -B -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if (r["full_name"]=="anjo7778/Afterfall" and r["visibility"]=="public" and r["private"] is False) else 1)' 2>/dev/null
 
-      - name: Select the parent build and split adapter only
+      - name: Select the original pinned build and split adapter only
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           ref: ${{ env.CORE }}
@@ -80,18 +82,19 @@ jobs:
           stage=revision
           trap 'if (( $? != 0 )); then echo "AF_RAW_HOLD $stage"; fi' EXIT
           [[ "$(git -C core rev-parse HEAD)" == "$CORE" && "$(git -C packet rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git -C packet show -s --format=%P HEAD)" == "$CORE" ]]
+          [[ "$(git -C packet show -s --format=%P HEAD)" == "$PARENT" ]]
+          [[ "$(git -C packet rev-parse "$PARENT:.github/workflows")" == aa43ce1136c7a3bda993daaaa0e118d351aaab3c ]]
+          [[ "$(git -C packet rev-parse "$PARENT:tools/alpha03-raw-port")" == 1cd6f35a37a7df969e604db2918cfb326fbdf55c ]]
+          [[ "$(git -C packet rev-parse HEAD:.github/workflows/build.yml)" == 7ee76a79ea5262684eb31f9c27c1ca596e2c331c ]]
+          [[ "$(git -C packet rev-parse HEAD:tools/alpha03-raw-port/raw-port.gradle)" == 1d59c834f181355ce6f6638471b033fdff9ad4bb ]]
           [[ "$(git -C core rev-parse HEAD:.github/workflows)" == 07f544c7fa7c2c6f7e1d9dbf9b21a580f9e12cd2 ]]
           stage=delta
           root=$(mktemp -d "$RUNNER_TEMP/raw-XXXXXXXX")
-          git -C packet diff --no-renames --name-status "$CORE" HEAD | tr '\t' ' ' > "$root/delta"
+          git -C packet diff --no-renames --name-status "$PARENT" HEAD | tr '\t' ' ' > "$root/delta"
           cmp -s - "$root/delta" <<'DELTA'
-          A .github/workflows/alpha03-founder-raw-port.yml
+          M .github/workflows/alpha03-founder-raw-port.yml
           M .github/workflows/build.yml
-          A tools/alpha03-raw-port/InletObservation.java
-          A tools/alpha03-raw-port/RawPortCheck.java.in
-          A tools/alpha03-raw-port/inlet-raw-balances.patch
-          A tools/alpha03-raw-port/raw-port.gradle
+          M tools/alpha03-raw-port/raw-port.gradle
           DELTA
           while read -r change file; do
             [[ "$(git -C packet ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
@@ -116,7 +119,7 @@ jobs:
           61c7fcf653d63ccf16eede17e4cba948e7c68b83c8d712c83fb3fc63ca9b0f7a  packet/tools/alpha03-raw-port/InletObservation.java
           8522e99fcfe29e8024b7d3b37a6bd7cf30103aa88a8bd5aaca83600bfc1127a0  packet/tools/alpha03-raw-port/RawPortCheck.java.in
           2b67a2c9876a32d47df85b4db231336dd6bb10d58a93fd854362e13b1e25183d  packet/tools/alpha03-raw-port/inlet-raw-balances.patch
-          6b697455ae2ba68d4f0387eeaf4340cd3f4cd0dbdf7e9348a93f2c9e2515c37e  packet/tools/alpha03-raw-port/raw-port.gradle
+          b4b45e56df5af794f53aaebcc5693d82cbc57aa820aea931d3bff7fd6ebbf1b0  packet/tools/alpha03-raw-port/raw-port.gradle
           PINS
           mkdir "$root/home" "$root/jdk" "$root/gradle-home" "$root/tmp"
           fetch_verified() {
@@ -145,7 +148,7 @@ jobs:
           init="$GITHUB_WORKSPACE/packet/tools/alpha03-raw-port/raw-port.gradle"
           if [[ "$HOST" != github-hosted || "$AF_RAW_VISIBILITY" != public || -L "$init" || ! -f "$init" ||
                 -e "$root/af-raw-port" || -e "$root/console" ]] ||
-             ! echo "6b697455ae2ba68d4f0387eeaf4340cd3f4cd0dbdf7e9348a93f2c9e2515c37e  $init" | sha256sum --check --status; then
+             ! echo "b4b45e56df5af794f53aaebcc5693d82cbc57aa820aea931d3bff7fd6ebbf1b0  $init" | sha256sum --check --status; then
             echo 'AF_RAW_HOLD profile'
             exit 1
           fi
@@ -170,6 +173,45 @@ jobs:
           def hold(label):
               raise SystemExit("AF_RAW_HOLD " + label)
 
+          def scope_findings(tasks, unit):
+              # Keep the original match rules. Never echo a discovered task or filename.
+              blocked = set()
+              exact = {"build": "build", "check": "check", "jar": "jar", "assemble": "assemble",
+                       "classes": "classes", "compileJava": "compile-java", "processResources": "resources"}
+              runs = {"runClient": "client", "runServer": "server", "runGameTestServer": "gametest", "runData": "data"}
+              for task, _ in tasks:
+                  leaf = task.split(":")[-1]
+                  if re.match(r"run(?:[A-Z]|$)|publish|upload|test(?:[A-Z]|$)", leaf):
+                      if leaf.startswith("run"):
+                          blocked.add("task-run-" + runs.get(leaf, "other"))
+                      elif leaf.startswith("publish"):
+                          blocked.add("task-publish")
+                      elif leaf.startswith("upload"):
+                          blocked.add("task-upload")
+                      else:
+                          blocked.add("task-test")
+                  if task in exact:
+                      blocked.add("task-" + exact[task])
+
+              files = {"eula.txt": "eula", "crash-reports/*.txt": "crash", "hs_err_pid*": "jvm",
+                       "logs/latest.log": "log", "level.dat": "world", "mods/*.jar": "mod", "build/libs/*.jar": "jar"}
+              for origin, base in (("core", Path.cwd()), ("fixture", unit)):
+                  for pattern, category in files.items():
+                      for item in base.rglob(pattern):
+                          label = "file-" + origin + "-" + category
+                          if category == "log":
+                              # A rolling appender can create a file on startup. Even an empty one blocks.
+                              label += "-direct" if item == base/pattern else "-nested"
+                              try:
+                                  if item.is_symlink() or not item.is_file():
+                                      label += "-other"
+                                  else:
+                                      label += "-nonempty" if item.stat().st_size else "-empty"
+                              except OSError:
+                                  label += "-unknown"
+                          blocked.add(label)
+              return blocked
+
           def verify():
               status, folder = sys.argv[1:]
               if status in ("124", "137"):
@@ -178,41 +220,44 @@ jobs:
               output = (root/"console").read_text(encoding="utf-8", errors="replace")
               prefix = "AF_RAW_" + "VERIFIED"
               marker = prefix + " pairs=9 orderings=22 isolation=held interruption=held"
+              tasks = re.findall(r"^> Task :(\S+)([^\n]*)", output, re.M)
+              unit = root/"af-raw-port"
+              blocked = scope_findings(tasks, unit)
+              # Graph holds can precede every task row. Preserve the profile labels on nonzero exit.
               if "AF_RAW_HOLD" in output:
                   allowed = (
+                      "scope-missing scope-task scope-extra scope-before scope-logs child-error "
                       "profile workspace revision input pin values assembly host constructor control-change interrupted "
                       "hook bounds true-zero max-charge zero-zero independent missing-water numeric-wrong-tag outside "
                       "both-absent mutable held-evidence retired-equal upper-alias shared-output wrong-capacity "
                       "false-empty late-invalid late-equal runtime evidence"
                   ).split()
-                  labels = re.findall(r"\bAF_RAW_HOLD ([a-z-]+)\s*$", output, re.M)
-                  hold(labels[0] if labels and labels[0] in allowed else "fixture")
+                  labels = set(re.findall(r"\bAF_RAW_HOLD ([a-z-]+)[ \t]*$", output, re.M))
+                  approved = {name for name in allowed if name in labels}
+                  blocked.update(approved or {"fixture"})
+              if blocked:
+                  for label in sorted(blocked):
+                      print("AF_RAW_HOLD " + label, flush=True)
+                  raise SystemExit(1)
               if re.search(r"(?m)^> Task :compileFounderRawPort FAILED|\.java:\d+: error:", output):
                   hold("compile")
               if status != "0" or output.count("BUILD SUCCESSFUL") != 1 or "BUILD FAILED" in output:
                   hold("gradle")
               if re.search(r"\bFATAL\b|OutOfMemoryError|AssertionError|Exception in thread|^> Task .* FAILED", output, re.M):
                   hold("runtime")
-              tasks = re.findall(r"^> Task :(\S+)([^\n]*)", output, re.M)
               compile_task, check_task = "compileFounderRawPort", "founderRawPortCheck"
               for name in (compile_task, check_task):
                   if [tail.strip() for task, tail in tasks if task == name] != [""]:
                       hold("task")
-              if any(re.match(r"run(?:[A-Z]|$)|publish|upload|test(?:[A-Z]|$)", task.split(":")[-1]) or
-                     task in {"build", "check", "jar", "assemble", "classes", "compileJava", "processResources"}
-                     for task, _ in tasks):
-                  hold("scope")
-              unit = root/"af-raw-port"
+              descriptor = unit/"fixture-console.xml"
+              if descriptor.is_symlink() or not descriptor.is_file() or not descriptor.stat().st_size:
+                  hold("profile-console")
               source = unit/"RawPortCheck.java"
               compiled = unit/"classes/isolated/rawport/RawPortCheck.class"
               if not compiled.is_file() or compiled.is_symlink() or not compiled.stat().st_size:
                   hold("compile")
               if source.is_symlink() or hashlib.sha256(source.read_bytes()).hexdigest() != "c53c604fe134e2d89c45d3d9fbdc2924e194a7e7db456238dfcbb7929b2b09e6":
                   hold("assembly")
-              if any(path for base in (Path.cwd(), unit) for pat in
-                     ("eula.txt", "crash-reports/*.txt", "hs_err_pid*", "logs/latest.log", "level.dat", "mods/*.jar", "build/libs/*.jar")
-                     for path in base.rglob(pat)):
-                  hold("scope")
               if output.count(prefix) != 1 or output.splitlines().count(marker) != 1:
                   hold("evidence")
               if not (output.index("> Task :" + compile_task) < output.index("> Task :" + check_task)

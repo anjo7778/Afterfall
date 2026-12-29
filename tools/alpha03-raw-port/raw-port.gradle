@@ -1,5 +1,6 @@
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.time.Duration
 import org.gradle.api.tasks.JavaExec
@@ -64,9 +65,11 @@ rootProject { p ->
         def unit = new File(root, 'RawPortCheck.java')
         unit.setText(source, 'UTF-8')
         def classes = new File(root, 'classes')
+        def compileCP = p.configurations.getByName('compileClasspath')
+        def runtimeCP = p.configurations.getByName('runtimeClasspath')
         def compile = p.tasks.register('compileFounderRawPort', JavaCompile) {
             setSource(p.files(unit))
-            classpath = p.sourceSets.main.compileClasspath
+            classpath = compileCP
             destinationDirectory.set(classes)
             options.encoding = 'UTF-8'
             options.compilerArgs.add('-proc:none')
@@ -75,16 +78,30 @@ rootProject { p ->
         def capture = new ByteArrayOutputStream()
         def errors = new ByteArrayOutputStream()
         def marker = 'AF_RAW_VERIFIED pairs=9 orderings=22 isolation=held interruption=held'
-        p.tasks.register('founderRawPortCheck', JavaExec) {
+        // BlockPos can initialize logging before main. Select only in-memory-captured stderr in the child JVM.
+        def console = new File(root, 'fixture-console.xml')
+        def logs = new File(root, 'logs').toPath()
+        def fixture = p.tasks.register('founderRawPortCheck', JavaExec) {
             dependsOn(compile)
             mainClass.set('isolated.rawport.RawPortCheck')
-            classpath = p.files(classes, p.configurations.getByName('runtimeClasspath'))
+            classpath = p.files(classes, runtimeCP)
+            systemProperty 'log4j2.configurationFile', console.toURI().toASCIIString()
+            doFirst {
+                if (!Files.notExists(logs, LinkOption.NOFOLLOW_LINKS)) stop('scope-before')
+                Files.writeString(console.toPath(), '''<Configuration status="ERROR">
+  <Appenders><Console name="Held" target="SYSTEM_ERR">
+    <PatternLayout pattern="AF_RAW_CHILD_ERROR%n" alwaysWriteExceptions="false"/>
+  </Console></Appenders>
+  <Loggers><Root level="ERROR"><AppenderRef ref="Held"/></Root></Loggers>
+</Configuration>''', StandardOpenOption.CREATE_NEW)
+            }
             workingDir root
             timeout = Duration.ofMinutes(2)
             standardOutput = capture
             errorOutput = errors
             ignoreExitValue = true
             doLast {
+                if (!Files.notExists(logs, LinkOption.NOFOLLOW_LINKS)) stop('scope-logs')
                 if (executionResult.get().exitValue != 0) {
                     def match = errors.toString('UTF-8') =~ /AF_RAW_HOLD ([a-z-]+)/
                     def label = match.find() ? match.group(1) : 'runtime'
@@ -94,9 +111,31 @@ rootProject { p ->
                         'false-empty','late-invalid','late-equal']
                     stop(allowed.contains(label) ? label : 'runtime')
                 }
+                if (errors.toString('UTF-8').contains('AF_RAW_CHILD_ERROR')) stop('child-error')
                 if (capture.toString('UTF-8').readLines().count(marker) != 1) stop('evidence')
                 p.logger.lifecycle(marker)
             }
+        }
+        // Keep Gradle's producer edges. Reject ordinary builds and unrelated graph additions before any task runs.
+        p.gradle.taskGraph.whenReady { graph ->
+            def compiler = compile.get()
+            def check = fixture.get()
+            def plan = graph.allTasks as Set
+            if (!plan.containsAll([compiler, check])) stop('scope-missing')
+            def allowedTasks = [compiler, check] as Set
+            def pending = new ArrayDeque()
+            pending.addAll(compileCP.buildDependencies.getDependencies(compiler))
+            pending.addAll(runtimeCP.buildDependencies.getDependencies(check))
+            while (!pending.isEmpty()) {
+                def task = pending.removeFirst()
+                if (!plan.contains(task) || !allowedTasks.add(task)) continue
+                if (task.project != p || task.name in ['compileJava', 'processResources', 'classes',
+                        'compileTestJava', 'processTestResources', 'testClasses', 'test', 'check',
+                        'assemble', 'build', 'jar', 'clean', 'downloadAssets', 'extractNatives']
+                        || task.name.startsWith('run') || task.name.startsWith('publish')) stop('scope-task')
+                pending.addAll(graph.getDependencies(task))
+            }
+            if (plan != allowedTasks) stop('scope-extra')
         }
     }
 }

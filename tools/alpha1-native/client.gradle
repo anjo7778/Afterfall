@@ -1,0 +1,51 @@
+import java.time.Duration
+
+if (System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+        || System.getenv('GITHUB_REF') != 'refs/heads/codex/ci-alpha1-checks'
+        || neo_version != '21.1.262' || gradle.startParameter.taskNames != ['runClient']) {
+    throw new GradleException('Only the dedicated hosted client trial is supported')
+}
+def runner = new File(System.getenv('RUNNER_TEMP'))
+def profile = new File(runner, 'native-awareness')
+if (!profile.mkdir()) throw new GradleException('Require a fresh profile')
+def provider = new File(runner, 'tacz.jar')
+dependencies {
+    compileOnly files(provider)
+    localRuntime files(provider)
+}
+sourceSets.main.java.srcDir 'tools/alpha1-native'
+runs.client.workingDirectory profile
+tasks.withType(JavaExec).configureEach {
+    if (name != 'runClient') return
+    timeout = Duration.ofMinutes(10)
+    maxHeapSize = '4G'
+    doFirst {
+        new File(profile, 'config').mkdirs()
+        new File(profile, 'config/afterfall-common.toml').text = 'alpha1Outbreak = true\nemergencyPersonnel = true\n[nativeHearing]\nenabled = true\nsearchTicks = 20\n'
+        new File(profile, 'options.txt').text = '''version:3955
+onboardAccessibility:false
+tutorialStep:none
+pauseOnLostFocus:false
+renderDistance:7
+simulationDistance:6
+enableVsync:false
+maxFps:30
+soundCategory_master:0.0
+autoJump:false
+'''
+    }
+    doLast {
+        def log = new File(profile, 'logs/latest.log').getText('UTF-8')
+        def names = ['PLAYER_BURST', 'GUARD_PELLETS', 'PLAYER_QUIET', 'GUARD_QUIET', 'PLAYER_EMPTY',
+                     'GUARD_EMPTY', 'GUARD_CANCEL', 'PLAYER_CANCEL', 'RELOAD']
+        def cases = log.readLines().findAll { it.contains('AF_NATIVE CASE ') }
+                .collect { it.split('AF_NATIVE CASE ')[1].split(' ')[0] }
+        if (cases != names || log.count('AF_NATIVE MUZZLE ') != 2 ||
+                log.count('AF_NATIVE GLASS player=1 guard=1 fixed=true expired=4') != 1 ||
+                log.count('AF_NATIVE FOOT ') != 1 || log.count('AF_NATIVE ERROR') ||
+                log.count('AF_NATIVE PASS player=4 npc=2 spent=6 projectiles=15 reports=4 ') != 1 ||
+                log.count('All dimensions are saved') != 1) {
+            throw new GradleException('Missing native awareness evidence')
+        }
+    }
+}

@@ -1,0 +1,42 @@
+"""Assemble only the public native hearing trial in an ephemeral GitHub-hosted checkout."""
+import json
+import os
+from pathlib import Path
+
+if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+        or os.environ.get("GITHUB_REF") != "refs/heads/codex/ci-alpha1-checks"):
+    raise SystemExit("Wrong profile")
+
+main = Path("src/main/java/dev/afterfall")
+trial = Path("tools/alpha1-native")
+resources = Path("src/main/resources")
+
+
+def edit(path, old, new):
+    body = path.read_text()
+    if body.count(old) != 1:
+        raise SystemExit(f"Review {path.name} before enabling this trial")
+    path.write_text(body.replace(old, new))
+
+
+edit(main / "Afterfall.java", "ZombieHearing::onNoise);", """NativeHearing::noise);
+        NeoForge.EVENT_BUS.addListener(NativeHearing::tick);
+        NeoForge.EVENT_BUS.addListener(NativeHearing::leave);""")
+edit(main / "AfterfallConfig.java", "SPEC = builder.build();",
+     "NativeHearing.configure(builder);\n        SPEC = builder.build();")
+for method in ("busy", "eligible"):
+    edit(main / "ZombieHearing.java", f"private static boolean {method}(", f"static boolean {method}(")
+
+# Count requests before throttling, and accepted and expired paths separately.
+engine = trial / "NativeHearing.java"
+edit(engine, "if (level.isRainingAt(origin))", "NativeCheck.report(cue);\n        if (level.isRainingAt(origin))")
+edit(engine, "active.put(mob,", "NativeCheck.routed(mob);\n                active.put(mob,")
+edit(engine, "nav.stop();", "NativeCheck.expired(zombie);\n                nav.stop();")
+
+with (resources / "nativecheck.mixins.json").open("x") as file:
+    json.dump(dict(required=True, minVersion="0.8", package="dev.afterfall.shotprobe",
+                   compatibilityLevel="JAVA_21", mixins=["PaidPostMixin"]), file)
+with (resources / "META-INF/neoforge.mods.toml").open("a") as file:
+    file.write('\n[[mixins]]\nconfig="nativecheck.mixins.json"\n')
+with Path("build.gradle").open("a") as file:
+    file.write("\napply from: 'tools/alpha1-native/client.gradle'\n")

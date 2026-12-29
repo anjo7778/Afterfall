@@ -173,7 +173,31 @@ public final class RescueGameTest {
         });
     }
 
-    @GameTest(template="empty")
+    @GameTest(template="empty", batch="remains")
+    public static void knellbackIgnoresPatientsAndCamp(GameTestHelper h) {
+        preview(h,()->{
+            var npc=victim(h);
+            var beast=h.spawn(Population.KNELLBACK.get(),3,1,5);
+            var shot=net.minecraft.world.level.gameevent.GameEvent.PROJECTILE_SHOOT;
+            npc.gameEvent(shot);
+            h.assertTrue(beast.state()==Knellback.REST,"survivor alerted the hunter");
+            var patient=h.makeMockPlayer(GameType.SURVIVAL);
+            patient.moveTo(npc.position());
+            patient.hurt(patient.damageSources().generic(),40);
+            h.assertTrue(FieldRescue.down(patient),"player not downed");
+            h.getLevel().gameEvent(patient,shot,npc.blockPosition());
+            h.assertTrue(beast.state()==Knellback.REST,"downed player targeted");
+            var active=h.makeMockPlayer(GameType.SURVIVAL);
+            active.moveTo(npc.position());
+            h.getLevel().gameEvent(active,shot,npc.blockPosition());
+            h.assertTrue(beast.state()==Knellback.WARN && beast.getTarget()==null,"missed active shooter");
+            beast.discard();
+            npc.discard();
+        });
+    }
+
+    // Keep temporary body counts and their 32-block population budget away from mass casualty fixtures.
+    @GameTest(template="empty", batch="remains")
     public static void claimRemains(GameTestHelper h) {
         preview(h,()->{
             var npc=victim(h);
@@ -186,7 +210,9 @@ public final class RescueGameTest {
             npc.invulnerableTime=0;
             npc.hurt(npc.damageSources().genericKill(),50);
             var found=level.getEntitiesOfClass(Remains.class,area,match);
-            h.assertTrue(found.size()==1,"one body per death");
+            h.assertTrue(!npc.isAlive() && !FieldRescue.down(npc),"survivor did not die");
+            h.assertTrue(found.size()==1,"one body per death, found "+found.size()
+                    +" near "+npc.position()+" with lifetime "+AfterfallConfig.CORPSE_SECONDS.get());
             var body=found.getFirst();
             for (var p:java.util.List.of(one,two)) {
                 p.setItemInHand(MAIN,ItemStack.EMPTY);
@@ -219,7 +245,7 @@ public final class RescueGameTest {
         });
     }
 
-    @GameTest(template="empty")
+    @GameTest(template="empty", batch="remains")
     public static void remainsExpire(GameTestHelper h) {
         preview(h,()->{
             var seconds=AfterfallConfig.CORPSE_SECONDS;
@@ -245,7 +271,7 @@ public final class RescueGameTest {
         });
     }
 
-    @GameTest(template="empty")
+    @GameTest(template="empty", batch="remains")
     public static void severeOrganDamage(GameTestHelper h) {
         preview(h,()->{
             var z=h.spawnWithNoFreeWill(Population.ZOMBIE.get(),3,1,3);
@@ -270,7 +296,7 @@ public final class RescueGameTest {
         });
     }
 
-    @GameTest(template="empty")
+    @GameTest(template="empty", batch="remains")
     public static void playerRemains(GameTestHelper h) {
         preview(h,()->{
             var anchor=h.spawnWithNoFreeWill(Population.HUMAN.get(),3,1,3);

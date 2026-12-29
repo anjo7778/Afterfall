@@ -21,11 +21,14 @@ import net.neoforged.neoforge.event.level.ChunkDataEvent;
 /** Runner-only fault injection into two copies. Never open the running world's region for writing. */
 final class TornRoom {
     static final boolean ENABLED = "true".equals(System.getenv("AF_TORN_ROOM"));
+    static final boolean GUARD = ENABLED && "true".equals(System.getenv("AF_ROOM_GUARD"));
     private static final int SECTOR = 4096;
     private final ServerLevel level;
     private final byte[][] payloads = new byte[2][];
     private final ChunkPos[] chunks = {new ChunkPos(A), new ChunkPos(B)};
-    private final Path[] copies = {Path.of("torn-A"), Path.of("torn-B")};
+    private final Path[] copies = GUARD
+            ? new Path[]{Path.of("torn-A"), Path.of("torn-B"), Path.of("committed")}
+            : new Path[]{Path.of("torn-A"), Path.of("torn-B")};
     private Runnable interrupt;
 
     TornRoom(ServerLevel level) {
@@ -47,7 +50,27 @@ final class TornRoom {
                     else Files.copy(path, dest);
                 }
             }
+            if (GUARD) seal();
         } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+
+    // Seal the copied generation before any fault. Recovery never synthesizes energy or readings.
+    private void seal() throws IOException {
+        var root = copies[2];
+        var manifest = new StringBuilder();
+        try (var paths = Files.walk(root)) {
+            for (var file : paths.filter(Files::isRegularFile).sorted().toList()) {
+                try {
+                    var hash = java.security.MessageDigest.getInstance("SHA-256");
+                    try (var input = new java.security.DigestInputStream(Files.newInputStream(file), hash)) {
+                        input.transferTo(java.io.OutputStream.nullOutputStream());
+                    }
+                    manifest.append(java.util.HexFormat.of().formatHex(hash.digest())).append("  ")
+                            .append(root.relativize(file)).append('\n');
+                } catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+            }
+        }
+        Files.writeString(Path.of("committed.sha256"), manifest, java.nio.file.StandardOpenOption.CREATE_NEW);
     }
 
     void duringSave(Runnable interrupt) {

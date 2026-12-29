@@ -38,6 +38,7 @@ final class LiveHydro {
     private static final TicketType<Long> CONTINUITY =
             TicketType.create("afterfall_live_hydro", Long::compare, 40);
     private boolean cutFlushed;
+    private int limitedTicks;
     private int activeAfterFlush;
     private boolean resumed;
     private long cold;
@@ -104,7 +105,10 @@ final class LiveHydro {
                 var level = h.getLevel();
                 boolean ticking = level.shouldTickBlocksAt(new ChunkPos(p).toLong());
                 boolean shaft = !level.isEmptyBlock(gen(p).south());
-                boolean active = ticking && shaft && grid.wire() > 0 && produced == 11 && received == 11;
+                int rate = limitedTicks == 0 ? 11 : i == 0 ? 7 : 9;
+                boolean active = ticking && shaft && grid.wire() > 0 && produced == 11 && received == rate;
+                if (limitedTicks > 0)
+                    active &= grid.rotor() == 0 && grid.wire() == 11 + limitedTicks * (11 - rate);
                 if (log || !active || cutFlushed)
                     LogUtils.getLogger().info("AF_FLOW {} time={} lane={} ticking={} shaft={} produced={} received={} rotor={} wire={} spent={} held={}",
                             phase, level.getGameTime(), i, ticking, shaft, produced, received, grid.rotor(),
@@ -388,7 +392,8 @@ final class LiveHydro {
                     boolean old = Files.readString(file).equals(image);
                     newer[i] = Files.readString(Path.of("snapshot-next-" + i)).equals(image);
                     h.assertTrue(old != newer[i], "Mixed or missing lane state");
-                    h.assertTrue("N".equals(order) || (i == 0 ? "A" : "B").equals(order) == newer[i],
+                    h.assertTrue(TornRoom.GUARD ? old :
+                            "N".equals(order) || (i == 0 ? "A" : "B").equals(order) == newer[i],
                             "Unexpected chunk generation " + order);
                 }
             }
@@ -525,6 +530,11 @@ final class LiveHydro {
                 }
                 if (cut && tick == 20) keepTicking();
                 audit(true, tick == 10 || tick >= 29);
+                if (TornRoom.GUARD && cut && tick >= 28 && tick < 36) {
+                    FridgeEnergy.limitNextReceipt(food.store(A), 7);
+                    FridgeEnergy.limitNextReceipt(food.store(B), 9);
+                    limitedTicks++;
+                }
                 if (cut && tick == 30) {
                     roomProof("cut", true);
                     if (TornRoom.ENABLED) tornProof("cut", true);

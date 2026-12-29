@@ -249,7 +249,12 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/SharedRoomCheck.java; then
             modes="SHARED_HEATING SHARED_COOLING SHARED_MIXED $modes"
           fi
-          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/TornRoom.java; then
+          if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/hydro/TornRoom.java src/alpha2restore/food/guard.py; then
+            orders="A B N"
+            if ! git diff --quiet HEAD^ HEAD -- src/alpha2restore/food/guard.py; then
+              export AF_ROOM_GUARD=true
+              orders="A B C D E"
+            fi
             export AF_LIVE_RUNNER="${{ runner.environment }}"
             export AF_LIVE_SHARED=true AF_TORN_ROOM=true
             root="$RUNNER_TEMP/food-restart"
@@ -262,10 +267,14 @@ jobs:
             test "$(<"$root/live-cut-marker")" = active-86
             # Retain the interrupted native world and both synthetic orders on this runner only.
             mv -T "$root/world" "$root/torn-N"
-            for order in A B N; do
+            for order in $orders; do
               export AF_TORN_ORDER="$order"
               test ! -e "$root/world"
-              mv -T "$root/torn-$order" "$root/world"
+              if [[ "${AF_ROOM_GUARD:-}" == true ]]; then
+                python3 src/alpha2restore/food/guard.py
+              else
+                mv -T "$root/torn-$order" "$root/world"
+              fi
               boot_room recover
               boot_room verify
               grep -F 'AF_FOOD PASS verify live-room controllers=2 tickets=0' "$root/logs/latest.log"

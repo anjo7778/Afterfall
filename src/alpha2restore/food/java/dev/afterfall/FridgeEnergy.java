@@ -83,10 +83,22 @@ public final class FridgeEnergy implements IEnergyStorage {
         return sent;
     }
 
+    // Hosted load control. Cap net receipt across all offers, including capability re-queries.
+    private static final java.util.Map<BarrelBlockEntity, Integer> ceilings = new java.util.IdentityHashMap<>();
+
+    static void limitNextReceipt(BarrelBlockEntity sink, int amount) {
+        if (!LIVE || !"true".equals(System.getenv("AF_ROOM_GUARD")) || amount <= 0 || amount >= 11)
+            throw new IllegalStateException("Expected hosted receiver load");
+        var state = read(sink);
+        ceilings.put(sink, state.charge + state.spent + amount);
+    }
+
     @Override public int receiveEnergy(int amount, boolean simulate) {
         if (amount <= 0 || !canReceive()) return 0;
         var state = read(owner);
         int accepted = Math.min(amount, BUFFER - state.charge);
+        Integer ceiling = ceilings.get(owner);
+        if (ceiling != null) accepted = Math.min(accepted, Math.max(0, ceiling - state.charge - state.spent));
         if (!simulate && accepted > 0) new State(false, state.charge + accepted, state.spent).save(owner);
         return accepted;
     }

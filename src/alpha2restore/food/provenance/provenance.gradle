@@ -1,0 +1,29 @@
+rootProject { p ->
+    p.afterEvaluate {
+        if (System.getenv('AF_ORIGIN') != 'github-hosted' || System.getenv('GITHUB_ACTIONS') != 'true'
+                || p.gradle.startParameter.taskNames != ['runGameTestServer'] || p.neo_version != '21.1.262')
+            throw new GradleException('Expected isolated hosted origin check')
+        for (def path in ['src/gametest/java', 'src/alpha2restore/food/java',
+                          'src/alpha2restore/split/preservation', 'src/alpha2restore/food/readout',
+                          'src/alpha2restore/food/provenance'])
+            p.sourceSets.main.java.srcDir(path)
+        p.sourceSets.main.java.exclude('**/ReadoutCheck.java')
+        p.tasks.named('processResources').configure {
+            from('src/main/resources/data/afterfall/structure/empty.nbt') { into 'data/afterfall_provenance/structure' }
+        }
+        p.tasks.withType(JavaExec).configureEach {
+            if (name != 'runGameTestServer') return
+            def target = new File(System.getenv('RUNNER_TEMP'), 'fridge-provenance')
+            doFirst {
+                if (!target.mkdirs()) throw new GradleException('Expected a new origin world')
+                workingDir target
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'afterfall_provenance'
+            }
+            doLast {
+                def log = new File(target, 'logs/latest.log').getText('UTF-8')
+                if (!log.contains('AF_ORIGIN new=') || !log.contains('All 1 required tests passed'))
+                    throw new GradleException('Missing origin evidence')
+            }
+        }
+    }
+}

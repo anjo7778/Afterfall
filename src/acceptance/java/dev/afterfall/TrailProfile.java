@@ -15,16 +15,18 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 /** Two disposable, matched moving camera passes in the same hosted client. */
 final class TrailProfile {
-    private enum Phase { MENU, LOADING, READY, PROFILE, END }
+    private enum Phase { MENU, LOADING, READY, PROFILE, SETTLE, LEAVE, REOPEN, CHECK, FINISH, END }
     private static volatile Phase phase=Phase.MENU;
     private static volatile boolean wild;
     private static long started;
     private static int tick;
+    private static String name;
+    private static int settle;
 
     static void client(Minecraft mc) {
         if (phase==Phase.LOADING && mc.screen instanceof TitleScreen) throw new IllegalStateException("profile world failed");
         if (phase==Phase.MENU && mc.screen instanceof TitleScreen title && mc.getSingleplayerServer()==null) {
-            String name="trail-"+UUID.randomUUID();
+            name="trail-"+UUID.randomUUID();
             var settings=new LevelSettings(name,GameType.SPECTATOR,false,Difficulty.PEACEFUL,false,
                     new GameRules(),WorldDataConfiguration.DEFAULT);
             var key=wild?ResourceKey.create(Registries.WORLD_PRESET,
@@ -38,17 +40,25 @@ final class TrailProfile {
             if (!ClientSceneProfile.begin(12)) throw new IllegalStateException("route profile");
             phase=Phase.PROFILE;
         } else if (phase==Phase.PROFILE && ClientSceneProfile.finished()) {
+            settle=0;
+            phase=Phase.SETTLE;
+        } else if (phase==Phase.LEAVE || phase==Phase.FINISH) {
+            boolean done=phase==Phase.FINISH;
             phase=Phase.END;
+            LogUtils.getLogger().info("AF_ROUTE closing wild={} rejoined={}",wild,done);
             mc.level.disconnect();
             mc.disconnect(new TitleScreen());
-            if (wild) {
-                LogUtils.getLogger().info("AF_ROUTE PASS generated clearings, roads and matched profiles");
+            if (done) {
+                LogUtils.getLogger().info("AF_ROUTE PASS generated clearings, roads, matched profiles and rejoin");
                 mc.stop();
             } else {
-                wild=true;
                 mc.setScreen(new TitleScreen());
-                phase=Phase.MENU;
+                phase=wild?Phase.REOPEN:Phase.MENU;
+                wild=true;
             }
+        } else if (phase==Phase.REOPEN && mc.screen instanceof TitleScreen && mc.getSingleplayerServer()==null) {
+            phase=Phase.CHECK;
+            mc.createWorldOpenFlows().openWorld(name,()->{throw new IllegalStateException("profile rejoin cancelled");});
         }
     }
 
@@ -76,6 +86,11 @@ final class TrailProfile {
             }
             tick=0;
             phase=Phase.READY;
+        } else if (phase==Phase.SETTLE && ++settle>=120) {
+            phase=Phase.LEAVE;
+        } else if (phase==Phase.CHECK && player.tickCount>=100) {
+            if (!(level.getChunkSource().getGenerator() instanceof WildGenerator)) throw new IllegalStateException("preset lost");
+            phase=Phase.FINISH;
         } else if (phase==Phase.PROFILE && ++tick%5==0) {
             player.connection.teleport(-tick*.95,102,0,90,36);
         }

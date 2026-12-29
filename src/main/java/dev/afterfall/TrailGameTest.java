@@ -13,6 +13,12 @@ import static dev.afterfall.Backcountry.*;
 
 @GameTestHolder(Afterfall.MOD_ID)
 public final class TrailGameTest {
+    private static void checkGrade(GameTestHelper h,Column a,Column b,int x,int z) {
+        if (b.road()==Road.NONE) return;
+        int difference=(a.surface()-b.surface())*8+a.eighths()-b.eighths();
+        if (Math.abs(difference)>5) h.assertTrue(false,"excessive step at "+x+","+z+": "+a+" to "+b);
+    }
+
     @GameTest(template="empty")
     @PrefixGameTestTemplate(false)
     public static void gradedCorridors(GameTestHelper h) {
@@ -28,19 +34,17 @@ public final class TrailGameTest {
                     var col=plan.sample(site,site.x()+u,v);
                     h.assertTrue(col.plot() && col.ground()==site.elevation(),"broken clearing");
                 }
-                int previous=0;
                 for (int x=site.x()-192;x<site.x()-half;x++) {
-                    int height=0;
+                    int count=0;
                     for (int z=-11;z<=11;z++) {
                         var col=plan.sample(site,x,z);
                         if (col.road()==Road.NONE) continue;
-                        height=col.surface()*8+col.eighths();
+                        count++;
                         if (col.road()==Road.DECK) bridges++;
-                        if (col.road()==Road.TRACK) break;
+                        checkGrade(h,col,plan.sample(plan.site(x-1,z),x-1,z),x,z);
+                        checkGrade(h,col,plan.sample(site,x,z+1),x,z);
                     }
-                    h.assertTrue(height>0,"spur gap");
-                    h.assertTrue(previous==0 || Math.abs(previous-height)<=5,"excessive grade "+site+" at "+x);
-                    previous=height;
+                    h.assertTrue(count>=3,"spur gap");
                 }
             }
         }

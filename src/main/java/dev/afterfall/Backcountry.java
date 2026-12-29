@@ -60,7 +60,7 @@ final class Backcountry {
         double north=Math.abs(x-12*Math.sin(b)+192);
         north=Math.abs(north-SPAN*Math.rint(north/SPAN));
         double trunk=Math.min(east,north);
-        double spur=u< -half || u>170?Math.abs(v-trailZ):Double.MAX_VALUE;
+        double spur=u< -half || u>=192+12*Math.sin(b)-2.6?Math.abs(v-trailZ):Double.MAX_VALUE;
         double river=Math.abs(u+151-6*Math.sin(b*1.5));
         double waves=Math.sin(a*1.7)*Math.cos(b*1.4);
         double local=switch(s.land) {

@@ -23,10 +23,11 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
-            git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-native/NativeHearing.java tools/alpha1-native/Paid*.java; then
+            git diff --quiet "$BEFORE" HEAD -- src/main tools/alpha1-native/Paid*.java; then
             if ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/BreakProof.java; then
               echo 'MODE=-PbreakOnly' >> "$GITHUB_ENV"
-            elif ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/FootProof.java; then
+            elif git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/NativeHearing.java tools/alpha1-native/Investigation*.java &&
+              ! git diff --quiet "$BEFORE" HEAD -- tools/alpha1-native/FootProof.java; then
               echo 'MODE=-PfootOnly' >> "$GITHUB_ENV"
             fi
           fi

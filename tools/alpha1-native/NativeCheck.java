@@ -376,7 +376,7 @@ public final class NativeCheck {
         var level = event.getServer().overworld();
         if (level.players().isEmpty()) return;
         var player = level.players().getFirst();
-        check(level.players().size() == 1 && level.getSeed() == 7221L && ++age < (BREAK_ONLY ? 560 : 450), "deadline or wrong world");
+        check(level.players().size() == 1 && level.getSeed() == 7221L && ++age < (BREAK_ONLY ? 700 : 450), "deadline or wrong world");
         if (stage == Stage.START) {
             if (player.tickCount >= 100 && player.onGround()) setup(level, player);
             return;

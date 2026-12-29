@@ -101,8 +101,10 @@ final class NativeHearing {
             var search = active.get(zombie);
             if (search == null) return;
             var nav = zombie.getNavigation();
-            if (!zombie.isAlive() || ZombieHearing.busy(zombie) || nav.isDone() || nav.getPath() != search.path()) {
+            var investigation = (Investigation) nav;
+            if (!zombie.isAlive() || ZombieHearing.busy(zombie) || nav.isDone() || !investigation.afterfall$owns()) {
                 active.remove(zombie);
+                investigation.afterfall$release();
             } else if (level.getGameTime() >= search.until() || !owns(level)
                     || !level.hasChunkAt(BlockPos.containing(search.point()))) {
                 active.remove(zombie);
@@ -134,7 +136,7 @@ final class NativeHearing {
         if (!(event.getLevel() instanceof ServerLevel)) return;
         if (event.getEntity() instanceof LivingEntity actor) feet.remove(actor);
         if (event.getEntity() instanceof Zombie mob) {
-            active.remove(mob);
+            if (active.remove(mob) != null) ((Investigation) mob.getNavigation()).afterfall$release();
             next.remove(mob);
         }
     }
@@ -160,6 +162,7 @@ final class NativeHearing {
             next.put(mob, now + 60);
             var nav = mob.getNavigation();
             if (nav.moveTo(point.x, point.y, point.z, 1.0) && nav.getPath() != null) {
+                ((Investigation) nav).afterfall$claim();
                 active.put(mob, new Search(point, nav.getPath(), now + lifetime.get()));
             }
         }
@@ -179,6 +182,11 @@ final class NativeHearing {
     }
 
     private static boolean audible(ServerLevel level, Zombie mob, Vec3 point, int radius) {
+        int walls = obstacles(level, mob, point);
+        return walls >= 0 && mob.position().distanceToSqr(point) <= Math.pow(Math.max(0, radius - 4 * walls), 2);
+    }
+
+    static int obstacles(ServerLevel level, Zombie mob, Vec3 point) {
         var start = mob.getEyePosition();
         int n = (int) Math.ceil(start.distanceTo(point));
         int walls = 0;
@@ -186,10 +194,10 @@ final class NativeHearing {
         for (int i = 1; i < n && walls < 3; i++) {
             var p = BlockPos.containing(start.lerp(point, (double) i / n));
             if (p.equals(previous)) continue;
-            if (!level.hasChunkAt(p)) return false;
+            if (!level.hasChunkAt(p)) return -1;
             if (level.getBlockState(p).canOcclude()) walls++;
             previous = p;
         }
-        return mob.position().distanceToSqr(point) <= Math.pow(Math.max(0, radius - 4 * walls), 2);
+        return walls;
     }
 }

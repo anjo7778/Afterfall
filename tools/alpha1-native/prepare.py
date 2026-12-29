@@ -39,7 +39,7 @@ edit(engine, "if (distance >= 1.6)", """FootProof.sample(walker, true, last != n
 
 with (resources / "nativecheck.mixins.json").open("x") as file:
     json.dump(dict(required=True, minVersion="0.8", package="dev.afterfall.shotprobe",
-                   compatibilityLevel="JAVA_21", mixins=["PaidPostMixin"]), file)
+                   compatibilityLevel="JAVA_21", mixins=["PaidPostMixin", "InvestigationMixin"]), file)
 with (resources / "META-INF/neoforge.mods.toml").open("a") as file:
     file.write('\n[[mixins]]\nconfig="nativecheck.mixins.json"\n')
 with Path("build.gradle").open("a") as file:

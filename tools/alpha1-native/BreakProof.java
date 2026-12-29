@@ -23,6 +23,7 @@ public final class BreakProof {
     private static Result result;
     private static int events, requests, starts, stopsAt410;
     private static boolean preplaced, originalExpiry;
+    private static BlockPos ordinaryDestination;
 
     private static void check(boolean ok, String why) {
         if (!ok) throw new IllegalStateException("AF_BREAK ERROR " + result + " " + why);
@@ -54,6 +55,13 @@ public final class BreakProof {
             check(level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState()), "place stone");
         }
         if (outcome == Result.MERGE) RouteTrace.change(preplaced ? "already_present" : "after_place");
+        if (preplaced) {
+            var point = at.getCenter();
+            int obstacles = NativeHearing.obstacles(level, listener, point);
+            int radius = NativeHearing.Cue.BREAK.blocks.get() - 4 * obstacles;
+            check(!rain && obstacles == walls && listener.position().distanceToSqr(point) <= radius * radius,
+                    "preplaced neighbor changed audible range");
+        }
         expected = actor;
         try {
             check(level.destroyBlock(at, false, actor), "destroy stone");
@@ -71,11 +79,34 @@ public final class BreakProof {
                 && NativeCheck.count(NativeHearing.Cue.GLASS) == 0, "duplicate or missing response");
         if (outcome == Result.START) {
             check(route != null && at.equals(BlockPos.containing(route.point())), "wrong fixed point");
-            RouteTrace.start(listener, starts);
+            check(((Investigation) listener.getNavigation()).afterfall$owns(), "unclaimed new route");
+            if (starts <= 5) RouteTrace.start(listener, starts);
         } else {
             check(route == old, "unexpected route or redirected listener");
             if (outcome == Result.MERGE) RouteTrace.change("after_break");
         }
+    }
+
+    private static void takeover(Zombie listener, BlockPos other) {
+        var nav = listener.getNavigation();
+        var original = nav.getPath();
+        var search = NativeHearing.search(listener);
+        check(search != null && original != null && search.path() == original, "missing initial investigation");
+        ordinaryDestination = other == null ? original.getTarget() : other;
+        check(other == null ? nav.moveTo(original, 1.0)
+                : nav.moveTo(other.getX() + 0.5, other.getY(), other.getZ() + 0.5, 1.0), "ordinary command");
+        check(!nav.isDone() && !((Investigation) nav).afterfall$owns()
+                && (other == null ? original == nav.getPath() : !original.getTarget().equals(other))
+                && ordinaryDestination.equals(nav.getPath().getTarget()), "command did not take ownership");
+    }
+
+    private static void verifyOrdinary(Zombie listener, boolean same) {
+        var nav = listener.getNavigation();
+        check(NativeHearing.search(listener) == null && !((Investigation) nav).afterfall$owns()
+                && NativeCheck.expiryCount() == 5 && !nav.isDone() && ordinaryDestination.equals(nav.getPath().getTarget()),
+                "ordinary route interrupted");
+        LogUtils.getLogger().info("AF_BREAK ORDINARY same={} active=true expired={}", same, NativeCheck.expiryCount());
+        nav.stop();
     }
 
     static boolean tick(int age, ServerLevel level, ServerPlayer owner, Responder soldier, Zombie listener, BlockPos base) {
@@ -113,12 +144,13 @@ public final class BreakProof {
                 level.setWeatherParameters(6000, 0, false, false);
             }
             case 509 -> {
-                check(level.setBlockAndUpdate(outer.east(), Blocks.STONE.defaultBlockState()), "preplace second stone");
+                // Lateral placement keeps the original one-wall geometry for both events.
+                check(level.setBlockAndUpdate(outer.south(), Blocks.STONE.defaultBlockState()), "preplace second stone");
                 preplaced = true;
             }
             case 510 -> {
                 hit(level, owner, listener, outer, false, 1, Result.START);
-                hit(level, soldier, listener, outer.east(), false, 1, Result.MERGE);
+                hit(level, soldier, listener, outer.south(), false, 1, Result.MERGE);
             }
             case 540 -> {
                 RouteTrace.summary("preplaced", listener);
@@ -126,6 +158,20 @@ public final class BreakProof {
                 check(events == 13 && requests == 11 && starts == 5 && NativeCheck.expiryCount() == stopsAt410 + 1
                         && NativeHearing.search(listener) == null && listener.getNavigation().isDone()
                         && RouteTrace.clean(), "preplaced expiry or ownership");
+                preplaced = false;
+            }
+            case 580 -> {
+                hit(level, owner, listener, outer, false, 1, Result.START);
+                takeover(listener, null);
+            }
+            case 610 -> verifyOrdinary(listener, true);
+            case 650 -> {
+                hit(level, soldier, listener, outer, false, 1, Result.START);
+                takeover(listener, base.offset(7, 0, 2));
+            }
+            case 680 -> {
+                verifyOrdinary(listener, false);
+                check(events == 15 && requests == 13 && starts == 7, "takeover response totals");
                 return true;
             }
         }

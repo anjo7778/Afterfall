@@ -1,0 +1,160 @@
+name: Combined BD2 no-grant GameTest
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-bd2-none
+  cancel-in-progress: false
+
+jobs:
+  bd2-none:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CORE: d4c1766a42e702b3c72e9d02d1fc803371742bec
+      CHECKS: d93b312e00514d43eeb5121feefc315b62c9a75d
+    steps:
+      - name: Require the combined GitHub-hosted runner
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CHECKS }}
+          path: checks
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/alpha5/bellduty/dev/afterfall/BellDuty.java
+            /src/alpha5/residentbell/dev/afterfall/ResidentBellDuty.java
+            /src/alpha5/residentbellcheck/dev/afterfall/ResidentBellCheck.java
+            /tools/resident-bell-check.init.gradle
+
+      - name: Stage the unchanged core and only four reviewed inputs
+        run: |
+          set -euo pipefail
+          [[ "$(git -C core rev-parse HEAD)" == "$CORE" && "$(git -C checks rev-parse HEAD)" == "$CHECKS" ]]
+          [[ "$(git -C core rev-parse HEAD:src/main)" == 691a566bf2ac5b04b967c893bac97e6e4234996a ]]
+          root=$(mktemp -d "$RUNNER_TEMP/bd2-none-XXXXXXXX")
+          mkdir "$root/project" "$root/jdk" "$root/home"
+          git -C core archive HEAD src/main build.gradle settings.gradle gradle.properties | tar -x -C "$root/project"
+          while read -r blob file; do
+            [[ "$(git -C checks rev-parse "HEAD:$file")" == "$blob" ]]
+            [[ -f "checks/$file" && ! -L "checks/$file" && ! -e "$root/project/$file" ]]
+            mkdir -p "$root/project/$(dirname "$file")"
+            git -C checks cat-file blob "$blob" > "$root/project/$file"
+            [[ "$(git hash-object --no-filters "$root/project/$file")" == "$blob" ]]
+          done <<'INPUTS'
+          6227272d1c87a524c84ad0c79ccd236392d302db src/alpha5/bellduty/dev/afterfall/BellDuty.java
+          bb0252160b36bb90c03fdeec57df61143a7c2c85 src/alpha5/residentbell/dev/afterfall/ResidentBellDuty.java
+          353676f3147e05d3d15d9d7c0e22ff682c636d55 src/alpha5/residentbellcheck/dev/afterfall/ResidentBellCheck.java
+          b9f831352b493a646d8107fad238632986886001 tools/resident-bell-check.init.gradle
+          INPUTS
+          # All ten unrelated core test holders share the afterfall namespace.
+          # Filter those source files only in this invocation. Keep the original settings and empty template.
+          cat > "$root/only-bd2.init.gradle" <<'GRADLE'
+          rootProject {
+              plugins.withId('java-library') {
+                  sourceSets.main.java.exclude 'dev/afterfall/*GameTest.java'
+              }
+          }
+          GRADLE
+          echo "BD2_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Verify the pinned toolchain before extraction
+        run: |
+          set -euo pipefail
+          cd "$BD2_ROOT"
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz'
+          echo 'bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e  jdk.tgz' | sha256sum --check --status
+          curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            -o gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip'
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum --check --status
+          tar -xzf jdk.tgz -C jdk --strip-components=1
+          unzip -q gradle.zip
+
+      - name: Require exactly one GameTest and all four no-grant assertions
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          cd "$BD2_ROOT/project"
+          [[ "$HOST" == github-hosted && ! -e run && ! -e build && ! -e .gradle ]]
+          # Pass the runner context into Gradle itself. The last init script enforces it.
+          status=0
+          env -i HOME="$BD2_ROOT/home" LANG=C.UTF-8 PATH="$BD2_ROOT/jdk/bin:$PATH" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$HOST" \
+            JAVA_HOME="$BD2_ROOT/jdk" GRADLE_USER_HOME="$BD2_ROOT/gradle-home" \
+            timeout --kill-after=30s 22m "$BD2_ROOT/gradle-9.2.1/bin/gradle" \
+            --stacktrace --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan \
+            --max-workers=1 --console=plain -Porg.gradle.java.installations.auto-detect=false \
+            -Porg.gradle.java.installations.auto-download=false "-Porg.gradle.java.installations.paths=$BD2_ROOT/jdk" \
+            -I "$BD2_ROOT/only-bd2.init.gradle" -I tools/resident-bell-check.init.gradle \
+            runGameTestServer > "$BD2_ROOT/console.txt" 2>&1 || status=$?
+          if (( status != 0 )); then
+            report="$BD2_ROOT/console.txt"
+            stage=setup
+            if (( status == 124 || status == 137 )); then stage=timeout
+            elif grep -qF 'AF5 bell duty: the authority failed' "$report"; then stage=authority
+            elif grep -Eq 'ResidentBell(Check|Duty)\.java:[0-9]+: error:|BellDuty\.java:[0-9]+: error:|^> Task :compileJava FAILED' "$report"; then stage=compile
+            elif grep -qF '> Task :runGameTestServer' "$report"; then stage=gametest
+            fi
+            grep -Eo "OutOfMemoryError|[A-Za-z]+\.java:[0-9]+: error: [A-Za-z ]+|[a-z.-]+\.gradle' line: [0-9]+|Could not [A-Za-z ]+|Cannot [A-Za-z ]+|[A-Za-z]+Exception|Needs Phase 4|The run ended without|unknown property '[a-zA-Z]+'|^> Task :[A-Za-z]+ FAILED" "$report" | head -15 || true
+            echo "BD2_NONE FAIL stage=$stage"
+            exit 1
+          fi
+          python3 -I - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          def require(ok, stage):
+              if not ok:
+                  raise SystemExit("BD2_NONE FAIL stage=" + stage)
+
+          console = (Path(os.environ["BD2_ROOT"])/"console.txt").read_text(errors="replace")
+          require(re.findall(r"^> Task :(runGameTestServer|runClient|runServer|runData|test|build)\b", console, re.M) == ["runGameTestServer"]
+                  and len(re.findall(r"^> Task :runGameTestServer[ \t]*$", console, re.M)) == 1
+                  and console.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in console, "task")
+          logs = list(Path("run").glob("*/logs/latest.log"))
+          require(len(logs) == 1 and logs[0].parents[1].name.lower() == "gametestserver", "fresh-log")
+          log = logs[0].read_text(errors="replace")
+          # The pinned method calls nobody() once each for police, soldier, medic and villager.
+          # Each asserts exactly Answer.NOT_GRANTED before the shared marker, then helper.succeed().
+          marker = "AF5 resident bell none PASS residents=4"
+          require(log.count(marker) == 1 and log.count("AF5 resident bell") == 1
+                  and len(re.findall(re.escape(marker) + r"[ \t]*$", log, re.M)) == 1, "four-denials")
+          totals = re.findall(r"GameTestServer[^\n]*All (\d+) required tests? passed", console)
+          require(totals == ["1"], "required-count")
+          require(not re.search(r"AF5 bell duty:|AF4_BD2|AF_GUARD|AF5 resident bell (?:live|revoked)|"
+                                r"\bFATAL\b|Crash report saved|Exception in server tick loop|"
+                                r"Encountered an unexpected exception|AssertionError|"
+                                r"^\s*at dev\.afterfall\.(?:BellDuty|ResidentBell)", log+"\n"+console, re.I | re.M),
+                  "authority-or-crash")
+          require(not any(path for pattern in ("crash-reports/*.txt", "hs_err_pid*", "eula.txt")
+                          for path in Path(".").rglob(pattern)), "unexpected-output")
+          require(not list(Path("build/libs").glob("*.jar")), "packaging")
+          PY
+          echo "AF_BD2_NONE PASS core=$CORE checks=$CHECKS required=1 residents=4 police=NOT_GRANTED soldier=NOT_GRANTED medic=NOT_GRANTED villager=NOT_GRANTED" | tee -a "$GITHUB_STEP_SUMMARY"

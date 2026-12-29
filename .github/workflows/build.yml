@@ -13,8 +13,11 @@ jobs:
   bd2-founder:
     if: github.event_name == 'push' && github.event.before == 'e1504ca3b70557c527ceafe9b03a04e3c185fa1b' && github.event.head_commit.message == '[bd2-host] Forward verified runner environment into founder check' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
     uses: ./.github/workflows/alpha03-bd2-founder.yml
+  bd2-none:
+    if: github.event_name == 'push' && github.event.before == '806a62ccd2335d29b1c9075a5f756b1cefd48213' && github.event.head_commit.message == '[bd2-none] Check four residents without guard grants' && github.run_attempt == 1 && github.repository == 'anjo7778/Afterfall' && github.ref == 'refs/heads/codex/ci-alpha03-combined'
+    uses: ./.github/workflows/alpha03-bd2-none.yml
   core:
-    if: github.event_name != 'push' || github.event.before != 'e1504ca3b70557c527ceafe9b03a04e3c185fa1b' || github.event.head_commit.message != '[bd2-host] Forward verified runner environment into founder check'
+    if: github.event_name != 'push' || github.event.before != '806a62ccd2335d29b1c9075a5f756b1cefd48213' || github.event.head_commit.message != '[bd2-none] Check four residents without guard grants'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

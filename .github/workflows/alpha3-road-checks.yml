@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   check:
-    if: ${{ !contains(github.event.head_commit.message, '[building-survey]') && !contains(github.event.head_commit.message, '[worldgen]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[building-survey]') && !contains(github.event.head_commit.message, '[worldgen]') && !contains(github.event.head_commit.message, '[service-loot]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

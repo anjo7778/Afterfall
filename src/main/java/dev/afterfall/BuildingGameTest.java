@@ -57,6 +57,17 @@ public final class BuildingGameTest {
         helper.succeed();
     }
 
+    /** Loot that another modifier adds is only seen by the last one. See StoredStackLimits. */
+    @PrefixGameTestTemplate(false)
+    @GameTest(template = "empty")
+    public static void stackLimitsRunLast(GameTestHelper helper) {
+        int hash = StoredStackLimits.ID.hashCode();
+        helper.assertTrue(((hash ^ hash >>> 16) & 0xFFFF) == 0xFFFF, "not in the last bucket: " + StoredStackLimits.ID);
+        var file = StoredStackLimits.ID.withPath(path -> "loot_modifiers/" + path + ".json");
+        helper.assertTrue(helper.getLevel().getServer().getResourceManager().getResource(file).isPresent(), "missing " + file);
+        helper.succeed();
+    }
+
     private static boolean parses(String json) {
         return BuildingBlueprint.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).isSuccess();
     }

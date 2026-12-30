@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
@@ -17,8 +18,13 @@ import net.neoforged.neoforge.common.loot.LootModifier;
  * Part of alpha3Worldgen, off by default. LesRaisins adds max_stack_size to its items when they are read from a save, so
  * fresh loot does not stack with older loot. This lets the mod's own reading code add it when the loot is rolled.
  * A stack changes only if that one component, equal to the limit already in effect, is the whole difference.
+ *
+ * <p>It must see the loot that other mods' modifiers add. NeoForge 21.1 collects modifiers in a HashMap, so they run in the
+ * order of their hashes and not as listed. The odd ending of {@link #ID} puts it in the last bucket of any such map up to
+ * 65,536 buckets. Loading after the loot mods, see neoforge.mods.toml, covers that bucket and any later NeoForge that keeps the order.
  */
 final class StoredStackLimits extends LootModifier {
+    static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(Afterfall.MOD_ID, "last_stored_stack_limits_iaha");
     static final MapCodec<StoredStackLimits> CODEC =
             RecordCodecBuilder.mapCodec(instance -> codecStart(instance).apply(instance, StoredStackLimits::new));
 

@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
+import json
 from pathlib import Path
 import unittest
 
@@ -207,11 +208,18 @@ class BlueprintTests(unittest.TestCase):
                 self.assertEqual([], self.site_problems(name.split(":")[1], change))
         self.assertEqual([], self.site_problems("fortress", move))
 
-    def test_examples_are_outside_the_mod(self):
-        """Nothing under src may contain these files, so no build can ship or load them."""
+    def test_mod_ships_exactly_the_checked_blueprints(self):
+        """The mod loads the buildings and rooms. Example sites, plans and districts stay outside every build."""
         source = FOLDER.parents[2] / "src"
-        self.assertTrue(source.is_dir())
-        self.assertEqual([], [p for p in source.rglob("*.json") if p.stem in
+        shipped = source / "main/resources/data/afterfall/afterfall/building"
+        found = {}
+        for path in shipped.glob("*.json"):
+            data = json.loads(path.read_text(encoding="utf8"))
+            data.update(data.pop("room", {}))
+            found["afterfall:" + path.stem] = data
+        self.assertEqual({key: {name: value for name, value in blueprint.items() if name not in ("format", "id", "status")}
+                          for key, blueprint in self.blueprints.items()}, found)
+        self.assertEqual([], [p for p in source.rglob("*.json") if p.parent != shipped and p.stem in
                               {path.stem for path in FOLDER.rglob("*.json")}])
 
 

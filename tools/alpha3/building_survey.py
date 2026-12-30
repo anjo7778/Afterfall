@@ -92,7 +92,7 @@ def report(loot, beds, blocks, pieces, texts):
             box = [f"{min(axis)}..{max(axis)}" for axis in zip(*spots)]
             names = Counter(name for key in group for name in blocks.get(key, ()))
             lines.append(f"  {size(group)} at x {box[0]} y {box[1]} z {box[2]}; {len(group)} chunks; all {dict(Counter(category(row[2]) for row in rows).most_common())}; "
-                         f"bed halves {sum(len(beds.get(key, ())) for key in group)}; blocks {[name for name, _ in names.most_common(8)]}")
+                         f"bed halves {sum(len(beds.get(key, ())) for key in group)}; blocks {sorted(names)[:8]}")
     for name, count in sorted(pieces.items()):
         lines.append(f"PIECE FIELD {name} {count}")
     for name, values in sorted(texts.items()):

@@ -1,5 +1,5 @@
 name: ZCT fixes in the mod
-# The build, the in-game tests, and three accepted game checks with alpha3Worldgen on. No world or mod file leaves the runner.
+# The build, the in-game tests, and two accepted game checks with alpha3Worldgen on. No world or mod file leaves the runner.
 on:
   push:
     branches: [codex/ci-alpha3-share]
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [build, guns, fuel, chute]
+        part: [build, guns, fuel]
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4

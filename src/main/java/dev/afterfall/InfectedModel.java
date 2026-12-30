@@ -153,7 +153,13 @@ final class InfectedModel extends ZombieModel<Zombie> {
         }
         if (!mob.crawling()) {
             var grip=mob.liftingMaw();
-            if (grip!=null) liftedStanding(grip.elapsed()+age-mob.tickCount);
+            if (grip!=null) {
+                float t=grip.elapsed()+age-mob.tickCount;
+                if (t>=Gutmaw.UPRIGHT_TICKS-6) mob.lastClientTuck=mob.tickCount;
+                liftedStanding(t);
+            } else if (mob.tickCount-mob.lastClientTuck<=3) {
+                liftedStanding(Gutmaw.UPRIGHT_TICKS);
+            }
         }
         hat.copyFrom(head);
     }

@@ -38,6 +38,9 @@ final class Infected extends Zombie {
     private static final String ANATOMY_KEY = "afterfall:anatomy_v1";
     private int dormantInjuries;
     int lastClientInjuries = -1;
+    // The plant and its victim receive separate tracking updates. Retain the final
+    // tucked pose briefly if the jaws close before the death update arrives.
+    int lastClientTuck = -10;
     private static final Strain[] TYPES = Strain.values();
     private long born = -1;
     private int cooldown;

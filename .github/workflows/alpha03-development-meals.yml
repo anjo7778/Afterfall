@@ -1,0 +1,585 @@
+name: Development meals and courier conservation
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+concurrency:
+  group: afterfall-alpha03-client
+  cancel-in-progress: false
+
+jobs:
+  verify-meals:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '1e9cbc3781cc40c34cb04b7a5429a59312df56da' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[development-meals] Verify the two meal changes on the development core'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PARENT: 1e9cbc3781cc40c34cb04b7a5429a59312df56da
+      BASE: cfef39a62f945b2ef3e2d684d481cfa62d4457e3
+      DONOR: 007016bb4b93ad95e417a23a69d1c80c75026c7e
+      AF_MEALS_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - name: Require a fresh public combined push on hosted Linux
+        env:
+          HOST: ${{ runner.environment }}
+          BEFORE: ${{ github.event.before }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=identity
+          trap 'if (( $? != 0 )); then echo "AF_MEALS_HOLD $stage"; fi' EXIT
+          [[ "$GITHUB_ACTIONS" == true && "$HOST" == github-hosted && "$RUNNER_OS/$RUNNER_ARCH" == Linux/X64 ]]
+          [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha03-combined ]]
+          [[ "$AF_MEALS_VISIBILITY" == public && "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$BEFORE" == "$PARENT" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" != "$PARENT" && "$GITHUB_SHA" != "$BASE" && "$GITHUB_SHA" != "$DONOR" ]]
+          [[ "$SUBJECT" == '[development-meals] Verify the two meal changes on the development core' ]]
+          stage=tools
+          for tool in git cmp curl sha256sum tar unzip timeout env Xvfb xvfb-run xauth; do command -v "$tool" >/dev/null; done
+          stage=python
+          command -v python3 >/dev/null
+          env -i PATH="$PATH" LANG=C.UTF-8 python3 -I -B -c 'import json,subprocess,sys,time; sys.exit(sys.version_info < (3,11))'
+          stage=workspace
+          [[ -d "$RUNNER_TEMP" && -w "$RUNNER_TEMP" && -d "$GITHUB_WORKSPACE" && -w "$GITHUB_WORKSPACE" ]]
+          [[ ! -e "$RUNNER_TEMP/meal-check" && ! -L "$RUNNER_TEMP/meal-check" ]]
+
+          # Only this anonymous GET may retry. Keep the body and HTTP details in memory.
+          stage=api-transport
+          result=0
+          env -i PATH="$PATH" LANG=C.UTF-8 timeout --kill-after=3s 75s python3 -I -B - <<'PY' || result=$?
+          import json, subprocess, sys, time
+
+          def invalid(*args):
+              raise ValueError()
+
+          def unique(pairs):
+              data = dict(pairs)
+              if len(data) != len(pairs):
+                  invalid()
+              return data
+
+          request = [
+              "curl", "-q", "--silent", "--proto", "=https", "--connect-timeout", "6",
+              "--max-time", "15", "--max-filesize", "1048576", "--write-out", r"\n%{http_code}",
+              "--header", "Accept: application/vnd.github+json", "--user-agent", "Afterfall-public-meals-check",
+              "https://api.github.com/repos/anjo7778/Afterfall",
+          ]
+          for delay in (0, 2, 4):
+              time.sleep(delay)
+              try:
+                  response = subprocess.run(request, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, timeout=19, check=False)
+              except subprocess.TimeoutExpired:
+                  failure = 20
+                  continue
+              except OSError:
+                  sys.exit(20)
+              if response.returncode:
+                  if response.returncode not in (6, 7, 16, 18, 28, 52, 55, 56, 92):
+                      sys.exit(20)
+                  failure = 20
+                  continue
+              body, sep, code = response.stdout.rpartition(b"\n")
+              if not sep or code == b"000":
+                  sys.exit(20)
+              if code in (b"408", b"500", b"502", b"503", b"504"):
+                  failure = 21
+                  continue
+              if code != b"200":
+                  sys.exit({b"403": 24, b"404": 25, b"429": 26}.get(code, 21))
+              try:
+                  repo = json.loads(body.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+              except (ValueError, RecursionError):
+                  sys.exit(22)
+              if not isinstance(repo, dict):
+                  sys.exit(22)
+              if not (type(repo.get("id")) is int and repo["id"] == 1510759976
+                      and repo.get("full_name") == "anjo7778/Afterfall"
+                      and repo.get("visibility") == "public" and repo.get("private") is False):
+                  sys.exit(23)
+              sys.exit(0)
+          sys.exit(failure)
+          PY
+          case "$result" in
+            0) : ;;
+            20|124|137) stage=api-transport; exit 1 ;;
+            21) stage=api-status; exit 1 ;;
+            22) stage=api-json; exit 1 ;;
+            23) stage=api-visibility; exit 1 ;;
+            24) stage=api-status-403; exit 1 ;;
+            25) stage=api-status-404; exit 1 ;;
+            26) stage=api-status-429; exit 1 ;;
+            *) stage=python; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/build.yml
+            /.github/workflows/alpha03-development-meals.yml
+      - name: Require the exact two-workflow change
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF_MEALS_HOLD revision"' ERR
+          cd qa
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$PARENT" ]]
+          [[ "$(git show -s --format=%B HEAD)" == '[development-meals] Verify the two meal changes on the development core' ]]
+          [[ "$(git rev-parse "$PARENT:.github/workflows")" == d038fd55aceb5d0937cbaedbd2637481c0dd117f ]]
+          [[ "$(git rev-parse "$PARENT:.github/workflows/build.yml")" == e2fe021293c32a4d5521dcdf3cf8c817d0088faf ]]
+          [[ "$(git rev-parse HEAD:.github/workflows/build.yml)" == 526e4ab71dc9c603c5fa20dd2f73314f596cdaa9 ]]
+          root="$RUNNER_TEMP/meal-check"
+          mkdir "$root"
+          git diff --name-status --no-renames "$PARENT" HEAD | tr '\t' ' ' > "$root/delta"
+          cmp -s - "$root/delta" <<'DELTA'
+          A .github/workflows/alpha03-development-meals.yml
+          M .github/workflows/build.yml
+          DELTA
+          while read -r change file; do
+            [[ -f "$file" && ! -L "$file" && "$(git ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done < "$root/delta"
+          echo "STAGE=$root" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /build.gradle
+            /gradle.properties
+            /settings.gradle
+            /src/main/
+            /src/test/
+            /src/gametest/
+            /src/alpha4Client/
+            /tools/alpha4-client.gradle
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.DONOR }}
+          path: proof
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/java/dev/afterfall/CampLife.java
+            /src/main/java/dev/afterfall/SupplyWarehouse.java
+            /src/test/java/dev/afterfall/GovernorSpareBreadTest.java
+            /src/gametest/java/dev/afterfall/WarehouseBreadGameTest.java
+            /src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+
+      - name: Isolate development with two production replacements and three test profiles
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=base
+          trap 'echo "AF_MEALS_HOLD $stage"' ERR
+          [[ "$(git -C base rev-parse HEAD)" == "$BASE" && "$(git -C proof rev-parse HEAD)" == "$DONOR" ]]
+          while read -r pin path; do
+            [[ "$(git -C base rev-parse "HEAD:$path")" == "$pin" && -e "base/$path" && ! -L "base/$path" ]]
+          done <<'BASE'
+          f288702d2fa16d3cdf0035b15a9fcbc552cd88e7 LICENSE
+          efc3d30fdf9a423076f180b521f7c9a79548c68c build.gradle
+          8c2705e4405a68a600b76690539ba8ec52086dd5 gradle.properties
+          3a3e5b92d701e4bfb482e941535126a342c5a729 settings.gradle
+          2ef16ae6b4cb3881270e204ebf23f5888b577601 src/main
+          0838ec496ac8fc0983c5647f8ee60a2bf449ac2b src/test
+          80b74d7aca4c4adcb6e568b117bbf634987e11fc src/gametest
+          e76be143955022c47fbd7331598d2793b59a66f7 src/alpha4Client
+          7c2f94a88518fe27df8a9d1e14cfadb9af408e11 tools/alpha4-client.gradle
+          74af87126e28d96aec5f55c4428735fe7d800fbe src/main/java/dev/afterfall/CampLife.java
+          8c88646bc6dc5e4dea119c6804384eabbf916edc src/main/java/dev/afterfall/SupplyWarehouse.java
+          5aa300687e986e67cef6dd629ca58af3f743498b src/alpha4Client/java/dev/afterfall/RecruitmentClientCheck.java
+          BASE
+          stage=donor
+          while read -r pin path; do
+            [[ "$(git -C proof rev-parse "HEAD:$path")" == "$pin" && -f "proof/$path" && ! -L "proof/$path" ]]
+            [[ "$(git -C proof ls-tree HEAD -- "$path" | cut -d ' ' -f1)" == 100644 ]]
+          done <<'DONOR'
+          0cd357c6b5c79a1153c7abf82033b58a3a7cf8a8 src/main/java/dev/afterfall/CampLife.java
+          1720c6269fc781d45177decc2ada40b965716f8d src/main/java/dev/afterfall/SupplyWarehouse.java
+          18fb8f590b11313f6b068634e798ea61cd02a281 src/test/java/dev/afterfall/GovernorSpareBreadTest.java
+          369d0b709b35aa1185bfa7e0f98d7e4043e77095 src/gametest/java/dev/afterfall/WarehouseBreadGameTest.java
+          d85649e79f0b98affeb7720ec0a2ed6ced6d8d17 src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+          DONOR
+          stage=preimage
+          mkdir "$STAGE/project"
+          git -C base archive HEAD -- LICENSE build.gradle settings.gradle gradle.properties src/main | tar -xf - -C "$STAGE/project"
+          (cd "$STAGE/project" && sha256sum --check --strict --status) <<'BEFORE'
+          e488ed9ed80f2b5678e0d2e4b67321e85614571c080b7953d2a418854b27a01a  src/main/java/dev/afterfall/CampLife.java
+          32b75fe04c5fab7c7652139547df78d2743a2103fa30eda205edc15312058111  src/main/java/dev/afterfall/SupplyWarehouse.java
+          BEFORE
+          stage=postimage
+          git -C proof archive HEAD -- src/main/java/dev/afterfall/CampLife.java src/main/java/dev/afterfall/SupplyWarehouse.java | tar -xf - -C "$STAGE/project"
+          (cd "$STAGE/project" && sha256sum --check --strict --status) <<'AFTER'
+          f60f13204dec5429962101e220da8ffefc6e38a95121a63291df4a5cb8cfecb9  src/main/java/dev/afterfall/CampLife.java
+          bc3de9d60732b2d3596cf41e8ebc73dee5e43c6e8447f0d93aeaa56aac821054  src/main/java/dev/afterfall/SupplyWarehouse.java
+          AFTER
+          cat > "$STAGE/main.py" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+          root = Path("src/main")
+          rows = []
+          for path in sorted(root.rglob("*"), key=str):
+              if path.is_symlink() or not (path.is_dir() or path.is_file()):
+                  sys.exit(1)
+              if path.is_file():
+                  data = path.read_bytes()
+                  blob = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+                  rows.append(f"{blob}  {path}\n")
+          if len(rows) != 98 or hashlib.sha256("".join(rows).encode()).hexdigest() != "77bb0cd6e1e004b14354d525488dfb243cff1fd82fb949efe5ede5101381b9ad":
+              sys.exit(1)
+          PY
+          (cd "$STAGE/project" && python3 -I -B "$STAGE/main.py")
+          stage=fixtures
+          for profile in unit server client; do cp -a "$STAGE/project" "$STAGE/$profile"; done
+          git -C base archive HEAD -- src/test | tar -xf - -C "$STAGE/unit"
+          git -C base archive HEAD -- src/gametest | tar -xf - -C "$STAGE/server"
+          git -C base archive HEAD -- tools/alpha4-client.gradle src/alpha4Client | tar -xf - -C "$STAGE/client"
+          while read -r profile sha path; do
+            [[ ! -e "$STAGE/$profile/$path" ]]
+            git -C proof archive HEAD -- "$path" | tar -xf - -C "$STAGE/$profile"
+            echo "$sha  $STAGE/$profile/$path" | sha256sum --check --strict --status
+          done <<'FIXTURES'
+          unit 21e633059bcc2f8d043b3ff9f504d7f1df4bafbe54a802290d2baae30864a12b src/test/java/dev/afterfall/GovernorSpareBreadTest.java
+          server 4921cb03dddc4a64b44968f28edcd587f9ec4d2560808db79c6907853fa2f5bf src/gametest/java/dev/afterfall/WarehouseBreadGameTest.java
+          client d6da85749f8b5c5640a195b9e368da23cb716413187d1f6fd0a2371b2c4954a7 src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+          FIXTURES
+          stage=client-adapter
+          cd "$STAGE/client"
+          f=src/alpha4Client/java/dev/afterfall/RecruitmentClientCheck.java
+          [[ "$(git hash-object --no-filters -- "$f")" == 5aa300687e986e67cef6dd629ca58af3f743498b ]]
+          # Keep the published v3 recruitment control in the disposable client only.
+          python3 -I -B - "$f" "src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java" <<'PY'
+          from pathlib import Path
+          import sys
+          file = Path(sys.argv[1])
+          source = file.read_text()
+          for a,b in [
+              ("private static volatile boolean retry;", "private static volatile boolean retry;\n    private static int rejected;"),
+              ("(ConstructionClientCheck.ENABLED || CampClientCheck.ENABLED ? 180 : 80)", "180"),
+              ("if (ConstructionClientCheck.ENABLED && replies == 0 && text.getKey().endsWith(\".ineligible\")) {",
+               'if (replies == 0 && clicks == 1 && !retry && text.getKey().equals("message.afterfall.recruit.ineligible") && ++rejected <= 3) {'),
+              ("if (!player.getMainHandItem().is(Items.EMERALD) || clicks != replies", "if (retry || !player.getMainHandItem().is(Items.EMERALD) || clicks != replies"),
+              ('LogUtils.getLogger().info("AF4 reply {}", event.getMessage().getString());',
+               'LogUtils.getLogger().info("AF4 reply {}", text.getKey());'),
+          ]:
+              if source.count(a) != 1: sys.exit(1)
+              source = source.replace(a, b)
+          file.write_text(source)
+          file = Path(sys.argv[2])
+          source = file.read_text()
+          signature = "private void checkReservationControls() {"
+          old = "        var rows = new CompoundTag();\n        rows.putUUID(HOME.toString(), new UUID(301, 5));\n        tag.put(\"RainPaymentHolds\", rows);\n        var held = SettlementData.load(tag, level.registryAccess());\n        require(held.settlement(HOME) != null && held.disputed(held.settlement(HOME)), \"missing dispute\");\n        requireBlocked(held, CARRIER, \"payment hold\");"
+          replacement = "        // Development has the delivery journal but no rain permits. Use a separate pending cell.\n        var held = SettlementData.load(tag.copy(), level.registryAccess());\n        var home = held.settlement(HOME);\n        require(home != null && !held.disputed(home) && !held.isDirty()\n                && home.queue().equals(List.of(WALL)) && Construction.completed(home) == 0,\n                \"dispute preimage\");\n        var snapshot = held.save(new CompoundTag(), level.registryAccess());\n        var journal = Files.createTempDirectory(checkpoints.getParent(), \"meal-dispute-\");\n        var folder = Files.createDirectories(journal.resolve(HOME.toString()).resolve(WALL.id().toString()));\n        var pending = folder.resolve(\"0.pending\");\n        var proof = DeliveryReceipts.proof(home, held.depot(home));\n        Files.write(pending, proof, java.nio.file.StandardOpenOption.CREATE_NEW);\n        held.openReceipts(journal);\n        require(held.disputed(home) && snapshot.equals(held.save(new CompoundTag(), level.registryAccess())),\n                \"missing or mutating dispute\");\n        requireBlocked(held, CARRIER, \"payment hold\");\n        require(held.disputed(home) && java.util.Arrays.equals(proof, Files.readAllBytes(pending))\n                && Files.notExists(folder.resolve(\"0.paid\")), \"payment changed\");\n        LogUtils.getLogger().info(\"AF_MEAL_HOLD PASS pending=1 spent=0\");"
+          if source.count(signature) != 1 or source.count(old) != 1:
+              sys.exit(1)
+          file.write_text(source.replace(signature, "private void checkReservationControls() throws IOException {").replace(old, replacement))
+          PY
+          sha256sum --check --strict --status <<'CLIENT'
+          92d65ae7129544928994e8f68bf898efaea9b7d9bb9a0ec6500d3293d5f5741c  src/alpha4Client/java/dev/afterfall/RecruitmentClientCheck.java
+          31e98447b31aff1b19a18ef25409937a6ef3313e2d4a0f86ec4da29587281137  src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+          CLIENT
+          cat > "$STAGE/away-timeout.gradle" <<'GRADLE'
+          import java.time.Duration
+          gradle.projectsEvaluated {
+              gradle.rootProject.tasks.matching { it.name == 'runClient' }.configureEach { task ->
+                  task.timeout.set(Duration.ofMinutes(10))
+              }
+          }
+          GRADLE
+
+      - name: Verify approved Java and Gradle distributions
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          root="$STAGE"
+          stage=tools
+          trap 'if (( $? != 0 )); then echo "AF_MEALS_HOLD $stage"; fi' EXIT
+          mkdir "$root/home" "$root/jdk" "$root/gradle-home" "$root/tmp"
+          fetch_verified() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 -o "$root/$1" "$2"
+            echo "$3  $root/$1" | sha256sum --check --status
+          }
+          stage=jdk
+          fetch_verified jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          tar -xzf "$root/jdk.tgz" -C "$root/jdk" --strip-components=1
+          stage=gradle
+          fetch_verified gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          unzip -q "$root/gradle.zip" -d "$root"
+
+      - name: Require all four reservation cases and the 40-test bread baseline
+        timeout-minutes: 30
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          stage=host
+          trap 'echo "AF_MEALS_HOLD $stage"' ERR
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          for profile in unit server; do
+            cd "$STAGE/$profile"
+            stage="$profile-inputs"
+            [[ ! -e build && ! -e .gradle && ! -e run && ! -e eula.txt ]]
+            python3 -I -B "$STAGE/main.py"
+            if [[ "$profile" == unit ]]; then
+              args=(test --tests dev.afterfall.GovernorSpareBreadTest)
+              limit=16m
+            else
+              args=(-Palpha1GameTestCheck runGameTestServer)
+              limit=12m
+            fi
+            stage="$profile-task"
+            output="$STAGE/$profile-console"
+            status=0
+            env -i HOME="$STAGE/home" TMPDIR="$STAGE/tmp" LANG=C.UTF-8 PATH="$STAGE/jdk/bin:/usr/bin:/bin" \
+              JAVA_HOME="$STAGE/jdk" GRADLE_USER_HOME="$STAGE/gradle-home" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$HOST" \
+              timeout --kill-after=20s "$limit" "$STAGE/gradle-9.2.1/bin/gradle" \
+              --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+              -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+              "-Porg.gradle.java.installations.paths=$STAGE/jdk" "${args[@]}" > "$output" 2>&1 || status=$?
+            stage="$profile-integrity"
+            python3 -I -B "$STAGE/main.py"
+            stage="$profile-evidence"
+            python3 -I -B - "$status" "$profile" "$output" <<'PY'
+          import re, sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          code, profile, file = sys.argv[1:]
+          def require(ok, label):
+              if not ok:
+                  print("AF_MEALS_FAIL " + profile + " " + label)
+                  sys.exit(1)
+          out = Path(file).read_text(errors="replace")
+          require(code != "124", "timeout")
+          require(code != "137", "kill")
+          require(not re.search(r"\.java:\d+: error:|^> Task :compile\w* FAILED", out, re.M), "compile")
+          require(not re.search(r"\bFATAL\b|OutOfMemoryError|exception in server tick loop|crash report saved|failed to save|cannot overwrite unreadable|AssertionError|GameTestAssert|GameTestTimeout|[1-9]\d* required tests? failed", out, re.I), "execution")
+          require(not any(p for pat in ("eula.txt","hs_err_pid*","crash-reports/*.txt","mods/*.jar") for p in Path(".").rglob(pat)), "scope")
+          require(code == "0" and out.count("BUILD SUCCESSFUL") == 1 and "BUILD FAILED" not in out, "exit")
+          task = "test" if profile == "unit" else "runGameTestServer"
+          tasks = re.findall(r"^> Task :(\S+)([^\n]*)", out, re.M)
+          require([tail.strip() for name, tail in tasks if name == task] == [""], "task")
+          require(not any((name.startswith("run") or name in ("test","build","check") or name.startswith(("publish","upload"))) and name != task for name, _ in tasks), "extra-task")
+          if profile == "unit":
+              report = Path("build/test-results/test/TEST-dev.afterfall.GovernorSpareBreadTest.xml")
+              require(report.is_file() and not report.is_symlink(), "report")
+              rows = ET.parse(report).findall("testcase")
+              expected = {"carryingCourierKeepsOneLoafThroughMealsAndOneDrop", "collectingCourierAlreadyOwnsTheLastLoaf",
+                          "noCourierLeavesTheLastLoafAvailable", "refusedDepositPreservesBothStockAndTrip"}
+              require(len(rows) == 4 and {r.get("name").removesuffix("()") for r in rows} == expected and
+                      not any(r.find(t) is not None for r in rows for t in ("failure","error","skipped")), "cases")
+              print("AF_MEALS_UNIT PASS reservations=4")
+          else:
+              counts = re.findall(r"GameTestServer[^\n]*?All (\d+) required tests passed", out)
+              require(len(counts) == 1 and int(counts[0]) >= 40, "baseline")
+              marker = "AF_BREAD PASS reopens=6 deposited=65 returned=1 eaten=1 pantry=63 personal=1 reserved=0 replay=0"
+              require(re.findall(r"AF_BREAD[^\n]*", out) == [marker], "pantry")
+              print("AF_MEALS_SERVER PASS baseline=40-minimum reopens=6 replay=0")
+          PY
+          done
+
+      - name: Run one fresh integrated Survival check
+        id: client
+        timeout-minutes: 24
+        env:
+          AF_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          trap 'echo "AF_MEALS_HOLD client-inputs"' ERR
+          [[ "$AF_RUNNER" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          cd "$STAGE/client"
+          [[ ! -e build && ! -e .gradle && ! -e run && ! -e eula.txt ]]
+          python3 -I -B "$STAGE/main.py"
+          sha256sum --check --strict --status <<'CLIENT'
+          92d65ae7129544928994e8f68bf898efaea9b7d9bb9a0ec6500d3293d5f5741c  src/alpha4Client/java/dev/afterfall/RecruitmentClientCheck.java
+          31e98447b31aff1b19a18ef25409937a6ef3313e2d4a0f86ec4da29587281137  src/alpha4Client/java/dev/afterfall/AwayMealDeliveryCheck.java
+          CLIENT
+          trap - ERR
+          env -i HOME="$STAGE/home" TMPDIR="$STAGE/tmp" LANG=C.UTF-8 PATH="$STAGE/jdk/bin:/usr/bin:/bin" \
+            JAVA_HOME="$STAGE/jdk" GRADLE_USER_HOME="$STAGE/gradle-home" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$AF_RUNNER" \
+            AF_RUNNER="$AF_RUNNER" AF_AWAY_MEAL_CHECK=true LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null \
+            timeout --kill-after=30s 22m xvfb-run -a -s '-screen 0 1280x720x24' \
+            "$STAGE/gradle-9.2.1/bin/gradle" --init-script "$STAGE/away-timeout.gradle" \
+            --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+            -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$STAGE/jdk" -Palpha4ClientCheck runClient \
+            > "$STAGE/away-console.txt" 2>&1 || {
+              status=$?
+              if [[ "$status" == 124 ]]; then echo 'OUTER_TIMEOUT' > "$STAGE/away-limit"; fi
+              exit "$status"
+            }
+
+      - name: Classify failures and require complete evidence
+        if: ${{ !cancelled() && (steps.client.outcome == 'failure' || steps.client.outcome == 'success') }}
+        env:
+          CLIENT_RESULT: ${{ steps.client.outcome }}
+        run: |
+          set -euo pipefail
+          exec 2>/dev/null
+          cd "$STAGE/client"
+          python3 -I -B "$STAGE/main.py" || { echo "AF_MEALS_HOLD client-integrity"; exit 1; }
+          # Never emit exception text, file names, captured lines or raw matches.
+          verdict=0
+          python3 -I - 2>/dev/null <<'PY' || verdict=$?
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          root = Path(os.environ["STAGE"])
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          expected = [
+              "AF_AWAY_BREAD PASS phases=2 initial=2 surplus=1 reserved=1 unreserved=1",
+              "AF_AWAY_STONE PASS reopens=5 residents=2 eaten=2 drops=1 stone=3 replay=0",
+              "AF4 CLIENT PASS uses=2 hires=1 settlements=1 emeralds=2",
+          ]
+          hold = "AF_MEAL_HOLD PASS pending=1 spent=0"
+          stages = ("HOST WAIT_FOUNDER WORLD FOUNDER ROUTE SETUP PAUSE AUTO COLLECTING CARRYING DISPUTE "
+                    "FIRST_RATION SECOND_RATION EATING REOPEN ARRIVAL SUPPORTS CARRIER_READY "
+                    "DELIVERY REPLAY CLEANUP RECRUITMENT IO").split()
+
+          def read(file):
+              if not file.is_file() or file.is_symlink():
+                  return ""
+              return file.read_text(encoding="utf-8", errors="replace")
+
+          def classify():
+              console = read(root / "away-console.txt")
+              dirs = list(Path("build").glob("alpha4-client-*"))
+              client = dirs[0] if len(dirs) == 1 and dirs[0].is_dir() and not dirs[0].is_symlink() else None
+              log = read(client / "logs/latest.log") if client else ""
+              combined = console + "\n" + log
+              # Map matches to literals from the allowlist, including the last known phase on timeout.
+              last = "PRE_FIXTURE"
+              if "Preparing spawn area" in combined or "Starting integrated minecraft server" in combined:
+                  last = "WORLD_START"
+              elif "Backend library: LWJGL" in combined:
+                  last = "CLIENT_INIT"
+              for match in re.finditer(r"AF_AWAY_STAGE ([A-Z_]+)\b", log or console):
+                  if match[1] in stages:
+                      last = stages[stages.index(match[1])]
+              if last == "RECRUITMENT":
+                  if "AF4 CLIENT PASS" in log:
+                      last = "SHUTDOWN"
+                  elif "AF4 reply " in log:
+                      last = "RECRUIT_REPLY"
+                  elif "AF4 Use " in log:
+                      last = "RECRUIT_USE"
+                  elif "AF4 generated " in log:
+                      last = "RECRUIT_TARGET"
+              if expected[:2] == re.findall(r"AF_AWAY_BREAD\b.*|AF_AWAY_STONE\b.*", log):
+                  print("AF_AWAY_SUBCHECK meals=2 drops=1 stone=3 replay=0")
+              replies = re.findall(r"AF4 reply message\.afterfall\.recruit\.([a-z_]+)",log)
+              for reply in replies[:6]:
+                  print("AF_AWAY_REPLY " + (reply if reply in ("ineligible","founded","member","unavailable","joined","busy") else "other"))
+              if "AF4 CLIENT PASS" in log and not any(replies == ["ineligible"] * n + ["founded","member"] for n in range(4)):
+                  return "REPLY_SEQUENCE", last
+              for stage in stages:
+                  if re.search(r"AF_AWAY_FAIL " + stage + r"\b", combined):
+                      return "FIXTURE", stage
+              if "AF_AWAY_FAIL" in combined or re.search(r"AF_AWAY_STONE (?!PASS )", combined):
+                  return "FIXTURE", last
+              patterns = [
+                  ("SAVE", r"Settlement data unavailable|cannot overwrite unreadable|(?:failed|unable) to save"),
+                  ("MEMORY", r"OutOfMemoryError|Java heap space|GC overhead limit"),
+                  ("TOOLCHAIN", r"no matching toolchains|cannot find a Java installation|invalid source release"),
+                  ("DEPENDENCIES", r"could not resolve all (?:files|dependencies)|could not download [^\n]+ from|could not get resource"),
+                  ("FIXTURE_COMPILE", r"AwayMealDeliveryCheck\.java:\d+: error:"),
+                  ("COMPILE", r":compileJava FAILED|compilation failed|\.java:\d+: error:"),
+                  ("DISPLAY", r"xvfb-run: error|GLFW error|failed to initialize GLFW|failed to create window"),
+                  ("RECRUITMENT", r"AF4 (?:client timeout|invalid result|extra reply|rejected offer)|unexpected recruitment reply"),
+                  ("CRASH", r"/FATAL\b|crash report saved|encountered an unexpected exception|exception in server tick loop"),
+              ]
+              for category, pattern in patterns:
+                  if os.environ["CLIENT_RESULT"] == "success" and category in {"TOOLCHAIN", "DEPENDENCIES", "DISPLAY"}:
+                      continue
+                  if re.search(pattern, combined, re.I):
+                      return category, last
+              if any(Path(".").rglob("crash-*.txt")) or any(Path(".").rglob("hs_err_pid*.log")):
+                  return "CRASH", last
+              if (root / "away-limit").exists():
+                  return "OUTER_TIMEOUT", last
+              if os.environ["CLIENT_RESULT"] != "success" or "BUILD FAILED" in console:
+                  if re.search(r"exceeded [^\n]{0,60}timeout|(?:task|runClient)[^\n]{0,80}timed out|timeout has been exceeded|stopped since it has exceeded", console, re.I):
+                      return "TASK_TIMEOUT", last
+                  if "Recruitment client ended without verification" in console:
+                      return "RECRUITMENT", last
+                  if not console:
+                      return "NO_CONSOLE", last
+                  if not client:
+                      return "GRADLE_SETUP", last
+                  return ("CLIENT_EXIT" if log else "CLIENT_START"), last
+              if console.count("BUILD SUCCESSFUL") != 1:
+                  return "GRADLE_EVIDENCE", last
+              if not client or not log:
+                  return "CLIENT_EVIDENCE", last
+              checkpoints = list(client.glob("away-meal-*"))
+              if len(checkpoints) != 1 or not checkpoints[0].is_dir() or checkpoints[0].is_symlink():
+                  return "CHECKPOINT_DIR", last
+              files = list(checkpoints[0].iterdir())
+              if ({p.name for p in files} != {f"{i}.dat" for i in range(1, 6)}
+                      or not all(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in files)
+                      or log.count("AF_AWAY_STAGE REOPEN") != 5):
+                  return "CHECKPOINTS", last
+              observed = re.findall(r"AF_AWAY_BREAD\b.*|AF_AWAY_STONE\b.*|AF4 CLIENT PASS\b.*", log)
+              if observed != expected:
+                  return "MARKERS", last
+              if re.findall(r"AF_MEAL_HOLD[^\n]*", log) != [hold] or log.index(hold) >= log.index(expected[0]):
+                  return "DISPUTE", last
+              journals = list(client.glob("meal-dispute-*"))
+              if len(journals) != 1 or not journals[0].is_dir() or journals[0].is_symlink():
+                  return "DISPUTE_DIR", last
+              pending = list(journals[0].rglob("*.pending"))
+              if (len(pending) != 1 or pending[0].name != "0.pending" or not pending[0].is_file()
+                      or pending[0].is_symlink() or pending[0].stat().st_size == 0 or any(journals[0].rglob("*.paid"))):
+                  return "RECEIPT", last
+              tasks = re.findall(r"^> Task :(\S+)([^\n]*)", console, re.M)
+              if ([tail.strip() for name, tail in tasks if name == "runClient"] != [""]
+                      or any((name.startswith(("run","publish","upload")) or name in ("test","build","check"))
+                             and name != "runClient" for name, _ in tasks)
+                      or any(p for pat in ("eula.txt","mods/*.jar") for p in Path(".").rglob(pat))):
+                  return "SCOPE", last
+              return None
+
+          try:
+              result = classify()
+          except Exception:
+              result = ("VERIFIER", "UNKNOWN")
+          if result:
+              verdict = "AF_AWAY_FAIL category=" + result[0] + " phase=" + result[1]
+              print("::error::" + verdict)
+              summary.write_text(verdict + "\n", encoding="utf-8")
+              sys.exit(42)
+          expected.insert(0, hold)
+          for marker in expected:
+              print(marker)
+          print("AF_MEALS_PASS base=cfef39a production=2 unit=4 gametests=40-minimum")
+          summary.write_text("AF_MEALS_PASS base=cfef39a production=2 unit=4 gametests=40-minimum\n\n" + "\n".join("- " + m for m in expected) + "\n",
+                             encoding="utf-8")
+          PY
+          if [[ "$verdict" != 0 && "$verdict" != 42 ]]; then echo '::error::AF_AWAY_FAIL category=VERIFIER phase=UNKNOWN'; fi
+          exit "$verdict"

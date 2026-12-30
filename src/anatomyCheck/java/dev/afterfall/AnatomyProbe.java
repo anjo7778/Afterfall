@@ -46,9 +46,9 @@ public final class AnatomyProbe {
   if(c.getOverlay()!=null)return;
   if(stage.equals("play") && c.player!=null && tick>=830){
     int t=tick;
-    c.options.hideGui=t>=1425 && !BloomProbe.hud;
+    c.options.hideGui=t>=1425 && !BloomProbe.hud && !GutmawProbe.showHud;
     if (t>=2075) {
-      int fov=PallbearerProbe.wide?72:48;
+      int fov=GutmawProbe.sideCamera?57:PallbearerProbe.wide?72:48;
       if (c.options.fov().get()!=fov)c.options.fov().set(fov);
     }
     if(t<850)c.getToasts().clear();

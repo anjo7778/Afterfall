@@ -112,15 +112,16 @@ final class Gutmaw extends Monster {
         rememberHead();
         if (prey instanceof Infected z && mode()==GULP) z.mawGrip(0);
         if (mode()==INSIDE && prey!=null && prey.isAlive() && !prey.isRemoved()
-                && prey.level()==level() && FieldRescue.down(prey) && distanceToSqr(prey)<3) {
-            // Leave the patient clear of the root mass, using normal block collision.
+                && prey.level()==level() && (prey instanceof Survivor || FieldRescue.down(prey)) && distanceToSqr(prey)<3) {
+            // Move survivors and downed players clear even when their AI or movement is suspended.
             Vec3 exit=Vec3.directionFromRotation(0,yBodyRot).scale(1.18);
             prey.move(MoverType.SELF,exit);
             if (prey instanceof ServerPlayer p) p.connection.teleport(p.getX(),p.getY(),p.getZ(),p.getYRot(),p.getXRot());
         }
         if (holding() && prey!=null && prey.isAlive() && !prey.isRemoved() && !FieldRescue.down(prey)) {
             tell(prey,"free");
-            if (prey.level()==level() && prey.distanceToSqr(this)<3 && ColonyPlant.prey(prey)) {
+            if (prey.level()==level() && prey.distanceToSqr(this)<3 && ColonyPlant.prey(prey)
+                    && !(mode()==INSIDE && prey instanceof Survivor)) {
                 Vec3 away=Vec3.directionFromRotation(0,yBodyRot).scale(mode()==INSIDE?.64:.39);
                 prey.setDeltaMovement(away.x,.14,away.z);
                 prey.hurtMarked=true;

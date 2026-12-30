@@ -24,7 +24,8 @@ final class GutmawProbe {
     private static UUID saved;
     private static volatile int finalMask;
     static volatile boolean sneak;
-    static volatile boolean sideCamera;
+    static volatile boolean sideCamera,showHud;
+    private static int pulses;
     private static boolean inside,escapedInside;
     private static Survivor patient;
     static boolean active() { return origin>=0; }
@@ -171,8 +172,8 @@ final class GutmawProbe {
         }
         if (escaped<0) return;
         int n=a-escaped;
-        if (n<370) { people(n,p);return; }
-        n-=370;
+        if (n<564) { people(n,p);return; }
+        n-=564;
         if (n==2) {
             walker=zombie(Strain.WALKER,X,Z-4.22,false);
             walker.setYRot(0);walker.setYBodyRot(0);walker.setYHeadRot(0);
@@ -286,10 +287,11 @@ final class GutmawProbe {
                     && medic.getHealth()<20,"belly rescue "+medic.getHealth());
             log("GUTMAW RUPTURE PASS hp="+medic.getHealth());
         }
+        if (t==160) require(medic.distanceTo(trap)>1.4,"rescued medic still in the roots");
         if (t==170) {
             medic.discard();trap.discard();trap=spawnTrap();
             p.setGameMode(GameType.SURVIVAL);
-            p.connection.teleport(X,y,Z-4.22,0,0);
+            p.connection.teleport(X,y,Z-4.22,90,0);
             p.setHealth(p.getMaxHealth());p.removeAllEffects();
             sideCamera=true;
         }
@@ -320,22 +322,39 @@ final class GutmawProbe {
             require(FieldRescue.down(patient) && patient.isAlive() && !patient.isInvisible()
                     && second.captive()==0,"rescue downed patient "+second.mode());
             log("GUTMAW DOWN PASS hp="+patient.getHealth());
-            p.setGameMode(GameType.CREATIVE);
             trap.discard();second.discard();patient.discard();
             trap=spawnTrap();
+            p.connection.teleport(X,y,Z-4.22,0,0);
+            p.setHealth(p.getMaxHealth());p.removeAllEffects();
+            p.getFoodData().setFoodLevel(16);
+            showHud=true;
+        }
+        if (t==365) trap.setNoAi(false);
+        if (t>=365 && t<540 && trap.mode()==Gutmaw.INSIDE) {
+            if (trap.elapsed()==10) shot="inside-hud";
+            if (trap.elapsed()==30) shot="inside-pulse";
+            if (trap.elapsed()==50) shot="inside-last";
+            if (trap.elapsed()%20==19) pulses++;
+        }
+        if (t==540) {
+            require(pulses==3 && p.isAlive() && !p.isInvisible() && p.getHealth()<p.getMaxHealth()
+                    && !FieldRescue.down(p) && trap.mode()==Gutmaw.REST && trap.captive()==0,
+                    "timed release hp="+p.getHealth()+" windows="+pulses+" mode="+trap.mode());
+            log("GUTMAW TIMED PASS hp="+p.getHealth());
+            showHud=false;
+            p.setGameMode(GameType.CREATIVE);
+            p.setHealth(p.getMaxHealth());p.getFoodData().setFoodLevel(20);
+            trap.discard();trap=spawnTrap();
             view(p,5.44,1.62,-3.16,0,1.98,-1.57);
         }
     }
     static void camera(net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles event) {
         if (!sideCamera) return;
-        // Only the test camera moves. Keep the local survival player in control.
-        try {
-            var pos=net.minecraft.client.Camera.class.getDeclaredMethod("setPosition",double.class,double.class,double.class);
-            pos.setAccessible(true);
-            pos.invoke(event.getCamera(),X+5.44,y+1.62,Z-3.16);
-        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
-        event.setYaw((float)Math.toDegrees(Math.atan2(5.44,1.59)));
-        event.setPitch((float)Math.toDegrees(Math.atan2(-.36,Math.hypot(5.44,1.59))));
+        // Frame both the plant and player from the moving third-person camera.
+        Vec3 eye=event.getCamera().getPosition();
+        double dx=eye.x-X,dz=(Z-eye.z)*.5;
+        event.setYaw((float)Math.toDegrees(Math.atan2(dx,dz)));
+        event.setPitch((float)Math.toDegrees(Math.atan2(eye.y-y-1.98,Math.hypot(dx,dz))));
     }
     private static void sequence(int t) {
         if (t==18) trap.setNoAi(false);

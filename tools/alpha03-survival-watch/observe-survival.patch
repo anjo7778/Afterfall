@@ -1,0 +1,613 @@
+diff --git base/tools/alpha1-daylight-live/SunQuery.java review/tools/alpha1-daylight-live/SunQuery.java
+index e1fe89b..f1396ef 100644
+--- base/tools/alpha1-daylight-live/SunQuery.java
++++ review/tools/alpha1-daylight-live/SunQuery.java
+@@ -1,6 +1,13 @@
+ package dev.afreach.mixin;
+ 
++import dev.afreach.OpenDay;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.MoverType;
+ import net.minecraft.world.entity.monster.Zombie;
++import net.minecraft.world.phys.Vec3;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.gen.Invoker;
+ 
+@@ -10,3 +17,36 @@ public interface SunQuery {
+     @Invoker("isSunSensitive")
+     boolean invokeIsSunSensitive();
+ }
++
++/** Passive integrated-server motion checks. Nothing is cancelled or redirected. */
++@Mixin(Entity.class)
++abstract class SurvivalMotion {
++    @Inject(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At("HEAD"), require = 1)
++    private void afwatch$contact(Entity other, CallbackInfo ci) {
++        if ((Object) this instanceof Zombie z) OpenDay.contact(z);
++        if (other instanceof Zombie z) OpenDay.contact(z);
++    }
++
++    // An impulse can be carried into a later SELF move. Observe both overloads even when they delegate.
++    @Inject(method = "push(Lnet/minecraft/world/phys/Vec3;)V", at = @At("HEAD"), require = 1, allow = 1)
++    private void afwatch$vector(Vec3 velocity, CallbackInfo ci) {
++        if ((Object) this instanceof Zombie z) OpenDay.impulse(z);
++    }
++
++    @Inject(method = "push(DDD)V", at = @At("HEAD"), require = 1, allow = 1)
++    private void afwatch$components(double x, double y, double z, CallbackInfo ci) {
++        if ((Object) this instanceof Zombie mob) OpenDay.impulse(mob);
++    }
++
++    @Inject(method = "move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V",
++            at = @At("HEAD"), require = 1)
++    private void afwatch$start(MoverType kind, Vec3 pending, CallbackInfo ci) {
++        if ((Object) this instanceof Zombie z) OpenDay.motion(z, kind, true);
++    }
++
++    @Inject(method = "move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V",
++            at = @At("RETURN"), require = 1)
++    private void afwatch$end(MoverType kind, Vec3 pending, CallbackInfo ci) {
++        if ((Object) this instanceof Zombie z) OpenDay.motion(z, kind, false);
++    }
++}
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index d090a3f..d031847 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -22,6 +22,11 @@ import net.minecraft.world.effect.MobEffects;
+ import net.minecraft.world.entity.EntityType;
+ import net.minecraft.world.entity.EquipmentSlot;
+ import net.minecraft.world.entity.MobSpawnType;
++import net.minecraft.world.entity.MoverType;
++import net.minecraft.world.entity.ai.attributes.Attributes;
++import net.minecraft.world.level.gameevent.GameEvent;
++import net.minecraft.world.phys.Vec3;
++import net.neoforged.neoforge.event.VanillaGameEvent;
+ import net.minecraft.world.entity.monster.Zombie;
+ import net.minecraft.world.level.GameRules;
+ import net.minecraft.world.level.GameType;
+@@ -57,7 +62,8 @@ public final class OpenDay {
+     private enum Phase { TITLE, OPEN, WATCH, QUIT, DONE }
+     private static volatile Phase phase = Phase.TITLE;
+     private static final long START = System.nanoTime();
+-    private static final long SEED = 1016L;
++    // No default seed. The supervisor pins one unused literal and the resulting digests before a run.
++    private static final long SEED = Long.MIN_VALUE;
+     private static final String PICK = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen";
+     private static final StackWalker WALKER = StackWalker.getInstance();
+     // Ten opportunities with a full 210-tick follow-up, plus the two intervening boundaries.
+@@ -67,7 +73,7 @@ public final class OpenDay {
+     private static ServerLevel world;
+     private static ServerPlayer owner;
+     private static BlockPos home, spawn, candidate, origin;
+-    private static double x, z;
++    private static double x, y, z;
+     private static long first = -1, last = -1, boundary = -1;
+     private static int flags, frames, slots;
+     private static Counts before;
+@@ -97,7 +103,8 @@ public final class OpenDay {
+                     && ModList.get().getModFileById("afterfall").getFile().getFileName().equals("afterfall-day.jar")
+                     && ModList.get().getModFileById("af_reach_day").getFile().getFileName().equals("observer.jar"),
+                     "package");
+-            var settings = new LevelSettings("OpenDay", GameType.CREATIVE, false, Difficulty.NORMAL, true,
++            check(SEED != Long.MIN_VALUE && SEED != 1016L, "seed hold");
++            var settings = new LevelSettings("OpenDay", GameType.SURVIVAL, false, Difficulty.NORMAL, false,
+                     new GameRules(), WorldDataConfiguration.DEFAULT);
+             phase = Phase.OPEN;
+             mc.createWorldOpenFlows().createFreshLevel("OpenDay", settings, new WorldOptions(SEED, true, false),
+@@ -366,7 +373,11 @@ public final class OpenDay {
+         if (phase != Phase.WATCH) return;
+         var server = event.getServer();
+         var players = server.getPlayerList().getPlayers();
+-        if (owner == null && players.isEmpty()) return;
++        if (owner == null && (players.isEmpty() || players.getFirst().tickCount < 20)) return;
++        if (owner != null && (players.size() != 1 || world.players().size() != 1
++                || players.getFirst() != owner || world.players().getFirst() != owner
++                || owner.serverLevel() != world || server.overworld() != world || !server.isSingleplayer()
++                || server.isPublished())) { finish("SESSION"); return; }
+         check(server.isSingleplayer() && !server.isPublished() && server.overworld() == world
+                 && players.size() == 1 && world.players().size() == 1 && world.getSeed() == SEED
+                 && world.getForcedChunks().isEmpty() && world.getDifficulty() == Difficulty.NORMAL
+@@ -378,13 +389,24 @@ public final class OpenDay {
+             home = owner.blockPosition().immutable();
+             spawn = world.getSharedSpawnPos().immutable();
+             x = owner.getX();
++            y = owner.getY();
+             z = owner.getZ();
+             district = references(home);
+             emit("READY " + district.size());
+         }
++        if (!owner.isAlive()) { finish("DEAD"); return; }
++        if (owner.hurtTime > 0 || owner.getHealth() != owner.getMaxHealth()) { finish("HURT"); return; }
++        if (x != owner.getX() || y != owner.getY() || z != owner.getZ()
++                || !owner.blockPosition().equals(home)) { finish("MOVED"); return; }
++        if (owner.isInvulnerable() || owner.getAbilities().invulnerable || !owner.isAttackable()
++                || owner.isInvisible() || owner.isShiftKeyDown() || owner.isPassenger()
++                || owner.isUsingItem() || owner.isSprinting() || !owner.onGround()) {
++            finish("INVALID_OWNER");
++            return;
++        }
+         check(players.getFirst() == owner && world.players().getFirst() == owner && owner.isAlive()
+                 && owner.serverLevel() == world && server.isSingleplayerOwner(owner.getGameProfile())
+-                && owner.gameMode.getGameModeForPlayer() == GameType.CREATIVE
++                && owner.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+                 && owner.blockPosition().equals(home) && spawn.equals(world.getSharedSpawnPos())
+                 && world.getGameRules().getInt(GameRules.RULE_SPAWN_RADIUS) == 3
+                 && Math.abs((long) home.getX() - spawn.getX()) <= 3 && Math.abs((long) home.getZ() - spawn.getZ()) <= 3
+@@ -450,6 +472,186 @@ public final class OpenDay {
+         flags = 0;
+     }
+ 
++    // Only admitted identities are registered, never world or player scans.
++    private static final java.util.IdentityHashMap<Zombie, Pursuit> watched = new java.util.IdentityHashMap<>();
++
++    private static Pursuit observing(Zombie mob) {
++        return phase == Phase.WATCH && mob.level() == world && world != null
++                && world.getServer().isSameThread() ? watched.get(mob) : null;
++    }
++
++    public static void contact(Zombie mob) {
++        var track = observing(mob);
++        if (track != null) track.stop("CONTACT");
++    }
++
++    public static void impulse(Zombie mob) {
++        var track = observing(mob);
++        if (track != null) track.stop("EXTERNAL");
++    }
++
++    public static void motion(Zombie mob, MoverType kind, boolean start) {
++        var track = observing(mob);
++        if (track != null) track.move(kind, start);
++    }
++
++    @SubscribeEvent(priority = EventPriority.LOWEST)
++    public static void disturbance(VanillaGameEvent event) {
++        if (phase != Phase.WATCH || world == null || event.getLevel() != world
++                || !world.getServer().isSameThread() || event.isCanceled()) return;
++        var sound = event.getVanillaEvent();
++        int radius = sound.equals(GameEvent.EXPLODE) ? 24 :
++                owner != null && event.getCause() == owner
++                        && (sound.equals(GameEvent.BLOCK_DESTROY) || sound.equals(GameEvent.CONTAINER_CLOSE)) ? 18 :
++                owner != null && event.getCause() == owner && sound.equals(GameEvent.STEP)
++                        && owner.isSprinting() && !owner.isShiftKeyDown() ? 10 : 0;
++        if (radius == 0) return;
++        for (var track : watched.values()) {
++            if (track.mob.position().distanceToSqr(event.getEventPosition()) <= radius * radius)
++                track.stop("NOISE");
++        }
++    }
++
++    private static final class Pursuit {
++        final Zombie mob;
++        Vec3 expected;
++        boolean moving, selfStep;
++        String reason;
++        int samples, visible, inRange, both, unavailable;
++        int lock, lockSight, lockRange, horizontalBand, spatialBand, heightBand;
++        int elapsed, active, walked, gain;
++        boolean nearer;
++        double horizontal, spatial;
++
++        Pursuit(Trace trace) {
++            mob = trace.mob;
++            expected = mob.position();
++            if (trace.shared == 0) stop("OUTSIDE");
++            else if (!trace.adult || mob.isNoAi() || mob.isVehicle() || mob.isInvulnerable()) stop("EXCLUDED");
++            else if (mob.getTarget() != null) stop("PRETARGET");
++            else {
++                check(watched.put(mob, this) == null, "tracking");
++                sight(false);
++            }
++        }
++
++        void stop(String why) {
++            if (reason == null) reason = why;
++        }
++
++        // Only observed SELF movement counts. Contact and direct push calls invalidate this interval.
++        void move(MoverType kind, boolean start) {
++            if (reason != null) return;
++            if (kind != MoverType.SELF || moving == start) {
++                stop("EXTERNAL");
++                return;
++            }
++            moving = start;
++            var pos = mob.position();
++            if (start) {
++                if (expected.distanceToSqr(pos) > 1.0e-8) stop("EXTERNAL");
++            } else {
++                double step = expected.distanceToSqr(pos);
++                if (step > 1.0 || Math.abs(expected.y - pos.y) > 0.65) stop("EXTERNAL");
++                if (step > 1.0e-8) selfStep = true;
++                expected = pos;
++            }
++        }
++
++        private double flat() {
++            return Math.hypot(mob.getX() - x, mob.getZ() - z);
++        }
++
++        private static int band(double distance) {
++            return distance <= 16 ? 1 : distance <= 24 ? 2 : distance <= 32 ? 3 : 4;
++        }
++
++        // Direct eye ray only. Never ask Sensing, select a target, or request a path.
++        private void sight(boolean atLock) {
++            var pos = mob.blockPosition();
++            double distance = mob.distanceTo(owner);
++            double range = mob.getAttributeValue(Attributes.FOLLOW_RANGE);
++            boolean close = distance <= range;
++            var lo = new BlockPos(Math.min(pos.getX(), home.getX()) - 1, Math.min(pos.getY(), home.getY()),
++                    Math.min(pos.getZ(), home.getZ()) - 1);
++            var hi = new BlockPos(Math.max(pos.getX(), home.getX()) + 1, Math.max(pos.getY(), home.getY()) + 2,
++                    Math.max(pos.getZ(), home.getZ()) + 1);
++            int eye = distance > 64 || !world.hasChunksAt(lo, hi) ? 3 : mob.hasLineOfSight(owner) ? 1 : 2;
++            samples++;
++            if (eye == 3) unavailable++;
++            if (eye == 1) visible++;
++            if (close) inRange++;
++            if (close && eye == 1) both++;
++            if (atLock) {
++                lockSight = eye;
++                lockRange = close ? 1 : 2;
++                horizontal = flat();
++                spatial = distance;
++                horizontalBand = band(horizontal);
++                spatialBand = band(Math.max(horizontal, spatial));
++                heightBand = Integer.compare(pos.getY(), home.getY()) + 2;
++            }
++        }
++
++        void sample(int age, boolean advanced) {
++            if (reason != null) return;
++            if (!advanced) { stop("GAP"); return; }
++            if (mob.isBaby() || mob.isPassenger() || mob.isVehicle() || mob.isNoAi() || mob.isInvulnerable()) {
++                stop("EXCLUDED");
++                return;
++            }
++            if (mob.hurtTime > 0 || mob.getLastHurtByMob() != null || mob.getHealth() != mob.getMaxHealth()) {
++                stop("DAMAGE");
++                return;
++            }
++            if (moving || expected.distanceToSqr(mob.position()) > 1.0e-8) { stop("EXTERNAL"); return; }
++            boolean step = selfStep;
++            selfStep = false;
++            var target = mob.getTarget();
++            if (target != null && target != owner) { stop("OTHER_TARGET"); return; }
++            if (lock == 0 && target == owner) {
++                lock = age;
++                sight(true);
++                return;
++            }
++            if (lock == 0) {
++                if (age % 10 == 0) sight(false);
++                return;
++            }
++            if (target != owner) { stop("LOST"); return; }
++            if ((age - lock) % 10 == 0) sight(false);
++            if (!mob.onGround() || mob.fallDistance > 0 || mob.isInWaterRainOrBubble() || mob.isInLava()) {
++                stop("UNSUPPORTED");
++                return;
++            }
++            elapsed = age - lock;
++            var nav = mob.getNavigation();
++            var path = nav.getPath();
++            if (!nav.isDone() && path != null
++                    && path.getTarget().distManhattan(home) <= 1) {
++                active++;
++                if (step) walked++;
++            } else {
++                if (step) { stop("INACTIVE"); return; }
++                active = 0;
++                walked = 0;
++            }
++            gain = (int) Math.floor(Math.max(0, horizontal - flat()) * 100);
++            nearer = mob.distanceTo(owner) < spatial;
++            // CLOSED reports physical progress. Only a visible in-range lock on this body can prove acquisition.
++            if (active >= 20 && walked >= 10 && gain >= 500 && nearer) stop("CLOSED");
++            else if (elapsed >= 100) stop(active == 0 ? "INACTIVE" : "STALLED");
++        }
++
++        void report(int i) {
++            var outcome = reason != null ? reason : lock == 0 ? "UNLOCKED" : "SHORT";
++            emit("TRACK " + i + " " + outcome + " " + samples + " " + visible + " " + inRange
++                    + " " + both + " " + unavailable + " " + lock + " " + lockSight + " " + lockRange
++                    + " " + horizontalBand + " " + spatialBand + " " + heightBand + " " + elapsed
++                    + " " + active + " " + walked + " " + gain + " " + (nearer ? 1 : 0));
++        }
++    }
++
+     // One row per live admission. Missing bodies or tick gaps cannot contribute to a streak.
+     private static final class Trace {
+         final Zombie mob;
+@@ -465,6 +667,7 @@ public final class OpenDay {
+         final int[] inDistrict;
+         final EdgeEvidence edge;
+         final boolean ownerHeight;
++        final Pursuit pursuit;
+         int districtBest, edgeBest;
+         boolean visitor;
+ 
+@@ -487,6 +690,7 @@ public final class OpenDay {
+             bare = mob.getItemBySlot(EquipmentSlot.HEAD).isEmpty();
+             age = mob.tickCount;
+             inspect();
++            pursuit = new Pursuit(this);
+         }
+ 
+         void inspect() {
+@@ -499,9 +703,11 @@ public final class OpenDay {
+             if (world.getEntity(id) != mob || world.getEntity(number) != mob || !id.equals(mob.getUUID())
+                     || !mob.isAlive() || !mob.isAddedToLevel()) {
+                 lost++;
++                pursuit.stop("MISSING");
+             } else {
+                 inspect();
+                 boolean advanced = mob.tickCount == age + 1;
++                pursuit.sample(intervals, advanced);
+                 age = mob.tickCount;
+                 var pos = mob.blockPosition();
+                 var here = references(pos);
+@@ -560,9 +766,16 @@ public final class OpenDay {
+         if (before != null) resolve(now);
+         if (++frames != END + 1) return;
+         check(slots == cohort.length && district.equals(references(home)), "samples");
++        finish(null);
++    }
++
++    private static void finish(String interruption) {
++        check(before == null && pending == null && slots == (frames + 99) / 100, "samples");
+         for (int i = 0; i < slots; i++) if (cohort[i] != null) cohort[i].report(i);
+         edgeCounts();
+-        emit("END " + frames + " " + seen.size());
++        for (int i = 0; i < slots; i++) if (cohort[i] != null) cohort[i].pursuit.report(i);
++        emit((interruption == null ? "END" : "HALT " + interruption) + " " + frames + " " + seen.size());
++        watched.clear();
+         phase = Phase.QUIT;
+     }
+ }
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 5109730..d74f20a 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+     "OnceReady.java": "c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0",
+-    "OpenDay.java": "e96d3805f7144ed7665d62dc57b2abbdf900f24d631bb63d7fb803ec505ff212",
++    "OpenDay.java": "b53b525a31ec91a63ea02918932401979d4bcb62d00a5d44e29ce9fd61836957",
+     "ResidentStreet.java": "40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0",
+     "RoadBirths.java": "37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98",
+     "RoadReady.java": "502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939",
+@@ -24,7 +24,7 @@ INPUTS = {
+     "RoadLand.java": "4001f0074caf8eb1370de77ab187c6495928b5cde2665158ae47b34570e43f73",
+     "RoadRows.java": "e2af783815ce5b2430294c63fb0a71cdcb0e6d4e1e233db97fa9d2c30d0787ea",
+     "RoadShape.java": "13089d1f09ddfca2dbc2f5f8c899ac2a43027555fafec12ed6de06a6f1ba19d6",
+-    "SunQuery.java": "b3216876927662b8e15fee1b6d78ec30a07603d40dcdb3297c5885bc9d88740f",
++    "SunQuery.java": "1dc7f0bd2cf1b1d505fe3b4a44c3baa573abfa1735ce6bb615ef4514ccf535b2",
+     "client.gradle": "cde3ea97678555f54f5b33c2a47924f2020aa605166bfa2c2282cfffa44918de",
+ }
+ 
+@@ -96,16 +96,102 @@ def edge_summary(rows, live, shared, materials, qualified, qualified_by_floor):
+     return dict(context=context, dry_shared_sun=protected, groups=groups)
+ 
+ 
++OUTCOMES = ("OUTSIDE EXCLUDED PRETARGET CONTACT EXTERNAL NOISE GAP DAMAGE OTHER_TARGET "
++            "LOST UNSUPPORTED INACTIVE CLOSED STALLED MISSING UNLOCKED SHORT").split()
++
++
++def pursuit_counts():
++    return dict(reasons=dict.fromkeys(OUTCOMES, 0), observed=0, visible=0, ranged=0,
++                opportunity=0, sight_unknown=0, locked=0, locked_visible=0, locked_ranged=0,
++                locked_both=0, locked_unknown=0, closing=0, closing_visible_in_range=0, same_body_sun=0,
++                opportunities_without_lock=0,
++                horizontal=[0]*4, spatial=[0]*4, elevation=[0]*3)
++
++
++def feasible(n, visible, ranged, both, unknown):
++    # Rows partition into visible, hidden and unknown. Only the visible/ranged intersection is measured.
++    return (0 <= unknown and 0 <= visible <= n - unknown and 0 <= both <= min(visible, ranged)
++            and visible + ranged - both <= n)
++
++
++def pursuit(row, totals, slot, ticks, shared, adult, protected):
++    match = re.fullmatch(r"TRACK (0|[1-9]|1[01]) ([A-Z_]+)((?: (?:0|[1-9][0-9]{0,4})){16})", row)
++    require(match and int(match[1]) == slot and match[2] in OUTCOMES, "Missing or invalid pursuit")
++    reason = match[2]
++    (samples, visible, ranged, both, unknown, lock, eye, radius, horizontal, spatial, elevation,
++     elapsed, active, walked, gain, nearer) = map(int, match[3].split())
++    require((reason == "OUTSIDE") == (not shared)
++            and (adult or reason in ("OUTSIDE", "EXCLUDED"))
++            and (reason not in ("OUTSIDE", "PRETARGET") or samples == 0), "Wrong pursuit subject")
++    require(samples <= 1 + ticks // 10 + int(lock > 0) and feasible(samples, visible, ranged, both, unknown),
++            "Impossible sight samples")
++    if lock:
++        require(shared and adult and 1 <= lock <= ticks and lock + elapsed <= ticks
++                and samples >= 2 and eye in (1, 2, 3) and radius in (1, 2)
++                and 1 <= horizontal <= spatial <= 4 and 1 <= elevation <= 3
++                and reason not in ("PRETARGET", "UNLOCKED", "OUTSIDE"), "Invalid lock")
++        # Remove the actual joint observation before asking if the remainder can exist.
++        require(feasible(samples - 1, visible - int(eye == 1), ranged - int(radius == 1),
++                         both - int(eye == radius == 1), unknown - int(eye == 3)), "Lock sample missing")
++        require(0 <= walked <= active <= elapsed <= 100 and gain <= elapsed * 100
++                and nearer in (0, 1) and (elapsed or not nearer), "Invalid pursuit distance")
++        require(reason != "STALLED" or elapsed == 100, "Premature stall")
++        require(reason != "SHORT" or elapsed == ticks - lock < 100, "Invalid short follow-up")
++        totals["locked"] += 1
++        totals["locked_visible"] += int(eye == 1)
++        totals["locked_ranged"] += int(radius == 1)
++        totals["locked_both"] += int(eye == radius == 1)
++        totals["locked_unknown"] += int(eye == 3)
++        for name, value in (("horizontal", horizontal), ("spatial", spatial), ("elevation", elevation)):
++            totals[name][value - 1] += 1
++    else:
++        require(not any((eye, radius, horizontal, spatial, elevation, elapsed, active, walked, gain, nearer))
++                and reason not in ("LOST", "UNSUPPORTED", "INACTIVE", "CLOSED", "STALLED", "SHORT"),
++                "Movement claim without lock")
++        require(reason != "UNLOCKED" or samples == 1 + ticks // 10, "Missing observation")
++    if reason == "UNLOCKED" and both:
++        totals["opportunities_without_lock"] += 1
++    if reason == "CLOSED":
++        require(samples == 2 + (lock-1)//10 + elapsed//10, "Missing approach samples")
++        require(active >= 20 and walked >= 10 and gain >= 500 and nearer == 1, "Unproven pursuit")
++        totals["closing"] += 1
++        totals["closing_visible_in_range"] += int(eye == radius == 1)
++        totals["same_body_sun"] += int(protected)
++    totals["reasons"][reason] += 1
++    for key, value in (("observed", samples), ("visible", visible), ("ranged", ranged),
++                       ("opportunity", both), ("sight_unknown", unknown)):
++        totals[key] += value
++
++
++# Read NeoForge latest.log only. Never treat a console diagnostic containing a marker as the marker.
++STAMP = r"\[[0-9]{2}[A-Za-z]{3,4}[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\] "
++OBSERVED = re.compile(STAMP + r"\[(Server|Render) thread/INFO\] \[dev\.afreach\.OpenDay/\]: "
++                      r"AF_OPEN ([A-Z_]+(?: [A-Z0-9_]+)*)")
++SAVED = re.compile(STAMP + r"\[Server thread/INFO\] \[net\.minecraft\.server\.MinecraftServer/\]: "
++                   r"ThreadedAnvilChunkStorage: All dimensions are saved")
++
++
+ def assess(log):
+-    save, prefix = "All dimensions are saved", "AF_OPEN "
++    save, prefix = "All dimensions are saved", "AF_OPEN"
+     rows = []
+     for line in log.splitlines():
+         n = line.count(prefix) + line.count(save)
+         require(n <= 1, "Mixed markers")
+-        if n:
+-            rows.append(line.partition(prefix)[2].strip() if prefix in line else save)
+-    require(log.count(save) == 1 and 16 <= len(rows) <= 52
++        if save in line:
++            require(SAVED.fullmatch(line), "Invalid save record")
++            rows.append(save)
++        elif prefix in line:
++            marker = OBSERVED.fullmatch(line)
++            require(marker and marker[1] == ("Render" if marker[2] == "CLOSED" else "Server"),
++                    "Invalid observer record")
++            rows.append(marker[2])
++    require(log.count(save) == 1 and 4 <= len(rows) <= 64
+             and rows[-2:] == [save, "CLOSED"], "Missing ordered observation, save or shutdown")
++    # Only a clean END can certify the watch. HALT uses a shorter, explicitly nonpassing prefix.
++    halt = re.fullmatch(r"HALT (SESSION|DEAD|HURT|MOVED|INVALID_OWNER) (\d{1,4}) (\d{1,2})", rows[-3])
++    frames = int(halt[2]) if halt else 1111
++    require((0 <= frames < 1111) if halt else (16 <= len(rows) <= 64), "Bad watch length")
++    offers = (frames + 99) // 100
+     ready = re.fullmatch(r"READY (\d+)", rows[0])
+     require(ready and 0 <= int(ready[1]) <= 64, "Missing owner reference count")
+     owner_refs = int(ready[1])
+@@ -118,7 +204,7 @@ def assess(log):
+                   ready_births=0, same_y_shared=0, same_y_ready=0, same_y_road_matches=0,
+                   protected_matches=0)
+     peak = exposed = init_cancel = 0
+-    for i, row in enumerate(rows[1:13]):
++    for i, row in enumerate(rows[1:1 + offers]):
+         slot = re.fullmatch(r"SLOT (\d+) (\d+) (\d+) (\d+) (\d+) (\d+) ([A-Z_]+) ([0-7]) (WAITING|TAKEN|FAILED)", row)
+         require(slot, "Missing slot")
+         index, tick, total, sky, after, outside = map(int, slot.groups()[:6])
+@@ -142,9 +228,13 @@ def assess(log):
+             live.append(i)
+         init_cancel += flags & 1
+         outcomes[state] += 1
+-    edge_start = 13 + 2 * len(live)
+-    require(0 <= len(rows) - edge_start - 3 <= len(live)
+-            and rows[-3] == f"END 1111 {len(live)}", "Cohort mismatch")
++    birth_start = 1 + offers
++    edge_start = birth_start + 2 * len(live)
++    track_start = len(rows) - 3 - len(live)
++    require(len(readiness) == offers and 0 <= track_start - edge_start <= len(live)
++            and (int(halt[3]) == len(live) if halt else rows[-3] == f"END 1111 {len(live)}"),
++            "Cohort mismatch")
++    totals = pursuit_counts()
+     stats = dict(witnesses=0, best=0, nonadult_or_mounted=0, head_item=0, fire=0, sensitive=0,
+                  lost_ticks=0, gap_ticks=0, unsuitable_ticks=0, shade_ticks=0)
+     births = dict.fromkeys(("shared", "noncity", "other_city", "city_without_owner_refs"), 0)
+@@ -152,7 +242,8 @@ def assess(log):
+     routes = {kind: dict.fromkeys(("DRY", "PARTIAL", "UNKNOWN"), 0) for kind in births}
+     qualified_by_floor = {}
+     visitors = shared_sun = qualified = best_shared = 0
+-    for i, entry, row in zip(live, rows[13:edge_start:2], rows[14:edge_start:2], strict=True):
++    for i, entry, row, track in zip(live, rows[birth_start:edge_start:2], rows[birth_start+1:edge_start:2],
++                                    rows[track_start:-3], strict=True):
+         site = re.fullmatch(r"BIRTH (\d+) (\d+) (\d+) (GRAY|LIGHT_GRAY|ANDESITE|PLANKS|GRASS|DIRT|STONE|OTHER) "
+                             r"(DRY|PARTIAL|UNKNOWN) ([01]) (\d+) ([01]) (\d+) ([A-Z_]+(?: [A-Z_]+){0,5})", entry)
+         require(site and int(site[1]) == i, "Unknown birth or wrong slot")
+@@ -191,7 +282,7 @@ def assess(log):
+         match = re.fullmatch(r"LIGHT (\d+) (\d+) ([01]) ([01]) (\d+) ([01]) ([01]) (\d+) (\d+) (\d+) (\d+)", row)
+         require(match, "Missing light trace")
+         index, ticks, adult, bare, best, fire, sensitive, lost, gaps, poor, shade = map(int, match.groups())
+-        require(index == i and ticks == 1110 - i * 100 and best + lost + gaps + poor + shade <= ticks
++        require(index == i and ticks == frames - 1 - i * 100 and best + lost + gaps + poor + shade <= ticks
+                 and (best == 0 or adult and bare), "Inconsistent exposure")
+         require(sunlight <= best and (not visitor or lost < ticks), "Contradictory visit or streak")
+         best_shared = max(best_shared, sunlight)
+@@ -203,6 +294,8 @@ def assess(log):
+                 if matched and edge_best >= 210:
+                     group[1] += 1
+                     window["protected_matches"] += 1
++        pursuit(track, totals, i, ticks, common, adult,
++                common and adult and bare and not fire and not sensitive and sunlight >= 210 and reach == "DRY")
+         stats["witnesses"] += int(best >= 210 and adult and bare and not fire and not sensitive)
+         stats["best"] = max(stats["best"], best)
+         stats["nonadult_or_mounted"] += 1 - adult
+@@ -213,11 +306,19 @@ def assess(log):
+         stats["gap_ticks"] += gaps
+         stats["unsuitable_ticks"] += poor
+         stats["shade_ticks"] += shade
+-    edges = edge_summary(rows[edge_start:-3], len(live), births["shared"], materials["shared"],
++    edges = edge_summary(rows[edge_start:track_start], len(live), births["shared"], materials["shared"],
+                          qualified, qualified_by_floor)
+     require(edges["groups"] == birth_groups and edges["context"] == window["same_y_road_matches"]
+             and edges["dry_shared_sun"] == window["protected_matches"], "Birth and edge groups disagree")
+     edges["window"] = window
++    require(sum(totals["reasons"].values()) == len(live)
++            and totals["same_body_sun"] <= min(qualified, totals["closing"])
++            and totals["closing"] <= totals["locked"] <= births["shared"], "Bad encounter totals")
++    totals.update(status=halt[1] if halt else "COMPLETE", offers=offers, live=len(live), shared=births["shared"],
++                  fire=stats["fire"], sensitive=stats["sensitive"], saved=1, clean_exit=1)
++    print("AF_ACQUISITION " + json.dumps(totals, separators=(",", ":"), sort_keys=True), flush=True)
++    if halt:
++        raise SystemExit("AF_ACQUISITION_INTERRUPTED")
+     print("AF_EDGE_COUNTS " + json.dumps(edges, separators=(",", ":"), sort_keys=True), flush=True)
+     outcome = ("unsafe" if stats["fire"] or stats["sensitive"] else
+                "outside_city" if not owner_refs else "no_admissions" if not live else
+@@ -230,6 +331,8 @@ def assess(log):
+           saved=1, clean_exit=1), separators=(",", ":"), sort_keys=True), flush=True)
+     require(outcome == "district_witness", "No qualifying protected ZCT district birth")
+     print("AF_DISTRICT_PASS", flush=True)
++    require(totals["closing_visible_in_range"] > 0, "AF_ACQUISITION_UNPROVEN")
++    print("AF_ACQUISITION_PASS", flush=True)
+ 
+ 
+ def verify_imports(mods):
+@@ -264,7 +367,8 @@ def evidence(profile, game, wiring):
+             if name.endswith(".java"):
+                 package = "dev/afreach/mixin/" if name == "SunQuery.java" else "dev/afreach/"
+                 require(z.namelist().count(package + name[:-5] + ".class") == 1, "Observer class missing or duplicated")
+-        for name in ("OpenDay$BirthWindow", "RoadReady$Place", "OnceReady$State"):
++        require(z.namelist().count("dev/afreach/mixin/SurvivalMotion.class") == 1, "Missing motion observer")
++        for name in ("OpenDay$BirthWindow", "RoadReady$Place", "OnceReady$State", "OpenDay$Pursuit"):
+             require(z.namelist().count("dev/afreach/" + name + ".class") == 1, "Missing nested observer class")
+     settings = tomllib.loads((profile / "config/afterfall-common.toml").read_text())
+     require(settings.get("alpha1Outbreak") is True and settings.get("preferReachableDaylight") is True,
+@@ -335,7 +439,7 @@ side="CLIENT"
+ ''')
+     (resources / "afreach.observe.json").write_text(json.dumps({
+         "required": True, "minVersion": "0.8", "package": "dev.afreach.mixin",
+-        "compatibilityLevel": "JAVA_21", "client": ["SunQuery"]
++        "compatibilityLevel": "JAVA_21", "client": ["SunQuery", "SurvivalMotion"]
+     }))
+     run(CORE, "git", "archive", "--output=" + str(root / "core.tar"), "HEAD", "--", "src/main",
+         "build.gradle", "settings.gradle", "gradle.properties", "gradlew", "gradle/wrapper", "LICENSE")
+@@ -383,7 +487,7 @@ side="CLIENT"
+                     "unloaded census", "cap", "session", "owner", "settings", "continuity", "cadence", "boundary",
+                     "ambiguous", "identity", "open origin", "clock", "samples", "client owner", "disconnect",
+                     "edge binding", "edge session", "edge cadence", "edge capture", "edge readiness", "edge state",
+-                    "unavailable lookup"):
++                    "unavailable lookup", "tracking", "seed hold"):
+             if "AF_OPEN ERROR " + key in console:
+                 print("Failed observation " + key)
+         for number in re.findall(r"(?:OpenDay|SunQuery|OnceReady|RoadReady|RoadBirths)\.java:(\d+): error:", console)[:6]:

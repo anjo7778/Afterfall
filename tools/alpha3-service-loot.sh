@@ -23,7 +23,7 @@ for part in 1 2; do
     code=0
     xvfb-run -a ./gradlew -I tools/alpha3-service-loot.init.gradle runClient "-Palpha3ServicePart=$part" \
         --no-daemon --no-configuration-cache > "$out-$part.log" 2>&1 || code=$?
-    grep -a -E 'AF_SERVICE (site|DONE|failed)' "$out-$part.log" | cut -c 1-240 || true
+    grep -a -E 'AF_SERVICE (site|DONE|failed|unlimited)|AF_STACK_LIMIT' "$out-$part.log" | cut -c 1-900 || true
     if [[ $code != 0 ]]; then tail -n 60 "$out-$part.log" | cut -c 1-600; exit 1; fi
     mkdir -p "$root/copies" # The game has exited, so the save is complete.
     cp -r "$root/saves/zct-service" "$root/copies/$part"

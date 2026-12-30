@@ -37,14 +37,21 @@ final class StoredStackLimits extends LootModifier {
 
     static ItemStack asStored(ItemStack stack, HolderLookup.Provider registries) {
         // A stack above its limit cannot be saved, so it stays as it is.
-        if (stack.isEmpty() || stack.getCount() > stack.getMaxStackSize()
-                || stack.getComponentsPatch().get(DataComponents.MAX_STACK_SIZE) != null) return stack;
+        if (!stack.isEmpty() && stack.getCount() > stack.getMaxStackSize()) {
+            LogUtils.getLogger().debug("AF_STACK_LIMIT over item={} count={} limit={}", stack.getItem(), stack.getCount(), stack.getMaxStackSize());
+            return stack;
+        }
+        if (stack.isEmpty() || stack.getComponentsPatch().get(DataComponents.MAX_STACK_SIZE) != null) return stack;
         var stored = ItemStack.parse(registries, stack.save(registries)).orElse(ItemStack.EMPTY);
         var limit = stored.getComponentsPatch().get(DataComponents.MAX_STACK_SIZE);
         boolean same = stored.is(stack.getItem()) && stored.getCount() == stack.getCount()
                 && limit != null && limit.isPresent() && limit.get() == stack.getMaxStackSize()
                 && stored.getComponentsPatch().forget(type -> type == DataComponents.MAX_STACK_SIZE).equals(stack.getComponentsPatch());
-        if (!same) return stack;
+        if (!same) {
+            LogUtils.getLogger().debug("AF_STACK_LIMIT refused item={} count={} limit={} fresh={} stored={}", stack.getItem(),
+                    stack.getCount(), stack.getMaxStackSize(), stack.getComponentsPatch(), stored.getComponentsPatch());
+            return stack;
+        }
         LogUtils.getLogger().debug("AF_STACK_LIMIT stored item={} count={} limit={}", stack.getItem(), stack.getCount(), limit.get());
         return stored;
     }

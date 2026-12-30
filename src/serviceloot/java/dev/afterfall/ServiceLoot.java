@@ -7,6 +7,7 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.TicketType;
@@ -145,6 +146,14 @@ public final class ServiceLoot {
                         var table = container.getLootTable().location();
                         container.unpackLootTable(null);
                         if (!container.isEmpty()) filled++;
+                        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                            var stack = container.getItem(slot);
+                            if (!BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace().equals("lrtactical")
+                                    || stack.getComponentsPatch().get(DataComponents.MAX_STACK_SIZE) != null) continue;
+                            LogUtils.getLogger().info("AF_SERVICE unlimited pos={} slot={} count={} limit={} data={}",
+                                    entity.getBlockPos().toShortString().replace(" ", ""), slot, stack.getCount(),
+                                    stack.getMaxStackSize(), stack.save(level.registryAccess()));
+                        }
                         LogUtils.getLogger().info("AF_SERVICE roll site={} pos={} block={} table={}", site.name,
                                 entity.getBlockPos().toShortString().replace(" ", ""),
                                 BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(entity.getType()), table);

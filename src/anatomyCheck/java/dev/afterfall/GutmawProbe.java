@@ -197,10 +197,18 @@ final class GutmawProbe {
         if (n==160) {
             p.setGameMode(GameType.SPECTATOR);
             view(p,.89,1.83,-5.08,0,1.74,-.21);
+        }
+        if (n==178) shot="104-digest";
+        if (n==255) {
+            require(trap.mode()==Gutmaw.IDLE && trap.getHealth()==30,"meal recovery "+trap.getHealth()+" mode="+trap.mode());
+            log("GUTMAW DIGEST PASS hp="+trap.getHealth());
+            // The nearby Fresh can be acquired again as soon as digestion ends.
+            // Start its independent jaw-rescue check only after verifying recovery.
+            trap.setNoAi(true);
             second=spawn(Population.GUTMAW.get().create(level),X-5.1,Z,true);
             rescued=zombie(Strain.FRESH,X-5.1,Z-4.22,false);
         }
-        if (n==178) shot="104-digest";
+        n-=95;
         if (n==230) {
             require(rescued.liftingMaw()==second && rescued.getY()>y+1,"fresh not lifted");
             rescued.setNoAi(false);
@@ -215,9 +223,6 @@ final class GutmawProbe {
         }
         n-=32;
         if (n==223) {
-            require(trap.mode()==Gutmaw.IDLE && trap.getHealth()==30,"meal recovery "+trap.getHealth());
-            log("GUTMAW DIGEST PASS hp="+trap.getHealth());
-            trap.setNoAi(true);
             trap.setHealth(26);
             crawler=zombie(Strain.CRAWLER,X,Z-4.22,false);
             crawler.setYRot(0);crawler.setYBodyRot(0);crawler.setYHeadRot(0);

@@ -47,6 +47,7 @@ final class ColonyProbe {
             level.setBlock(new BlockPos(X+i,y+j,Z-4),(place?Blocks.MOSSY_STONE_BRICKS:Blocks.AIR).defaultBlockState(),2);
     }
     static void frame(int absolute,ServerPlayer player) {
+        if (GutmawProbe.active()) { GutmawProbe.frame(absolute,player); return; }
         int t=absolute-origin;
         if (t==38) shot="77-pair";
         if (t==45) view(player,-1.35,1.35,-3.14,0,.99,0);
@@ -231,7 +232,7 @@ final class ColonyProbe {
             player.connection.teleport(12,y,13,0,0);
             priority();
         }
-        if (n==522) stage="leave";
+        if (n==522) GutmawProbe.start(absolute,player);
     }
     private static void priority() {
         keeper=spawn(Population.SUNVEIL.get().create(level),X,Z+3,false);

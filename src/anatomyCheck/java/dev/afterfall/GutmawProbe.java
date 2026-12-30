@@ -1,0 +1,237 @@
+package dev.afterfall;
+
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.phys.Vec3;
+import static dev.afterfall.AnatomyProbe.*;
+import static dev.afterfall.GutmawAnatomy.*;
+
+/** A separate, disposable irrigation court. No saved player world or external resource packs. */
+final class GutmawProbe {
+    private static final int X=1,Z=-25;
+    private static int origin=-1,catchTick=-1,escaped=-1;
+    private static Gutmaw trap;
+    private static Survivor medic;
+    private static Infected walker;
+    private static UUID saved;
+    private static volatile int finalMask;
+    static volatile boolean sneak;
+    static boolean active() { return origin>=0; }
+
+    private static void put(int x,int dy,int z,Block type) {
+        var state=type.defaultBlockState();
+        if (type instanceof LeavesBlock) state=state.setValue(LeavesBlock.PERSISTENT,true);
+        level.setBlock(new BlockPos(X+x,y+dy,Z+z),state,2);
+    }
+    private static void court() {
+        level.setDayTime(8400);
+        for(int x=-11;x<=11;x++) for(int z=-10;z<=10;z++) {
+            int r=Math.floorMod(x*13+z*17+x*z*5,29);
+            boolean inside=x*x+z*z<6;
+            put(x,-1,z,inside?(r%3==0?Blocks.ROOTED_DIRT:Blocks.MOSS_BLOCK):
+                    Math.abs(x)==4?Blocks.WEATHERED_CUT_COPPER:
+                    r<4?Blocks.CRACKED_STONE_BRICKS:r<8?Blocks.ANDESITE:r<13?Blocks.MOSSY_STONE_BRICKS:
+                    r<16?Blocks.POLISHED_TUFF:Blocks.STONE_BRICKS);
+            if (Math.abs(x)!=10 && Math.abs(z)!=9) continue;
+            boolean column=x%4==0 && Math.abs(z)==9 || z%4==0 && Math.abs(x)==10;
+            for(int i=0;i<=7;i++) {
+                put(x,i,z,column||i==6?Blocks.TUFF_BRICKS:i==0?Blocks.MOSSY_COBBLESTONE:i==1?
+                        Blocks.CHISELED_TUFF_BRICKS:i==5?Blocks.OXIDIZED_COPPER:r%3==0?Blocks.IRON_BARS:Blocks.CYAN_STAINED_GLASS);
+                if (i<6 && (r+i)%6!=0) put(x+Integer.signum(x),i,z+Integer.signum(z),Blocks.SPRUCE_LEAVES);
+            }
+        }
+        for(int i=-8;i<=8;i++) {
+            if (i%4==0) {
+                for(int h=0;h<7;h++) put(i,h,7,Blocks.STRIPPED_DARK_OAK_LOG);
+                put(i,3,6,Blocks.WEATHERED_CUT_COPPER_SLAB);
+                put(i,4,6,Blocks.LANTERN);
+            } else {
+                put(i,0,7,Blocks.TUFF_BRICKS);
+                put(i,1,7,Blocks.AZALEA_LEAVES);
+                if (i%2!=0) put(i,2,7,Blocks.FLOWERING_AZALEA_LEAVES);
+                for(int h=7;h>4+i%2;h--) put(i,h,7,Blocks.OAK_LEAVES);
+            }
+            if (i%4==0) for(int k=-8;k<=8;k++) put(i,8,k,Blocks.WEATHERED_COPPER);
+            for(int s:new int[]{1,-1}) {
+                if (Math.abs(i)<3) continue;
+                put(7*s,0,i,Blocks.MOSSY_COBBLESTONE);
+                put(7*s,1,i,i%3==0?Blocks.LANTERN:Blocks.AZALEA_LEAVES);
+            }
+        }
+    }
+    private static void view(ServerPlayer p,double x,double h,double z,double tx,double th,double tz) {
+        PallbearerProbe.view(p,X+x,h,Z+z,X+tx,th,Z+tz);
+    }
+    private static void wall(boolean up) {
+        for(int x=-1;x<=1;x++) for(int h=0;h<3;h++) put(x,h,-3,up?Blocks.STONE_BRICKS:Blocks.AIR);
+    }
+    private static Gutmaw spawnTrap() { return spawn(Population.GUTMAW.get().create(level),X,Z,false); }
+    static void start(int absolute,ServerPlayer p) {
+        origin=absolute;
+        p.setGameMode(GameType.SPECTATOR);
+        view(p,-1.16,1.65,-4.18,0,1.18,0);
+        court();
+        trap=spawnTrap();
+    }
+    private static void hit(int part) {
+        var arrow=EntityType.ARROW.create(level);
+        Vec3 front=Vec3.directionFromRotation(0,trap.yBodyRot);
+        Vec3 point=part==TONGUE?tongue(trap.tip(1),.29):center(part,trap.openness(0));
+        arrow.setPos(world(trap,point).add(front.scale(3)));
+        arrow.setDeltaMovement(front.scale(-5));
+        trap.invulnerableTime=0;
+        trap.hurt(trap.damageSources().arrow(arrow,null),3);
+        require(trap.lost(part),"Gutmaw expected "+part+" wounds="+trap.wounds()+" open="+trap.openness(0));
+    }
+    static void frame(int absolute,ServerPlayer p) {
+        int t=absolute-origin;
+        if (t==51) shot="95-maw";
+        if (t==56) view(p,3.04,1.56,-3.11,0,1.14,0);
+        if (t==82) shot="96-side";
+        if (t==90) {
+            wall(true);
+            medic=npc(Survivor.MEDIC,X,Z-4.75,false);
+            trap.setNoAi(false);
+        }
+        if (t==124) {
+            require(trap.mode()==Gutmaw.IDLE && medic.getHealth()==20,"attack through cover");
+            log("GUTMAW COVER PASS");
+            wall(false);
+        }
+        if (t==142) {
+            require(trap.mode()==Gutmaw.WARN,"no warning behind cleared wall");
+            medic.moveTo(X+2.2,y,Z-4.5,180,0);
+        }
+        if (t==170) {
+            require(trap.mode()==Gutmaw.REST && medic.getHealth()==20 && trap.captive()==0,"sidestep");
+            log("GUTMAW DODGE PASS");
+            medic.moveTo(X,y,Z-4.75,180,0);
+            view(p,-.82,1.74,-3.91,0,1.39,0);
+        }
+        if (t>180 && catchTick<0 && trap.mode()==Gutmaw.WARN) catchTick=t;
+        if (t<180 || catchTick<0) { require(t<252,"no second warning");return; }
+        int a=t-catchTick;
+        if (a==18) shot="97-gape";
+        if (a==19) view(p,5.36,1.81,-2.8,0,1.16,-2.19);
+        if (a==30) shot="98-lash";
+        if (a==35) {
+            require(trap.captive()==medic.getId(),"no capture");
+            log("GUTMAW GRAB PASS distance="+trap.distanceTo(medic));
+        }
+        if (a==42) shot="99-reel";
+        if (a==46) view(p,3.15,1.76,-2.63,0,1.28,-.56);
+        if (a==62) {
+            require(trap.mode()==Gutmaw.BITE && trap.distanceTo(medic)<1.6,"reel failed "+trap.distanceTo(medic));
+            shot="100-bite";
+        }
+        if (a==65) {
+            hit(TONGUE);
+            require(trap.captive()==0 && medic.isAlive() && trap.reach()<2 && trap.canBite(),"cut did not release");
+            log("GUTMAW RESCUE PASS hp="+medic.getHealth()+" reach="+trap.reach());
+        }
+        if (a==78) shot="101-cut";
+        if (a==87) {
+            medic.discard();
+            view(p,-1.17,1.52,-3.35,0,1.25,-.27);
+        }
+        if (a==107) shot="102-rupture";
+        if (a==114) {
+            trap.setNoAi(true);
+            saved=trap.getUUID();
+            trap.moveTo(X+5.35,y,Z+4.8,180,0);
+            trap=spawnTrap();
+            p.setGameMode(GameType.SURVIVAL);
+            p.connection.teleport(X,y,Z-4.72,0,0);
+            p.setHealth(p.getMaxHealth()); p.removeAllEffects();p.onUpdateAbilities();
+        }
+        if (a==133) trap.setNoAi(false);
+        if (a>=133 && escaped<0) {
+            if (trap.captive()==p.getId()) sneak=true;
+            if (sneak && trap.mode()==Gutmaw.REST) {
+                require(p.isShiftKeyDown() && p.getHealth()==p.getMaxHealth(),"escape was not player crouch");
+                log("GUTMAW STRUGGLE PASS hp="+p.getHealth());
+                sneak=false;escaped=a;
+                p.setGameMode(GameType.SPECTATOR);
+                trap.discard();trap=spawnTrap();
+                view(p,-3.4,1.78,-2.92,0,1.15,-.74);
+            }
+            require(a<225,"struggle did not complete mode="+trap.mode()+" sneak="+sneak+" distance="+trap.distanceTo(p));
+        }
+        if (escaped<0) return;
+        int n=a-escaped;
+        if (n==21) {
+            walker=zombie(Strain.WALKER,X,Z-3.48,false);
+            walker.setHealth(1);
+            trap.setHealth(26);
+            trap.setNoAi(false);
+        }
+        if (n==78) shot="103-feed";
+        if (n==97) {
+            require(trap.mode()==Gutmaw.DIGEST && !walker.isAlive() && trap.captive()==0,"did not eat infected, mode="+trap.mode());
+            require(level.getEntitiesOfClass(Remains.class,trap.getBoundingBox().inflate(6),
+                    r->r.look().getInt("id")==walker.getId()).isEmpty(),"duplicate meal corpse");
+            view(p,.58,1.18,-3.38,0,1.07,-.21);
+        }
+        if (n==125) shot="104-digest";
+        if (n==223) {
+            require(trap.mode()==Gutmaw.IDLE && trap.getHealth()==30,"meal recovery "+trap.getHealth());
+            log("GUTMAW DIGEST PASS hp="+trap.getHealth());
+            trap.setNoAi(true);
+            view(p,-2.26,1.13,-3.24,-.36,.89,-.08);
+        }
+        if (n==241) hit(SAC_L);
+        if (n==254) shot="105-gland";
+        if (n==260) view(p,2.17,1.51,-3.17,.33,.82,-.23);
+        if (n==270) hit(ROOT+5);
+        if (n==283) shot="106-root";
+        if (n==290) view(p,1.75,1.54,-3.73,0,1.21,-.05);
+        if (n==302) hit(RIGHT);
+        if (n==316) shot="107-jaw";
+        if (n==323) view(p,1.18,1.09,-2.96,0,.94,-.47);
+        if (n==336) hit(GUT);
+        if (n==355) {
+            require(trap.biteDamage()==3 && !trap.canBite() && trap.getHealth()==18,"anatomy hp="+trap.getHealth());
+            log("GUTMAW WOUNDS PASS mask="+trap.wounds()+" hp="+trap.getHealth());
+            shot="108-gut";
+        }
+        if (n==366) {
+            p.setGameMode(GameType.CREATIVE);
+            p.connection.teleport(X,y,Z-4.83,0,0);
+        }
+        if (n==384) {
+            shoot(p,trap,.31,0);
+            require(trap.lost(HEART) && trap.isDeadOrDying(),"heart shot mask="+trap.wounds()+" hp="+trap.getHealth());
+            finalMask=trap.wounds();
+            log("GUTMAW HEART PASS mask="+finalMask);
+            p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+            p.setGameMode(GameType.SPECTATOR);
+            view(p,-1.33,1.51,-3.62,0,.97,-.31);
+        }
+        if (n==397) shot="109-heart";
+        if (n==407) view(p,2.33,3.71,-4.29,0,.52,-.3);
+        if (n==438) shot="110-husk";
+        if (n==455) {
+            p.setGameMode(GameType.CREATIVE);
+            p.connection.teleport(12,y,13,0,0);
+        }
+        if (n==486) stage="leave";
+    }
+    static void verify() {
+        var entity=net.minecraft.client.Minecraft.getInstance().level.getEntity(trap.getId());
+        require(entity instanceof Gutmaw g && g.deathTime>28 && g.wounds()==finalMask,"Gutmaw client lost wounds");
+        log("GUTMAW HUSK PASS");
+    }
+    static void reload() {
+        require(level.getEntity(saved) instanceof Gutmaw g && g.lost(TONGUE) && g.captive()==0
+                && g.reach()<2,"Gutmaw reloaded captive or restored tongue");
+        log("GUTMAW RELOAD PASS");
+    }
+}

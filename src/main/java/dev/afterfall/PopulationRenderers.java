@@ -24,6 +24,7 @@ public final class PopulationRenderers {
         event.registerEntityRenderer(Population.RATTLEPOD.get(),ColonyPlantRenderer::new);
         event.registerEntityRenderer(Population.SUNVEIL.get(),ColonyPlantRenderer::new);
         event.registerEntityRenderer(Population.SEED_POD.get(),SeedPodRenderer::new);
+        event.registerEntityRenderer(Population.GUTMAW.get(),GutmawRenderer::new);
         event.registerEntityRenderer(Population.BLOOM.get(), BloomRenderer::new);
         event.registerEntityRenderer(Population.HOUND.get(), CarrionHoundRenderer::new);
         event.registerEntityRenderer(Population.PALLBEARER.get(), PallbearerRenderer::new);

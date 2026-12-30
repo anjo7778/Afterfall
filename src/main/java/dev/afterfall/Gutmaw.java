@@ -1,0 +1,240 @@
+package dev.afterfall;
+
+import java.util.Comparator;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.*;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import static dev.afterfall.GutmawAnatomy.*;
+
+/** A rooted trap. A grab never changes the victim's mount, AI, gravity or saved data. */
+final class Gutmaw extends Monster {
+    static final int IDLE=0, WARN=1, LASH=2, REEL=3, BITE=4, REST=5, DIGEST=6;
+    static final int WARNING=24, STRIKE=8, MEAL=120, RECOVER=64;
+    static final double RANGE=5.5;
+    private static final EntityDataAccessor<Integer> MODE=integer(), CUTS=integer(), TARGET=integer();
+    private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Float> DEPTH=scalar(), ELEVATION=scalar();
+    private static EntityDataAccessor<Integer> integer() {
+        return SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.INT);
+    }
+    private static EntityDataAccessor<Float> scalar() {
+        return SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.FLOAT);
+    }
+    private LivingEntity prey;
+    private Vec3 mark;
+    private float facing;
+    private int struggle;
+    private boolean biting;
+    int lastClientWounds=-1;
+    Gutmaw(EntityType<? extends Gutmaw> type,Level level) { super(type,level); }
+    @Override protected void defineSynchedData(SynchedEntityData.Builder b) {
+        super.defineSynchedData(b);
+        b.define(MODE,IDLE); b.define(CUTS,0); b.define(TARGET,0); b.define(START,0L);
+        b.define(DEPTH,0F); b.define(ELEVATION,0F);
+    }
+    @Override public boolean isPushable() { return false; }
+    @Override protected SoundEvent getHurtSound(DamageSource s) { return SoundEvents.WET_GRASS_BREAK; }
+    @Override protected SoundEvent getDeathSound() { return SoundEvents.SLIME_BLOCK_BREAK; }
+    @Override protected void tickDeath() {
+        if (deathTime<239) deathTime++;
+        else super.tickDeath();
+    }
+    int mode() { return entityData.get(MODE); }
+    int elapsed() { return (int)(level().getGameTime()-entityData.get(START)); }
+    int wounds() { return entityData.get(CUTS); }
+    int captive() { return holding()?entityData.get(TARGET):0; }
+    boolean holding() { return mode()==REEL || mode()==BITE; }
+    boolean lost(int part) { return (wounds() & (1<<part))!=0; }
+    boolean canBite() { return isAlive() && (wounds()&DISABLING)==0; }
+    double reach() { return lost(TONGUE)?1.75:RANGE; }
+    int biteDamage() { return 4-Integer.bitCount(wounds()&GLANDS); }
+    boolean consuming(LivingEntity actor) {
+        return biting && prey==actor && actor instanceof Mob && !(actor instanceof Survivor);
+    }
+    private void phase(int mode) {
+        entityData.set(MODE,mode);
+        entityData.set(START,level().getGameTime());
+    }
+    private static void tell(LivingEntity victim,String message) {
+        if (victim instanceof ServerPlayer p)
+            p.displayClientMessage(Component.translatable("message.afterfall.gutmaw."+message),true);
+    }
+    private void release(int next) {
+        if (holding() && prey!=null && prey.isAlive() && !prey.isRemoved() && !FieldRescue.down(prey)) {
+            tell(prey,"free");
+            if (prey.level()==level() && prey.distanceToSqr(this)<3 && ColonyPlant.prey(prey)) {
+                Vec3 away=Vec3.directionFromRotation(0,yBodyRot).scale(.39);
+                prey.setDeltaMovement(away.x,.14,away.z);
+                prey.hurtMarked=true;
+            }
+        }
+        prey=null; mark=null; struggle=0;
+        entityData.set(TARGET,0);
+        phase(next);
+    }
+    void injure(int mask) {
+        int added=mask&~wounds();
+        entityData.set(CUTS,mask&MASK);
+        if (lost(HEART)) setHealth(0);
+        if (!canBite() || (added & (1<<TONGUE))!=0 && prey!=null) release(REST);
+    }
+    @Override public void die(DamageSource src) {
+        if (!level().isClientSide && prey!=null) release(REST);
+        super.die(src);
+    }
+    @Override public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putInt("afterfall:GutmawWounds",wounds());
+        // Unloading always releases a living target. Preserve the delay before another attack.
+        if (mode()==DIGEST) tag.putInt("afterfall:Digest",Math.max(1,MEAL-elapsed()));
+        else if (mode()!=IDLE) tag.putInt("afterfall:MawRest",mode()==REST?Math.max(1,RECOVER-elapsed()):RECOVER);
+    }
+    @Override public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        entityData.set(CUTS,tag.getInt("afterfall:GutmawWounds")&MASK);
+        int meal=Mth.clamp(tag.getInt("afterfall:Digest"),0,MEAL);
+        int rest=Mth.clamp(tag.getInt("afterfall:MawRest"),0,RECOVER);
+        release(meal>0?DIGEST:rest>0?REST:IDLE);
+        if (meal>0 || rest>0) entityData.set(START,level().getGameTime()-(meal>0?MEAL-meal:RECOVER-rest));
+    }
+    float openness(float partial) {
+        float t=Math.max(0,elapsed()+partial);
+        return switch(mode()) {
+            case WARN -> .22F+.78F*Mth.clamp(t/17,0,1);
+            case LASH,REEL -> 1;
+            case BITE -> 1-.74F*Mth.clamp(t/9,0,1)+.14F*Mth.sin(t*.314F);
+            case DIGEST -> .045F;
+            case REST -> .22F+.51F*Mth.clamp(1-t/19,0,1);
+            default -> canBite()?.22F:.58F;
+        };
+    }
+    static Vec3 chest(LivingEntity e) { return e.position().add(0,e.getBbHeight()*.54,0); }
+    private Vec3 mouth() { return position().add(0,1.47,0); }
+    private boolean visible(LivingEntity e) {
+        return FieldOps.clear(level(),mouth(),chest(e),this)
+                && FieldOps.clear(level(),position().add(0,.36,0),e.position().add(0,.36,0),this);
+    }
+    private boolean edible(LivingEntity e) {
+        return e.level()==level() && ColonyPlant.prey(e) && !e.isPassenger() && !e.isVehicle()
+                && e.getBbWidth()<=1.42 && e.getBbHeight()<=2.18 && Math.abs(e.getY()-getY())<=1.15;
+    }
+    private boolean taken(LivingEntity e) {
+        return !level().getEntitiesOfClass(Gutmaw.class,e.getBoundingBox().inflate(RANGE+1),
+                m->m!=this && m.isAlive() && m.captive()==e.getId()).isEmpty();
+    }
+    private void face() {
+        setYRot(facing);setYBodyRot(facing);setYHeadRot(facing);
+    }
+    private void sense() {
+        double r=reach();
+        prey=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(r),
+                e->edible(e) && distanceToSqr(e)<=r*r && visible(e) && !taken(e)).stream()
+                .min(Comparator.comparingDouble(e->distanceToSqr(e))).orElse(null);
+        if (prey==null) return;
+        mark=chest(prey);
+        Vec3 v=mark.subtract(position());
+        facing=(float)Math.toDegrees(Math.atan2(-v.x,v.z));
+        face();
+        entityData.set(DEPTH,(float)v.horizontalDistance());
+        entityData.set(ELEVATION,(float)v.y);
+        entityData.set(TARGET,prey.getId());
+        phase(WARN);
+        tell(prey,"warn");
+        playSound(SoundEvents.SNIFFER_SNIFFING,1.55F,.67F);
+    }
+    // Position in plant-local blocks, shared between client rendering and the tongue hit test.
+    Vec3 tip(float partial) {
+        Vec3 folded=new Vec3(0,1.32,.78);
+        if (mode()==LASH) {
+            float f=Mth.clamp((elapsed()+partial)/STRIKE,0,1);
+            return folded.lerp(new Vec3(0,entityData.get(ELEVATION),entityData.get(DEPTH)),1-(1-f)*(1-f));
+        }
+        if (holding() && level().getEntity(captive()) instanceof LivingEntity e) {
+            var d=e.getPosition(partial).add(0,e.getBbHeight()*.54,0).subtract(position());
+            return BloomAnatomy.local(d,Vec3.directionFromRotation(0,yBodyRot));
+        }
+        return folded;
+    }
+    private void seize() {
+        if (mark.distanceToSqr(chest(prey))>.95*.95 || distanceToSqr(prey)>reach()*reach() || taken(prey)) {
+            release(REST);return;
+        }
+        phase(REEL);
+        tell(prey,"grip");
+        playSound(SoundEvents.SLIME_BLOCK_HIT,1.4F,.62F);
+    }
+    private void pull() {
+        Vec3 anchor=position().add(Vec3.directionFromRotation(0,facing).scale(.94));
+        Vec3 diff=anchor.subtract(prey.position()).multiply(1,0,1);
+        if (diff.lengthSqr()>.0025) {
+            Vec3 motion=diff.normalize().scale(Math.min(.177,diff.length()));
+            if (prey instanceof Player) {
+                prey.setDeltaMovement(motion.x,prey.getDeltaMovement().y,motion.z);
+                prey.hurtMarked=true;
+            } else prey.move(MoverType.SELF,motion);
+        }
+        if (mode()==REEL) {
+            if (diff.lengthSqr()<.20) phase(BITE);
+            else if (elapsed()>39) release(REST);
+        }
+    }
+    private void chew() {
+        int t=elapsed();
+        if (t>65) { release(REST);return; }
+        if (t!=16 && t!=36 && t!=56) return;
+        if (distanceToSqr(prey)>2.2*2.2) { release(REST);return; }
+        playSound(SoundEvents.FOX_EAT,1.27F,.52F);
+        LivingEntity victim=prey;
+        boolean hit;
+        biting=true;
+        try { hit=victim.hurt(damageSources().mobAttack(this),biteDamage()); }
+        finally { biting=false; }
+        if (prey!=victim) return;
+        if (!victim.isAlive() || FieldRescue.down(victim)) {
+            if (hit && !victim.isAlive() && victim instanceof Mob && !(victim instanceof Survivor)) {
+                victim.setInvisible(true);
+                release(DIGEST);
+            } else release(REST);
+        }
+    }
+    @Override public void tick() {
+        super.tick();
+        if (!(level() instanceof ServerLevel server) || !isAlive()) return;
+        if (mode()==DIGEST) {
+            if (elapsed()>=MEAL) { if (!lost(GUT)) heal(4); phase(IDLE); }
+            else if (elapsed()%10==0) server.sendParticles(ParticleTypes.COMPOSTER,getX(),getY()+1.73,getZ(),5,.43,.34,.43,.04);
+            return;
+        }
+        if (mode()==REST) { if (elapsed()>=RECOVER) phase(IDLE);return; }
+        if (isNoAi() || !canBite()) { if (prey!=null) release(REST);return; }
+        if (mode()==IDLE) { if (tickCount%5==0) sense(); return; }
+        if (prey==null || !edible(prey) || distanceToSqr(prey)>36 || !visible(prey)) { release(REST);return; }
+        face();
+        if (mode()==WARN) {
+            if (elapsed()>=WARNING) {
+                phase(LASH);
+                playSound(SoundEvents.FROG_TONGUE,1.54F,.76F);
+            } else if (elapsed()%7==0) server.sendParticles(ParticleTypes.CRIMSON_SPORE,
+                    mark.x,mark.y-.41,mark.z,10,.34,.27,.34,.04);
+        } else if (mode()==LASH) {
+            if (elapsed()>=STRIKE) seize();
+        } else {
+            struggle=prey instanceof Player && prey.isShiftKeyDown()?struggle+1:0;
+            if (struggle>=12) { release(REST);return; }
+            pull();
+            if (mode()==BITE) chew();
+        }
+    }
+}

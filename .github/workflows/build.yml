@@ -63,7 +63,7 @@ jobs:
           if-no-files-found: error
       - name: Play and reload the anatomy test world
         if: "!cancelled() && steps.compile.outcome == 'success' && github.ref == 'refs/heads/codex/afterfall-anatomy-29'"
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=true ALSOFT_DRIVERS=null
@@ -71,7 +71,7 @@ jobs:
           mkdir -p "$dir/config"
           printf '%s\n' 'alpha1Outbreak = true' 'infection = true' 'infectedAnatomy = true' 'infectedGoreDetails = true' 'fieldRescue = true' 'corpseSeconds = 6' > "$dir/config/afterfall-common.toml"
           printf '%s\n' 'onboardAccessibility:false' 'tutorialStep:none' 'pauseOnLostFocus:false' 'renderDistance:4' 'simulationDistance:5' 'enableVsync:false' 'soundCategory_master:0.0' > "$dir/options.txt"
-          timeout --kill-after=20s 8m xvfb-run -a ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/anatomy.log
+          timeout --kill-after=20s 10m xvfb-run -a ./gradlew runClient -PanatomyCheck=anatomyLab --no-daemon --no-configuration-cache | tee build/anatomy.log
           grep -Fq 'ANATOMY DONE' build/anatomy.log
           grep -Fq 'RESCUE PASS' build/anatomy.log
           grep -Fq 'DRAG PASS' build/anatomy.log
@@ -80,6 +80,8 @@ jobs:
           grep -Fq 'KNELL RESERVE PASS' build/anatomy.log
           grep -Fq 'KNELL RELOAD PASS' build/anatomy.log
           for marker in HAUL COLLECT RETREAT RIG ANATOMY RELOAD; do grep -Fq "PALL $marker PASS" build/anatomy.log; done
+          for marker in DODGE COVER GRAB RESCUE STRUGGLE DIGEST WOUNDS HEART HUSK RELOAD; do grep -Fq "GUTMAW $marker PASS" build/anatomy.log; done
+          for name in 95-maw 96-side 97-gape 98-lash 99-reel 100-bite 101-cut 102-rupture 103-feed 104-digest 105-gland 106-root 107-jaw 108-gut 109-heart 110-husk; do test -s "$dir/screenshots/$name.png"; done
           for marker in SHOT DODGE COVER INTERRUPT REARM HEAL PULSE BUD STEM HEART REMAINS PRIORITY RELOAD; do grep -Fq "COLONY $marker PASS" build/anatomy.log; done
           for name in 77-pair 78-angle 78-rattle 81-load 81-kick 81-burst 81-empty 81-regrown 79-sunveil 80-windup 81-launch 82-split 83-root 84-heal 85-pulse 86-stump 87-nectar 88-petals 89-gold 90-rupture 91-sever 92-fallen 93-heart 94-remains; do test -s "$dir/screenshots/$name.png"; done
           for marker in RUPTURE CUT RECOVER HEART COLLAPSE HUSK PERSIST; do grep -Fq "BLOOM $marker PASS" build/anatomy.log; done

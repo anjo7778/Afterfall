@@ -50,7 +50,7 @@ public final class AnatomyProbe {
     }
     if(t<850)c.getToasts().clear();
     if(t==899 || t==990)log("crosshair t="+t+" target="+c.crosshairPickEntity+" eye="+c.player.getEyePosition());
-    c.options.keyShift.setDown(t>=890 && t<962 || t>=1240 && t<1318 || t>=1610 && t<1698);
+    c.options.keyShift.setDown(GutmawProbe.sneak || t>=890 && t<962 || t>=1240 && t<1318 || t>=1610 && t<1698);
     var view= t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 || t>=1635 && t<1696 ?
         net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
     if(c.options.getCameraType()!=view){
@@ -83,6 +83,7 @@ public final class AnatomyProbe {
     }
     if(name.equals("12-drag") || name.equals("15-medic") || name.equals("16-corpse")) verifyDrag(name);
     if(name.equals("09-rest") || name.equals("10-clear")) verifyBodies(name);
+    if(name.equals("110-husk")) GutmawProbe.verify();
     if(name.equals("94-remains")) ColonyProbe.verify();
     if(name.equals("76-husk")) BloomGoreProbe.verifyHusk();
     if(name.equals("47-pack") || name.equals("51-pull") || name.equals("54-rest")) HoundProbe.verify(name);
@@ -238,6 +239,7 @@ public final class AnatomyProbe {
      HoundProbe.reload();
      BloomProbe.reload();
      ColonyProbe.reload();
+     GutmawProbe.reload();
      log("reloaded walker "+reloaded.injuries()+" h="+reloaded.getBbHeight());
      stage="end";return;
    }

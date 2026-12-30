@@ -30,7 +30,7 @@ public final class AfterfallConfig {
                 .define("alpha1Outbreak", false);
         BLOOM_REGENERATION = builder.comment("Blooms recover from combat until their exposed heart is struck. Lost parts never regrow.")
                 .define("bloomRegeneration", true);
-        COLONY_PLANTS = builder.comment("Outdoor Rattlepods and Sunveils from outbreak day 18. Summons work independently.")
+        COLONY_PLANTS = builder.comment("Outdoor Rattlepods, Sunveils and Gutmaws from outbreak day 18. Summons work independently.")
                 .define("colonyPlants", false);
         BLOOM_ENCOUNTERS = builder.comment("Rare solitary Blooms in dark Overworld areas from outbreak day 18. Carry a working gas mask.")
                 .define("bloomEncounters", false);

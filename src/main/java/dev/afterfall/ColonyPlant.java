@@ -55,7 +55,7 @@ final class ColonyPlant extends Monster {
                 && level.dimension()==Level.OVERWORLD && level.canSeeSky(pos)
                 && OutbreakCalendar.day(level.getDayTime())>=18 && !level.hasNearbyAlivePlayer(pos.getX(),pos.getY(),pos.getZ(),32)
                 && level.getEntitiesOfClass(Survivor.class,new AABB(pos).inflate(24)).isEmpty()
-                && level.getEntitiesOfClass(ColonyPlant.class,new AABB(pos).inflate(18)).size()<4;
+                && level.getEntitiesOfClass(Mob.class,new AABB(pos).inflate(18),e->e instanceof ColonyPlant || e instanceof Gutmaw).size()<4;
     }
     boolean sun() { return getType()==Population.SUNVEIL.get(); }
     int wounds() { return entityData.get(CUTS); }
@@ -109,7 +109,7 @@ final class ColonyPlant extends Monster {
         cancel();
     }
     static boolean prey(LivingEntity e) {
-        if (!e.isAlive() || e.isRemoved() || e.isSpectator() || e instanceof Bloom || e instanceof ColonyPlant
+        if (!e.isAlive() || e.isRemoved() || e.isSpectator() || e instanceof Bloom || e instanceof ColonyPlant || e instanceof Gutmaw
                 || e instanceof Player p && p.isCreative()) return false;
         return (e instanceof Player || e instanceof Mob) && !FieldRescue.down(e);
     }
@@ -167,7 +167,7 @@ final class ColonyPlant extends Monster {
     }
     private boolean healable(LivingEntity e) {
         if (!e.isAlive() || e.isRemoved() || e.getHealth()>=e.getMaxHealth() || !inReach(e,12)) return false;
-        if (!(e instanceof ColonyPlant p && !p.sun() || e instanceof Bloom b && !BloomAnatomy.lost(b.wounds(),BloomAnatomy.HEART))) return false;
+        if (!(e instanceof Gutmaw || e instanceof ColonyPlant p && !p.sun() || e instanceof Bloom b && !BloomAnatomy.lost(b.wounds(),BloomAnatomy.HEART))) return false;
         return FieldOps.clear(level(),crown(),chest(e),this);
     }
     int healColony() {

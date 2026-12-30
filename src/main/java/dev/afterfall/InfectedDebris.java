@@ -36,7 +36,7 @@ public final class InfectedDebris extends Particle {
     private static final ModelPart CUBE = cube();
     private final boolean arm,large;
     private boolean paw,solar;
-    private int botanical=-1;
+    private int botanical=-1,mawPart=-1;
     private int knellPiece=-1, bloomPiece=-1, morsel;
     private InfectedAnatomy.Part fragment;
     private final float heading;
@@ -114,6 +114,61 @@ public final class InfectedDebris extends Particle {
         }
     }
 
+    @SubscribeEvent public static void observeGutmaw(EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof Gutmaw g) || !(g.level() instanceof ClientLevel level)) return;
+        int old=g.lastClientWounds,now=g.wounds();
+        g.lastClientWounds=now;
+        var mc=Minecraft.getInstance();
+        if (old<0 || g.isInvisible() || !AfterfallConfig.GORE_DETAILS.get()
+                || mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(g.position())>40*40) return;
+        if (g.deathTime==21) pool(level,g.position().add(Vec3.directionFromRotation(0,g.yBodyRot).scale(.64)));
+        int added=now&~old;
+        if (g.deathTime==9 && !g.lost(GutmawAnatomy.GUT)) added|=1<<GutmawAnatomy.GUT;
+        if (added==0) return;
+        for(int id=0;id<GutmawAnatomy.COUNT;id++) {
+            if ((added&(1<<id))==0) continue;
+            var pos=GutmawAnatomy.world(g,GutmawAnatomy.center(id,g.openness(0)));
+            var out=pos.subtract(g.position()).multiply(1,0,1).normalize();
+            boolean acid=id==GutmawAnatomy.SAC_L || id==GutmawAnatomy.SAC_R;
+            boolean organ=id==GutmawAnatomy.GUT || id==GutmawAnatomy.HEART;
+            for (int k=0;k<(organ?5:acid?3:1);k++) {
+                var v=out.scale(.88).add(level.random.nextGaussian()*.45,0,level.random.nextGaussian()*.45);
+                var bit=new InfectedDebris(level,pos,v,false,null);
+                bit.mawPart=id;bit.morsel=k;
+                bit.lifetime=225;bit.yd=.12+level.random.nextDouble()*.11;
+                bit.setSize(.24F,.15F);
+                mc.particleEngine.add(bit);
+            }
+            for(int i=0;i<(organ?26:acid?23:15);i++) {
+                var v=out.scale(.145).add(level.random.nextGaussian()*.128,level.random.nextDouble()*.39-.07,level.random.nextGaussian()*.128);
+                var spray=new Spray(level,pos,v);
+                spray.plant=true; spray.ichor=acid && i%4!=0;
+                spray.green=id==GutmawAnatomy.GUT && i%3==0;
+                mc.particleEngine.add(spray);
+            }
+        }
+    }
+    private void gutmawFragment(CreatureMesh d) {
+        if (mawPart<=GutmawAnatomy.RIGHT) {
+            d.pose.translate(0,0,-.065);
+            d.pose.scale(.91F,.91F,.64F);
+            GutmawRenderer.blade(d,mawPart==0?1:-1,.51F,true);
+        } else if (mawPart==GutmawAnatomy.TONGUE) {
+            d.line(0xbe2636,-1.67,-6.49,0,.74,-1.52,0,2.33);
+            d.line(0xf36154,.74,-1.52,0,-1.26,4,0,1.97);
+            d.box(0x901529,-1.26,4,0,3.39,3.14,2.83);
+            d.line(0xffe6ae,-.96,3.74,.31,.94,2.16,.52,.78);
+        } else if (mawPart>=GutmawAnatomy.ROOT) {
+            d.line(0x21553e,-1.51,-5.26,0,.87,1.4,0,3.4);
+            d.line(0x409b60,.87,1.4,0,-1.6,5.41,0,1.84);
+            d.box(0x9c2031,-1.51,-5.26,0,3.17,1.46,3.01);
+        } else {
+            boolean acid=mawPart==GutmawAnatomy.SAC_L || mawPart==GutmawAnatomy.SAC_R;
+            d.box(acid?0xa75319:0x73102c,0,0,0,3.33,3.61,2.69);
+            d.line(acid?0xffc42d:0xe3393a,-1.28,-1.95,.93,.97,.87,1.04,1.57);
+            d.line(acid?0xffed8f:0xee7b70,.97,.87,1.04,-.27,3.49,1.14,.94);
+        }
+    }
     @SubscribeEvent public static void observePlant(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof ColonyPlant p) || !(p.level() instanceof ClientLevel level)) return;
         int old=p.lastClientWounds,now=p.wounds();
@@ -390,7 +445,7 @@ public final class InfectedDebris extends Particle {
     @Override public ParticleRenderType getRenderType() { return ParticleRenderType.CUSTOM; }
 
     @Override public void render(VertexConsumer unused, Camera camera, float partial) {
-        if ((knellPiece>=0 || bloomPiece>=0 || botanical>=0) && !AfterfallConfig.GORE_DETAILS.get()) return;
+        if ((knellPiece>=0 || bloomPiece>=0 || botanical>=0 || mawPart>=0) && !AfterfallConfig.GORE_DETAILS.get()) return;
         var eye = camera.getPosition();
         var pose = new PoseStack();
         pose.translate(Mth.lerp(partial,xo,x)-eye.x, Mth.lerp(partial,yo,y)-eye.y+(fragment==null && morsel==0?.13:.06), Mth.lerp(partial,zo,z)-eye.z);
@@ -401,6 +456,11 @@ public final class InfectedDebris extends Particle {
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         var buffer = buffers.getBuffer(MAT);
         int light = getLightColor(partial);
+        if (mawPart>=0) {
+            gutmawFragment(new CreatureMesh(CUBE,pose,buffer,light,OverlayTexture.NO_OVERLAY,-1));
+            buffers.endBatch(MAT);
+            return;
+        }
         if (botanical>=0) {
             debrisPlant(new CreatureMesh(CUBE,pose,buffer,light,OverlayTexture.NO_OVERLAY,-1));
             buffers.endBatch(MAT);

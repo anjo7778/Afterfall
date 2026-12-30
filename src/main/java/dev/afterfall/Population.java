@@ -45,6 +45,9 @@ final class Population {
     static final Supplier<EntityType<SeedPod>> SEED_POD = TYPES.register("seed_pod", () ->
             EntityType.Builder.of(SeedPod::new,MobCategory.MISC).sized(.25F,.25F)
                     .noSave().noSummon().clientTrackingRange(6).updateInterval(1).build("afterfall:seed_pod"));
+    static final Supplier<EntityType<Gutmaw>> GUTMAW = TYPES.register("gutmaw", () ->
+            EntityType.Builder.of(Gutmaw::new,MobCategory.MONSTER).sized(2.46F,2.58F)
+                    .clientTrackingRange(8).updateInterval(1).build("afterfall:gutmaw"));
     static final Supplier<EntityType<Bloom>> BLOOM = TYPES.register("bloom", () ->
             EntityType.Builder.of(Bloom::new,MobCategory.MONSTER).sized(1.94F,2.75F)
                     .clientTrackingRange(8).build("afterfall:bloom"));
@@ -72,7 +75,7 @@ final class Population {
 
     // NaturalSpawner checks that the selected entry is still in the pool by identity.
     private static MobSpawnSettings.SpawnerData pack;
-    private static MobSpawnSettings.SpawnerData solitary, bearer, hounds, bloom, thicket, flower;
+    private static MobSpawnSettings.SpawnerData solitary, bearer, hounds, bloom, thicket, flower, maw;
 
     private static void placements(RegisterSpawnPlacementsEvent event) {
         event.register(ZOMBIE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
@@ -92,6 +95,11 @@ final class Population {
                             && Monster.checkAnyLightMonsterSpawnRules(type,world,reason,pos,random),
                     RegisterSpawnPlacementsEvent.Operation.REPLACE);
         }
+        event.register(GUTMAW.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                (type, world, reason, pos, random) -> ColonyPlant.habitat(world.getLevel(),pos)
+                        && Monster.checkAnyLightMonsterSpawnRules(type,world,reason,pos,random),
+                RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        maw = new MobSpawnSettings.SpawnerData(GUTMAW.get(),1,1,1);
         thicket = new MobSpawnSettings.SpawnerData(RATTLEPOD.get(),3,1,2);
         flower = new MobSpawnSettings.SpawnerData(SUNVEIL.get(),1,1,1);
         event.register(BLOOM.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
@@ -124,6 +132,7 @@ final class Population {
         if (zombieHabitat && AfterfallConfig.COLONY_PLANTS.get()) {
             event.addSpawnerData(thicket);
             event.addSpawnerData(flower);
+            event.addSpawnerData(maw);
         }
         if (zombieHabitat && AfterfallConfig.BLOOM_ENCOUNTERS.get()) event.addSpawnerData(bloom);
         if (zombieHabitat && AfterfallConfig.HOUND_ENCOUNTERS.get()) event.addSpawnerData(hounds);
@@ -138,6 +147,9 @@ final class Population {
                     .add(Attributes.MAX_HEALTH,plant==SUNVEIL.get()?16:12).add(Attributes.MOVEMENT_SPEED,0)
                     .add(Attributes.KNOCKBACK_RESISTANCE,1).build());
         }
+        event.put(GUTMAW.get(), Monster.createMonsterAttributes()
+                .add(Attributes.MAX_HEALTH,32).add(Attributes.MOVEMENT_SPEED,0)
+                .add(Attributes.KNOCKBACK_RESISTANCE,1).build());
         event.put(BLOOM.get(), Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH,22).add(Attributes.MOVEMENT_SPEED,0)
                 .add(Attributes.KNOCKBACK_RESISTANCE,1).build());
@@ -162,7 +174,7 @@ final class Population {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof Mob mob)
                 || !AfterfallConfig.ALPHA1_OUTBREAK.get()) return;
         var type = mob.getType();
-        if (mob instanceof ColonyPlant) return;
+        if (mob instanceof ColonyPlant || mob instanceof Gutmaw) return;
         if (type == HUMAN.get() || type == ZOMBIE.get() || type == BLOOM.get() || type == HOUND.get() || type == PALLBEARER.get() || type == KNELLBACK.get()) return;
         event.setCanceled(true);
         if (type == EntityType.ZOMBIE || type == EntityType.HUSK || type == EntityType.DROWNED

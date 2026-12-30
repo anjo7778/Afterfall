@@ -101,6 +101,7 @@ public final class Remains extends Entity {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void death(LivingDeathEvent event) {
         var actor=event.getEntity();
+        if (event.getSource().getEntity() instanceof Gutmaw g && g.consuming(actor)) return;
         if (event.isCanceled() || !(actor.level() instanceof ServerLevel level) || !FieldRescue.enabled()
                 || AfterfallConfig.CORPSE_SECONDS.get()==0 || actor.isRemoved() || actor.isSpectator()
                 || actor.isInvisible() || actor.isBaby()

@@ -1,4 +1,8 @@
 {
+  "entity.afterfall.gutmaw": "Gutmaw",
+  "message.afterfall.gutmaw.warn": "Gutmaw opening - sidestep the tongue!",
+  "message.afterfall.gutmaw.grip": "Hold crouch to struggle free or strike the tongue",
+  "message.afterfall.gutmaw.free": "Gutmaw released you",
   "entity.afterfall.rattlepod": "Rattlepod",
   "entity.afterfall.sunveil": "Sunveil",
   "entity.afterfall.seed_pod": "Seed Pod",

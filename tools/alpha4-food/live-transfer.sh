@@ -5,7 +5,7 @@ set -euo pipefail
 root="$FOOD_TOOLS"
 checkpoint=$(mktemp -d "$RUNNER_TEMP/food-proof-XXXXXXXX")
 step=0
-for phase in reserve deliver recover verify; do
+for phase in reserve away deliver verify; do
   step=$((step+1))
   output="$root/$phase.log"
   status=0
@@ -17,7 +17,7 @@ for phase in reserve deliver recover verify; do
     --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
     -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
     "-Porg.gradle.java.installations.paths=$root/jdk" -Palpha1GameTestCheck runGameTestServer > "$output" 2>&1 || status=$?
-  if grep -qE 'AF_TRANSFER_FAIL|: error:|Compilation failed' "$output" || [[ ! -f "$checkpoint/$phase-armed" && ! -f "$checkpoint/$phase" ]]; then
+  if grep -qE 'AF_TRANSFER_FAIL|: error:|Compilation failed' "$output" || [[ ! -f "$checkpoint/$phase" ]]; then
     echo "Transfer check failed at $phase, process status $status"
     grep -Eo 'AF_TRANSFER_FAIL [A-Za-z-]+|[A-Za-z]+\.java:[0-9]+: error: [A-Za-z ]+|[A-Za-z]+Exception:|LiveFoodTransfer.java:[0-9]+|FridgeBlock.java:[0-9]+|Could not resolve|Could not download|[A-Za-z]+Error:' "$output" | sort -u | head -20 || true
     exit 1
@@ -31,22 +31,18 @@ for phase in reserve deliver recover verify; do
   if [[ "$step" -gt 1 ]]; then
     sha256sum --check --status "$root/witnesses"
   fi
-  if [[ "$phase" == reserve || "$phase" == deliver ]]; then
-    [[ "$status" == 1 && -f "$checkpoint/$phase-armed" && -s "$checkpoint/$phase.dat" ]]
-    grep -qF 'non-zero exit value 86' "$output"
-    if [[ "$phase" == reserve ]]; then
-      line="Exit 86 after removing 3 from reserved slot before deposit, saved fridge 4 plus 3 reserved"
-    else
-      line="Restart matched saved reservation, exit 86 after saving 4 in fridge and 3 in settlement barrel with one receipt"
-    fi
-  else
-    [[ "$status" == 0 && -f "$checkpoint/$phase" ]]
-    grep -qF 'BUILD SUCCESSFUL' "$output"
-    line="$phase passed, 4 refrigerated plus 3 delivered, 1 pantry bread, one receipt, two retries refused"
-  fi
+  [[ "$status" == 0 && -f "$checkpoint/$phase" ]]
+  if compgen -G "$checkpoint/*-armed" > /dev/null; then exit 1; fi
+  grep -qF 'BUILD SUCCESSFUL' "$output"
+  case "$phase" in
+    reserve) line="Fridge 4 plus 3 reserved, empty destination in a different chunk" ;;
+    away) line="Destination absent at sampled boundaries only, two attempts deferred, reservation and governor preserved" ;;
+    deliver) line="Returned and delivered once, 4 plus 3, spent 20 FE, unchanged serialized state after each refusal" ;;
+    verify) line="Reload preserved both histories, one receipt and one bread, serialized images unchanged after each retry" ;;
+  esac
   if [[ "$phase" != verify ]]; then
     sha256sum "$checkpoint/$phase.dat" >> "$root/witnesses"
-    # Archive only the disposable GameTest runner's batch tickets between processes.
+    # Archive the entire disposable world's ticket file. No inference about tickets after the probes.
     if [[ -e "$data/chunks.dat" ]]; then
       [[ -f "$data/chunks.dat" && ! -L "$data/chunks.dat" ]]
       mv -- "$data/chunks.dat" "$checkpoint/tickets-$phase.dat"

@@ -34,7 +34,9 @@ public final class Afterfall {
 
     public Afterfall(IEventBus bus, ModContainer container) {
         LOOT.register("medical_supplies", () -> MedicalLoot.CODEC);
+        LOOT.register("stored_stack_limits", () -> StoredStackLimits.CODEC);
         LOOT.register(bus);
+        bus.addListener(BuildingBlueprint::register);
         ITEMS.register(bus);
         Responder.register(bus);
         NeoForge.EVENT_BUS.addListener(ResponseTeam::discover);

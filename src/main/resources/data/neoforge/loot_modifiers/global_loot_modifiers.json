@@ -1,6 +1,7 @@
 {
   "replace": false,
   "entries": [
-    "afterfall:medical_supplies"
+    "afterfall:medical_supplies",
+    "afterfall:stored_stack_limits"
   ]
 }

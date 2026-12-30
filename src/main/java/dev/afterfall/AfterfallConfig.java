@@ -25,7 +25,8 @@ public final class AfterfallConfig {
                 .comment("Minutes since rest per stage. After two stages sprinting costs extra food. Use 0 to disable.")
                 .defineInRange("fatigueMinutes", 20, 0, 1440);
         ALPHA2_UTILITIES = builder.define("alpha2Utilities", false);
-        ALPHA3_WORLDGEN = builder.define("alpha3Worldgen", false);
+        ALPHA3_WORLDGEN = builder.comment("Compatibility fixes for ZCT Cities and its optional mods. This does not switch city generation.")
+                .define("alpha3Worldgen", false);
         ALPHA4_SETTLEMENTS = builder.define("alpha4Settlements", false);
         ALPHA5_LOGISTICS = builder.define("alpha5Logistics", false);
         SPEC = builder.build();

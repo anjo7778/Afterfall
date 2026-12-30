@@ -1,0 +1,44 @@
+name: ZCT fixes in the mod
+# The build, the in-game tests, and three accepted game checks with alpha3Worldgen on. No world or mod file leaves the runner.
+on:
+  push:
+    branches: [codex/ci-alpha3-share]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: contains(github.event.head_commit.message, '[worldgen]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [build, guns, fuel, chute]
+    name: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and in-game tests
+        if: matrix.part == 'build'
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+          timeout --kill-after=30 900 ./gradlew runGameTestServer -Palpha1GameTestCheck --no-daemon
+      - name: Game check
+        if: matrix.part != 'build'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          echo 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889
+          numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
+          chmod +x gradlew
+          mkdir -p build
+          bash tools/alpha3-worldgen-check.sh ${{ matrix.part }}

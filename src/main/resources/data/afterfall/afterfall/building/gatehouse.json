@@ -1,0 +1,125 @@
+{
+  "revision": 1,
+  "category": "security",
+  "size": [
+    15,
+    10,
+    9
+  ],
+  "foundation": 2,
+  "clearance": {
+    "north": 8,
+    "east": 0,
+    "south": 4,
+    "west": 0,
+    "above": 3
+  },
+  "doors": [
+    {
+      "id": "outer_gate",
+      "at": [
+        5,
+        0,
+        0
+      ],
+      "width": 5,
+      "height": 5,
+      "facing": "north",
+      "approach": 8,
+      "needs_path": true
+    },
+    {
+      "id": "inner_gate",
+      "at": [
+        5,
+        0,
+        8
+      ],
+      "width": 5,
+      "height": 5,
+      "facing": "south",
+      "approach": 4,
+      "needs_path": true
+    },
+    {
+      "id": "guard_door",
+      "at": [
+        12,
+        0,
+        8
+      ],
+      "width": 1,
+      "height": 2,
+      "facing": "south",
+      "approach": 2,
+      "needs_path": true
+    }
+  ],
+  "stages": [
+    {
+      "id": "foundation",
+      "requires": [],
+      "box": [
+        0,
+        -2,
+        0,
+        14,
+        -1,
+        8
+      ],
+      "doors": []
+    },
+    {
+      "id": "gate_passage",
+      "requires": [
+        "foundation"
+      ],
+      "box": [
+        0,
+        0,
+        0,
+        14,
+        5,
+        8
+      ],
+      "doors": [
+        "outer_gate",
+        "inner_gate"
+      ]
+    },
+    {
+      "id": "side_room",
+      "requires": [
+        "gate_passage"
+      ],
+      "box": [
+        10,
+        0,
+        1,
+        13,
+        4,
+        8
+      ],
+      "doors": [
+        "guard_door"
+      ]
+    },
+    {
+      "id": "upper_floor",
+      "requires": [
+        "gate_passage"
+      ],
+      "box": [
+        0,
+        6,
+        0,
+        14,
+        9,
+        8
+      ],
+      "doors": []
+    }
+  ],
+  "optional_stages": [],
+  "usable_after": "gate_passage"
+}

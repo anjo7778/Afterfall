@@ -1,0 +1,76 @@
+{
+  "revision": 1,
+  "category": "medical",
+  "size": [
+    4,
+    4,
+    5
+  ],
+  "foundation": 0,
+  "clearance": {
+    "north": 0,
+    "east": 1,
+    "south": 0,
+    "west": 0,
+    "above": 0
+  },
+  "doors": [
+    {
+      "id": "entrance",
+      "at": [
+        3,
+        0,
+        2
+      ],
+      "width": 1,
+      "height": 2,
+      "facing": "east",
+      "approach": 1,
+      "needs_path": false
+    }
+  ],
+  "stages": [
+    {
+      "id": "walls",
+      "requires": [],
+      "box": [
+        0,
+        0,
+        0,
+        3,
+        2,
+        4
+      ],
+      "doors": [
+        "entrance"
+      ]
+    },
+    {
+      "id": "ceiling",
+      "requires": [
+        "walls"
+      ],
+      "box": [
+        0,
+        3,
+        0,
+        3,
+        3,
+        4
+      ],
+      "doors": []
+    }
+  ],
+  "optional_stages": [],
+  "usable_after": "ceiling",
+  "room": {
+    "where": "inside",
+    "hosts": [
+      "afterfall:clinic"
+    ],
+    "equipment": [
+      "machine",
+      "wiring"
+    ]
+  }
+}

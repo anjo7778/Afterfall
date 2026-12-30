@@ -1,0 +1,75 @@
+{
+  "revision": 1,
+  "category": "storage",
+  "size": [
+    5,
+    4,
+    7
+  ],
+  "foundation": 1,
+  "clearance": {
+    "north": 0,
+    "east": 0,
+    "south": 0,
+    "west": 2,
+    "above": 1
+  },
+  "doors": [
+    {
+      "id": "loading_door",
+      "at": [
+        0,
+        0,
+        3
+      ],
+      "width": 1,
+      "height": 2,
+      "facing": "west",
+      "approach": 2,
+      "needs_path": false
+    }
+  ],
+  "stages": [
+    {
+      "id": "foundation",
+      "requires": [],
+      "box": [
+        0,
+        -1,
+        0,
+        4,
+        -1,
+        6
+      ],
+      "doors": []
+    },
+    {
+      "id": "shell",
+      "requires": [
+        "foundation"
+      ],
+      "box": [
+        0,
+        0,
+        0,
+        4,
+        3,
+        6
+      ],
+      "doors": [
+        "loading_door"
+      ]
+    }
+  ],
+  "optional_stages": [],
+  "usable_after": "shell",
+  "room": {
+    "where": "attached",
+    "hosts": [
+      "afterfall:clinic",
+      "afterfall:gatehouse",
+      "afterfall:storage_annex"
+    ],
+    "equipment": []
+  }
+}

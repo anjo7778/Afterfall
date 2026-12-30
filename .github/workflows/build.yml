@@ -17,6 +17,12 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          if git diff --quiet "$BEFORE" HEAD -- . ':(exclude)tools/alpha4-food/**' \
+              ':(exclude).github/workflows/build.yml' ':(exclude).github/workflows/alpha4-recovery.yml' &&
+             git diff --name-only "$BEFORE" HEAD | grep -q '^tools/alpha4-food/'; then
+            echo "terrain_only=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)tools/alpha4-ci/GovernorDistanceProof.java' \
               ':(exclude)tools/alpha4-ci/GovernorMobile.patch' \

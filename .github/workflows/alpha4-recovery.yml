@@ -9,6 +9,7 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      food_only: ${{ steps.diff.outputs.food_only }}
       terrain_only: ${{ steps.diff.outputs.terrain_only }}
       survey_only: ${{ steps.diff.outputs.survey_only }}
       founder_restart: ${{ steps.diff.outputs.founder_restart }}
@@ -123,6 +124,12 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          if git diff --quiet "$BEFORE" HEAD -- . ':(exclude)tools/alpha4-food/**' \
+              ':(exclude).github/workflows/build.yml' ':(exclude).github/workflows/alpha4-recovery.yml' &&
+             git diff --name-only "$BEFORE" HEAD | grep -q '^tools/alpha4-food/'; then
+            echo "food_only=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if git diff --quiet "$BEFORE" HEAD -- . \
               ':(exclude)src/main/java/dev/afterfall/GovernorLots.java' \
               ':(exclude)src/main/java/dev/afterfall/GovernorReports.java' \
@@ -827,7 +834,7 @@ jobs:
 
   recovery:
     needs: scope
-    if: needs.scope.outputs.terrain_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.unload_only != 'true' && needs.scope.outputs.distance_only != 'true'
+    if: needs.scope.outputs.food_only != 'true' && needs.scope.outputs.terrain_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.unload_only != 'true' && needs.scope.outputs.distance_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -889,7 +896,7 @@ jobs:
 
   distant-founder:
     needs: scope
-    if: needs.scope.outputs.distance_only == 'true'
+    if: needs.scope.outputs.food_only != 'true' && needs.scope.outputs.distance_only == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ (needs.scope.outputs.splitfix == 'true' || needs.scope.outputs.splitguard == 'true' || needs.scope.outputs.chain == 'true' || needs.scope.outputs.historyqa == 'true' || needs.scope.outputs.witness == 'true' || needs.scope.outputs.clockhold == 'true' || needs.scope.outputs.decodehold == 'true' || needs.scope.outputs.conversion == 'true' || needs.scope.outputs.turntrip == 'true' || needs.scope.outputs.buildturn == 'true' || needs.scope.outputs.rationreturn == 'true' || needs.scope.outputs.awaymeals == 'true' || needs.scope.outputs.stonemeals == 'true' || needs.scope.outputs.sparebread == 'true' || needs.scope.outputs.walkcut == 'true' || needs.scope.outputs.stonewalk == 'true' || needs.scope.outputs.paidcarrier == 'true' || needs.scope.outputs.paidloss == 'true' || needs.scope.outputs.guardloss == 'true' || needs.scope.outputs.guardbell == 'true' || needs.scope.outputs.guardhistory == 'true' || needs.scope.outputs.guardduty == 'true' || needs.scope.outputs.breadtrip == 'true' || needs.scope.outputs.meleeroster == 'true' || needs.scope.outputs.idlecrew == 'true' || needs.scope.outputs.idleaway == 'true' || needs.scope.outputs.rainshelter == 'true' || needs.scope.outputs.raincenter == 'true' || needs.scope.outputs.permitcut == 'true' || needs.scope.outputs.rainnext == 'true' || needs.scope.outputs.rainaway == 'true') && 68 || 34 }}
     steps:
@@ -5013,7 +5020,7 @@ jobs:
 
   unload:
     needs: scope
-    if: needs.scope.outputs.distance_only != 'true' && needs.scope.outputs.terrain_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.survey_only != 'true'
+    if: needs.scope.outputs.food_only != 'true' && needs.scope.outputs.distance_only != 'true' && needs.scope.outputs.terrain_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.survey_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -5034,7 +5041,7 @@ jobs:
 
   interrupted-save:
     needs: scope
-    if: needs.scope.outputs.terrain_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.unload_only != 'true' && needs.scope.outputs.distance_only != 'true' && needs.scope.outputs.survey_only != 'true'
+    if: needs.scope.outputs.food_only != 'true' && needs.scope.outputs.terrain_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.unload_only != 'true' && needs.scope.outputs.distance_only != 'true' && needs.scope.outputs.survey_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -5076,7 +5083,7 @@ jobs:
       matrix:
         window: [pending, unsaved, control]
     needs: scope
-    if: needs.scope.outputs.founder_restart == 'true'
+    if: needs.scope.outputs.food_only != 'true' && needs.scope.outputs.founder_restart == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -5131,7 +5138,7 @@ jobs:
 
   survey:
     needs: scope
-    if: needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.unload_only != 'true' && needs.scope.outputs.distance_only != 'true'
+    if: needs.scope.outputs.food_only != 'true' && needs.scope.outputs.restart_only != 'true' && needs.scope.outputs.unload_only != 'true' && needs.scope.outputs.distance_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -5163,3 +5170,113 @@ jobs:
           echo "Server report authority, local coordinates and stale rejection passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Founder refusals, revised proposals, overrides and reload passed" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Governor survey, approval and placement checks passed" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  food-restart:
+    needs: scope
+    if: >-
+      needs.scope.outputs.food_only == 'true' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha4-checks' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/alpha4-food
+          path: trial
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 50ba0d6f43472a618aeaa93cc699ddf9f4cfd83e
+          persist-credentials: false
+          path: base
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e2b51318cb805b5d47ab8ff2d2534b22598b7934
+          persist-credentials: false
+          path: cold
+          sparse-checkout: |
+            src/alpha2restore/food/java/dev/afterfall
+            src/alpha2restore/split/preservation
+      - name: Check pinned inputs and stage only the isolated GameTest
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          [[ "$(git -C base rev-parse HEAD)" == 50ba0d6f43472a618aeaa93cc699ddf9f4cfd83e ]]
+          [[ "$(git -C cold rev-parse HEAD)" == e2b51318cb805b5d47ab8ff2d2534b22598b7934 ]]
+          [[ "$(git -C trial rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          dest=base/src/gametest/java/dev/afterfall
+          mkdir -p "$dest"
+          for src in SettlementLotStore SettlementLotEvidence FoodRecordRestart; do
+            cp "trial/tools/alpha4-food/$src.java" "$dest/"
+          done
+          while read -r blob src; do
+            [[ "$(git hash-object --no-filters "cold/$src")" == "$blob" ]]
+            cp "cold/$src" "$dest/"
+          done <<'SOURCES'
+          ef96e2f23a258c89495bb8805211293ba26feb5b src/alpha2restore/food/java/dev/afterfall/FridgeAging.java
+          ccc1259e5875cb2da0467e03518e66cff30a076d src/alpha2restore/food/java/dev/afterfall/FridgeEnergy.java
+          e58f08563d8a476f2171a117782e69b43d282ed0 src/alpha2restore/split/preservation/StorageAging.java
+          SOURCES
+          [[ "$(git hash-object base/src/main/java/dev/afterfall/SettlementData.java)" == 06f89771c6c6f620247a0c57677d12bead4b6ca4 ]]
+          [[ "$(git hash-object base/src/main/java/dev/afterfall/SupplyWarehouse.java)" == 1720c6269fc781d45177decc2ada40b965716f8d ]]
+          [[ "$(git hash-object base/src/main/java/dev/afterfall/ColdStorageExposure.java)" == 29febb0dd0375519bbca377abbcfa8d7deac54ed ]]
+          printf "\nsourceSets.main.java.exclude '**/*GameTest.java'\n" >> base/build.gradle
+          root=$(mktemp -d "$RUNNER_TEMP/food-tools-XXXXXXXX")
+          echo "FOOD_TOOLS=$root" >> "$GITHUB_ENV"
+          mkdir "$root/home" "$root/jdk" "$root/gradle-home" "$root/tmp"
+          fetch_verified() {
+            curl --fail --silent --location --proto '=https' --proto-redir '=https' --max-time 240 -o "$root/$1" "$2"
+            echo "$3  $root/$1" | sha256sum --check --status
+          }
+          stage=jdk
+          fetch_verified jdk.tgz 'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz' \
+            bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+          tar -xzf "$root/jdk.tgz" -C "$root/jdk" --strip-components=1
+          stage=gradle
+          fetch_verified gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
+            72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
+          unzip -q "$root/gradle.zip" -d "$root"
+      - name: Interrupt a partial save and verify recovery and final reload
+        working-directory: base
+        env:
+          HOST: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" == github-hosted && ! -e run && ! -e eula.txt ]]
+          root="$FOOD_TOOLS"
+          checkpoint=$(mktemp -d "$RUNNER_TEMP/food-proof-XXXXXXXX")
+          for phase in cut recover verify; do
+            output="$root/$phase.log"
+            status=0
+            env -i HOME="$root/home" TMPDIR="$root/tmp" LANG=C.UTF-8 PATH="$root/jdk/bin:/usr/bin:/bin" \
+              JAVA_HOME="$root/jdk" GRADLE_USER_HOME="$root/gradle-home" GITHUB_ACTIONS=true \
+              RUNNER_ENVIRONMENT="$HOST" RUNNER_TEMP="$RUNNER_TEMP" FOOD_STAGE="$phase" FOOD_DIR="$checkpoint" \
+              timeout --kill-after=15s 14m "$root/gradle-9.2.1/bin/gradle" \
+              --no-daemon --no-parallel --no-configuration-cache --no-build-cache --no-scan --max-workers=1 --console=plain \
+              -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.auto-download=false \
+              "-Porg.gradle.java.installations.paths=$root/jdk" -Palpha1GameTestCheck runGameTestServer > "$output" 2>&1 || status=$?
+            if grep -qE 'AF_FOOD_FAIL|: error:|Compilation failed' "$output"; then
+              grep -Eo 'AF_FOOD_FAIL [a-z-]+|[A-Za-z]+\.java:[0-9]+: error: [A-Za-z ]+' "$output" | head -8 || true
+              exit 1
+            fi
+            [[ ! -e "$checkpoint/graceful" && ! -e eula.txt && ! -e run/gameTestServer/eula.txt ]]
+            if [[ "$phase" == cut ]]; then
+              [[ "$status" == 1 && -f "$checkpoint/armed" && -s "$checkpoint/saved.dat" && -s "$checkpoint/next.tmp" ]]
+              grep -qF 'non-zero exit value 86' "$output"
+              sha256sum "$checkpoint/saved.dat" "$checkpoint/next.tmp" > "$root/original"
+              line="Abrupt exit 86 with a durable checkpoint and a partial draft"
+            else
+              [[ "$status" == 0 && -f "$checkpoint/$phase" ]]
+              grep -qF 'BUILD SUCCESSFUL' "$output"
+              sha256sum --check --status "$root/original"
+              if [[ "$phase" == recover ]]; then
+                sha256sum "$checkpoint/reopened.dat" > "$root/resaved"
+              else
+                sha256sum --check --status "$root/resaved"
+              fi
+              line="$phase passed, 7 cases, 1 matching set, 6 refused, 7 beef in one slot, 1 pantry bread, no intake"
+            fi
+            echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

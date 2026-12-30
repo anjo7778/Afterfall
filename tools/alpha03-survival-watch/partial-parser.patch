@@ -1,0 +1,213 @@
+diff --git base/tools/alpha03-survival-watch/controls.py review/tools/alpha03-survival-watch/controls.py
+index 86cddff7fb62f23ca63dc11001ccc673d8276d02..2abb0d9e2940dc2efbfc032af5804d2009f263d1 100644
+--- base/tools/alpha03-survival-watch/controls.py
++++ review/tools/alpha03-survival-watch/controls.py
+@@ -201,6 +201,114 @@ def hurt_controls(slots, tracks, closed, success, positive):
+     print(f"AF_HURT_CONTROLS interrupted={accepted} rejected={denied} screened_out={forged} launches=0")
+ 
+ 
++def partial_controls(slots, closed, success, positive):
++    road = "X GRAY STONE GRAY GRAY STONE"
++    tail = [SAVE, "CLOSED"]
++    accepted = denied = forged = 0
++
++    def rows(ticks=210, edge=210, dry="DRY", group=road, sunny=1, waiting=False,
++             status="HURT", fire=0, sensitive=0, common=1):
++        offers = slots[:2 + ticks // 100]
++        offers[0] = f"READY {common}"
++        if waiting:
++            offers[1] = offers[1].replace("TAKEN", "WAITING")
++        best = min(210, ticks)
++        poor = int(bool(fire or sensitive))
++        suffix = " BOTH CLOSER" if status == "HURT" else ""
++        return offers + [f"BIRTH 0 {common} {common} GRAY {dry} 0 {best} 1 {edge} {group}",
++                         f"LIGHT 0 {ticks} 1 1 {best} {fire} {sensitive} 0 0 {poor} {ticks - best - poor}",
++                         f"EDGE {group} 1 {sunny}", closed,
++                         f"HALT {status} {ticks + 1} 1{suffix}"] + tail
++
++    def with_shade(body, shade):
++        i = next(i for i, line in enumerate(body) if line.startswith("LIGHT 0 "))
++        return body[:i] + [change(body[i], {11: shade})] + body[i+1:]
++
++    def valid(body, frames, best, dry, matches, protected, status="HURT"):
++        nonlocal accepted
++        raw = read(frame(body), INTERRUPTED)
++        lines = raw.splitlines()
++        check(len(lines) == 2 and lines[1] == INTERRUPTED and all(m not in raw for m in PASSES))
++        a = counts(screened(raw, 1, 1, lines[:1])[0])
++        p = a["partial"]
++        check(a["status"] == status and (p["frames"], p["best_shared"], p["dry_shared_sun"]) == (frames, best, dry))
++        w = p["window"]
++        check((w["same_y_road_matches"], w["protected_matches"]) == (matches, protected))
++        accepted += 1
++        return a
++
++    witness = valid(rows(), 211, 210, 1, 1, 1)
++    valid(rows(209, 209, sunny=0), 210, 209, 0, 1, 0)
++    valid(rows(edge=209, sunny=0, common=2), 211, 210, 1, 1, 0)
++    # Remove the only shade tick in the negative below. The same 210 streak then cannot fill 211 ticks.
++    one_break = rows(211)
++    valid(one_break, 212, 210, 1, 1, 1)
++    valid(with_shade(rows(421), 1), 422, 210, 1, 1, 1)
++    just_born = slots[:2] + [f"BIRTH 0 1 1 GRAY DRY 0 0 1 0 {road}", "LIGHT 0 0 1 1 0 0 0 0 0 0 0",
++                              f"EDGE {road} 1 0", "TRACK 0 UNLOCKED 1 0 0 0 0 " + " ".join(["0"] * 11),
++                              "HALT MOVED 1 1"] + tail
++    valid(just_born, 1, 0, 0, 1, 0, "MOVED")
++    for edits in (dict(dry="PARTIAL"), dict(fire=1, ticks=211), dict(sensitive=1, ticks=211)):
++        valid(rows(sunny=0, **edits), edits.get("ticks", 210) + 1, 210, 0, 1, 0)
++    early = valid(rows(edge=0, group="UNBOUND", sunny=0, waiting=True), 211, 210, 1, 0, 0)
++    w = early["partial"]["window"]
++    check(w["pre_capture_births"] == w["same_y_shared"] == 1 and w["same_y_ready"] == 0)
++    # The first body qualifies before the second body has enough ticks. Only the second has road context.
++    pair = rows(edge=0, group="UNBOUND", sunny=0, waiting=True)
++    pair[2:4] = ["SLOT 1 300 1 1 2 2 LIVE 0 TAKEN", "SLOT 2 400 2 2 2 2 NO_FINALIST 0 TAKEN"]
++    pair[6:6] = [f"BIRTH 1 1 1 GRAY DRY 0 110 1 110 {road}", "LIGHT 1 110 1 1 110 0 0 0 0 0 0"]
++    pair[9:9] = [f"EDGE {road} 1 0"]
++    pair[-3:-2] = ["TRACK 1 UNLOCKED 12 0 0 0 0 " + " ".join(["0"] * 11), "HALT HURT 211 2 BOTH CLOSER"]
++    mixed = valid(pair, 211, 210, 1, 1, 0)
++    # Only the second body closes. Only the first has accumulated 210 ticks.
++    distinct = pair[:-5] + ["TRACK 0 UNLOCKED 22 0 0 0 0 " + " ".join(["0"] * 11),
++                            change(closed, {1: 1}), "HALT MOVED 211 2"] + tail
++    separate = valid(distinct, 211, 210, 1, 1, 0, "MOVED")
++    check(separate["shared"] == 2 and separate["closing"] == 1 and separate["same_body_sun"] == 0)
++    valid(rows(edge=0, group="SPLIT_START", sunny=0, status="MOVED"), 211, 210, 1, 0, 0, "MOVED")
++    valid(["READY 1", "HALT HURT 0 0 HEALTH NO_POST"] + tail, 0, 0, 0, 0, 0)
++    full = valid(rows(1109), 1110, 210, 1, 1, 1)
++    check(full["offers"] == 12 and "partial" not in positive)
++
++    for body, reason in (
++            (rows(waiting=True), "Road attributed before capture"),
++            (rows(edge=209, common=2), "Birth and edge groups disagree"),
++            (rows(edge=209, sunny=0), "Single-start streak mismatch"),
++            (with_shade(one_break, 0), "Impossible exposure streak"),
++            (with_shade(rows(422), 1), "Impossible exposure streak"),
++            (rows(209, 209), "Protected edges exceed qualifying births on this floor"),
++            (rows(group="SPLIT_START"), "Exposure without a road"),
++            (rows()[:-2] + ["CLOSED"], MISSING)):
++        rejected(frame(body), reason)
++        denied += 1
++
++    def refuse(a, code=1, trailer="\n" + INTERRUPTED + "\n"):
++        nonlocal forged
++        line = "AF_ACQUISITION " + json.dumps(a, sort_keys=True, separators=(",", ":"))
++        screened(line + trailer, code, EvidenceError, [])
++        forged += 1
++
++    p = witness["partial"]
++    for edit in (dict(frames=210), dict(frames=311), dict(dry_shared_sun=True),
++                 dict(dry_shared_sun=2), dict(street=1), dict(best_shared=209)):
++        refuse(dict(witness, partial=dict(p, **edit)))
++    for edit in (dict(same_y_ready=0), dict(protected_matches=2), dict(failed_offers=1),
++                 dict(same_y_road_matches=0)):
++        refuse(dict(witness, partial=dict(p, window=dict(p["window"], **edit))))
++    mp = mixed["partial"]
++    refuse(dict(mixed, partial=dict(mp, window=dict(mp["window"], protected_matches=1))))
++    refuse({k: v for k, v in witness.items() if k != "partial"})
++    refuse(full, code=0)
++    refuse(full, trailer="\n" + "\n".join(PASSES) + "\n")
++    refuse(dict(positive, partial=full["partial"]), 0, success[success.index("\n"):])
++    # One shared body and both sets have size one. Only the intersection field is forged.
++    check(witness["shared"] == witness["closing"] == witness["same_body_sun"] == 1)
++    refuse(dict(witness, same_body_sun=0))
++    refuse(dict(positive, same_body_sun=0), 0, success[success.index("\n"):])
++    check((accepted, denied, forged) == (15, 8, 17))
++    print(f"AF_PARTIAL_CONTROLS interrupted={accepted} rejected={denied} screened_out={forged} launches=0")
++
++
+ if __name__ == "__main__":
+     check(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+           and os.environ.get("GITHUB_REPOSITORY") == "anjo7778/Afterfall"
+@@ -209,7 +317,7 @@ if __name__ == "__main__":
+     assess = runpy.run_path(sys.argv[1])["assess"]
+     module = runpy.run_path(str(Path(__file__).with_name("screen.py")))
+     screen, EvidenceError = module["main"], module["EvidenceError"]
+-    check(sys.argv[2:] in ([], ["--hurt-only"]))
++    check(sys.argv[2:] in ([], ["--hurt-only"], ["--partial-only"]))
+     slots = ["READY 1", "SLOT 0 200 0 0 1 1 LIVE 0 TAKEN"]
+     slots += [f"SLOT {i} {200 + 100*i} 1 1 1 1 NO_FINALIST 0 TAKEN" for i in range(1, 12)]
+     tracks = ["BIRTH 0 1 1 GRASS DRY 0 210 0 0 OTHER_Y", "LIGHT 0 1110 1 1 210 0 0 0 0 0 900",
+@@ -225,7 +333,10 @@ if __name__ == "__main__":
+     check(positive["same_body_sun"] == positive["closing_visible_in_range"] == positive["locked_both"] == 1)
+     if sys.argv[2:]:
+         check(positive["status"] == "COMPLETE" and positive["offers"] == 12)
+-        hurt_controls(slots, tracks, closed, success, positive)
++        if sys.argv[2] == "--partial-only":
++            partial_controls(slots, closed, success, positive)
++        else:
++            hurt_controls(slots, tracks, closed, success, positive)
+         sys.exit(0)
+     checked = 1
+ 
+diff --git base/tools/alpha03-survival-watch/screen.py review/tools/alpha03-survival-watch/screen.py
+index f28640c46f2cb2f24bc227b6128bffd8954d2662..621db51f148318f04c661d15159b4c2947b21215 100644
+--- base/tools/alpha03-survival-watch/screen.py
++++ review/tools/alpha03-survival-watch/screen.py
+@@ -72,6 +72,41 @@ def screen(edge, data):
+             protected += qualified
+     require(total == live and matches == edge["context"] and protected == edge["dry_shared_sun"])
+ 
++def screen_overlap(a, dry):
++    # Closing and qualifying for dry sunlight each use shared births only.
++    require(type(dry) is int and 0 <= dry <= a["shared"])
++    minimum = max(0, a["closing"] + dry - a["shared"])
++    require(minimum <= a["same_body_sun"] <= min(a["closing"], dry))
++
++def screen_partial(a):
++    p = a["partial"]
++    require(type(p) is dict and set(p) == {"frames", "best_shared", "dry_shared_sun", "window"})
++    frames, best, dry = p["frames"], p["best_shared"], p["dry_shared_sun"]
++    require(type(frames) is int and 0 <= frames < 1111 and (frames + 99) // 100 == a["offers"])
++    require(type(best) is int and 0 <= best <= max(0, frames - 1))
++    screen_overlap(a, dry)
++    require(dry <= a["live"] - max(a["fire"], a["sensitive"]) and (not dry or best >= 210))
++    w = p["window"]
++    counts(w, "waiting_offers ready_offers failed_offers pre_capture_births ready_births "
++           "same_y_shared same_y_ready same_y_road_matches protected_matches")
++    waiting, ready, failed = w["waiting_offers"], w["ready_offers"], w["failed_offers"]
++    require(waiting + ready + failed == a["offers"] and not (ready and failed))
++    require(w["pre_capture_births"] + w["ready_births"] == a["live"])
++    require(w["pre_capture_births"] <= waiting + failed and w["ready_births"] <= ready)
++    require(w["same_y_shared"] - w["same_y_ready"] <= w["pre_capture_births"])
++    require(w["protected_matches"] <= w["same_y_road_matches"] <= w["same_y_ready"]
++            <= w["same_y_shared"] <= a["shared"])
++    require(w["same_y_ready"] <= w["ready_births"])
++    # Admission consumes a frame. A ready snapshot applies only to the suffix of offers after waiting.
++    mature = sum(frames - 1 - 100*i >= 210 for i in range(a["offers"]))
++    ready_mature = max(0, mature - waiting - failed)
++    early = min(w["pre_capture_births"], a["shared"] - w["same_y_ready"])
++    late = min(w["ready_births"], a["shared"] - (w["same_y_shared"] - w["same_y_ready"]))
++    if not early:
++        require(best <= (max(0, frames - 1 - 100*waiting) if late else 0))
++    require(dry <= min(early, mature - ready_mature) + min(late, ready_mature))
++    require(w["protected_matches"] <= min(dry, ready_mature))
++
+ def screen_acquisition(a):
+     reasons = ("OUTSIDE EXCLUDED PRETARGET CONTACT EXTERNAL NOISE GAP DAMAGE OTHER_TARGET "
+                "LOST UNSUPPORTED INACTIVE CLOSED STALLED MISSING UNLOCKED SHORT")
+@@ -81,6 +116,8 @@ def screen_acquisition(a):
+     arrays = {"horizontal": 4, "spatial": 4, "elevation": 3}
+     hurt = a.get("status") == "HURT"
+     fields = {"hurt_signal", "damage_window"} if hurt else set()
++    if a.get("status") != "COMPLETE":
++        fields.add("partial")
+     require(set(a) == set((small + " " + samples + " status reasons").split()) | set(arrays) | fields)
+     counts(a["reasons"], reasons)
+     counts({k: a[k] for k in small.split()}, small)
+@@ -112,6 +149,8 @@ def screen_acquisition(a):
+     require(a["opportunities_without_lock"] <= a["reasons"]["UNLOCKED"])
+     require(a["closing_visible_in_range"] <= min(a["closing"], a["locked_both"]))
+     require(a["closing"] - a["closing_visible_in_range"] <= a["locked"] - a["locked_both"])
++    if a["status"] != "COMPLETE":
++        screen_partial(a)
+     if hurt:
+         require(a["hurt_signal"] in ("TIMER", "HEALTH", "BOTH"))
+         window = a["damage_window"]
+@@ -163,7 +202,7 @@ def main():
+     screen(edge, data)
+     require(a["live"] == data["outcomes"]["LIVE"] and a["shared"] == data["births"]["shared"])
+     require(a["fire"] == data["exposure"]["fire"] and a["sensitive"] == data["exposure"]["sensitive"])
+-    require(a["same_body_sun"] <= data["dry_shared_sun"])
++    screen_overlap(a, data["dry_shared_sun"])
+     if status != "district_witness":
+         require(sys.argv[2] == "1" and lines[2:] == ["No qualifying protected ZCT district birth"])
+         print("\n".join([aggregate_line, *lines[:2]]))

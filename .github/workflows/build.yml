@@ -254,9 +254,28 @@ jobs:
       github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
       github.event.head_commit.message == '[survival-1018] Observe one fresh stationary ZCT Survival session with HURT attribution'
     uses: ./.github/workflows/alpha03-survival-1018.yml
+  survival-partial:
+    if: >-
+      github.event_name == 'push' && github.repository == 'anjo7778/Afterfall' &&
+      github.ref == 'refs/heads/codex/ci-alpha03-combined' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '937f39de0e16976b9020f4adb8af71f7e52d9399' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[survival-partial-r2] Check 40 interrupted Survival evidence controls without a launch'
+    uses: ./.github/workflows/alpha03-survival-partial.yml
   core:
     if: >-
       github.event_name != 'push' ||
+      !(github.repository == 'anjo7778/Afterfall' &&
+       github.ref == 'refs/heads/codex/ci-alpha03-combined' &&
+       github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+       github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+       github.event.before == '937f39de0e16976b9020f4adb8af71f7e52d9399' &&
+       github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+       github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+       github.event.head_commit.message == '[survival-partial-r2] Check 40 interrupted Survival evidence controls without a launch') &&
       !(github.repository == 'anjo7778/Afterfall' &&
        github.ref == 'refs/heads/codex/ci-alpha03-combined' &&
        github.event.repository.visibility == 'public' && github.event.repository.private == false &&

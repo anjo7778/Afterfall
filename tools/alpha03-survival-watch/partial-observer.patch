@@ -1,0 +1,37 @@
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 0777eca60cb630c16bcb008fd3c096eceba4a8d9..c915d50b3ed1193486d132623b0c07eecaae1034 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -277,6 +277,8 @@ def assess(log):
+         matched = " " in bucket
+         if matched:
+             require(common and same_y and captured and bucket.split()[1] == ground, "Wrong road birth")
++            # A nonempty edge subset of a single common start uses that same counter.
++            require(common != 1 or edge_best == sunlight, "Single-start streak mismatch")
+         else:
+             require(edge_best == 0, "Exposure without a road")
+         group = birth_groups.setdefault(bucket, [0, 0])
+@@ -291,8 +293,12 @@ def assess(log):
+         match = re.fullmatch(r"LIGHT (\d+) (\d+) ([01]) ([01]) (\d+) ([01]) ([01]) (\d+) (\d+) (\d+) (\d+)", row)
+         require(match, "Missing light trace")
+         index, ticks, adult, bare, best, fire, sensitive, lost, gaps, poor, shade = map(int, match.groups())
+-        require(index == i and ticks == frames - 1 - i * 100 and best + lost + gaps + poor + shade <= ticks
++        excluded = lost + gaps + poor + shade
++        sunny = ticks - excluded
++        require(index == i and ticks == frames - 1 - i * 100 and best <= sunny
+                 and (best == 0 or adult and bare), "Inconsistent exposure")
++        # Each excluded tick can split at most one run. The light trace counts all sun, across starts.
++        require(sunny <= (excluded + 1) * best, "Impossible exposure streak")
+         require(sunlight <= best and (not visitor or lost < ticks), "Contradictory visit or streak")
+         best_shared = max(best_shared, sunlight)
+         if common and adult and bare and sunlight >= 210 and not fire and not sensitive:
+@@ -323,6 +329,9 @@ def assess(log):
+     require(sum(totals["reasons"].values()) == len(live)
+             and totals["same_body_sun"] <= min(qualified, totals["closing"])
+             and totals["closing"] <= totals["locked"] <= births["shared"], "Bad encounter totals")
++    if halt:
++        # Prefix only. Reuse the checked birth-time snapshot and contiguous per-body streaks.
++        totals["partial"] = dict(frames=frames, best_shared=best_shared, dry_shared_sun=qualified, window=window)
+     if halt and halt[1] == "HURT":
+         require(halt[5] != "CLOSER" or totals["closing_visible_in_range"] > 0, "Unobserved closer")
+         require(halt[5] != "COHORT" or len(live) > 0, "Unobserved cohort")

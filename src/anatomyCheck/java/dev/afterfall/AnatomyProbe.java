@@ -37,6 +37,9 @@ public final class AnatomyProbe {
  static UUID zId;
 
  static void log(String s){LogUtils.getLogger().info("ANATOMY "+s);}
+ @SubscribeEvent public static void camera(net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles event) {
+   GutmawProbe.camera(event);
+ }
  @SubscribeEvent public static void client(ClientTickEvent.Post event) {
   var c=Minecraft.getInstance();
 
@@ -51,7 +54,7 @@ public final class AnatomyProbe {
     if(t<850)c.getToasts().clear();
     if(t==899 || t==990)log("crosshair t="+t+" target="+c.crosshairPickEntity+" eye="+c.player.getEyePosition());
     c.options.keyShift.setDown(GutmawProbe.sneak || t>=890 && t<962 || t>=1240 && t<1318 || t>=1610 && t<1698);
-    var view= t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 || t>=1635 && t<1696 ?
+    var view= GutmawProbe.sideCamera || t>=916 && t<959 || t>=1092 && t<1131 || t>=1262 && t<1316 || t>=1635 && t<1696 ?
         net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
     if(c.options.getCameraType()!=view){
       c.options.setCameraType(view);

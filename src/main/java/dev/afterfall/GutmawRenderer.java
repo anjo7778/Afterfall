@@ -118,7 +118,8 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             breath=Mth.sin(age*.116F)*(1-fall);
             open=Mth.lerp(fall,g.openness(partial),1.02F);
             float m=g.elapsed()+partial;
-            feed=g.mode()==Gutmaw.DIGEST?Mth.clamp(Math.min(m/12,(Gutmaw.MEAL-m)/18),0,1)*(1-fall):0;
+            feed=g.mode()==Gutmaw.INSIDE?ease((m-6)/11)*(1.5F+.31F*Mth.sin(m*.5F))*(1-fall):
+                    g.mode()==Gutmaw.DIGEST?Mth.clamp(Math.min(m/12,(Gutmaw.MEAL-m)/18),0,1)*(1-fall):0;
         }
         @Override public void renderToBuffer(PoseStack pose,VertexConsumer out,int light,int overlay,int tint) {
             var d=new CreatureMesh(ColonyPlantRenderer.CUBE,pose,out,light,dead?OverlayTexture.NO_OVERLAY:overlay,tint);
@@ -182,7 +183,8 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             // Bow backwards before the strike. Keep the first node planted when the crown dives.
             Vec3 a=new Vec3(-1.8*breath,12-13*spring,4.22+4.1*spring);
             Vec3 b=new Vec3(2.4*breath,tip.y+spring*(5-bend*1.65),tip.z+spring*(11+bend*.12));
-            double pulse=maw.mode()==Gutmaw.DIGEST?1.15-(maw.elapsed()+partial)/22:-3;
+            double pulse=maw.mode()==Gutmaw.INSIDE?1.08-(maw.elapsed()+partial)/17:
+                    maw.mode()==Gutmaw.DIGEST?1.15-(maw.elapsed()+partial)/22:-3;
             Vec3 prev=root;
             for(int i=1;i<=10;i++) {
                 double t=i*.1,u=1-t;
@@ -315,6 +317,7 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             d.end();
         }
         private void proboscis(CreatureMesh d) {
+            if (maw.mode()==Gutmaw.INSIDE) return;
             if (maw.lost(TONGUE)) {
                 tear(d,px(head.move(THROAT)).add(0,0,-5),3.33);
                 return;

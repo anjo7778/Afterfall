@@ -51,6 +51,10 @@ public final class AfterfallRagdoll {
     @SubscribeEvent public static void replace(RenderLivingEvent.Pre<?,?> event) {
         LivingEntity actor=event.getEntity();
         if (actor.isInvisible() || actor.isBaby()) return;
+        if (Gutmaw.person(actor) && actor.isAlive() && !FieldRescue.down(actor) && GutmawLift.render(actor,event)) {
+            event.setCanceled(true);
+            return;
+        }
         if (actor instanceof AbstractClientPlayer player && player.isAlive() && !FieldRescue.down(player)
                 && player.isShiftKeyDown() && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()) {
             var target=gripped(player);

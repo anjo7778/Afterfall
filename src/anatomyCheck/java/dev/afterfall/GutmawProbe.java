@@ -24,6 +24,9 @@ final class GutmawProbe {
     private static UUID saved;
     private static volatile int finalMask;
     static volatile boolean sneak;
+    static volatile boolean sideCamera;
+    private static boolean inside,escapedInside;
+    private static Survivor patient;
     static boolean active() { return origin>=0; }
 
     private static void put(int x,int dy,int z,Block type) {
@@ -127,9 +130,9 @@ final class GutmawProbe {
             log("GUTMAW GRAB PASS distance="+trap.distanceTo(medic));
         }
         if (a==42) shot="99-reel";
-        if (a==46) view(p,3.15,1.76,-2.63,0,1.28,-.56);
+        if (a==46) view(p,4.89,1.87,-2.96,0,1.81,-1.19);
         if (a==62) {
-            require(trap.mode()==Gutmaw.BITE && trap.distanceTo(medic)<1.6,"reel failed "+trap.distanceTo(medic));
+            require(trap.mode()==Gutmaw.GULP && trap.captive()==medic.getId(),"medic lift "+trap.mode());
             shot="100-bite";
         }
         if (a==65) {
@@ -168,6 +171,8 @@ final class GutmawProbe {
         }
         if (escaped<0) return;
         int n=a-escaped;
+        if (n<370) { people(n,p);return; }
+        n-=370;
         if (n==2) {
             walker=zombie(Strain.WALKER,X,Z-4.22,false);
             walker.setYRot(0);walker.setYBodyRot(0);walker.setYHeadRot(0);
@@ -261,6 +266,76 @@ final class GutmawProbe {
             p.connection.teleport(12,y,13,0,0);
         }
         if (n==486) stage="leave";
+    }
+    private static void people(int t,ServerPlayer p) {
+        if (t==2) {
+            medic=npc(Survivor.MEDIC,X,Z-4.22,false);
+            medic.setYRot(0);medic.setYBodyRot(0);medic.setYHeadRot(0);
+        }
+        if (t==21) trap.setNoAi(false);
+        if (t>=10 && t<=166 && t%2==0) shot="medic-"+(100+t);
+        if (t==93) require(trap.mode()==Gutmaw.GULP && medic.getY()>y+1 && medic.isAlive(),"medic rising");
+        if (t==126) {
+            require(trap.mode()==Gutmaw.INSIDE && trap.captive()==medic.getId() && medic.isAlive()
+                    && !medic.isInvisible(),"medic inside "+trap.mode());
+            log("GUTMAW MEDIC PASS hp="+medic.getHealth());
+        }
+        if (t==145) {
+            hit(GUT);
+            require(trap.captive()==0 && !trap.canBite() && medic.isAlive() && !FieldRescue.down(medic)
+                    && medic.getHealth()<20,"belly rescue "+medic.getHealth());
+            log("GUTMAW RUPTURE PASS hp="+medic.getHealth());
+        }
+        if (t==170) {
+            medic.discard();trap.discard();trap=spawnTrap();
+            p.setGameMode(GameType.SURVIVAL);
+            p.connection.teleport(X,y,Z-4.22,0,0);
+            p.setHealth(p.getMaxHealth());p.removeAllEffects();
+            sideCamera=true;
+        }
+        if (t==191) trap.setNoAi(false);
+        if (t>=180 && t<=338 && t%2==0) shot="player-"+(t-70);
+        if (t>=191 && !escapedInside) {
+            if (trap.mode()==Gutmaw.INSIDE && trap.captive()==p.getId()) {
+                if (!inside) log("GUTMAW PLAYER PASS hp="+p.getHealth()+" height="+(p.getY()-y));
+                inside=true;
+                if (trap.elapsed()>=5) sneak=true;
+            }
+            if (sneak && trap.mode()==Gutmaw.REST) {
+                require(p.isShiftKeyDown() && p.isAlive() && !p.isInvisible() && !FieldRescue.down(p)
+                        && trap.captive()==0,"player escape");
+                escapedInside=true;sneak=false;
+                log("GUTMAW ESCAPE PASS hp="+p.getHealth());
+            }
+            if (t%10==0) log("player capture t="+t+" mode="+trap.mode()+" pos="+p.position());
+        }
+        if (t==196) {
+            second=spawn(Population.GUTMAW.get().create(level),X-5.1,Z+4.15,true);
+            patient=npc(Survivor.MEDIC,X-5.1,Z-.07,false);
+            patient.setHealth(1);
+        }
+        if (t==344) {
+            sideCamera=false;
+            require(inside && escapedInside,"survival player did not swallow and escape");
+            require(FieldRescue.down(patient) && patient.isAlive() && !patient.isInvisible()
+                    && second.captive()==0,"rescue downed patient "+second.mode());
+            log("GUTMAW DOWN PASS hp="+patient.getHealth());
+            p.setGameMode(GameType.CREATIVE);
+            trap.discard();second.discard();patient.discard();
+            trap=spawnTrap();
+            view(p,5.44,1.62,-3.16,0,1.98,-1.57);
+        }
+    }
+    static void camera(net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles event) {
+        if (!sideCamera) return;
+        // Only the test camera moves. Keep the local survival player in control.
+        try {
+            var pos=net.minecraft.client.Camera.class.getDeclaredMethod("setPosition",double.class,double.class,double.class);
+            pos.setAccessible(true);
+            pos.invoke(event.getCamera(),X+5.44,y+1.62,Z-3.16);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        event.setYaw((float)Math.toDegrees(Math.atan2(5.44,1.59)));
+        event.setPitch((float)Math.toDegrees(Math.atan2(-.36,Math.hypot(5.44,1.59))));
     }
     private static void sequence(int t) {
         if (t==18) trap.setNoAi(false);

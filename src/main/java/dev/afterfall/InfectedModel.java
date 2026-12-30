@@ -167,10 +167,15 @@ final class InfectedModel extends ZombieModel<Zombie> {
     // Pivot the full-sized rig around the tongue at the waist. The shoulders enter first,
     // then the legs swing up behind them. Keep the existing limb masks and armor pivots.
     private void liftedStanding(float t) {
+        liftedStanding(this,t,type==WALKER?.29F:.15F);
+    }
+    static void liftedStanding(net.minecraft.client.model.HumanoidModel<?> rig,float t,float start) {
+        var head=rig.head;
+        var body=rig.body;
         float tip=GutmawAnatomy.ease(t/19);
         float tuck=GutmawAnatomy.ease((t-21)/15);
         float kick=Mth.sin(t*.74F)*(1-tuck);
-        float lean=Mth.lerp(tip,type==WALKER?.29F:.15F,1.49F);
+        float lean=Mth.lerp(tip,start,1.49F);
         float hipY=12-4.85F*tip, hipZ=3.7F*tuck;
         float shoulderY=hipY-12*Mth.cos(lean), shoulderZ=hipZ-12*Mth.sin(lean);
         body.setPos(0,shoulderY,shoulderZ);
@@ -182,8 +187,8 @@ final class InfectedModel extends ZombieModel<Zombie> {
         head.zRot=.15F*kick;
         for(int i=0;i<2;i++) {
             int side=i==0?-1:1;
-            var arm=i==0?rightArm:leftArm;
-            var leg=i==0?rightLeg:leftLeg;
+            var arm=i==0?rig.rightArm:rig.leftArm;
+            var leg=i==0?rig.rightLeg:rig.leftLeg;
             float swing=side*kick;
             arm.setPos(side*(5-.78F*tuck),shoulderY+1.7F*Mth.cos(lean),shoulderZ+1.7F*Mth.sin(lean));
             arm.xRot=-.92F+1.69F*tip+.68F*tuck+.34F*swing;
@@ -194,8 +199,15 @@ final class InfectedModel extends ZombieModel<Zombie> {
             // Finish the fold before the lower jaw starts to close.
             leg.xRot=.42F*tip+.38F*swing-2.27F*tuck;
             leg.yRot=leg.zRot=0;
-            bend(true,i,new org.joml.Quaternionf().rotationX(-.65F*tip-.34F*swing-1.34F*tuck));
-            bend(false,i,new org.joml.Quaternionf().rotationX(.6F*tip-.53F*swing+1.92F*tuck));
+            float elbow=-.65F*tip-.34F*swing-1.34F*tuck;
+            float knee=.6F*tip-.53F*swing+1.92F*tuck;
+            if (rig instanceof InfectedModel infected) {
+                infected.bend(true,i,new org.joml.Quaternionf().rotationX(elbow));
+                infected.bend(false,i,new org.joml.Quaternionf().rotationX(knee));
+            } else {
+                arm.getChild("elbow").setRotation(elbow,0,0);
+                leg.getChild("knee").setRotation(knee,0,0);
+            }
         }
     }
 

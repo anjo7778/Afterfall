@@ -76,6 +76,15 @@ public final class GutmawGameTest {
         h.succeed();
     }
     @GameTest(template="empty")
+    public static void rescueEligibility(GameTestHelper h) {
+        var medic=h.spawnWithNoFreeWill(Population.HUMAN.get(),3,1,3);
+        h.assertTrue(Gutmaw.gripFor(medic)==Gutmaw.UPRIGHT,"survivor lift");
+        medic.getPersistentData().putLong(FieldRescue.DEADLINE,h.getLevel().getGameTime()+80);
+        h.assertTrue(!ColonyPlant.prey(medic) && Gutmaw.gripFor(medic)==Gutmaw.CHEW_ONLY,"downed patient is protected");
+        medic.getPersistentData().remove(FieldRescue.DEADLINE);
+        h.succeed();
+    }
+    @GameTest(template="empty")
     public static void standingPath(GameTestHelper h) {
         Vec3 previous=new Vec3(0,1.053,2);
         for (int t=0;t<=Gutmaw.UPRIGHT_TICKS;t++) {

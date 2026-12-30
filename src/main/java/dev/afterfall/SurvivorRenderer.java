@@ -38,6 +38,10 @@ final class SurvivorRenderer extends HumanoidMobRenderer<Survivor, RoxyModel<Sur
         return palette.forLook(SurvivorLook.of(npc));
     }
 
+    void lifted(Survivor npc,Gutmaw maw,net.neoforged.neoforge.client.event.RenderLivingEvent.Pre<?,?> event) {
+        GutmawLift.draw(npc,maw,model,getTextureLocation(npc),layers,event);
+    }
+
     void corpse(AfterfallRagdoll body, Survivor npc, PoseStack pose, MultiBufferSource buffers, int light, float partial) {
         body.draw(npc, model, getTextureLocation(npc), layers, pose, buffers, light, partial);
     }

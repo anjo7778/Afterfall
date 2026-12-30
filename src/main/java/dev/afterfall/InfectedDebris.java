@@ -127,7 +127,7 @@ public final class InfectedDebris extends Particle {
         if (added==0) return;
         for(int id=0;id<GutmawAnatomy.COUNT;id++) {
             if ((added&(1<<id))==0) continue;
-            var pos=GutmawAnatomy.world(g,GutmawAnatomy.center(id,g.openness(0)));
+            var pos=GutmawAnatomy.world(g,GutmawAnatomy.center(g,id));
             var out=pos.subtract(g.position()).multiply(1,0,1).normalize();
             boolean acid=id==GutmawAnatomy.SAC_L || id==GutmawAnatomy.SAC_R;
             boolean organ=id==GutmawAnatomy.GUT || id==GutmawAnatomy.HEART;

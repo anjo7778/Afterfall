@@ -46,7 +46,7 @@ final class Population {
             EntityType.Builder.of(SeedPod::new,MobCategory.MISC).sized(.25F,.25F)
                     .noSave().noSummon().clientTrackingRange(6).updateInterval(1).build("afterfall:seed_pod"));
     static final Supplier<EntityType<Gutmaw>> GUTMAW = TYPES.register("gutmaw", () ->
-            EntityType.Builder.of(Gutmaw::new,MobCategory.MONSTER).sized(2.46F,2.58F)
+            EntityType.Builder.of(Gutmaw::new,MobCategory.MONSTER).sized(2.46F,3.88F)
                     .clientTrackingRange(8).updateInterval(1).build("afterfall:gutmaw"));
     static final Supplier<EntityType<Bloom>> BLOOM = TYPES.register("bloom", () ->
             EntityType.Builder.of(Bloom::new,MobCategory.MONSTER).sized(1.94F,2.75F)

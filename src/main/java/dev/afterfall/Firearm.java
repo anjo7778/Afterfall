@@ -132,6 +132,18 @@ final class Firearm extends Item {
         end=wall.getLocation();
         var hit=ProjectileUtil.getEntityHitResult(level,p,start,end,new AABB(start,end).inflate(.5),
                 e->e instanceof LivingEntity && e.isPickable() && !e.isSpectator() && e.isAlive(),0F);
+        // A lunging jaw or taut tongue can extend beyond the rooted body. Keep the
+        // nearest block or actor in front of it, without enlarging the collision box.
+        double near=start.distanceTo(hit==null?end:hit.getLocation());
+        var direction=end.subtract(start).normalize();
+        for (var g:level.getEntitiesOfClass(Gutmaw.class,new AABB(start,end).inflate(Gutmaw.RANGE),
+                m->m.isAlive() && m.isPickable() && m.mode()!=Gutmaw.IDLE)) {
+            var ray=GutmawAnatomy.ray(g,start,direction);
+            if (ray.part>=0 && ray.part<=GutmawAnatomy.TONGUE && ray.best<near) {
+                near=ray.best;
+                hit=new net.minecraft.world.phys.EntityHitResult(g,start.add(direction.scale(near)));
+            }
+        }
         level.playSound(null,p.blockPosition(),SoundEvents.FIREWORK_ROCKET_BLAST,SoundSource.PLAYERS,1.6F,.72F);
         p.gameEvent(GameEvent.PROJECTILE_SHOOT);
         if (hit!=null && hit.getEntity() instanceof LivingEntity target) {
@@ -139,7 +151,7 @@ final class Firearm extends Item {
             var path=end.subtract(start);
             var impact=new Ballistics.Impact(p,round,start,path);
             target.hurt(level.damageSources().arrow(impact,p),round.damage);
-            end=target.getBoundingBox().clip(start,end).orElse(end);
+            end=hit.getLocation();
         }
         level.sendParticles(ParticleTypes.SMOKE,end.x,end.y,end.z,4,.08,.08,.08,.01);
     }

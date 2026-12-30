@@ -13,9 +13,45 @@ final class GutmawAnatomy {
     static final int UPPER=0, LOWER=1, TONGUE=2, GUT=3, SAC_L=4, SAC_R=5, HEART=6, ROOT=7, COUNT=13;
     static final int GLANDS=(1<<SAC_L)|(1<<SAC_R), MASK=(1<<COUNT)-1;
     static final int DISABLING=(1<<UPPER)|(1<<LOWER)|(1<<GUT)|(1<<HEART);
-    static final Vec3 HINGE=new Vec3(0,1.77,-.245);
+    static final Vec3 HINGE=new Vec3(0,2.78,-.245);
     static final Vec3 THROAT=HINGE.add(0,0,.29);
     static final Vec3 FOLDED=THROAT.add(0,-.045,.86);
+
+    // All coordinates are in the plant's frame, including when it faces sideways.
+    record Head(Vec3 pivot,float tilt) {
+        Vec3 move(Vec3 rest) {
+            Vec3 relative=rest.subtract(HINGE);
+            double c=Math.cos(tilt),s=Math.sin(tilt);
+            return pivot.add(relative.x,relative.y*c-relative.z*s,relative.z*c+relative.y*s);
+        }
+        Head towards(Head end,float f) {
+            return new Head(pivot.lerp(end.pivot,f),tilt+(end.tilt-tilt)*f);
+        }
+    }
+    static float ease(float f) {
+        f=Math.max(0,Math.min(1,f));
+        return f*f*(3-2*f);
+    }
+    static Head stroke(int phase,float t,double depth,double elevation,boolean small) {
+        Head ready=new Head(new Vec3(0,2.92,-.62),.17F);
+        Head rest=new Head(HINGE,.055F);
+        if (phase==Gutmaw.WARN) return rest.towards(ready,ease(t/20));
+        Head strike=new Head(new Vec3(0,Math.max(1.35,Math.min(2.32,elevation+.61)),
+                Math.min(1.11,Math.max(-.08,depth-.98))),.34F);
+        if (phase==Gutmaw.LASH) return ready.towards(strike,ease(t/Gutmaw.STRIKE));
+        Head bite=small?new Head(new Vec3(0, .99,.68),.22F):new Head(new Vec3(0,1.94,.095),.32F);
+        if (phase==Gutmaw.REEL)
+            return strike.towards(bite,ease(t/(float)Math.max(2,(depth-(small?2:1.45))/.177)));
+        if (phase==Gutmaw.GULP) {
+            float up=ease(t/23);
+            return bite.towards(new Head(new Vec3(0,2.98,-.21),-.10F),up);
+        }
+        if (phase==Gutmaw.BITE) {
+            float snap=1-Gutmaw.biteGap(t);
+            return bite.towards(new Head(new Vec3(0,1.61,.39),.22F),snap);
+        }
+        return rest;
+    }
 
     // Rotate the carapace and its damage volumes about the same rear hinge.
     static float pitch(int part,float open) {
@@ -43,23 +79,31 @@ final class GutmawAnatomy {
         var front=Vec3.directionFromRotation(0,g.yBodyRot);
         return g.position().add(BloomAnatomy.left(front).scale(v.x)).add(0,v.y,0).add(front.scale(v.z));
     }
-    static Vec3 tongue(Vec3 tip,double f) {
+    static Vec3 center(Gutmaw g,int part) {
+        Vec3 p=center(part,g.openness(0));
+        return part<=TONGUE?g.head(0).move(p):p;
+    }
+    static Vec3 tongue(Head head,Vec3 tip,double f) {
         // Clear the lower lip before wrapping down around close prey.
-        Vec3 lip=FOLDED.add(0,0,Math.min(.18,Math.max(0,1.5-tip.z)*.4));
-        double split=Math.min(.62,.9/Math.max(tip.z,1));
-        if (tip.equals(FOLDED)) return THROAT.lerp(tip,f);
-        if (f<split) return THROAT.lerp(lip,f/split);
+        Vec3 throat=head.move(THROAT), lip=head.move(FOLDED);
+        if (tip.z<=lip.z+.02 && tip.y>=lip.y-.29) return throat.lerp(tip,f);
+        double split=.86/(.86+lip.distanceTo(tip));
+        if (f<=split) return throat.lerp(lip,f/split);
         double u=(f-split)/(1-split);
         return lip.lerp(tip,u).add(0,-Math.sin(Math.PI*u)*Math.min(.23,tip.z*.074),0);
     }
     static int trace(Gutmaw g,Vec3 from,Vec3 dir) {
+        return ray(g,from,dir).part;
+    }
+    static BloomAnatomy.Ray ray(Gutmaw g,Vec3 from,Vec3 dir) {
         var front=Vec3.directionFromRotation(0,g.yBodyRot);
         var ray=new BloomAnatomy.Ray(BloomAnatomy.local(from.subtract(g.position()),front),BloomAnatomy.local(dir,front));
         ray.part=-1;
         float open=g.openness(0);
+        Head head=g.head(0);
         if (!g.lost(TONGUE)) {
             Vec3 tip=g.tip(1);
-            for(int i=0;i<=24;i++) ray.sphere(TONGUE,tongue(tip,i/24.0),i>=22?.143:.105);
+            for(int i=0;i<=40;i++) ray.sphere(TONGUE,tongue(head,tip,i/40.0),i>=37?.143:.105);
         }
         for(int i=0;i<COUNT;i++) {
             if (i==TONGUE || g.lost(i)) continue;
@@ -69,9 +113,9 @@ final class GutmawAnatomy {
                 boolean upper=i==UPPER;
                 for(int k=-2;k<=2;k++) {
                     double x=k*4.65;
-                    ray.sphere(i,jawPoint(i,open,x,upper?5.2:4.25,(upper?16:15)-k*k*.96),upper?.245:.19);
-                    ray.sphere(i,jawPoint(i,open,x,upper?5.7:4,6),upper?.27:.205);
-                    if (upper && Math.abs(k)<2) ray.sphere(i,jawPoint(i,open,x,9,8),.208);
+                    ray.sphere(i,head.move(jawPoint(i,open,x,upper?5.2:4.25,(upper?16:15)-k*k*.96)),upper?.245:.19);
+                    ray.sphere(i,head.move(jawPoint(i,open,x,upper?5.7:4,6)),upper?.27:.205);
+                    if (upper && Math.abs(k)<2) ray.sphere(i,head.move(jawPoint(i,open,x,9,8)),.208);
                 }
             } else if (i>=ROOT) {
                 ray.sphere(i,pos,.186);
@@ -81,7 +125,7 @@ final class GutmawAnatomy {
                 for(int s:new int[]{-1,1}) ray.sphere(i,pos.add(s*.32,0,-.16),.28);
             } else ray.sphere(i,pos,i==HEART?.188:.211);
         }
-        return ray.part;
+        return ray;
     }
     static void hit(LivingDamageEvent.Post event) {
         if (!(event.getEntity() instanceof Gutmaw g) || g.level().isClientSide || g.isRemoved()) return;
@@ -103,9 +147,11 @@ final class GutmawAnatomy {
             } else if (src.getDirectEntity() instanceof Player p) {
                 from=p.getEyePosition(); dir=p.getLookAngle().scale(p.entityInteractionRange()+1);
             } else return;
-            if (dir.lengthSqr()<1e-8 || !(g.getBoundingBox().contains(from)
+            if (dir.lengthSqr()<1e-8) return;
+            var ray=ray(g,from,dir);
+            if (ray.best>dir.length() && !(g.getBoundingBox().contains(from)
                     || g.getBoundingBox().clip(from,from.add(dir)).isPresent())) return;
-            int id=trace(g,from,dir);
+            int id=ray.part;
             if (id>=0) mask|=1<<id;
         }
         if (mask==g.wounds()) return;

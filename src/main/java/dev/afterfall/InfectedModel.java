@@ -86,6 +86,25 @@ final class InfectedModel extends ZombieModel<Zombie> {
             rightArm.xRot = -1.28F - step * .09F;
             leftArm.yRot = -.32F;
             rightArm.yRot = .32F;
+            var grip=mob.liftingMaw();
+            if (grip!=null) {
+                float t=grip.elapsed()+age-mob.tickCount;
+                float curl=GutmawAnatomy.ease((t-13)/15), kick=Mth.sin(t*.82F)*(1-curl);
+                head.z+=3*curl;
+                head.xRot+=.32F*curl;
+                body.z+=2*curl;
+                for(int side=0;side<2;side++) {
+                    var arm=side==0?rightArm:leftArm;
+                    var leg=side==0?rightLeg:leftLeg;
+                    float w=(side==0?1:-1)*kick;
+                    arm.xRot+=1.34F*curl+.3F*w;
+                    arm.z+=4*curl;
+                    leg.z-=5*curl;
+                    leg.xRot+=.48F*curl+.34F*w;
+                    bend(false,side,new org.joml.Quaternionf().rotationX(-2.37F*curl-.48F*w));
+                    bend(true,side,new org.joml.Quaternionf().rotationX(1.67F*curl+.32F*w));
+                }
+            }
         } else {
             float lean = switch (type) {
                 case STALKER -> .62F;

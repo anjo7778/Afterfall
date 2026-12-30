@@ -106,6 +106,7 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
     }
     static final class Model extends EntityModel<Gutmaw> {
         private Gutmaw maw;
+        private Head head;
         private float open,time,partial,breath,fall,feed;
         private boolean gore,dead;
         @Override public void setupAnim(Gutmaw g,float swing,float amount,float age,float yaw,float pitch) {
@@ -113,6 +114,7 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             gore=AfterfallConfig.GORE_DETAILS.get();dead=g.isDeadOrDying();
             float f=dead?Mth.clamp((g.deathTime+partial)/28,0,1):0;
             fall=f*f*(3-2*f);
+            head=g.head(partial).towards(new Head(new Vec3(0,.87,-.02),0),fall);
             breath=Mth.sin(age*.116F)*(1-fall);
             open=Mth.lerp(fall,g.openness(partial),1.02F);
             float m=g.elapsed()+partial;
@@ -121,11 +123,13 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
         @Override public void renderToBuffer(PoseStack pose,VertexConsumer out,int light,int overlay,int tint) {
             var d=new CreatureMesh(ColonyPlantRenderer.CUBE,pose,out,light,dead?OverlayTexture.NO_OVERLAY:overlay,tint);
             roots(d);
+            stalk(d);
             body(d);
             for(int s:new int[]{1,-1}) {
                 sac(d,s);
                 jaw(d,s);
             }
+            throat(d);
             proboscis(d);
         }
         private void roots(CreatureMesh d) {
@@ -172,17 +176,39 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
                 d.link(i==0?PULP:WINE,tip,tip.add(.63*i,2.43,-.67),.58,.59);
             }
         }
-        private void body(CreatureMesh d) {
-            Vec3 throat=px(THROAT).add(0,14.4*fall,-3.6*fall);
-            Vec3 bend=new Vec3(0,8.27+8*fall,7.41);
-            Vec3 collar=throat.add(0,1.84,5.61);
-            d.link(PINE,new Vec3(0,18.43,1.4),bend,9.61,8.6);
-            d.link(JADE,bend,collar,8.6,7.6);
-            for(int s:new int[]{-1,1}) {
-                Vec3 rib=bend.add(s*4.37,0,.62);
-                d.link(TEAL,new Vec3(s*4.21,16.11,1.41),rib,2.15,2.04);
-                d.link(LIME,rib,collar.add(s*3.85,0,-1.19),1.12,1.24);
+        private void stalk(CreatureMesh d) {
+            Vec3 root=new Vec3(0,16,2.25), tip=px(head.pivot());
+            double spring=1-fall, bend=Math.max(0,4-tip.z);
+            // Bow backwards before the strike. Keep the first node planted when the crown dives.
+            Vec3 a=new Vec3(-1.8*breath,12-13*spring,4.22+4.1*spring);
+            Vec3 b=new Vec3(2.4*breath,tip.y+spring*(5-bend*1.65),tip.z+spring*(11+bend*.12));
+            double pulse=maw.mode()==Gutmaw.DIGEST?1.15-(maw.elapsed()+partial)/22:-3;
+            Vec3 prev=root;
+            for(int i=1;i<=10;i++) {
+                double t=i*.1,u=1-t;
+                Vec3 node=root.scale(u*u*u).add(a.scale(3*u*u*t)).add(b.scale(3*u*t*t)).add(tip.scale(t*t*t));
+                double bulge=Math.max(0,1-Math.abs(t-pulse)*4.6)*spring;
+                double width=6.15+u*1.64+bulge*5;
+                d.link(i%3==0?JADE:PINE,prev,node,width,width);
+                d.box(bulge>.46?WINE:JADE,node,width*.97,width*.82,width*.86);
+                for(int s:new int[]{-1,1}) {
+                    Vec3 rib=new Vec3(s*width*.39,0,-width*.33);
+                    d.link(bulge>.29?CORAL:TEAL,prev.add(rib),node.add(rib),1.64,1.68);
+                    if (i==4 || i==6) {
+                        Vec3 base=node.add(s*2,0,0);
+                        Vec3 mid=base.add(s*(i==4?6:4),-2.44*spring,1.57);
+                        Vec3 end=mid.add(s*(i==4?4.71:3.17),-(5.36+s*breath)*spring,4.26);
+                        d.link(PINE,base,mid,3.38,2.63);
+                        d.link(JADE,mid,end,3.27,1.88);
+                        d.link(LIME,mid.add(0,-.71,-.91),end.add(s*.67,-1,-1),.76,.79);
+                    }
+                }
+                d.link(bulge>.42?AMBER:LIME,prev.add(0,0,-width*.49),node.add(0,0,-width*.49),1.08,1.03);
+                prev=node;
             }
+        }
+        private void throat(CreatureMesh d) {
+            Vec3 throat=px(head.move(THROAT));
             d.box(INK,throat.add(0,0,3.65),15.45,9.13,9.54);
             d.box(BLACK,throat,12.03,8.36,4.86);
             for (int i=0;i<10;i++) {
@@ -192,6 +218,8 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
                 d.line(BONE,0,-3.44,-1.43,0,-2.32,-2.41,.67);
                 d.end();
             }
+        }
+        private void body(CreatureMesh d) {
             Vec3 gut=px(center(GUT,open)).add(0,.95*fall,0);
             if (maw.lost(GUT) || dead) {
                 d.box(BLACK,gut,11.75,8.58,3.21);
@@ -260,7 +288,7 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
         }
         private void jaw(CreatureMesh d,int s) {
             int id=s>0?UPPER:LOWER;
-            Vec3 hub=px(HINGE).add(0,14.4*fall,-3.6*fall);
+            Vec3 hub=px(head.pivot());
             if (maw.lost(id)) {
                 for(int k:new int[]{-1,1}) {
                     Vec3 stump=hub.add(k*6.41,-s*2.61,-3.71);
@@ -274,7 +302,7 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             }
             // Separate the two shells as the stalk buckles, keeping the teeth above ground.
             var p=hub.lerp(new Vec3(8.72*s,s>0?19.42:10.76,-7.24),fall);
-            float angle=Mth.lerp(fall,pitch(id,open)+s*.018F*breath,s>0?-.13F:.09F);
+            float angle=Mth.lerp(fall,pitch(id,open)+head.tilt()+s*.018F*breath,s>0?-.13F:.09F);
             d.begin(p,angle,-s*.83F*fall,.055F*s*fall);
             shell(d,id,false);
             if (gore && !dead && id==UPPER) {
@@ -288,15 +316,15 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
         }
         private void proboscis(CreatureMesh d) {
             if (maw.lost(TONGUE)) {
-                tear(d,px(THROAT).add(0,fall*14.4,-5-3.6*fall),3.33);
+                tear(d,px(head.move(THROAT)).add(0,0,-5),3.33);
                 return;
             }
             Vec3 end=maw.tip(partial);
             if (dead) end=end.lerp(new Vec3(.18,.11,1.43),fall);
-            Vec3 prev=px(THROAT).add(0,fall*14.4,-3.6*fall);
+            Vec3 start=px(head.move(THROAT)),prev=start;
             for(int i=1;i<=14;i++) {
                 double f=i/14.0;
-                var pt=px(tongue(end,f)).lerp(px(THROAT).add(0,14.4,-3.6).lerp(px(end),f),fall);
+                var pt=px(tongue(head,end,f)).lerp(start.lerp(px(end),f),fall);
                 d.link(i%3==0?CORAL:SCARLET,prev,pt,2.22,2.34);
                 d.link(CUT,prev.add(0,-.95,0),pt.add(0,-.95,0),.62,.59);
                 prev=pt;

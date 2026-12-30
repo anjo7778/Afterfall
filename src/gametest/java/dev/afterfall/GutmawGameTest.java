@@ -20,7 +20,7 @@ public final class GutmawGameTest {
     private static void hit(Gutmaw g,int part) {
         var arrow=EntityType.ARROW.create(g.level());
         var front=Vec3.directionFromRotation(0,g.yBodyRot);
-        arrow.setPos(world(g,center(part,g.openness(0))).add(front.scale(3)));
+        arrow.setPos(world(g,center(g,part)).add(front.scale(3)));
         arrow.setDeltaMovement(front.scale(-5));
         g.invulnerableTime=0;
         g.hurt(g.damageSources().arrow(arrow,null),2);
@@ -49,7 +49,7 @@ public final class GutmawGameTest {
         g.setYBodyRot(90);
         Vec3 front=Vec3.directionFromRotation(0,g.yBodyRot);
         for (int id:new int[]{UPPER,TONGUE,LOWER}) {
-            var from=world(g,center(id,g.openness(0))).add(front.scale(3));
+            var from=world(g,center(g,id)).add(front.scale(3));
             h.assertTrue(trace(g,from,front.scale(-5))==id,"rotated mouth "+id);
         }
         for (int t:new int[]{16,36,56}) {
@@ -58,6 +58,30 @@ public final class GutmawGameTest {
             h.assertTrue(center(UPPER,ready).y>center(UPPER,shut).y
                     && center(LOWER,ready).y<center(LOWER,shut).y,"opposing hinges");
         }
+        h.succeed();
+    }
+    @GameTest(template="empty")
+    public static void compactPrey(GameTestHelper h) {
+        var z=h.spawnWithNoFreeWill(Population.ZOMBIE.get(),3,1,3);
+        z.configure(Strain.WALKER);
+        h.assertTrue(!Gutmaw.compact(z),"standing walker");
+        z.configure(Strain.CRAWLER);
+        h.assertTrue(Gutmaw.compact(z),"crawler fits");
+        z.configure(Strain.BRUTE);
+        h.assertTrue(!Gutmaw.compact(z) && !Gutmaw.compact(plant(h)),"large bodies");
+        h.succeed();
+    }
+    @GameTest(template="empty")
+    public static void strikingHead(GameTestHelper h) {
+        var idle=stroke(Gutmaw.IDLE,0,4,.44,true);
+        var peak=stroke(Gutmaw.LASH,Gutmaw.STRIKE,4,.44,true);
+        var catchPoint=stroke(Gutmaw.REEL,0,4,.44,true);
+        var lift=stroke(Gutmaw.GULP,24,4,.44,true);
+        h.assertTrue(idle.pivot().y>2.65 && peak.pivot().z-idle.pivot().z>1.3,"stalk extension");
+        h.assertTrue(peak.pivot().distanceTo(catchPoint.pivot())<.001 && lift.pivot().y>peak.pivot().y+1.4,"continuous lunge and lift");
+        Vec3 tip=new Vec3(0,.44,4);
+        h.assertTrue(tongue(peak,tip,0).distanceTo(peak.move(THROAT))<.001 &&
+                tongue(peak,tip,1).distanceTo(tip)<.001,"tongue anchors");
         h.succeed();
     }
     @GameTest(template="empty")

@@ -18,9 +18,9 @@ import static dev.afterfall.GutmawAnatomy.*;
 final class GutmawProbe {
     private static final int X=1,Z=-25;
     private static int origin=-1,catchTick=-1,escaped=-1;
-    private static Gutmaw trap;
+    private static Gutmaw trap,second;
     private static Survivor medic;
-    private static Infected walker;
+    private static Infected walker,crawler,rescued;
     private static UUID saved;
     private static volatile int finalMask;
     static volatile boolean sneak;
@@ -77,14 +77,14 @@ final class GutmawProbe {
     static void start(int absolute,ServerPlayer p) {
         origin=absolute;
         p.setGameMode(GameType.SPECTATOR);
-        view(p,-1.16,1.65,-4.18,0,1.18,0);
+        view(p,-1.53,2.09,-5.18,0,1.77,0);
         court();
         trap=spawnTrap();
     }
     private static void hit(int part) {
         var arrow=EntityType.ARROW.create(level);
         Vec3 front=Vec3.directionFromRotation(0,trap.yBodyRot);
-        Vec3 point=part==TONGUE?tongue(trap.tip(1),.29):center(part,trap.openness(0));
+        Vec3 point=part==TONGUE?tongue(trap.head(0),trap.tip(1),.29):center(trap,part);
         arrow.setPos(world(trap,point).add(front.scale(3)));
         arrow.setDeltaMovement(front.scale(-5));
         trap.invulnerableTime=0;
@@ -94,7 +94,7 @@ final class GutmawProbe {
     static void frame(int absolute,ServerPlayer p) {
         int t=absolute-origin;
         if (t==51) shot="95-maw";
-        if (t==56) view(p,3.54,1.87,-2.49,0,1.27,0);
+        if (t==56) view(p,4.37,2.23,-2.73,0,1.78,0);
         if (t==82) shot="96-side";
         if (t==90) {
             wall(true);
@@ -114,13 +114,13 @@ final class GutmawProbe {
             require(trap.mode()==Gutmaw.REST && medic.getHealth()==20 && trap.captive()==0,"sidestep");
             log("GUTMAW DODGE PASS");
             medic.moveTo(X,y,Z-4.75,180,0);
-            view(p,-1.57,1.77,-4.32,0,1.38,0);
+            view(p,-1.81,2.24,-4.89,0,1.85,0);
         }
         if (t>180 && catchTick<0 && trap.mode()==Gutmaw.WARN) catchTick=t;
         if (t<180 || catchTick<0) { require(t<252,"no second warning");return; }
         int a=t-catchTick;
         if (a==18) shot="97-gape";
-        if (a==19) view(p,5.36,1.81,-2.8,0,1.16,-2.19);
+        if (a==19) view(p,5.36,1.99,-2.8,0,1.42,-2.19);
         if (a==30) shot="98-lash";
         if (a==35) {
             require(trap.captive()==medic.getId(),"no capture");
@@ -140,7 +140,7 @@ final class GutmawProbe {
         if (a==78) shot="101-cut";
         if (a==87) {
             medic.discard();
-            view(p,-1.17,1.52,-3.35,0,1.25,-.27);
+            view(p,-1.17,2.22,-4.83,0,1.81,-.27);
         }
         if (a==107) shot="102-rupture";
         if (a==114) {
@@ -178,12 +178,23 @@ final class GutmawProbe {
             require(trap.mode()==Gutmaw.DIGEST && !walker.isAlive() && trap.captive()==0,"did not eat infected, mode="+trap.mode());
             require(level.getEntitiesOfClass(Remains.class,trap.getBoundingBox().inflate(6),
                     r->r.look().getInt("id")==walker.getId()).isEmpty(),"duplicate meal corpse");
-            view(p,.58,1.18,-3.38,0,1.07,-.21);
+            view(p,.89,1.83,-5.08,0,1.74,-.21);
         }
         if (n==125) shot="104-digest";
         if (n==223) {
             require(trap.mode()==Gutmaw.IDLE && trap.getHealth()==30,"meal recovery "+trap.getHealth());
             log("GUTMAW DIGEST PASS hp="+trap.getHealth());
+            trap.setNoAi(true);
+            trap.setHealth(26);
+            crawler=zombie(Strain.CRAWLER,X,Z-4.22,false);
+            crawler.setYRot(0);crawler.setYBodyRot(0);crawler.setYHeadRot(0);
+            view(p,-5.64,2.11,-3.26,0,1.84,-1.76);
+        }
+        if (n<223) return;
+        if (n<473) { sequence(n-223);return; }
+        n-=250;
+        if (n==223) {
+            require(trap.mode()==Gutmaw.IDLE && trap.getHealth()==30,"crawler digest "+trap.getHealth());
             trap.setNoAi(true);
             view(p,-2.26,1.13,-3.24,-.36,.89,-.08);
         }
@@ -192,7 +203,7 @@ final class GutmawProbe {
         if (n==260) view(p,2.17,1.51,-3.17,.33,.82,-.23);
         if (n==270) hit(ROOT+5);
         if (n==283) shot="106-root";
-        if (n==290) view(p,1.75,1.54,-3.73,0,1.21,-.05);
+        if (n==290) view(p,2.12,2.02,-4.76,0,1.75,-.05);
         if (n==302) hit(LOWER);
         if (n==316) shot="107-jaw";
         if (n==323) view(p,1.18,1.09,-2.96,0,.94,-.47);
@@ -223,6 +234,44 @@ final class GutmawProbe {
             p.connection.teleport(12,y,13,0,0);
         }
         if (n==486) stage="leave";
+    }
+    private static void sequence(int t) {
+        if (t==18) trap.setNoAi(false);
+        if (t>=10 && t<=152 && t%2==0) shot="gulp-"+(100+t);
+        if (t==55) {
+            require(trap.mode()==Gutmaw.REEL && trap.captive()==crawler.getId()
+                    && trap.head(0).pivot().z>.84 && trap.position().distanceToSqr(new Vec3(X,y,Z))<.02,
+                    "lunge failed "+trap.mode()+" "+trap.head(0));
+            log("GUTMAW LUNGE PASS pivot="+trap.head(0).pivot()+" roots="+trap.position());
+        }
+        if (t==83) {
+            require(trap.mode()==Gutmaw.GULP && crawler.liftingMaw()==trap && crawler.getY()>y+.82
+                    && crawler.getHealth()==crawler.getMaxHealth() && !crawler.isInvisible(),
+                    "lift failed "+trap.mode()+" height="+(crawler.getY()));
+            log("GUTMAW LIFT PASS height="+(crawler.getY()-y)+" hp="+crawler.getHealth());
+        }
+        if (t==114) {
+            require(trap.mode()==Gutmaw.DIGEST && !crawler.isAlive() && trap.captive()==0 &&
+                    level.getEntitiesOfClass(Remains.class,trap.getBoundingBox().inflate(6),
+                            r->r.look().getInt("id")==crawler.getId()).isEmpty(),"crawler swallow "+trap.mode());
+            log("GUTMAW SWALLOW PASS no duplicate remains");
+        }
+        if (t==154) {
+            second=spawn(Population.GUTMAW.get().create(level),X-5.1,Z,true);
+            rescued=zombie(Strain.CRAWLER,X-5.1,Z-4.22,false);
+        }
+        if (t==219) {
+            require(rescued.liftingMaw()==second && rescued.getY()>y+.82,"expected second lift");
+            rescued.setNoAi(false);
+            second.injure(1<<TONGUE);
+            require(second.captive()==0 && rescued.liftingMaw()==null,"cut did not release crawler");
+        }
+        if (t==241) {
+            require(rescued.isAlive() && !rescued.isInvisible() && rescued.getY()<y+.3
+                    && second.mode()==Gutmaw.REST,"crawler not safely dropped");
+            log("GUTMAW DROP PASS hp="+rescued.getHealth());
+            rescued.discard();second.discard();
+        }
     }
     static void verify() {
         var entity=net.minecraft.client.Minecraft.getInstance().level.getEntity(trap.getId());

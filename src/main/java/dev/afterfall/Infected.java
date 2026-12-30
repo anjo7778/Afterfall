@@ -34,6 +34,7 @@ final class Infected extends Zombie {
     private static final EntityDataAccessor<Integer> SHELL = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> PLATE = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> INJURIES = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> MAW_GRIP = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     private static final String ANATOMY_KEY = "afterfall:anatomy_v1";
     private int dormantInjuries;
     int lastClientInjuries = -1;
@@ -51,12 +52,19 @@ final class Infected extends Zombie {
         builder.define(SHELL, 0);
         builder.define(PLATE, 0);
         builder.define(INJURIES, 0);
+        builder.define(MAW_GRIP, 0);
     }
 
     Strain strain() { return TYPES[entityData.get(TYPE)]; }
     int shell() { return entityData.get(SHELL); }
     int plate() { return entityData.get(PLATE); }
     int injuries() { return entityData.get(INJURIES); }
+    void mawGrip(int id) { entityData.set(MAW_GRIP,id); }
+    Gutmaw liftingMaw() {
+        int id=entityData.get(MAW_GRIP);
+        return id!=0 && level().getEntity(id) instanceof Gutmaw g && g.mode()==Gutmaw.GULP
+                && g.captive()==getId()?g:null;
+    }
     boolean crawling() { return strain() == CRAWLER || InfectedAnatomy.collapse(injuries()); }
 
     void restoreAppearance(net.minecraft.nbt.CompoundTag tag) {

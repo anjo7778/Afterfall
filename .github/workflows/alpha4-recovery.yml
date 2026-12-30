@@ -9,6 +9,7 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      live_food: ${{ steps.diff.outputs.live_food }}
       food_only: ${{ steps.diff.outputs.food_only }}
       terrain_only: ${{ steps.diff.outputs.terrain_only }}
       survey_only: ${{ steps.diff.outputs.survey_only }}
@@ -128,6 +129,9 @@ jobs:
               ':(exclude).github/workflows/build.yml' ':(exclude).github/workflows/alpha4-recovery.yml' &&
              git diff --name-only "$BEFORE" HEAD | grep -q '^tools/alpha4-food/'; then
             echo "food_only=true" >> "$GITHUB_OUTPUT"
+            if git diff --name-only "$BEFORE" HEAD | grep -Eq '^tools/alpha4-food/(LiveFoodTransfer\.java|live-transfer\.sh)$'; then
+              echo "live_food=true" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
           if git diff --quiet "$BEFORE" HEAD -- . \
@@ -5177,7 +5181,7 @@ jobs:
       needs.scope.outputs.food_only == 'true' && github.repository == 'anjo7778/Afterfall' &&
       github.ref == 'refs/heads/codex/ci-alpha4-checks' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -5195,6 +5199,7 @@ jobs:
           persist-credentials: false
           path: cold
           sparse-checkout: |
+            src/alpha2restore/food/readout
             src/alpha2restore/food/java/dev/afterfall
             src/alpha2restore/split/preservation
       - name: Check pinned inputs and stage only the isolated GameTest
@@ -5208,7 +5213,14 @@ jobs:
           [[ "$(git -C trial rev-parse HEAD)" == "$GITHUB_SHA" ]]
           dest=base/src/gametest/java/dev/afterfall
           mkdir -p "$dest"
-          for src in SettlementLotStore SettlementLotEvidence FoodRecordRestart; do
+          entry=FoodRecordRestart
+          if [[ "${{ needs.scope.outputs.live_food }}" == true ]]; then
+            entry=LiveFoodTransfer
+            fridge=cold/src/alpha2restore/food/readout/FridgeBlock.java
+            [[ "$(git hash-object --no-filters "$fridge")" == 58052ade42fc50def63664cf03989f63f02b1454 ]]
+            cp "$fridge" "$dest/"
+          fi
+          for src in SettlementLotStore SettlementLotEvidence "$entry"; do
             cp "trial/tools/alpha4-food/$src.java" "$dest/"
           done
           while read -r blob src; do
@@ -5238,7 +5250,14 @@ jobs:
           fetch_verified gradle.zip 'https://services.gradle.org/distributions/gradle-9.2.1-bin.zip' \
             72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f
           unzip -q "$root/gradle.zip" -d "$root"
+      - name: Interrupt a real refrigerator transfer and reopen native regions
+        if: needs.scope.outputs.live_food == 'true'
+        working-directory: base
+        env:
+          HOST: ${{ runner.environment }}
+        run: bash ../trial/tools/alpha4-food/live-transfer.sh
       - name: Interrupt a partial save and verify recovery and final reload
+        if: needs.scope.outputs.live_food != 'true'
         working-directory: base
         env:
           HOST: ${{ runner.environment }}

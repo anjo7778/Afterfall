@@ -61,22 +61,38 @@ public final class GutmawGameTest {
         h.succeed();
     }
     @GameTest(template="empty")
-    public static void compactPrey(GameTestHelper h) {
+    public static void feedingSize(GameTestHelper h) {
         var z=h.spawnWithNoFreeWill(Population.ZOMBIE.get(),3,1,3);
         z.configure(Strain.WALKER);
-        h.assertTrue(!Gutmaw.compact(z),"standing walker");
+        h.assertTrue(Gutmaw.gripFor(z)==Gutmaw.UPRIGHT,"standing walker");
+        z.configure(Strain.FRESH);
+        h.assertTrue(Gutmaw.gripFor(z)==Gutmaw.UPRIGHT,"fresh infected");
+        z.configure(Strain.SCREAMER);
+        h.assertTrue(Gutmaw.gripFor(z)==Gutmaw.CHEW_ONLY,"standing special");
         z.configure(Strain.CRAWLER);
-        h.assertTrue(Gutmaw.compact(z),"crawler fits");
+        h.assertTrue(Gutmaw.gripFor(z)==Gutmaw.LOW,"crawler fits");
         z.configure(Strain.BRUTE);
-        h.assertTrue(!Gutmaw.compact(z) && !Gutmaw.compact(plant(h)),"large bodies");
+        h.assertTrue(Gutmaw.gripFor(z)==Gutmaw.CHEW_ONLY && Gutmaw.gripFor(plant(h))==Gutmaw.CHEW_ONLY,"large bodies");
+        h.succeed();
+    }
+    @GameTest(template="empty")
+    public static void standingPath(GameTestHelper h) {
+        Vec3 previous=new Vec3(0,1.053,2);
+        for (int t=0;t<=Gutmaw.UPRIGHT_TICKS;t++) {
+            var neck=stroke(Gutmaw.GULP,t,4,1.053,Gutmaw.UPRIGHT);
+            var belt=neck.move(gripPoint(Gutmaw.UPRIGHT,t));
+            h.assertTrue(belt.distanceTo(previous)<.2,"standing lift jumped at "+t);
+            previous=belt;
+        }
+        h.assertTrue(previous.y>2.9 && previous.z<.7,"hips not drawn into mouth");
         h.succeed();
     }
     @GameTest(template="empty")
     public static void strikingHead(GameTestHelper h) {
-        var idle=stroke(Gutmaw.IDLE,0,4,.44,true);
-        var peak=stroke(Gutmaw.LASH,Gutmaw.STRIKE,4,.44,true);
-        var catchPoint=stroke(Gutmaw.REEL,0,4,.44,true);
-        var lift=stroke(Gutmaw.GULP,24,4,.44,true);
+        var idle=stroke(Gutmaw.IDLE,0,4,.44,Gutmaw.LOW);
+        var peak=stroke(Gutmaw.LASH,Gutmaw.STRIKE,4,.44,Gutmaw.LOW);
+        var catchPoint=stroke(Gutmaw.REEL,0,4,.44,Gutmaw.LOW);
+        var lift=stroke(Gutmaw.GULP,24,4,.44,Gutmaw.LOW);
         h.assertTrue(idle.pivot().y>2.65 && peak.pivot().z-idle.pivot().z>1.3,"stalk extension");
         h.assertTrue(peak.pivot().distanceTo(catchPoint.pivot())<.001 && lift.pivot().y>peak.pivot().y+1.4,"continuous lunge and lift");
         Vec3 tip=new Vec3(0,.44,4);

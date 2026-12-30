@@ -161,26 +161,51 @@ final class GutmawProbe {
                 sneak=false;escaped=a;
                 p.setGameMode(GameType.SPECTATOR);
                 trap.discard();trap=spawnTrap();
-                view(p,-3.4,1.78,-2.92,0,1.15,-.74);
+                view(p,5.08,2.05,-3.16,0,1.81,-1.57);
             }
             require(a<225,"struggle did not complete mode="+trap.mode()+" sneak="+sneak+" distance="+trap.distanceTo(p));
         }
         if (escaped<0) return;
         int n=a-escaped;
-        if (n==21) {
-            walker=zombie(Strain.WALKER,X,Z-3.48,false);
-            walker.setHealth(1);
+        if (n==2) {
+            walker=zombie(Strain.WALKER,X,Z-4.22,false);
+            walker.setYRot(0);walker.setYBodyRot(0);walker.setYHeadRot(0);
+            require(!walker.crawling() && walker.getHealth()==20,"standing walker setup");
             trap.setHealth(26);
-            trap.setNoAi(false);
         }
-        if (n==78) shot="103-feed";
-        if (n==97) {
+        if (n==21) trap.setNoAi(false);
+        if (n>=10 && n<=158 && n%2==0) shot="standing-"+(100+n);
+        if (n==93) {
+            shot="103-feed";
+            require(walker.liftingMaw()==trap && !walker.crawling() && !walker.isInvisible()
+                    && walker.getY()>y+1 && walker.getHealth()==20,"standing lift failed "+trap.mode()+" y="+walker.getY());
+            log("GUTMAW STANDING PASS height="+(walker.getY()-y)+" hp="+walker.getHealth());
+        }
+        if (n==126) {
             require(trap.mode()==Gutmaw.DIGEST && !walker.isAlive() && trap.captive()==0,"did not eat infected, mode="+trap.mode());
             require(level.getEntitiesOfClass(Remains.class,trap.getBoundingBox().inflate(6),
                     r->r.look().getInt("id")==walker.getId()).isEmpty(),"duplicate meal corpse");
-            view(p,.89,1.83,-5.08,0,1.74,-.21);
+            log("GUTMAW WHOLE PASS no duplicate walker remains");
         }
-        if (n==125) shot="104-digest";
+        if (n==160) {
+            view(p,.89,1.83,-5.08,0,1.74,-.21);
+            second=spawn(Population.GUTMAW.get().create(level),X-5.1,Z,true);
+            rescued=zombie(Strain.FRESH,X-5.1,Z-4.22,false);
+        }
+        if (n==178) shot="104-digest";
+        if (n==230) {
+            require(rescued.liftingMaw()==second && rescued.getY()>y+1,"fresh not lifted");
+            rescued.setNoAi(false);
+            second.injure(1<<LOWER);
+            require(second.captive()==0 && rescued.liftingMaw()==null,"jaw failed to release fresh");
+        }
+        if (n==252) {
+            require(rescued.isAlive() && !rescued.isInvisible() && rescued.getY()<y+.3
+                    && second.mode()==Gutmaw.REST,"standing drop failed");
+            log("GUTMAW FRESH PASS hp="+rescued.getHealth());
+            rescued.discard();second.discard();
+        }
+        n-=32;
         if (n==223) {
             require(trap.mode()==Gutmaw.IDLE && trap.getHealth()==30,"meal recovery "+trap.getHealth());
             log("GUTMAW DIGEST PASS hp="+trap.getHealth());

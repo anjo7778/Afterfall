@@ -21,14 +21,15 @@ import static dev.afterfall.GutmawAnatomy.*;
 /** A rooted trap. A grab never changes the victim's mount, AI, gravity or saved data. */
 final class Gutmaw extends Monster {
     static final int IDLE=0, WARN=1, LASH=2, REEL=3, BITE=4, REST=5, DIGEST=6, GULP=7;
-    static final int SWALLOW=32;
+    static final int CHEW_ONLY=0, LOW=1, UPRIGHT=2;
+    static final int LOW_TICKS=32, UPRIGHT_TICKS=44;
     static final int WARNING=24, STRIKE=8, MEAL=120, RECOVER=64;
     static final double RANGE=5.5;
     private static final EntityDataAccessor<Integer> MODE=integer(), CUTS=integer(), TARGET=integer();
     private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Float> DEPTH=scalar(), ELEVATION=scalar(),
             RELEASE_Y=scalar(), RELEASE_Z=scalar(), RELEASE_TILT=scalar(), RELEASE_GAP=scalar();
-    private static final EntityDataAccessor<Boolean> SMALL=SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> GRIP=integer();
     private static EntityDataAccessor<Integer> integer() {
         return SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.INT);
     }
@@ -46,7 +47,7 @@ final class Gutmaw extends Monster {
         super.defineSynchedData(b);
         b.define(MODE,IDLE); b.define(CUTS,0); b.define(TARGET,0); b.define(START,0L);
         b.define(DEPTH,0F); b.define(ELEVATION,0F);
-        b.define(SMALL,false);
+        b.define(GRIP,CHEW_ONLY);
         b.define(RELEASE_Y,(float)HINGE.y); b.define(RELEASE_Z,(float)HINGE.z);
         b.define(RELEASE_TILT,.055F); b.define(RELEASE_GAP,.22F);
     }
@@ -62,13 +63,19 @@ final class Gutmaw extends Monster {
     int wounds() { return entityData.get(CUTS); }
     int captive() { return holding()?entityData.get(TARGET):0; }
     boolean holding() { return mode()==REEL || mode()==BITE || mode()==GULP; }
-    static boolean compact(LivingEntity victim) {
-        return victim instanceof Infected z && !z.strain().heavy() && z.crawling()
-                && z.getBbWidth()<=.76F && z.getBbHeight()<=1.05F;
+    static int gripFor(LivingEntity victim) {
+        if (!(victim instanceof Infected z) || z.strain().heavy() || z.getBbWidth()>.76F)
+            return CHEW_ONLY;
+        if (z.crawling()) return z.getBbHeight()<=1.05F?LOW:CHEW_ONLY;
+        return (z.strain()==Strain.WALKER || z.strain()==Strain.FRESH)
+                && !z.isBaby() && z.getBbHeight()<=2.05F?UPRIGHT:CHEW_ONLY;
+    }
+    private int swallowTicks() {
+        return entityData.get(GRIP)==UPRIGHT?UPRIGHT_TICKS:LOW_TICKS;
     }
     Head head(float partial) {
         float t=Math.max(0,elapsed()+partial);
-        Head rest=stroke(mode(),t,entityData.get(DEPTH),entityData.get(ELEVATION),entityData.get(SMALL));
+        Head rest=stroke(mode(),t,entityData.get(DEPTH),entityData.get(ELEVATION),entityData.get(GRIP));
         if (mode()==REST || mode()==DIGEST) {
             Head start=new Head(new Vec3(0,entityData.get(RELEASE_Y),entityData.get(RELEASE_Z)),entityData.get(RELEASE_TILT));
             return start.towards(rest,ease(t/14));
@@ -146,7 +153,10 @@ final class Gutmaw extends Monster {
         return switch(mode()) {
             case WARN -> .22F+.78F*Mth.clamp(t/17,0,1);
             case LASH,REEL -> 1;
-            case GULP -> 1-.955F*ease((t-SWALLOW+6)/6);
+            case GULP -> {
+                float gap=entityData.get(GRIP)==UPRIGHT?1+.18F*ease(t/9):1;
+                yield Mth.lerp(ease((t-swallowTicks()+6)/6),gap,.045F);
+            }
             case BITE -> biteGap(t);
             case DIGEST -> .045F;
             case REST -> Mth.lerp(ease(t/16),entityData.get(RELEASE_GAP),canBite()?.22F:.58F);
@@ -182,7 +192,7 @@ final class Gutmaw extends Monster {
         face();
         entityData.set(DEPTH,(float)v.horizontalDistance());
         entityData.set(ELEVATION,(float)v.y);
-        entityData.set(SMALL,compact(prey) && !lost(TONGUE));
+        entityData.set(GRIP,lost(TONGUE)?CHEW_ONLY:gripFor(prey));
         entityData.set(TARGET,prey.getId());
         phase(WARN);
         tell(prey,"warn");
@@ -210,8 +220,8 @@ final class Gutmaw extends Monster {
         playSound(SoundEvents.SLIME_BLOCK_HIT,1.4F,.62F);
     }
     private void pull() {
-        boolean small=entityData.get(SMALL) && compact(prey);
-        Vec3 anchor=position().add(Vec3.directionFromRotation(0,facing).scale(small?2.0:1.16));
+        boolean lift=entityData.get(GRIP)!=CHEW_ONLY && entityData.get(GRIP)==gripFor(prey);
+        Vec3 anchor=position().add(Vec3.directionFromRotation(0,facing).scale(lift?2.0:1.16));
         Vec3 diff=anchor.subtract(prey.position()).multiply(1,0,1);
         if (diff.lengthSqr()>.0025) {
             Vec3 motion=diff.normalize().scale(Math.min(.177,diff.length()));
@@ -221,22 +231,25 @@ final class Gutmaw extends Monster {
             } else prey.move(MoverType.SELF,motion);
         }
         if (mode()==REEL) {
-            if (small && diff.lengthSqr()<.042) {
+            if (lift && diff.lengthSqr()<.042) {
                 ((Infected)prey).mawGrip(getId());
                 phase(GULP);
-            } else if (!small && diff.lengthSqr()<.20) phase(BITE);
+            } else if (!lift && diff.lengthSqr()<.20) {
+                entityData.set(GRIP,CHEW_ONLY);
+                phase(BITE);
+            }
             else if (elapsed()>39) release(REST);
         }
     }
-    // Lift the live crawler. Keep normal collision, gravity and damage events throughout.
+    // Revalidate the live victim throughout the lift. A change of posture breaks the hold.
     private void swallow() {
-        if (!compact(prey) || lost(TONGUE) || prey.isPassenger() || prey.isVehicle() ||
+        int grip=entityData.get(GRIP);
+        if (grip==CHEW_ONLY || gripFor(prey)!=grip || lost(TONGUE) || prey.isPassenger() || prey.isVehicle() ||
                 !ColonyPlant.prey(prey) || prey.level()!=level() || !visible(prey)) {
             release(REST); return;
         }
         int t=elapsed();
-        double draw=ease(t/10F)*.23+ease((t-14)/16F)*.62;
-        Vec3 point=head(0).move(HINGE.add(0,.025,1.34-draw));
+        Vec3 point=head(0).move(gripPoint(grip,t));
         Vec3 travel=world(this,point).subtract(chest(prey));
         if (travel.lengthSqr()>.85*.85) { release(REST);return; }
         prey.setDeltaMovement(Vec3.ZERO);
@@ -244,7 +257,7 @@ final class Gutmaw extends Monster {
         prey.setYRot(facing+180); prey.setYBodyRot(facing+180); prey.setYHeadRot(facing+180);
         if (chest(prey).distanceToSqr(world(this,point))>.32*.32) { release(REST);return; }
         if (t==12) playSound(SoundEvents.FROG_TONGUE,1.24F,.61F);
-        if (t>=SWALLOW) {
+        if (t>=swallowTicks()) {
             bite(biteDamage()*6);
             if (mode()==GULP) release(REST);
         }

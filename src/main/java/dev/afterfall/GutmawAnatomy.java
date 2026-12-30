@@ -32,18 +32,30 @@ final class GutmawAnatomy {
         f=Math.max(0,Math.min(1,f));
         return f*f*(3-2*f);
     }
-    static Head stroke(int phase,float t,double depth,double elevation,boolean small) {
+    static Vec3 gripPoint(int grip,float t) {
+        if (grip==Gutmaw.UPRIGHT) {
+            // Catch at the waist, lift clear of the ground, then draw the hips past the lip.
+            float lean=ease(t/16), tuck=ease((t-18)/23);
+            return HINGE.add(0,-.205+.24*lean,1.66-.25*lean-.65*tuck);
+        }
+        return HINGE.add(0,.025,1.34-ease(t/10)*.23-ease((t-14)/16)*.62);
+    }
+    static Head stroke(int phase,float t,double depth,double elevation,int grip) {
         Head ready=new Head(new Vec3(0,2.92,-.62),.17F);
         Head rest=new Head(HINGE,.055F);
         if (phase==Gutmaw.WARN) return rest.towards(ready,ease(t/20));
         Head strike=new Head(new Vec3(0,Math.max(1.35,Math.min(2.32,elevation+.61)),
                 Math.min(1.11,Math.max(-.08,depth-.98))),.34F);
         if (phase==Gutmaw.LASH) return ready.towards(strike,ease(t/Gutmaw.STRIKE));
-        Head bite=small?new Head(new Vec3(0, .99,.68),.22F):new Head(new Vec3(0,1.94,.095),.32F);
+        Head bite=switch(grip) {
+            case Gutmaw.UPRIGHT -> new Head(new Vec3(0,1.67,.41),.23F);
+            case Gutmaw.LOW -> new Head(new Vec3(0,.99,.68),.22F);
+            default -> new Head(new Vec3(0,1.94,.095),.32F);
+        };
         if (phase==Gutmaw.REEL)
-            return strike.towards(bite,ease(t/(float)Math.max(2,(depth-(small?2:1.45))/.177)));
+            return strike.towards(bite,ease(t/(float)Math.max(2,(depth-(grip!=Gutmaw.CHEW_ONLY?2:1.45))/.177)));
         if (phase==Gutmaw.GULP) {
-            float up=ease(t/23);
+            float up=ease(t/(grip==Gutmaw.UPRIGHT?30:23));
             return bite.towards(new Head(new Vec3(0,2.98,-.21),-.10F),up);
         }
         if (phase==Gutmaw.BITE) {

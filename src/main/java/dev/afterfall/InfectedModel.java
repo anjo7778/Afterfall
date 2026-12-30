@@ -151,7 +151,44 @@ final class InfectedModel extends ZombieModel<Zombie> {
                 rightArm.xRot -= twitch*1.9F;
             }
         }
+        if (!mob.crawling()) {
+            var grip=mob.liftingMaw();
+            if (grip!=null) liftedStanding(grip.elapsed()+age-mob.tickCount);
+        }
         hat.copyFrom(head);
+    }
+
+    // Pivot the full-sized rig around the tongue at the waist. The shoulders enter first,
+    // then the legs swing up behind them. Keep the existing limb masks and armor pivots.
+    private void liftedStanding(float t) {
+        float tip=GutmawAnatomy.ease(t/19);
+        float tuck=GutmawAnatomy.ease((t-23)/16);
+        float kick=Mth.sin(t*.74F)*(1-tuck);
+        float lean=Mth.lerp(tip,type==WALKER?.29F:.15F,1.49F);
+        float hipY=12-4.85F*tip, hipZ=3.7F*tuck;
+        float shoulderY=hipY-12*Mth.cos(lean), shoulderZ=hipZ-12*Mth.sin(lean);
+        body.setPos(0,shoulderY,shoulderZ);
+        body.xRot=lean;
+        body.yRot=body.zRot=0;
+        head.setPos(0,shoulderY+.7F*tuck,shoulderZ-.6F);
+        head.yRot*=1-tip;
+        head.xRot=1.15F*tip+.3F*tuck;
+        head.zRot=.15F*kick;
+        for(int i=0;i<2;i++) {
+            int side=i==0?-1:1;
+            var arm=i==0?rightArm:leftArm;
+            var leg=i==0?rightLeg:leftLeg;
+            float swing=side*kick;
+            arm.setPos(side*(5-.78F*tuck),shoulderY+1.7F*Mth.cos(lean),shoulderZ+1.7F*Mth.sin(lean));
+            arm.xRot=-.92F+1.69F*tip+.68F*tuck+.34F*swing;
+            arm.yRot=0;
+            arm.zRot=-side*(.2F+.47F*tip)*(1-tuck);
+            leg.setPos(side*2,hipY,hipZ);
+            leg.xRot=.42F*tip+.38F*swing+1.48F*tuck;
+            leg.yRot=leg.zRot=0;
+            bend(true,i,new org.joml.Quaternionf().rotationX(-.65F*tip-.34F*swing-1.34F*tuck));
+            bend(false,i,new org.joml.Quaternionf().rotationX(.6F*tip-.53F*swing-3.12F*tuck));
+        }
     }
 
     static int skin(Strain type) {

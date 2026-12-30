@@ -27,8 +27,40 @@ public final class ColonyPlantGameTest {
     @GameTest(template="empty")
     public static void seedCases(GameTestHelper h) {
         var p=plant(h,false);
-        hit(p,0,1.55); hit(p,-.58,1.17); hit(p,.58,1.29);
+        h.assertTrue(p.functional() && p.interval()==30,"loaded");
+        hit(p,-.515,.95);
+        h.assertTrue(p.functional() && p.interval()==40,"one reserve");
+        hit(p,.515,.95);
+        h.assertTrue(p.functional() && p.interval()==50,"both reserves lost");
+        hit(p,0,1.49);
         h.assertTrue(p.wounds()==7 && !p.functional() && p.getHealth()==6,"three distinct pods");
+        h.succeed();
+    }
+    @GameTest(template="empty")
+    public static void forwardChamber(GameTestHelper h) {
+        var p=plant(h,false);
+        p.setYBodyRot(90);
+        int id=trace(p,p.position().add(-.65,1.49,-2),new Vec3(0,0,4));
+        h.assertTrue(id==LAUNCHER,"exposed front of bore");
+        p.setYBodyRot(180);
+        hit(p,0,1.49);
+        h.assertTrue(!p.functional() && p.wounds()==1 && p.getHealth()==10,"central chamber alone interrupts fire");
+        h.succeed();
+    }
+    @GameTest(template="empty")
+    public static void independentPodTimers(GameTestHelper h) {
+        var p=plant(h,false);
+        CompoundTag old=new CompoundTag();
+        p.addAdditionalSaveData(old);
+        old.remove("afterfall:PodTimers");
+        old.putInt("afterfall:PlantWounds",2);
+        old.putInt("afterfall:BudDelay",44);
+        p.readAdditionalSaveData(old);
+        hit(p,0,1.49);
+        CompoundTag saved=new CompoundTag();
+        p.addAdditionalSaveData(saved);
+        int[] delay=saved.getIntArray("afterfall:PodTimers");
+        h.assertTrue(delay.length==3 && delay[0]==160 && delay[1]==44 && delay[2]==0,"legacy wound or independent delays");
         h.succeed();
     }
     @GameTest(template="empty")

@@ -15,12 +15,19 @@ final class SeedPodRenderer extends EntityRenderer<SeedPod> {
     @Override public void render(SeedPod pod,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light) {
         var out=buffers.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(pod)));
         var mesh=new CreatureMesh(ColonyPlantRenderer.CUBE,pose,out,light,OverlayTexture.NO_OVERLAY,-1);
-        Vec3 v=pod.getDeltaMovement().normalize();
-        mesh.begin(Vec3.ZERO,(float)Math.asin(v.y),(float)Math.atan2(-v.x,-v.z),(pod.tickCount+partial)*.65F);
-        mesh.box(0x337037,0,0,0,3.53,3.45,5.1);
-        mesh.box(0x84ba37,0,-.3,-1.1,3.03,3,4.4);
-        mesh.box(0xdcef65,0,-.5,-3.32,1.79,1.92,1.18);
-        for(int s:new int[]{-1,1}) mesh.line(0xabc83e,s,0,.5,s*1.75,.27,3.9,.92);
+        mesh.begin(Vec3.ZERO,0,(pod.tickCount+partial)*.4F,0);
+        pea(mesh);
         mesh.end();
+    }
+    // Use exactly the same faceted pea while it is in the chamber and in flight.
+    static void pea(CreatureMesh mesh) {
+        int full=net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+        mesh.boxLit(0x82cb31,0,0,0,4.02,4.02,4.02,full);
+        mesh.boxLit(0xadf447,0,-.28,0,4.93,2.73,2.94,full);
+        mesh.boxLit(0x99df2d,0,-.21,0,2.97,2.94,4.92,full);
+        mesh.boxLit(0xd6fa53,0,-2.03,0,2.86,.81,2.89,full);
+        mesh.boxLit(0x62951c,0,1.97,0,2.95,.88,2.92,full);
+        mesh.boxLit(0xf9ffb4,-.62,-.97,-2.49,1.19,.91,.18,full);
+        mesh.boxLit(0xf5ffb6,2.47,-.94,.68,.14,.96,1.22,full);
     }
 }

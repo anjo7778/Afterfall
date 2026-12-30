@@ -9,6 +9,11 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
 /** Local +Z points out of the crown. Shared by the renderer, projectiles and server hit tests. */
 final class PlantAnatomy {
+    static final double HEIGHT=1.49, EXIT=.84;
+    static final int LAUNCHER=0;
+    static Vec3 bore(ColonyPlant p,double depth) {
+        return new Vec3(0,HEIGHT-depth*Math.sin(p.tilt()),depth*Math.cos(p.tilt()));
+    }
     static final int DISK=12, STEM=13, BULB=14, ROOT=15, COUNT=21;
     static final int MASK=(1<<COUNT)-1, ROOTS=63<<ROOT;
     static Vec3 center(ColonyPlant p,int part) {
@@ -20,9 +25,9 @@ final class PlantAnatomy {
         if (part==STEM) return new Vec3(0,p.sun()?1.05:.8,0);
         if (part==DISK) return new Vec3(0,2.02,.23);
         if (!p.sun()) return switch(part) {
-            case 0 -> new Vec3(0,1.55,.17);
-            case 1 -> new Vec3(.58,1.17,.04);
-            default -> new Vec3(-.58,1.29,-.06);
+            case LAUNCHER -> bore(p,.27);
+            case 1 -> new Vec3(.515,.95,-.06);
+            default -> new Vec3(-.515,.95,-.06);
         };
         double a=part*Math.PI/6;
         return new Vec3(.64*Math.sin(a),2.02+.64*Math.cos(a),.12);
@@ -42,7 +47,7 @@ final class PlantAnatomy {
             ray.sphere(i,point.scale(.74).add(0,.1,0),.13);
         }
         if (!p.lost(STEM)) {
-            for(double y=.5;y<(p.sun()?1.95:1.27);y+=.18) ray.sphere(STEM,new Vec3(0,y,0),.175);
+            for(double y=.5;y<(p.sun()?1.95:1.15);y+=.18) ray.sphere(STEM,new Vec3(0,y,0),.175);
             if (p.sun() && !p.lost(DISK)) {
                 ray.sphere(DISK,center(p,DISK),.365);
                 ray.sphere(DISK,new Vec3(0,2.02,-.05),.32);
@@ -53,9 +58,14 @@ final class PlantAnatomy {
                     var hub=new Vec3(0,2.02,0);
                     for (double t:new double[]{.69,1,1.23})
                         ray.sphere(i,hub.lerp(point,t),.154);
+                } else if (i==LAUNCHER) {
+                    ray.sphere(i,bore(p,-.19),.30);
+                    ray.sphere(i,bore(p,.08),.36);
+                    ray.sphere(i,bore(p,.39),.28);
+                    ray.sphere(i,bore(p,.66),.226);
                 } else {
                     for (int k=-1;k<=1;k++)
-                        ray.sphere(i,point.add(.044*k*(i==0?0:i==1?1:-1),k*.178,k*.034),i==0?.224:.18);
+                        ray.sphere(i,point.add(.064*k*(i==1?1:-1),k*.13,k*.04),.148);
                 }
             }
         }

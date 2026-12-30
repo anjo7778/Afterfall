@@ -130,7 +130,7 @@ public final class InfectedDebris extends Particle {
             Vec3 pos=PlantAnatomy.world(p,PlantAnatomy.center(p,id));
             Vec3 out=pos.subtract(p.position()).multiply(1,0,1).normalize();
             boolean pod=!p.sun() && id<3, disk=id==PlantAnatomy.DISK;
-            for (int k=0;k<(pod?4:disk?5:id==PlantAnatomy.BULB?3:1);k++) {
+            for (int k=0;k<(pod?(id==PlantAnatomy.LAUNCHER?6:3):disk?5:id==PlantAnatomy.BULB?3:1);k++) {
                 Vec3 dir=out.scale(.69).add(level.random.nextGaussian()*.53,0,level.random.nextGaussian()*.53);
                 var bit=new InfectedDebris(level,pos,dir,false,null);
                 bit.botanical=id; bit.solar=p.sun(); bit.morsel=k;
@@ -154,6 +154,16 @@ public final class InfectedDebris extends Particle {
             d.box(0xffce37,0,-1.9,.09,3.69,4.8,1.04);
             d.box(0xffeda7,0,-4.41,.11,1.81,1.63,.81);
             d.line(0x9e2630,0,3.51,.52,.58,5.11,.09,.81);
+        } else if (botanical==PlantAnatomy.LAUNCHER) {
+            if (morsel==0) {
+                SeedPodRenderer.pea(d);
+            } else {
+                d.line(0x2e713b,0,-4.4,0,0,1.23,0,2.92);
+                d.line(0x90ba34,0,1.23,0,0,4.51,1.62,2.37);
+                d.line(0xd1e45c,0,1.23,-1.33,0,4.51,.33,.86);
+                d.line(0x8c1632,-.37,-4.54,1.31,0,1.54,1.49,1.23);
+                d.line(0xee7453,-.37,-4.54,1.31,-1.75,-6.83,2.41,.78);
+            }
         } else if (botanical<3) {
             if (morsel==0) {
                 d.box(0x337d3f,0,0,0,2.81,7.47,1.61);

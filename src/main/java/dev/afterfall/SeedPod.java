@@ -11,7 +11,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** A visible, dodgeable pod. Clip each step to cover before considering living targets. */
+/** A single pea with no homing. Clip each step to cover before considering living targets. */
 final class SeedPod extends Projectile {
     SeedPod(EntityType<? extends SeedPod> type,Level level) { super(type,level); }
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}
@@ -22,7 +22,7 @@ final class SeedPod extends Projectile {
         pod.setPos(start);
         pod.setDeltaMovement(aim.subtract(start).normalize().scale(.67));
         source.level().addFreshEntity(pod);
-        source.playSound(SoundEvents.SLIME_BLOCK_HIT,1.5F,1.45F);
+        source.playSound(SoundEvents.SLIME_BLOCK_HIT,1.5F,1.68F);
     }
     @Override public void tick() {
         super.tick();

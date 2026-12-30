@@ -44,63 +44,92 @@ final class ColonyProbe {
     }
     private static void wall(boolean place) {
         for(int i=-1;i<=1;i++) for(int j=0;j<3;j++)
-            level.setBlock(new BlockPos(X+i,y+j,Z-3),(place?Blocks.MOSSY_STONE_BRICKS:Blocks.AIR).defaultBlockState(),2);
+            level.setBlock(new BlockPos(X+i,y+j,Z-4),(place?Blocks.MOSSY_STONE_BRICKS:Blocks.AIR).defaultBlockState(),2);
     }
     static void frame(int absolute,ServerPlayer player) {
         int t=absolute-origin;
         if (t==38) shot="77-pair";
         if (t==45) view(player,-1.35,1.35,-3.14,0,.99,0);
         if (t==72) shot="78-rattle";
-        if (t==79) view(player,3.72,1.75,-2.84,2.94,1.46,1.27);
-        if (t==106) shot="79-sunveil";
-        if (t==114) {
+        if (t==79) view(player,2.74,1.48,-2.15,0,1.03,0);
+        if (t==100) shot="78-angle";
+        if (t==106) view(player,3.72,1.75,-2.84,2.94,1.46,1.27);
+        if (t==130) shot="79-sunveil";
+        if (t==138) {
             view(player,6.33,1.46,-3.68,0,1.04,-3.23);
             target=npc(Survivor.MEDIC,X,Z-6.6,false);
             startHP=target.getHealth();
             pod.setNoAi(false);
         }
-        if (t<114) return;
+        if (t<138) return;
         if (wind<0 && pod.elapsed()>=0) wind=t;
-        if (wind<0) { require(t<132,"no seed warning"); return; }
+        if (wind<0) { require(t<156,"no seed warning"); return; }
         int a=t-wind;
-        if (a==12) {
-            require(pod.bud()==0 && target.getHealth()==startHP,"warning period");
+        if (a==8) {
+            require(pod.elapsed()<ColonyPlant.WINDUP && target.getHealth()==startHP,"early shot");
             shot="80-windup";
         }
-        if (a==18) {
-            require(!level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4)).isEmpty(),"no live projectile");
+        if (a==14) {
+            var flying=level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4));
+            require(flying.size()==1 && Math.abs(flying.getFirst().getX()-X)<.03,"one centered pea");
         }
-        if (a==22) {
+        if (a==18) {
             var pods=level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(6));
             require(pods.size()==1 && pods.getFirst().getZ()<Z-2.4,"seed flight");
             shot="81-launch";
         }
-        if (a==32) {
-            require(target.getHealth()==startHP-2,"pod damage "+target.getHealth()+" from "+startHP);
+        if (a==25) {
+            require(target.getHealth()==startHP-2,"pea damage "+target.getHealth()+" from "+startHP);
             log("COLONY SHOT PASS hp="+target.getHealth()+" from="+startHP);
+            view(player,-2.58,1.63,-1.96,0,1.26,-.27);
         }
-        if (a==58) {
-            require(!level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4)).isEmpty(),"second shot cadence");
+        if (a==40) shot="81-load";
+        if (a==44) {
+            var flying=level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4));
+            require(flying.size()==1 && Math.abs(flying.getFirst().getX()-X)<.03,"second centered pea at 30 ticks");
             target.moveTo(X+2.7,y,Z-6.6,180,0);
+            shot="81-kick";
         }
-        if (a==73) {
+        if (a==56) {
             require(target.getHealth()==startHP-2,"sidestep failed");
             target.moveTo(X,y,Z-6.6,180,0);
             log("COLONY DODGE PASS");
         }
-        if (a==98) {
-            require(!level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4)).isEmpty(),"third shot cadence");
+        if (a==74) {
+            require(level.getEntitiesOfClass(SeedPod.class,pod.getBoundingBox().inflate(4)).size()==1,"third shot cadence");
             wall(true);
         }
-        if (a==111) {
+        if (a==85) {
             require(target.getHealth()==startHP-2,"cover failed");
             log("COLONY COVER PASS");
-            pod.setNoAi(true); target.discard(); wall(false);
+            wall(false);
+            view(player,1.27,1.28,-3.18,0,1.04,0);
+        }
+        if (a==97) {
+            require(pod.elapsed()>=0 && pod.elapsed()<ColonyPlant.WINDUP,"fourth shot did not start");
+            hit(pod,LAUNCHER);
+            require(!pod.functional() && pod.elapsed()<0,"broken launcher did not interrupt");
+        }
+        if (a==110) shot="81-burst";
+        if (a==141) shot="81-empty";
+        if (a==254) {
+            require(!pod.functional() && target.getHealth()==startHP-2,"shot after chamber destruction");
+            log("COLONY INTERRUPT PASS held=157 ticks");
+        }
+        if (a==267) shot="81-regrown";
+        if (a==285) {
+            require(pod.functional() && target.getHealth()==startHP-4,"no shot after chamber regrowth");
+            log("COLONY REARM PASS hp="+target.getHealth());
+            pod.setNoAi(true);
+            target.discard();
+            // Reset health for the original two-wound Sunveil comparison.
+            pod.setHealth(pod.getMaxHealth());
             view(player,-1.15,1.21,-3.22,0,.98,0);
         }
+        a-=174;
         if (a==136) hit(pod,1);
         if (a==149) {
-            require(pod.functional() && pod.getHealth()==10,"lost all firing ability");
+            require(pod.functional() && pod.getHealth()==10 && pod.interval()==40,"reserve pod did not slow firing");
             shot="82-split";
         }
         if (a==155) view(player,1.76,1.41,-2.94,.23,1.02,0);

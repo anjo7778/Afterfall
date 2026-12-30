@@ -16,7 +16,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import static dev.afterfall.PlantAnatomy.*;
 
-/** Both plants share a root organ. The gunner has three spring arms and the healer a hanging solar disk. */
+/** Both plants share a root organ. The gunner has a spring-loaded seed chamber and the healer a hanging solar disk. */
 final class ColonyPlantRenderer extends MobRenderer<ColonyPlant,ColonyPlantRenderer.Model> {
     static final ResourceLocation SKIN=ResourceLocation.withDefaultNamespace("textures/block/calcite.png");
     static final ModelPart CUBE=cube();
@@ -64,7 +64,7 @@ final class ColonyPlantRenderer extends MobRenderer<ColonyPlant,ColonyPlantRende
                 sunflower(d);
                 d.end();
             } else if (!plant.lost(STEM)) {
-                for(int i=0;i<3;i++) pod(d,i,tip);
+                rattle(d,tip);
             }
         }
         private void base(CreatureMesh d) {
@@ -84,7 +84,7 @@ final class ColonyPlantRenderer extends MobRenderer<ColonyPlant,ColonyPlantRende
             }
             for(int i=0;i<7;i++) {
                 d.begin(new Vec3(0,16,.3),0,(i+.5F)*Mth.PI*2/7,0);
-                float tall=(i%3==0?3:7)+i%2;
+                float tall=sun?(i%3==0?3:7)+i%2:2.55F+i%2;
                 leaf(d,tall*(1-fall*.97),i%2==0?9:12,i%2==0?LEAF:JADE);
                 d.end();
             }
@@ -149,54 +149,124 @@ final class ColonyPlantRenderer extends MobRenderer<ColonyPlant,ColonyPlantRende
                 }
             }
         }
-        private void pod(CreatureMesh d,int i,Vec3 fork) {
-            int s=i==0?0:i==1?1:-1;
-            var q=center(plant,i);
-            boolean active=plant.bud()==i && t>=0;
-            float load=active?Mth.clamp(t/16,0,1)*Mth.clamp((21-t)/5,0,1):0;
-            float kick=active && t>16?Mth.sin(Mth.clamp((t-16)/6,0,1)*Mth.PI):0;
-            Vec3 hub=new Vec3(q.x*16+.41*wind+.82*load*Mth.sin(t*2),24-q.y*16+.29*wind,-q.z*16+1.92*load-3.15*kick);
-            hub=hub.lerp(new Vec3(11.7*s+2,19.38,-13.31+5.29*s*s),fall);
-            Vec3 elbow=fork.lerp(hub,.5).add(s*1.62,1.21,2.29);
-            d.link(DARK,fork,elbow,3.1,3.21);
-            d.link(VEIN,fork.add(0,0,-1.46),elbow.add(0,0,-1.42),.83,.97);
-            if (plant.lost(i)) {
-                cut(d,elbow,3.6);
-                if (gore) for (int side:new int[]{-1,1}) {
-                    d.link(LEAF,elbow.add(side,0,0),elbow.add(side*3.13,-2,0),1.34,1.52);
-                    d.link(RED,elbow.add(side,-.33,-1),elbow.add(side*2.78,-2.17,-.87),.91,.97);
+        private float draw() {
+            if (dead || t<0 || t>=ColonyPlant.WINDUP) return 0;
+            float f=t/ColonyPlant.WINDUP;
+            return f*f*(3-2*f);
+        }
+        private float recoil() {
+            if (dead || t<ColonyPlant.WINDUP) return 0;
+            float f=t-ColonyPlant.WINDUP;
+            return f<2?f*.5F:1-Mth.sin(Math.min(1,(f-2)/7)*Mth.PI*.5F);
+        }
+        private void rattle(CreatureMesh d,Vec3 fork) {
+            float load=draw(),kick=recoil();
+            boolean broken=plant.lost(LAUNCHER);
+            for(int side:new int[]{1,-1}) reserve(d,side,fork,load);
+            // Two tendons keep the horizontal seed case sprung against the stalk.
+            Vec3 hinge=new Vec3(.44*wind,24-16*HEIGHT+.23*wind+.4*load-.65*kick,
+                    .48*wind+1.03*load+3.06*kick).lerp(new Vec3(2,17.46,-15.63),fall);
+            Vec3 collar=fork.lerp(hinge,.60).add(0,0,2.21);
+            d.link(LEAF,fork,collar,3.22,3.46);
+            for (int s:new int[]{-1,1}) {
+                d.link(VEIN,fork.add(s*1.26,0,-1.13),collar.add(s*1.38,0,-1.25),.76,1);
+                d.link(DARK,collar,collar.add(s*3.52,-2.25,1.16),1.63,1.94);
+            }
+            if (broken) {
+                cut(d,collar,4.31);
+                if (gore) for (int s:new int[]{-1,1}) {
+                    var a=collar.add(s*1.52,-.56,-1.56);
+                    var b=a.add(s*1.4,-1.87,-.83);
+                    d.link(RED,a,b,1.43,1.1);
+                    d.link(PINK,b,b.add(s*.5,3.2,-1.74),.8,.75);
+                    d.link(LIME,a,a.add(-s*.8,2.6,-1.72),.51,.47);
                 }
                 return;
             }
-            d.link(LEAF,elbow,hub,2.96,3.18);
-            d.begin(hub,-.23F+.07F*wind+.42F*kick-1.05F*fall,.26F*s,s*.35F+.05F*wind);
-            float width=(i==0?1.1F:.86F)*(1+.17F*load);
-            d.pose.scale(width,i==0?1.07F:.85F,width);
-            // Split seed case. The two halves spread as the peas press forward.
-            d.box(DARK,0,.19,1.07,6.33,9.55,4.4);
-            d.box(LOAM,0,0,-.76,5.63,9.99,1.92);
-            for(int side:new int[]{-1,1}) {
-                double x=side*(2.78+.83*load);
-                d.line(LEAF,side*1.22,5.25,0,x,2.62,-.85,2.42);
-                d.box(JADE,x,-.08,-.23,2.32,7.27,4.36);
-                d.line(LEAF,x,-3.16,-.52,side*1.42,-5.82,-.37,2.28);
-                d.line(VEIN,x,-3.45,-2.61,x,3.67,-2.61,.76);
-                d.line(VEIN,x,-3.45,-2.54,side*1.29,-5.97,-1.47,.8);
-                d.line(LEAF,side*1.37,-5.56,0,side*2.38,-8.28,1.11,1.11);
-                d.line(VEIN,side*2.35,-8.12,1.11,side*3.52,-8.71,2.47,.65);
-                for(int k=-1;k<=1;k++) {
-                    double y=k*2.95;
-                    d.line(IVORY,x-side*.24,y+.55,-2.77,x-side*1.03,y-.39,-3.18,.62);
-                    d.line(LEAF,x,y,1.13,x+side*1.83,y-1.68,1.92,.97);
+            d.link(DARK,collar,hinge,3.83,3.76);
+            float aim=t>=0?plant.tilt():.029F+.034F*wind;
+            d.begin(hinge,Mth.lerp(fall,aim-.145F*kick,-.34F),0,.042F*wind+.48F*fall);
+            // A ridged husk, translucent seed chambers and a helical spray of swept-back bracts.
+            float swell=1+.084F*load-.047F*kick;
+            d.pose.scale(swell,swell,1);
+            d.box(DARK,0,0,1.37,10.44,9.61,9.28);
+            d.box(0x56972f,0,-.74,2.61,8.47,9.72,8.49);
+            d.box(0x3c8143,0,-.98,6.97,6.31,6.38,3.67);
+            d.box(LEAF,0,-1.39,9.18,4.96,4.44,2.43);
+            for (int s:new int[]{-1,1}) {
+                d.box(JADE,s*4.29,.11,1.58,3.23,6.5,8.46);
+                d.box(0x294632,s*5.89,0,1.83,.76,3.32,7.24);
+                for(int i=0;i<3;i++) {
+                    double z=-.91+i*2.63;
+                    d.box(i==0?0x87ba28:0x639c31,s*6.19,-.06,z,1.08,2.48,2.26);
+                    d.boxLit(i==0?0xdaf04a:0xaacf2f,s*6.74,-.54,z,.18,.73,1.46,load>.3F?FULL:d.light);
                 }
+                for (int v:new int[]{-1,1}) {
+                    d.line(v<0?0xace044:0x599432,s*4.22,v*2.69,-4.67,s*5.9,v*2.17,3.76,1.56);
+                    d.line(v<0?VEIN:JADE,s*5.9,v*2.17,3.76,s*2.27,v*1.66,9.03,1.22);
+                }
+                d.line(LEAF,s*4.56,2.9,3.88,s*6.77,3.4,8.48,2.1);
+                d.line(VEIN,s*6.77,3.4,8.48,s*7.21,1.95,11.85,1.05);
             }
-            for(int k=-1;k<=1;k++) {
-                double y=k*3.09, z=-2.37-1.34*load+.49*Math.abs(k);
-                d.box(0x598a24,0,y,z,3.55,3.14,2.76);
-                d.boxLit(k==0?LIME:0x9ddc33,0,y-.36,z-.66,3.19,2.49,2.43,active?FULL:d.light);
-                d.boxLit(0xf6ff98,.58,y-.91,z-2.01,1.12,.68,.35,FULL);
-                d.box(0x447225,-.67,y+.22,z-1.89,.79,.53,.27);
+            for(int i=0;i<3;i++) {
+                d.begin(new Vec3(0,-3.03,1.33+i*2.44),-.13F-.1F*i,0,(i-1)*.42F);
+                Vec3 fold=new Vec3(0,-3.26,4.38);
+                d.link(i==1?JADE:LEAF,Vec3.ZERO,fold,3.76,1.74);
+                d.link(i==1?0x81b635:JADE,fold,fold.add(0,-.59,4.98),2.55,1.09);
+                d.line(VEIN,0,-.51,0,0,-4.07,4.51,.73);
+                d.line(LIME,0,-4.07,4.51,0,-4.16,9.16,.54);
+                d.end();
             }
+            d.box(BLACK,0,0,-3.88,7.56,7.47,2.54);
+            // Each rib opens independently to let a single seed through the six-lobed throat.
+            for (int i=0;i<6;i++) {
+                d.begin(Vec3.ZERO,0,0,i*Mth.PI/3);
+                double spread=.66*load+.31*kick;
+                double rim=3.17+spread, z=-11.41-(i%2)*.85;
+                Vec3 shoulder=new Vec3(0,-4.68,-1.41);
+                Vec3 lip=new Vec3(0,-rim,-8.7);
+                Vec3 tip=new Vec3(0,-rim-.73-spread*.33,z);
+                d.link(i%2==0?0x83bc30:0x5da22f,shoulder,lip,4.81,2.48);
+                d.link(i%2==0?0x9ed638:0x7ab82e,lip,tip,3.86,1.87);
+                d.link(0xd7e853,lip.add(0,-1.14,0),tip.add(0,-.9,.11),.91,.66);
+                d.line(0xbbda4e,0,-6.01,-1.61,0,-rim-1.29,-8.56,.88);
+                d.line(LOAM,0,-2.19,-4.66,0,-rim+1.01,-8.91,2.4);
+                d.line(0x8d2e3a,0,-rim+1.06,-8.86,0,-rim+.31,z+.59,1.55);
+                d.box(i%2==0?LIME:0xc7db53,0,-rim-.58,z,2.98,1.65,1.08);
+                d.end();
+            }
+            if (!dead && t<ColonyPlant.WINDUP) {
+                d.begin(new Vec3(0,0,-6.34-load*4.64),0,0,0);
+                SeedPodRenderer.pea(d);
+                d.end();
+            }
+            d.end();
+        }
+        private void reserve(CreatureMesh d,int s,Vec3 fork,float load) {
+            int id=s==1?1:2;
+            var q=center(plant,id);
+            Vec3 end=new Vec3(q.x*16+.39*wind,24-q.y*16+.27*wind,-q.z*16);
+            end=end.lerp(new Vec3(s*8,20.76,-7.6),fall);
+            Vec3 elbow=fork.lerp(end,.59).add(0,-1.04,1.21);
+            d.link(LEAF,fork,elbow,2.08,2.29);
+            if (plant.lost(id)) {
+                cut(d,elbow,2.87);
+                return;
+            }
+            d.link(VEIN,elbow,end,1.71,1.47);
+            d.begin(end,-.26F-.76F*fall,.24F*s,s*(.55F+.058F*wind+.055F*load*Mth.sin(t*2)));
+            float size=1+.097F*load;
+            d.pose.scale(size,size,size);
+            d.box(LEAF,0,0,0,4.43,6.48,3.82);
+            d.box(LOAM,0,0,-1.83,3.25,5.42,.81);
+            for(int j:new int[]{-1,1}) {
+                d.box(0x8dc13a,0,j*1.26,-2.38,2.55,2.23,1.96);
+                d.box(LIME,.34,j*1.26-.41,-3.39,1.33,.78,.37);
+                d.line(JADE,j*1.89,2.78,-1.95,j*2.08,-2.61,-1.87,1.1);
+                d.line(VEIN,j*2.08,-2.61,-1.87,0,-4.12,-1.29,.93);
+            }
+            d.line(LEAF,0,-3.01,0,0,-5.06,.83,1.84);
+            d.line(VEIN,0,-4.54,.45,0,-6.17,2.1,.83);
             d.end();
         }
         private void sunflower(CreatureMesh d) {

@@ -133,7 +133,7 @@ final class BloomGoreProbe {
             p.setGameMode(GameType.CREATIVE);
             p.connection.teleport(12,y,13,0,0);
         }
-        if (t==712) ColonyProbe.start(absolute,p,plant);
+        if (t==818) ColonyProbe.start(absolute,p,plant);
     }
     static void verifyHusk() {
         var entity=net.minecraft.client.Minecraft.getInstance().level.getEntity(plant.getId());

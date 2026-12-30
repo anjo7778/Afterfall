@@ -1,0 +1,37 @@
+name: ZCT road diagnostics
+# Synthetic checks and compilation only. No game, no mods, no world.
+on:
+  push:
+    branches: [codex/ci-alpha3-share]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: edge, run: src/arrivaledge/arrival-edge.sh check}
+          - {name: road, run: src/districtroad/district-road.sh}
+          - {name: ready, run: src/districtready/district-ready.sh}
+          - {name: once, run: src/districtonce/district-once.sh bfa172fd33ead0a38f251ad0f949f6df04e797f8}
+          - {name: level, run: src/districtlevel/district-level.sh}
+          - {name: share, run: src/districtshare/district-share.sh bfa172fd33ead0a38f251ad0f949f6df04e797f8}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          chmod +x gradlew
+          bash ${{ matrix.run }}

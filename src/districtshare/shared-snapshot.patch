@@ -1,0 +1,87 @@
+--- a/dev/afreach/RoadBirths.java
++++ b/dev/afreach/RoadBirths.java
+@@ -26,1 +26,4 @@
+-    private final RoadRows rows;
++    private final RoadRows rows;
++    /** The cache of the strict selection, kept only until startHeights uses it. */
++    private Towns towns;
++    private RoadHeights heights;
+@@ -28,1 +31,1 @@
+-    private RoadBirths(ServerLevel level, BlockPos owner, RoadRows rows) {
++    private RoadBirths(ServerLevel level, BlockPos owner, RoadRows rows, Towns towns) {
+@@ -31,1 +34,2 @@
+-        this.rows = rows;
++        this.rows = rows;
++        this.towns = towns;
+@@ -49,1 +53,3 @@
+-        return RoadRows.read(new RoadLand(level), new Towns(level), owner.getX(), owner.getY(), owner.getZ()).map(rows -> new RoadBirths(level, owner, rows));
++        var towns = new Towns(level);
++        return RoadRows.read(new RoadLand(level), towns, owner.getX(), owner.getY(), owner.getZ())
++                .map(rows -> new RoadBirths(level, owner, rows, towns));
+@@ -59,1 +65,25 @@
+-    private static OpenDay.Across across(int way) {
++    /** Diagnostic only. Once, in the call in which RoadReady gave this index. It reads no column, and row keeps answering as before. */
++    boolean startHeights() {
++        if (towns == null || !level.getServer().isSameThread()) return false;
++        var cities = towns;
++        towns = null;
++        heights = new RoadHeights(rows, cities, owner.getX(), owner.getY(), owner.getZ());
++        return true;
++    }
++
++    /** Diagnostic only. Once per birth, when it happens and after all strict checks. It gives nothing back that a gate could use. */
++    void countHeight(BlockPos ownerFeet, BlockPos birthFeet) {
++        if (heights == null) return;
++        if (!level.getServer().isSameThread() || !owner.equals(ownerFeet)) {
++            heights.skip();
++        } else {
++            heights.count(birthFeet.getX(), birthFeet.getY(), birthFeet.getZ());
++        }
++    }
++
++    /** Numbers only, no position, block or structure. */
++    String heightCounts() {
++        return heights == null ? "diagnostic_heights not_started" : heights.counts();
++    }
++
++    private static OpenDay.Across across(int way) {
+--- a/dev/afreach/RoadRows.java
++++ b/dev/afreach/RoadRows.java
+@@ -20,1 +20,1 @@
+-    private final RoadShape road = new RoadShape();
++    final RoadShape road;
+@@ -27,1 +27,2 @@
+-    private RoadRows(RoadShape.Land land, int atX, int atZ) {
++    private RoadRows(RoadShape road, RoadShape.Land land, int atX, int atZ) {
++        this.road = road;
+@@ -36,1 +37,1 @@
+-        var found = new RoadRows(land, atX, atZ);
++        var found = new RoadRows(new RoadShape(), land, atX, atZ);
+@@ -44,8 +45,19 @@
+-        var edges = new RoadEdges(found.road);
+-        edges.explain(cities, atX, atY, atZ);
+-        edges.rows.forEach((row, piece) -> {
+-            for (int step = 0; step < row.steps(); step++) found.used[along(row, step, 0)][along(row, step, 1)]++;
+-            if (piece.guess() == RoadEdges.Guess.ROAD) found.rows.add(row);
+-        });
+-        return Optional.of(found);
+-    }
++        found.select(cities, atY);
++        return Optional.of(found);
++    }
++
++    /** The rows that belong to another height, from the same snapshot. It reads no column, and this object stays as it is. */
++    RoadRows atHeight(ResidentStreet.Land cities, int height) {
++        var other = new RoadRows(road, land, atX, atZ);
++        other.select(cities, height);
++        return other;
++    }
++
++    private void select(ResidentStreet.Land cities, int atY) {
++        var edges = new RoadEdges(road);
++        edges.explain(cities, atX, atY, atZ);
++        edges.rows.forEach((row, piece) -> {
++            for (int step = 0; step < row.steps(); step++) used[along(row, step, 0)][along(row, step, 1)]++;
++            if (piece.guess() == RoadEdges.Guess.ROAD) rows.add(row);
++        });
++    }

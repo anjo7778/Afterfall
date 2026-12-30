@@ -1,0 +1,24 @@
+// Proposal, used after district-road, district-ready and district-once, whose files stay unchanged. It replaces RoadRows by its patched copy
+// and adds RoadHeights. The patched RoadBirths comes from the same folder through district-once.init.gradle.
+rootProject { project ->
+    project.afterEvaluate {
+        def old = project.file('src/districtroad/java/dev/afreach/RoadRows.java')
+        def copy = project.file('build/districtOnce/java/dev/afreach/RoadRows.java')
+        def births = project.file('build/districtOnce/java/dev/afreach/RoadBirths.java')
+        if (!copy.isFile() || !copy.text.contains('atHeight(') || !births.isFile() || !births.text.contains('startHeights(')) {
+            throw new GradleException('Apply take-ready.patch and then shared-snapshot.patch to the copies first')
+        }
+        ['src/districtshare/java', 'build/districtOnce/java'].each { project.sourceSets.main.java.srcDir it }
+        project.sourceSets.main.java.exclude { it.file == old }
+        project.tasks.named('compileJava') {
+            doFirst {
+                def files = project.sourceSets.main.java.files
+                [copy, births].each { wanted ->
+                    def used = files.findAll { it.name == wanted.name }.toList()
+                    if (used != [wanted]) throw new GradleException("Expected only ${wanted}, found ${used}")
+                }
+                if (files.any { it.name == 'RoadElevation.java' }) throw new GradleException('RoadElevation would read the land a second time')
+            }
+        }
+    }
+}

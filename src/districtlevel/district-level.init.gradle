@@ -1,0 +1,15 @@
+// Used after src/districtroad/district-road.init.gradle, which stays unchanged. It only adds RoadLevels and RoadElevation.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/districtlevel/java'
+        project.tasks.named('compileJava') {
+            doFirst {
+                def files = project.sourceSets.main.java.files
+                ['RoadRows.java', 'RoadLevels.java', 'RoadElevation.java'].each { name ->
+                    def count = files.count { it.name == name }
+                    if (count != 1) throw new GradleException("Expected one ${name}, found ${count}")
+                }
+            }
+        }
+    }
+}

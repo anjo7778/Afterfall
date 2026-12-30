@@ -1,0 +1,26 @@
+diff --git base/tools/alpha1-open-day/OpenDay.java review/tools/alpha1-open-day/OpenDay.java
+index 610935b8dc63fa545e65de3c4ab0c3585f019955..18de3b27990185114030e05f2b5248be7dadec92 100644
+--- base/tools/alpha1-open-day/OpenDay.java
++++ review/tools/alpha1-open-day/OpenDay.java
+@@ -72,7 +72,7 @@ public final class OpenDay {
+     private static volatile Phase phase = Phase.TITLE;
+     private static final long START = System.nanoTime();
+     // No default seed. The supervisor pins one unused literal and the resulting digests before a run.
+-    private static final long SEED = Long.MIN_VALUE;
++    private static final long SEED = 1018L;
+     private static final String PICK = "com.jamjoy.zctcities.mod.client.GraphicsProfiles$PickScreen";
+     private static final StackWalker WALKER = StackWalker.getInstance();
+     // Ten opportunities with a full 210-tick follow-up, plus the two intervening boundaries.
+diff --git base/tools/alpha1-open-day/observe.py review/tools/alpha1-open-day/observe.py
+index 0777eca60cb630c16bcb008fd3c096eceba4a8d9..25e9eee83b626469c4f4511f6055ac08d1f63333 100644
+--- base/tools/alpha1-open-day/observe.py
++++ review/tools/alpha1-open-day/observe.py
+@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
+ CORE = Path.cwd()
+ INPUTS = {
+     "OnceReady.java": "c571dcd11426f8e7c37b089d50712fd468b10cbe91fb82fc9b6c5ff5641ab9c0",
+-    "OpenDay.java": "b8f9d99fe35dbe14314e9037bc2672b8291ec2e4186cc1a71341830f3bbbbd1a",
++    "OpenDay.java": "b914eb4d7c529e6fc29ebf6ece78a8de7e0a55554c0c2fbb02b21e8660104f23",
+     "ResidentStreet.java": "40c466b584d2a495c65378ea44e2e492d47d8d4ed729bcc78d0959e648d718f0",
+     "RoadBirths.java": "37bf21b906e84058d2f7138ccc7b318b516d0e9586e1991e573d8efd623a2a98",
+     "RoadReady.java": "502c709653f9d3213d38df4f2f37023c371820f57dcd0fdc6fe2abb463f28939",

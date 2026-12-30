@@ -1,0 +1,20 @@
+--- a/dev/afreach/RoadBirths.java
++++ b/dev/afreach/RoadBirths.java
+@@ -41,5 +41,9 @@
+     /** Empty if land is missing. */
+     public static Optional<RoadBirths> take(ServerLevel level, BlockPos ownerFeet) {
+-        if (!ready(level, ownerFeet)) return Optional.empty();
++        return ready(level, ownerFeet) ? takeReady(level, ownerFeet) : Optional.empty();
++    }
++
++    /** Only for RoadReady, in the same call in which ready has just said yes. A column that is missing after all still gives empty. */
++    static Optional<RoadBirths> takeReady(ServerLevel level, BlockPos ownerFeet) {
+         var owner = ownerFeet.immutable();
+         return RoadRows.read(new RoadLand(level), new Towns(level), owner.getX(), owner.getY(), owner.getZ()).map(rows -> new RoadBirths(level, owner, rows));
+--- a/dev/afreach/RoadReady.java
++++ b/dev/afreach/RoadReady.java
+@@ -26,3 +26,3 @@
+         var feet = ownerFeet.immutable();
+-        return once.poll(level.getGameTime(), new Place(level, feet), () -> RoadBirths.ready(level, feet), () -> RoadBirths.take(level, feet));
++        return once.poll(level.getGameTime(), new Place(level, feet), () -> RoadBirths.ready(level, feet), () -> RoadBirths.takeReady(level, feet));
+     }

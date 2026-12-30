@@ -1,0 +1,33 @@
+// Phase 3's half of the district diagnosis, for Phase 1 to add with -I. It adds the adapter and, instead of RoadShape and RoadEdges, the
+// copies that district_road.py wrote. OpenDay must come from Phase 1. Only -PopenDayStub=true, for compiling alone, takes the stub.
+// It starts nothing, and it changes no run and no file in src.
+rootProject { project ->
+    project.afterEvaluate {
+        def stub = project.providers.gradleProperty('openDayStub').getOrElse('') == 'true'
+        def old = [project.file('src/arrivalroad/java/dev/afreach/RoadShape.java'), project.file('src/arrivaledge/java/dev/afreach/RoadEdges.java')]
+        def copies = old.collect { project.file("build/districtRoad/java/dev/afreach/${it.name}") }
+        if (!copies.every { it.isFile() }) throw new GradleException('Run district_road.py prepare first')
+        def folders = ['src/arrivalcity/java', 'src/arrivalroad/java', 'src/arrivaledge/java', 'src/districtroad/java', 'build/districtRoad/java']
+        if (stub) folders << 'src/districtroad/stub'
+        folders.each { project.sourceSets.main.java.srcDir it }
+        project.sourceSets.main.java.exclude { it.file in old }
+        project.tasks.named('compileJava') {
+            doFirst {
+                def files = project.sourceSets.main.java.files
+                copies.each { copy ->
+                    def used = files.findAll { it.name == copy.name }.toList()
+                    if (used != [copy]) throw new GradleException("Expected only ${copy}, found ${used}")
+                }
+                ['ResidentStreet.java', 'RoadLand.java', 'RoadRows.java', 'RoadBirths.java', 'OpenDay.java'].each { name ->
+                    def count = files.count { it.name == name }
+                    if (count != 1) throw new GradleException("Expected one ${name}, found ${count}")
+                }
+            }
+        }
+        if (stub) {
+            project.tasks.withType(JavaExec).configureEach {
+                if (name.startsWith('run')) doFirst { throw new GradleException('The stub of OpenDay is only for compiling') }
+            }
+        }
+    }
+}

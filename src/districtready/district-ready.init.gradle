@@ -1,0 +1,15 @@
+// Used together with src/districtroad/district-road.init.gradle, which stays unchanged. It only adds RoadReady and OnceReady.
+rootProject { project ->
+    project.afterEvaluate {
+        project.sourceSets.main.java.srcDir 'src/districtready/java'
+        project.tasks.named('compileJava') {
+            doFirst {
+                def files = project.sourceSets.main.java.files
+                ['RoadBirths.java', 'RoadReady.java', 'OnceReady.java'].each { name ->
+                    def count = files.count { it.name == name }
+                    if (count != 1) throw new GradleException("Expected one ${name}, found ${count}")
+                }
+            }
+        }
+    }
+}

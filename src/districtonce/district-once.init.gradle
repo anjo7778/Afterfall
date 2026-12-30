@@ -1,0 +1,19 @@
+// Proposal, used after district-road.init.gradle and district-ready.init.gradle, which stay unchanged. It replaces RoadBirths and RoadReady
+// by copies with take-ready.patch applied. No file in src changes.
+rootProject { project ->
+    project.afterEvaluate {
+        def old = [project.file('src/districtroad/java/dev/afreach/RoadBirths.java'), project.file('src/districtready/java/dev/afreach/RoadReady.java')]
+        def copies = old.collect { project.file("build/districtOnce/java/dev/afreach/${it.name}") }
+        if (!copies.every { it.isFile() && it.text.contains('takeReady(') }) throw new GradleException('Apply take-ready.patch to the copies first')
+        project.sourceSets.main.java.srcDir 'build/districtOnce/java'
+        project.sourceSets.main.java.exclude { it.file in old }
+        project.tasks.named('compileJava') {
+            doFirst {
+                copies.each { copy ->
+                    def used = project.sourceSets.main.java.files.findAll { it.name == copy.name }.toList()
+                    if (used != [copy]) throw new GradleException("Expected only ${copy}, found ${used}")
+                }
+            }
+        }
+    }
+}

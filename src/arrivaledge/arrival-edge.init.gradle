@@ -1,0 +1,20 @@
+// Used only by arrival-edge.sh, together with src/arrivalseed/arrival-seed.init.gradle. It replaces SeedPreflight and RoadShape by the
+// copies that arrival_edge.py wrote, and adds RoadLand and RoadEdges. No file in src changes.
+rootProject { project ->
+    project.afterEvaluate {
+        def folder = 'build/arrivalEdge/java/dev/afreach'
+        def old = [project.file('src/arrivalseed/java/dev/afreach/SeedPreflight.java'), project.file('src/arrivalroad/java/dev/afreach/RoadShape.java')]
+        def copies = old.collect { project.file("${folder}/${it.name}") }
+        if (!copies.every { it.isFile() }) throw new GradleException('Run arrival_edge.py prepare first')
+        ['src/arrivalroad/java', 'src/arrivaledge/java', 'build/arrivalEdge/java'].each { project.sourceSets.main.java.srcDir it }
+        project.sourceSets.main.java.exclude { it.file in old }
+        project.tasks.named('compileJava') {
+            doFirst {
+                copies.each { copy ->
+                    def used = project.sourceSets.main.java.files.findAll { it.name == copy.name }.toList()
+                    if (used != [copy]) throw new GradleException("Expected only ${copy}, found ${used}")
+                }
+            }
+        }
+    }
+}

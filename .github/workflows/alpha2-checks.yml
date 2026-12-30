@@ -12,7 +12,168 @@ permissions:
   contents: read
 
 jobs:
+  neoforged-bodies:
+    if: >-
+      github.repository == 'anjo7778/Afterfall' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/codex/ci-alpha2-checks' && github.run_attempt == 1 &&
+      github.event.repository.visibility == 'public' && github.event.repository.private == false &&
+      github.event.created == false && github.event.deleted == false && github.event.forced == false &&
+      github.event.before == '935217aad528e2bf33c7245e6f58a252ae2fc0da' &&
+      github.event.after == github.sha && github.event.head_commit.id == github.sha &&
+      github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
+      github.event.head_commit.message == '[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only'
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Match twelve fixed NeoForged SHA-256 values without unpacking or executing
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          HOST: ${{ runner.environment }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_ACTIONS" != true || "$HOST" != github-hosted || "$RUNNER_ENVIRONMENT" != github-hosted ||
+                "$RUNNER_OS/$RUNNER_ARCH" != Linux/X64 || "$VISIBILITY" != public || "$GITHUB_RUN_ATTEMPT" != 1 ||
+                "$GITHUB_REPOSITORY" != anjo7778/Afterfall || "$GITHUB_REF" != refs/heads/codex/ci-alpha2-checks ||
+                "$GITHUB_EVENT_NAME" != push || ! "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo AF_NEO_HOLD scope
+            exit 1
+          fi
+          status=0
+          /usr/bin/env -i LC_ALL=C.UTF-8 /usr/bin/timeout --kill-after=5s 360s /usr/bin/python3 -I -B -S - "$GITHUB_SHA" 2>/dev/null <<'PY' || status=$?
+          import hashlib
+          import http.client
+          import json
+          import re
+          import ssl
+          import sys
+
+          # Run 52630352630, fields 13-24. Limits bound reads and are not publisher sizes.
+          DOC, ARCHIVE = 2 << 20, 128 << 20
+          PINS = (
+              ("ng_marker", "/releases/net/neoforged/gradle/userdev/net.neoforged.gradle.userdev.gradle.plugin/7.1.38/net.neoforged.gradle.userdev.gradle.plugin-7.1.38.pom",
+               "8ba217ec22b04df97df752358d5e0be86d47b897984c57e6d3fd1400a0058652", DOC),
+              ("ng_pom", "/releases/net/neoforged/gradle/userdev/7.1.38/userdev-7.1.38.pom",
+               "9129de7fb6c16ba38cad8cde3a01458536343218ca4e5ac539939d3be5e9abdd", DOC),
+              ("ng_module", "/releases/net/neoforged/gradle/userdev/7.1.38/userdev-7.1.38.module",
+               "487f029430fb3ac04e14ec566428dfd0e3fbbfbd97797783e95ee6febfaa4a83", DOC),
+              ("ng_plugin", "/releases/net/neoforged/gradle/userdev/7.1.38/userdev-7.1.38.jar",
+               "d4368811771e3ea0c6b143aee3bffaad61013fafd18a4a8867ec2dd020c44bf9", ARCHIVE),
+              ("nf_pom", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262.pom",
+               "9441137028f0b27a1a211ad76ac0a7612b8d2bd3051279be04c7cd7662788751", DOC),
+              ("nf_module", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262.module",
+               "fa37f25738771527ac27bddd4d2786912a667d525eae565f033fa7f1af6bbfb7", DOC),
+              ("nf_moddev", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-moddev-config.json",
+               "4b9fe62fae2d4b5129ea406d373f593c0d96af60ca76e727b635a41744e09846", DOC),
+              ("nf_userdev", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-userdev.jar",
+               "d30f0b5acd70334d2d628f589e0db6977226c9ec2f353cc1165b4efdee62bf3d", ARCHIVE),
+              ("nf_universal", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-universal.jar",
+               "4070305f97a08409d9b4e714f619f0ec2d97d29c9939ef43a89d927259942f98", ARCHIVE),
+              ("nf_sources", "/releases/net/neoforged/neoforge/21.1.262/neoforge-21.1.262-sources.jar",
+               "164f0545e27dd6fd3d5db08140cb918d5cd31741af80fd13c09ee86198264099", ARCHIVE),
+              ("neoform", "/releases/net/neoforged/neoform/1.21.1-20240808.144430/neoform-1.21.1-20240808.144430.zip",
+               "3fcdf0f0d115774cfceaf206a05a6dc964e2189bfd00f5b5f863e37f4b7733c7", ARCHIVE),
+              ("patcher", "/releases/net/neoforged/installertools/binarypatcher/2.1.2/binarypatcher-2.1.2-fatjar.jar",
+               "9d73d565b775c8ec9da83da6d2a25454c7aad95eba22f64def9261f214cc49ba", ARCHIVE),
+          )
+          stage, reason = "scope", "metadata"
+
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def read(host, path, cap, digest=None):
+              global reason
+              reason = "network"
+              client = http.client.HTTPSConnection(host, timeout=25, context=ssl.create_default_context())
+              try:
+                  client.request("GET", path, headers={"User-Agent": "Afterfall-Static-Check/1",
+                                                       "Accept-Encoding": "identity"})
+                  with client.getresponse() as response:
+                      reason = "response"
+                      require(response.status == 200 and response.getheader("Content-Range") is None)
+                      require(response.getheader("Content-Encoding", "identity").lower() == "identity")
+                      size = response.getheader("Content-Length")
+                      transfer = response.getheader("Transfer-Encoding")
+                      require(transfer is None or (transfer.lower() == "chunked" and size is None))
+                      reason = "length"
+                      if size is not None:
+                          require(re.fullmatch("[1-9][0-9]{0,8}", size) and int(size) <= cap)
+                      total = 0
+                      body = bytearray() if digest is None else None
+                      while True:
+                          reason = "stream"
+                          chunk = response.read(min(1 << 16, cap - total + 1))
+                          if not chunk:
+                              break
+                          total += len(chunk)
+                          reason = "length"
+                          require(total <= cap)
+                          if digest is None:
+                              body.extend(chunk)
+                          else:
+                              digest.update(chunk)
+                      reason = "length"
+                      require(total > 0 and (size is None or int(size) == total))
+                      return total, body
+              finally:
+                  client.close()
+
+          def verify():
+              global stage, reason
+              sha = sys.argv[1]
+              require(re.fullmatch("[0-9a-f]{40}", sha))
+              _, raw = read("api.github.com", "/repos/anjo7778/Afterfall/commits/" + sha, 1 << 20)
+              reason = "delta"
+              commit = json.loads(raw)
+              require(commit["sha"] == sha and [p["sha"] for p in commit["parents"]] ==
+                      ["935217aad528e2bf33c7245e6f58a252ae2fc0da"])
+              require(commit["commit"]["message"] == "[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only")
+              change, = commit["files"]
+              require(change["status"] == "modified" and change["filename"] == ".github/workflows/alpha2-checks.yml")
+              del raw, commit, change
+
+              stage, reason = "inventory", "pins"
+              require(len(PINS) == len({p[0] for p in PINS}) == len({p[1] for p in PINS}) == 12)
+              require(sum(cap == DOC for _, _, _, cap in PINS) == 6)
+              for label, path, pin, cap in PINS:
+                  require(re.fullmatch("[a-z_]+", label) and re.fullmatch("[0-9a-f]{64}", pin))
+                  require(re.fullmatch(r"/releases/net/neoforged/[A-Za-z0-9_./-]+", path) and ".." not in path)
+                  require((cap == DOC and path.endswith((".pom", ".module", ".json"))) or
+                          (cap == ARCHIVE and path.endswith((".jar", ".zip"))))
+
+              remaining = 384 << 20
+              results = []
+              for label, path, pin, cap in PINS:
+                  stage, reason = label, "budget"
+                  require(remaining > 0)
+                  sha256 = hashlib.sha256()
+                  count, _ = read("maven.neoforged.net", path, min(cap, remaining), sha256)
+                  reason = "digest"
+                  require(sha256.hexdigest() == pin)
+                  remaining -= count
+                  results.append("AF_NEO_MATCH " + label + " bytes=" + str(count) + " sha256=" + pin)
+              stage, reason = "output", "count"
+              require(len(results) == 12)
+              return "\n".join(results + ["AF_NEO_BODIES documents=6 archives=6 sha256=12 execution=none"])
+
+          try:
+              print(verify())
+          except Exception:
+              print("AF_NEO_HOLD " + stage + " " + reason)
+              sys.exit(1)
+          PY
+          if (( status != 0 )); then
+            if (( status == 124 || status == 137 )); then echo AF_NEO_HOLD timeout; fi
+            exit 1
+          fi
+
   conservation:
+    if: >-
+      github.event.before != '935217aad528e2bf33c7245e6f58a252ae2fc0da' ||
+      github.event.head_commit.message != '[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

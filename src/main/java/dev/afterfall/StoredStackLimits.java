@@ -44,10 +44,10 @@ final class StoredStackLimits extends LootModifier {
         if (stack.isEmpty() || stack.getComponentsPatch().get(DataComponents.MAX_STACK_SIZE) != null) return stack;
         var stored = ItemStack.parse(registries, stack.save(registries)).orElse(ItemStack.EMPTY);
         var limit = stored.getComponentsPatch().get(DataComponents.MAX_STACK_SIZE);
+        if (limit == null) return stack; // The mod adds no limit to this item.
         boolean same = stored.is(stack.getItem()) && stored.getCount() == stack.getCount()
                 && limit.isPresent() && limit.get() == stack.getMaxStackSize()
                 && stored.getComponentsPatch().forget(type -> type == DataComponents.MAX_STACK_SIZE).equals(stack.getComponentsPatch());
-        if (limit == null) return stack; // The mod adds no limit to this item.
         if (!same) {
             LogUtils.getLogger().debug("AF_STACK_LIMIT refused item={} count={} limit={} fresh={} stored={}", stack.getItem(),
                     stack.getCount(), stack.getMaxStackSize(), stack.getComponentsPatch(), stored.getComponentsPatch());

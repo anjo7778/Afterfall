@@ -109,12 +109,19 @@ final class Gutmaw extends Monster {
         release(meal>0?DIGEST:rest>0?REST:IDLE);
         if (meal>0 || rest>0) entityData.set(START,level().getGameTime()-(meal>0?MEAL-meal:RECOVER-rest));
     }
+    // Clamp shut on the same ticks that chew() applies damage, then slowly wind back.
+    static float biteGap(float t) {
+        float since=(t+4)%20;
+        if (t<12) return 1;
+        float f=Mth.clamp(Math.min((since-1)/10,(20-since)/4),0,1);
+        return .055F+.945F*f*f*(3-2*f);
+    }
     float openness(float partial) {
         float t=Math.max(0,elapsed()+partial);
         return switch(mode()) {
             case WARN -> .22F+.78F*Mth.clamp(t/17,0,1);
             case LASH,REEL -> 1;
-            case BITE -> 1-.74F*Mth.clamp(t/9,0,1)+.14F*Mth.sin(t*.314F);
+            case BITE -> biteGap(t);
             case DIGEST -> .045F;
             case REST -> .22F+.51F*Mth.clamp(1-t/19,0,1);
             default -> canBite()?.22F:.58F;
@@ -156,16 +163,15 @@ final class Gutmaw extends Monster {
     }
     // Position in plant-local blocks, shared between client rendering and the tongue hit test.
     Vec3 tip(float partial) {
-        Vec3 folded=new Vec3(0,1.32,.78);
         if (mode()==LASH) {
             float f=Mth.clamp((elapsed()+partial)/STRIKE,0,1);
-            return folded.lerp(new Vec3(0,entityData.get(ELEVATION),entityData.get(DEPTH)),1-(1-f)*(1-f));
+            return FOLDED.lerp(new Vec3(0,entityData.get(ELEVATION),entityData.get(DEPTH)),1-(1-f)*(1-f));
         }
         if (holding() && level().getEntity(captive()) instanceof LivingEntity e) {
             var d=e.getPosition(partial).add(0,e.getBbHeight()*.54,0).subtract(position());
             return BloomAnatomy.local(d,Vec3.directionFromRotation(0,yBodyRot));
         }
-        return folded;
+        return FOLDED;
     }
     private void seize() {
         if (mark.distanceToSqr(chest(prey))>.95*.95 || distanceToSqr(prey)>reach()*reach() || taken(prey)) {

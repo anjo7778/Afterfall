@@ -94,7 +94,7 @@ final class GutmawProbe {
     static void frame(int absolute,ServerPlayer p) {
         int t=absolute-origin;
         if (t==51) shot="95-maw";
-        if (t==56) view(p,3.04,1.56,-3.11,0,1.14,0);
+        if (t==56) view(p,3.54,1.87,-2.49,0,1.27,0);
         if (t==82) shot="96-side";
         if (t==90) {
             wall(true);
@@ -114,7 +114,7 @@ final class GutmawProbe {
             require(trap.mode()==Gutmaw.REST && medic.getHealth()==20 && trap.captive()==0,"sidestep");
             log("GUTMAW DODGE PASS");
             medic.moveTo(X,y,Z-4.75,180,0);
-            view(p,-.82,1.74,-3.91,0,1.39,0);
+            view(p,-1.57,1.77,-4.32,0,1.38,0);
         }
         if (t>180 && catchTick<0 && trap.mode()==Gutmaw.WARN) catchTick=t;
         if (t<180 || catchTick<0) { require(t<252,"no second warning");return; }
@@ -193,7 +193,7 @@ final class GutmawProbe {
         if (n==270) hit(ROOT+5);
         if (n==283) shot="106-root";
         if (n==290) view(p,1.75,1.54,-3.73,0,1.21,-.05);
-        if (n==302) hit(RIGHT);
+        if (n==302) hit(LOWER);
         if (n==316) shot="107-jaw";
         if (n==323) view(p,1.18,1.09,-2.96,0,.94,-.47);
         if (n==336) hit(GUT);

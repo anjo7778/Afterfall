@@ -149,10 +149,13 @@ public final class InfectedDebris extends Particle {
         }
     }
     private void gutmawFragment(CreatureMesh d) {
-        if (mawPart<=GutmawAnatomy.RIGHT) {
-            d.pose.translate(0,0,-.065);
-            d.pose.scale(.91F,.91F,.64F);
-            GutmawRenderer.blade(d,mawPart==0?1:-1,.51F,true);
+        if (mawPart<=GutmawAnatomy.LOWER) {
+            // Land gum-down. The shell's local origin is at the back of the head.
+            d.pose.mulPose(Axis.XP.rotationDegrees(-90));
+            d.pose.translate(0,onGround?.035:0,.32);
+            if (mawPart==GutmawAnatomy.UPPER) d.pose.mulPose(Axis.ZP.rotationDegrees(180));
+            d.pose.scale(.81F,.81F,.81F);
+            GutmawRenderer.shell(d,mawPart,true);
         } else if (mawPart==GutmawAnatomy.TONGUE) {
             d.line(0xbe2636,-1.67,-6.49,0,.74,-1.52,0,2.33);
             d.line(0xf36154,.74,-1.52,0,-1.26,4,0,1.97);

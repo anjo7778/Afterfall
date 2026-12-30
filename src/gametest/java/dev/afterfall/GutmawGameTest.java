@@ -37,10 +37,27 @@ public final class GutmawGameTest {
     @GameTest(template="empty")
     public static void jawBreak(GameTestHelper h) {
         var g=plant(h);
-        hit(g,LEFT);
-        h.assertTrue(!g.canBite() && g.wounds()==1,"left jaw");
-        hit(g,RIGHT);
-        h.assertTrue(g.wounds()==3 && g.isAlive(),"right jaw");
+        hit(g,UPPER);
+        h.assertTrue(!g.canBite() && g.wounds()==1,"upper jaw");
+        hit(g,LOWER);
+        h.assertTrue(g.wounds()==3 && g.isAlive(),"lower jaw");
+        h.succeed();
+    }
+    @GameTest(template="empty")
+    public static void hingedBite(GameTestHelper h) {
+        var g=plant(h);
+        g.setYBodyRot(90);
+        Vec3 front=Vec3.directionFromRotation(0,g.yBodyRot);
+        for (int id:new int[]{UPPER,TONGUE,LOWER}) {
+            var from=world(g,center(id,g.openness(0))).add(front.scale(3));
+            h.assertTrue(trace(g,from,front.scale(-5))==id,"rotated mouth "+id);
+        }
+        for (int t:new int[]{16,36,56}) {
+            float ready=Gutmaw.biteGap(t-4), shut=Gutmaw.biteGap(t);
+            h.assertTrue(ready>.99 && shut<.1,"snap timing "+t);
+            h.assertTrue(center(UPPER,ready).y>center(UPPER,shut).y
+                    && center(LOWER,ready).y<center(LOWER,shut).y,"opposing hinges");
+        }
         h.succeed();
     }
     @GameTest(template="empty")

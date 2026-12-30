@@ -9,18 +9,31 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
 /** Coordinates are measured in blocks relative to the trap, +Z towards its prey. */
 final class GutmawAnatomy {
-    static final int LEFT=0, RIGHT=1, TONGUE=2, GUT=3, SAC_L=4, SAC_R=5, HEART=6, ROOT=7, COUNT=13;
+    // Keep the original jaw bits so existing wounds survive upgrades.
+    static final int UPPER=0, LOWER=1, TONGUE=2, GUT=3, SAC_L=4, SAC_R=5, HEART=6, ROOT=7, COUNT=13;
     static final int GLANDS=(1<<SAC_L)|(1<<SAC_R), MASK=(1<<COUNT)-1;
-    static final int DISABLING=(1<<LEFT)|(1<<RIGHT)|(1<<GUT)|(1<<HEART);
-    static final Vec3 THROAT=new Vec3(0,1.46,.21);
+    static final int DISABLING=(1<<UPPER)|(1<<LOWER)|(1<<GUT)|(1<<HEART);
+    static final Vec3 HINGE=new Vec3(0,1.77,-.245);
+    static final Vec3 THROAT=HINGE.add(0,0,.29);
+    static final Vec3 FOLDED=THROAT.add(0,-.045,.86);
+
+    // Rotate the carapace and its damage volumes about the same rear hinge.
+    static float pitch(int part,float open) {
+        return part==UPPER ? -.015F-.56F*open : .01F+.30F*open;
+    }
+    private static Vec3 jawPoint(int part,float open,double x,double height,double depth) {
+        double angle=pitch(part,open), c=Math.cos(angle), s=Math.sin(angle);
+        double y=part==UPPER?height:-height;
+        return HINGE.add(x/16,(y*c-depth*s)/16,(depth*c+y*s)/16);
+    }
     static Vec3 center(int part,float open) {
         if (part>=ROOT) {
             double a=(part-ROOT+.5)*Math.PI/3;
             return new Vec3(.91*Math.sin(a),.17,.91*Math.cos(a));
         }
         return switch(part) {
-            case LEFT,RIGHT -> new Vec3((part==LEFT?1:-1)*(.315+.53*open),1.72,.59-.26*open);
-            case TONGUE -> new Vec3(0,1.39,.66);
+            case UPPER,LOWER -> jawPoint(part,open,0,part==UPPER?6:4.52,11);
+            case TONGUE -> FOLDED;
             case SAC_L,SAC_R -> new Vec3(part==SAC_L?.86:-.86,.77,.41);
             case HEART -> new Vec3(0,.43,.58);
             default -> new Vec3(0,.93,.36);
@@ -31,7 +44,13 @@ final class GutmawAnatomy {
         return g.position().add(BloomAnatomy.left(front).scale(v.x)).add(0,v.y,0).add(front.scale(v.z));
     }
     static Vec3 tongue(Vec3 tip,double f) {
-        return THROAT.lerp(tip,f).add(0,-Math.sin(Math.PI*f)*Math.min(.25,tip.z*.085),0);
+        // Clear the lower lip before wrapping down around close prey.
+        Vec3 lip=FOLDED.add(0,0,Math.min(.18,Math.max(0,1.5-tip.z)*.4));
+        double split=Math.min(.62,.9/Math.max(tip.z,1));
+        if (tip.equals(FOLDED)) return THROAT.lerp(tip,f);
+        if (f<split) return THROAT.lerp(lip,f/split);
+        double u=(f-split)/(1-split);
+        return lip.lerp(tip,u).add(0,-Math.sin(Math.PI*u)*Math.min(.23,tip.z*.074),0);
     }
     static int trace(Gutmaw g,Vec3 from,Vec3 dir) {
         var front=Vec3.directionFromRotation(0,g.yBodyRot);
@@ -45,11 +64,14 @@ final class GutmawAnatomy {
         for(int i=0;i<COUNT;i++) {
             if (i==TONGUE || g.lost(i)) continue;
             Vec3 pos=center(i,open);
-            if (i<=RIGHT) {
+            if (i<=LOWER) {
+                // Cover the curved lip and flanks, leaving a real channel for tongue shots.
+                boolean upper=i==UPPER;
                 for(int k=-2;k<=2;k++) {
-                    double bend=k*k*.037;
-                    ray.sphere(i,pos.add((i==LEFT?-1:1)*bend,k*.244,-bend),.239);
-                    ray.sphere(i,pos.add(0,k*.216,-.37),.234);
+                    double x=k*4.65;
+                    ray.sphere(i,jawPoint(i,open,x,upper?5.2:4.25,(upper?16:15)-k*k*.96),upper?.245:.19);
+                    ray.sphere(i,jawPoint(i,open,x,upper?5.7:4,6),upper?.27:.205);
+                    if (upper && Math.abs(k)<2) ray.sphere(i,jawPoint(i,open,x,9,8),.208);
                 }
             } else if (i>=ROOT) {
                 ray.sphere(i,pos,.186);

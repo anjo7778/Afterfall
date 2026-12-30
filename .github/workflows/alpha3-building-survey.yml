@@ -1,0 +1,39 @@
+name: ZCT building survey
+# Four quarters of one city, each in two separate new worlds. Text report only, no world or mod file leaves the runner.
+on:
+  push:
+    branches: [codex/ci-alpha3-share]
+permissions:
+  contents: read
+jobs:
+  survey:
+    if: contains(github.event.head_commit.message, '[building-survey]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        quarter: [0, 1, 2, 3]
+        world: [a, b]
+    name: quarter ${{ matrix.quarter }} world ${{ matrix.world }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Survey
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          echo 'nbtlib==2.0.4 --hash=sha256:38d571fbf2f7ebd640639461b47fc79919a8ea8e74633ffcc8aa6b2acfc9c889
+          numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed' | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
+          (cd tools/alpha3 && python -B -m unittest test_building_survey)
+          command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb; }
+          chmod +x gradlew
+          bash tools/alpha3-building-survey.sh ${{ matrix.quarter }}

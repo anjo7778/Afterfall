@@ -21,3 +21,26 @@ type="required"
 versionRange="${minecraft_version_range}"
 ordering="NONE"
 side="BOTH"
+
+# Only the order. These mods stay optional. StoredStackLimits must see the loot that their own loot modifiers add.
+
+[[dependencies.afterfall]]
+modId="zct_cities"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.afterfall]]
+modId="tacz"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.afterfall]]
+modId="lrtactical"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

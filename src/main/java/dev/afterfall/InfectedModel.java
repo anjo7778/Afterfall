@@ -162,7 +162,7 @@ final class InfectedModel extends ZombieModel<Zombie> {
     // then the legs swing up behind them. Keep the existing limb masks and armor pivots.
     private void liftedStanding(float t) {
         float tip=GutmawAnatomy.ease(t/19);
-        float tuck=GutmawAnatomy.ease((t-23)/16);
+        float tuck=GutmawAnatomy.ease((t-21)/15);
         float kick=Mth.sin(t*.74F)*(1-tuck);
         float lean=Mth.lerp(tip,type==WALKER?.29F:.15F,1.49F);
         float hipY=12-4.85F*tip, hipZ=3.7F*tuck;
@@ -184,10 +184,12 @@ final class InfectedModel extends ZombieModel<Zombie> {
             arm.yRot=0;
             arm.zRot=-side*(.2F+.47F*tip)*(1-tuck);
             leg.setPos(side*2,hipY,hipZ);
-            leg.xRot=.42F*tip+.38F*swing+1.48F*tuck;
+            // Bring each knee toward the chest, with the shin folded behind it.
+            // Finish the fold before the lower jaw starts to close.
+            leg.xRot=.42F*tip+.38F*swing-2.27F*tuck;
             leg.yRot=leg.zRot=0;
             bend(true,i,new org.joml.Quaternionf().rotationX(-.65F*tip-.34F*swing-1.34F*tuck));
-            bend(false,i,new org.joml.Quaternionf().rotationX(.6F*tip-.53F*swing-3.12F*tuck));
+            bend(false,i,new org.joml.Quaternionf().rotationX(.6F*tip-.53F*swing+1.92F*tuck));
         }
     }
 

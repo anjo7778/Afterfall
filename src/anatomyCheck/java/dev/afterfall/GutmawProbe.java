@@ -159,9 +159,10 @@ final class GutmawProbe {
                 require(p.isShiftKeyDown() && p.getHealth()==p.getMaxHealth(),"escape was not player crouch");
                 log("GUTMAW STRUGGLE PASS hp="+p.getHealth());
                 sneak=false;escaped=a;
-                p.setGameMode(GameType.SPECTATOR);
+                // Spectators see the translucent death animation of invisible mobs.
+                p.setGameMode(GameType.CREATIVE);
                 trap.discard();trap=spawnTrap();
-                view(p,5.08,2.05,-3.16,0,1.81,-1.57);
+                view(p,5.44,1.62,-3.16,0,1.98,-1.57);
             }
             require(a<225,"struggle did not complete mode="+trap.mode()+" sneak="+sneak+" distance="+trap.distanceTo(p));
         }
@@ -188,6 +189,7 @@ final class GutmawProbe {
             log("GUTMAW WHOLE PASS no duplicate walker remains");
         }
         if (n==160) {
+            p.setGameMode(GameType.SPECTATOR);
             view(p,.89,1.83,-5.08,0,1.74,-.21);
             second=spawn(Population.GUTMAW.get().create(level),X-5.1,Z,true);
             rescued=zombie(Strain.FRESH,X-5.1,Z-4.22,false);

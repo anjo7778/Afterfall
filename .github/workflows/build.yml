@@ -83,7 +83,8 @@ jobs:
           for marker in DODGE COVER GRAB RESCUE STRUGGLE DIGEST LUNGE LIFT SWALLOW DROP WOUNDS HEART HUSK RELOAD; do grep -Fq "GUTMAW $marker PASS" build/anatomy.log; done
           test "$(find "$dir/screenshots" -name 'gulp-*.png' | wc -l)" -ge 24
           for marker in STANDING WHOLE FRESH; do grep -Fq "GUTMAW $marker PASS" build/anatomy.log; done
-          for marker in MEDIC RUPTURE PLAYER ESCAPE DOWN TIMED; do grep -Fq "GUTMAW $marker PASS" build/anatomy.log; done
+          for marker in MEDIC RUPTURE PLAYER ESCAPE DOWN TIMED CAPACITY BATCH; do grep -Fq "GUTMAW $marker PASS" build/anatomy.log; done
+          for actor in belly crowd; do test "$(find "$dir/screenshots" -name "$actor-*.png" | wc -l)" -ge 50; done
           for actor in player medic; do test "$(find "$dir/screenshots" -name "$actor-*.png" | wc -l)" -ge 40; done
           test "$(find "$dir/screenshots" -name 'standing-*.png' | wc -l)" -ge 36
           for name in 95-maw 96-side 97-gape 98-lash 99-reel 100-bite 101-cut 102-rupture 103-feed 104-digest 105-gland 106-root 107-jaw 108-gut 109-heart 110-husk; do test -s "$dir/screenshots/$name.png"; done

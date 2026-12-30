@@ -2,7 +2,7 @@
   "entity.afterfall.gutmaw": "Gutmaw",
   "message.afterfall.gutmaw.warn": "Gutmaw opening - sidestep the tongue!",
   "message.afterfall.gutmaw.grip": "Hold crouch to struggle free or strike the tongue",
-  "message.afterfall.gutmaw.inside": "Swallowed! Hold crouch to escape. Allies can rupture the stomach.",
+  "message.afterfall.gutmaw.inside": "Allies can shoot the stomach to free everyone.",
   "message.afterfall.gutmaw.escape": "Hold crouch to escape  •  %ss remaining",
   "message.afterfall.gutmaw.free": "Gutmaw released you",
   "entity.afterfall.rattlepod": "Rattlepod",

@@ -21,12 +21,16 @@ import static dev.afterfall.GutmawAnatomy.*;
 /** A rooted trap. A grab never changes the victim's mount, AI, gravity or saved data. */
 final class Gutmaw extends Monster {
     static final int IDLE=0, WARN=1, LASH=2, REEL=3, BITE=4, REST=5, DIGEST=6, GULP=7, INSIDE=8;
-    static final int HOLD=60;
+    static final int HOLD=60, CAPACITY=4;
+    private static final double SWEEP=1.6;
     static final int CHEW_ONLY=0, LOW=1, UPRIGHT=2;
     static final int LOW_TICKS=32, UPRIGHT_TICKS=44;
     static final int WARNING=24, STRIKE=8, MEAL=120, RECOVER=64;
     static final double RANGE=5.5;
     private static final EntityDataAccessor<Integer> MODE=integer(), CUTS=integer(), TARGET=integer();
+    private static final java.util.List<EntityDataAccessor<Integer>> SEATS=java.util.List.of(TARGET,integer(),integer(),integer());
+    private static final EntityDataAccessor<Integer> BATCH=integer();
+    private final int[] efforts=new int[CAPACITY];
     private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Gutmaw.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Float> DEPTH=scalar(), ELEVATION=scalar(),
             RELEASE_Y=scalar(), RELEASE_Z=scalar(), RELEASE_TILT=scalar(), RELEASE_GAP=scalar();
@@ -49,6 +53,8 @@ final class Gutmaw extends Monster {
         b.define(MODE,IDLE); b.define(CUTS,0); b.define(TARGET,0); b.define(START,0L);
         b.define(DEPTH,0F); b.define(ELEVATION,0F);
         b.define(GRIP,CHEW_ONLY);
+        b.define(BATCH,0);
+        for(int i=1;i<CAPACITY;i++) b.define(SEATS.get(i),0);
         b.define(RELEASE_Y,(float)HINGE.y); b.define(RELEASE_Z,(float)HINGE.z);
         b.define(RELEASE_TILT,.055F); b.define(RELEASE_GAP,.22F);
     }
@@ -62,7 +68,24 @@ final class Gutmaw extends Monster {
     int mode() { return entityData.get(MODE); }
     int elapsed() { return (int)(level().getGameTime()-entityData.get(START)); }
     int wounds() { return entityData.get(CUTS); }
-    int captive() { return holding()?entityData.get(TARGET):0; }
+    int occupant(int i) { return holding()?entityData.get(SEATS.get(i)):0; }
+    int captive() {
+        for (int i=0;i<CAPACITY;i++) if (occupant(i)!=0) return occupant(i);
+        return 0;
+    }
+    int seat(int id) {
+        for(int i=0;i<CAPACITY;i++) if (occupant(i)==id) return i;
+        return -1;
+    }
+    int load() {
+        int n=0;
+        for(int i=0;i<CAPACITY;i++) if (occupant(i)!=0) n++;
+        return n;
+    }
+    private LivingEntity guest(int i) {
+        int id=occupant(i);
+        return id!=0 && level().getEntity(id) instanceof LivingEntity actor?actor:null;
+    }
     boolean holding() { return mode()==REEL || mode()==BITE || mode()==GULP || mode()==INSIDE; }
     static boolean person(LivingEntity e) { return e instanceof Player || e instanceof Survivor; }
     static int gripFor(LivingEntity victim) {
@@ -108,25 +131,38 @@ final class Gutmaw extends Monster {
         entityData.set(RELEASE_TILT,last.tilt());
         entityData.set(RELEASE_GAP,openness(0));
     }
+    private void free(LivingEntity victim,int slot) {
+        if (victim==null || victim.isRemoved() || victim.level()!=level() || !victim.isAlive()) return;
+        boolean inside=mode()==INSIDE, down=FieldRescue.down(victim);
+        int batch=entityData.get(BATCH);
+        float fan=batch==2?28:slot<2?68:batch==3?0:14;
+        float yaw=yBodyRot+(batch>1?(slot%2==0?fan:-fan):0);
+        Vec3 exit=Vec3.directionFromRotation(0,yaw);
+        if (!down) tell(victim,"free");
+        if (distanceToSqr(victim)>=3) return;
+        if (inside && (victim instanceof Survivor || down)) {
+            // Move even immobilised patients clear of the roots with block collision.
+            victim.move(MoverType.SELF,exit.scale(batch>1?1.55:1.18));
+            if (victim instanceof ServerPlayer p) p.connection.teleport(p.getX(),p.getY(),p.getZ(),p.getYRot(),p.getXRot());
+        } else if (ColonyPlant.prey(victim)) {
+            Vec3 away=exit.scale(inside?.64:.39);
+            victim.setDeltaMovement(away.x,.14,away.z);
+            victim.hurtMarked=true;
+        }
+    }
+    private void drop(int i) {
+        LivingEntity victim=guest(i);
+        entityData.set(SEATS.get(i),0);
+        efforts[i]=0;
+        free(victim,i);
+    }
     private void release(int next) {
         rememberHead();
         if (prey instanceof Infected z && mode()==GULP) z.mawGrip(0);
-        if (mode()==INSIDE && prey!=null && prey.isAlive() && !prey.isRemoved()
-                && prey.level()==level() && (prey instanceof Survivor || FieldRescue.down(prey)) && distanceToSqr(prey)<3) {
-            // Move survivors and downed players clear even when their AI or movement is suspended.
-            Vec3 exit=Vec3.directionFromRotation(0,yBodyRot).scale(1.18);
-            prey.move(MoverType.SELF,exit);
-            if (prey instanceof ServerPlayer p) p.connection.teleport(p.getX(),p.getY(),p.getZ(),p.getYRot(),p.getXRot());
-        }
-        if (holding() && prey!=null && prey.isAlive() && !prey.isRemoved() && !FieldRescue.down(prey)) {
-            tell(prey,"free");
-            if (prey.level()==level() && prey.distanceToSqr(this)<3 && ColonyPlant.prey(prey)
-                    && !(mode()==INSIDE && prey instanceof Survivor)) {
-                Vec3 away=Vec3.directionFromRotation(0,yBodyRot).scale(mode()==INSIDE?.64:.39);
-                prey.setDeltaMovement(away.x,.14,away.z);
-                prey.hurtMarked=true;
-            }
-        }
+        if (entityData.get(BATCH)>0) {
+            for (int i=0;i<CAPACITY;i++) drop(i);
+            entityData.set(BATCH,0);
+        } else if (holding()) free(prey,0);
         prey=null; mark=null; struggle=0;
         entityData.set(TARGET,0);
         phase(next);
@@ -135,10 +171,10 @@ final class Gutmaw extends Monster {
         int added=mask&~wounds();
         entityData.set(CUTS,mask&MASK);
         if (lost(HEART)) setHealth(0);
-        if (!canBite() || (added & (1<<TONGUE))!=0 && prey!=null) release(REST);
+        if (!canBite() || (added & (1<<TONGUE))!=0 && (prey!=null || holding())) release(REST);
     }
     @Override public void die(DamageSource src) {
-        if (!level().isClientSide && prey!=null) release(REST);
+        if (!level().isClientSide && (prey!=null || holding())) release(REST);
         super.die(src);
     }
     @Override public void addAdditionalSaveData(CompoundTag tag) {
@@ -190,7 +226,7 @@ final class Gutmaw extends Monster {
     }
     private boolean taken(LivingEntity e) {
         return !level().getEntitiesOfClass(Gutmaw.class,e.getBoundingBox().inflate(RANGE+1),
-                m->m!=this && m.isAlive() && m.captive()==e.getId()).isEmpty();
+                m->m!=this && m.isAlive() && m.seat(e.getId())>=0).isEmpty();
     }
     private void face() {
         setYRot(facing);setYBodyRot(facing);setYHeadRot(facing);
@@ -232,25 +268,32 @@ final class Gutmaw extends Monster {
             release(REST);return;
         }
         phase(REEL);
+        if (person(prey) && entityData.get(GRIP)==UPRIGHT && gripFor(prey)==UPRIGHT) {
+            // The barbs can only catch people next to the marked strike, once per attack.
+            var nearby=level().getEntitiesOfClass(LivingEntity.class,prey.getBoundingBox().inflate(SWEEP+1),
+                    e->e!=prey && person(e) && edible(e) && gripFor(e)==UPRIGHT && chest(e).distanceToSqr(mark)<=SWEEP*SWEEP
+                            && distanceToSqr(e)<=reach()*reach() && visible(e) && !taken(e));
+            nearby.sort(Comparator.comparingDouble(e->chest(e).distanceToSqr(mark)));
+            int size=1;
+            for (var other:nearby) {
+                if (size==CAPACITY) break;
+                entityData.set(SEATS.get(size++),other.getId());
+                tell(other,"grip");
+            }
+            entityData.set(BATCH,size);
+        }
         tell(prey,"grip");
         playSound(SoundEvents.SLIME_BLOCK_HIT,1.4F,.62F);
     }
     private void pull() {
         boolean lift=entityData.get(GRIP)!=CHEW_ONLY && entityData.get(GRIP)==gripFor(prey);
         Vec3 anchor=position().add(Vec3.directionFromRotation(0,facing).scale(lift?2.0:1.16));
-        Vec3 diff=anchor.subtract(prey.position()).multiply(1,0,1);
-        if (diff.lengthSqr()>.0025) {
-            Vec3 motion=diff.normalize().scale(Math.min(.177,diff.length()));
-            if (prey instanceof Player) {
-                prey.setDeltaMovement(motion.x,prey.getDeltaMovement().y,motion.z);
-                prey.hurtMarked=true;
-            } else prey.move(MoverType.SELF,motion);
-        }
+        boolean close=reel(prey,anchor);
         if (mode()==REEL) {
-            if (lift && diff.lengthSqr()<.042) {
+            if (lift && close) {
                 if (prey instanceof Infected z) z.mawGrip(getId());
                 phase(GULP);
-            } else if (!lift && diff.lengthSqr()<.20) {
+            } else if (!lift && anchor.subtract(prey.position()).multiply(1,0,1).lengthSqr()<.20) {
                 entityData.set(GRIP,CHEW_ONLY);
                 phase(BITE);
             }
@@ -267,45 +310,94 @@ final class Gutmaw extends Monster {
         int t=elapsed();
         Vec3 point=head(0).move(gripPoint(grip,t));
         Vec3 travel=world(this,point).subtract(chest(prey));
-        if (!guide(travel)) { release(REST);return; }
+        if (!guide(prey,travel)) { release(REST);return; }
         if (t==12) playSound(SoundEvents.FROG_TONGUE,1.24F,.61F);
         if (t>=swallowTicks()) {
-            if (person(prey)) {
-                rememberHead();
-                phase(INSIDE);
-                tell(prey,"inside");
-                playSound(SoundEvents.FOX_EAT,1.2F,.53F);
-                return;
-            }
             bite(biteDamage()*6);
             if (mode()==GULP) release(REST);
         }
     }
     // During the lift, players keep control of their view and use normal velocity updates.
-    private boolean guide(Vec3 travel) {
+    private boolean guide(LivingEntity actor,Vec3 travel) {
         if (travel.lengthSqr()>.85*.85) return false;
         Vec3 step=travel.scale(Math.min(1,.30/Math.max(.001,travel.length())));
-        if (prey instanceof Player) {
-            prey.setDeltaMovement(step.scale(.72));
-            prey.hurtMarked=true;
+        if (actor instanceof Player) {
+            actor.setDeltaMovement(step.scale(.72));
+            actor.hurtMarked=true;
         } else {
-            prey.setDeltaMovement(Vec3.ZERO);
-            Vec3 before=prey.position();
-            prey.move(MoverType.SELF,step);
-            prey.setYRot(facing+180);prey.setYBodyRot(facing+180);prey.setYHeadRot(facing+180);
-            if (prey.position().distanceToSqr(before.add(travel))>.32*.32) return false;
+            actor.setDeltaMovement(Vec3.ZERO);
+            Vec3 before=actor.position();
+            actor.move(MoverType.SELF,step);
+            actor.setYRot(facing+180);actor.setYBodyRot(facing+180);actor.setYHeadRot(facing+180);
+            if (actor.position().distanceToSqr(before.add(travel))>.32*.32) return false;
         }
         return true;
     }
-    private void contain() {
-        if (!person(prey) || !ColonyPlant.prey(prey) || prey.level()!=level() || prey.isPassenger()
-                || prey.isVehicle() || !visible(prey)) { release(REST);return; }
+    // Seats stay stable as individuals escape. Four riders fold into two rows.
+    private Vec3 offset(int seat,float tuck) {
+        int n=entityData.get(BATCH);
+        if (n<2) return Vec3.ZERO;
+        double side=(seat%2==0?-1:1)*(n==3 && seat==2?0:1);
+        double row=n==2?0:seat<2?-1:1;
+        return new Vec3(side*(.41-.14*tuck),row*.24*tuck,row*(.40-.21*tuck));
+    }
+    Vec3 belt(int i,float partial) {
+        float t=elapsed()+partial;
+        return head(partial).move(gripPoint(UPRIGHT,t)).add(offset(i,ease(t/32)));
+    }
+    private boolean reel(LivingEntity actor,Vec3 anchor) {
+        Vec3 diff=anchor.subtract(actor.position()).multiply(1,0,1);
+        if (diff.lengthSqr()>.0025) {
+            Vec3 motion=diff.normalize().scale(Math.min(.177,diff.length()));
+            if (actor instanceof Player) {
+                actor.setDeltaMovement(motion.x,actor.getDeltaMovement().y,motion.z);
+                actor.hurtMarked=true;
+            } else actor.move(MoverType.SELF,motion);
+        }
+        return diff.lengthSqr()<.042;
+    }
+    private void feedPeople() {
         int t=elapsed();
-        Vec3 start=head(0).move(gripPoint(UPRIGHT,UPRIGHT_TICKS));
-        Vec3 point=start.lerp(new Vec3(0,1.04,.53),ease(t/17F));
-        if (!guide(world(this,point).subtract(chest(prey)))) { release(REST);return; }
-        if (t>0 && t%20==0) bite(biteDamage());
-        if (mode()==INSIDE && t>=HOLD) release(REST);
+        boolean ready=true;
+        for(int i=0;i<entityData.get(BATCH);i++) {
+            LivingEntity actor=guest(i);
+            if (actor==null || gripFor(actor)!=UPRIGHT || actor.level()!=level() || actor.isPassenger()
+                    || actor.isVehicle() || !visible(actor) || distanceToSqr(actor)>36) { drop(i); continue; }
+            efforts[i]=actor instanceof Player && actor.isShiftKeyDown()?efforts[i]+1:0;
+            if (efforts[i]>=12) { drop(i);continue; }
+            if (mode()==REEL) {
+                if (!reel(actor,world(this,new Vec3(0,0,2).add(offset(i,0))))) {
+                    if (t>39) drop(i); else ready=false;
+                }
+                continue;
+            }
+            Vec3 point;
+            if (mode()==GULP) point=belt(i,0);
+            else {
+                Vec3 start=head(0).move(gripPoint(UPRIGHT,UPRIGHT_TICKS)).add(offset(i,1));
+                point=start.lerp(new Vec3(0,1.04,.53).add(offset(i,0)),ease(t/17F));
+            }
+            if (!guide(actor,world(this,point).subtract(chest(actor)))) { drop(i); continue; }
+            if (mode()==INSIDE && t>0 && t%20==0) {
+                actor.hurt(damageSources().mobAttack(this),biteDamage());
+                if (mode()!=INSIDE) return; // reflected damage or a rescue during the hit
+                if (!ColonyPlant.prey(actor)) drop(i);
+            }
+        }
+        if (captive()==0) { release(REST);return; }
+        if (mode()==REEL && ready) phase(GULP);
+        else if (mode()==GULP) {
+            if (t==12) playSound(SoundEvents.FROG_TONGUE,1.24F,.61F);
+            if (t>=UPRIGHT_TICKS) {
+                rememberHead();
+                phase(INSIDE);
+                for(int i=0;i<CAPACITY;i++) tell(guest(i),"inside");
+                playSound(SoundEvents.FOX_EAT,1.2F,.53F);
+            }
+        } else if (mode()==INSIDE) {
+            if (t>0 && t%20==0) playSound(SoundEvents.FOX_EAT,1.27F,.52F);
+            if (t>=HOLD) release(REST);
+        }
     }
     private void chew() {
         int t=elapsed();
@@ -340,11 +432,11 @@ final class Gutmaw extends Monster {
         if (mode()==REST) { if (elapsed()>=RECOVER) phase(IDLE);return; }
         if (isNoAi() || !canBite()) { if (prey!=null) release(REST);return; }
         if (mode()==IDLE) { if (tickCount%5==0) sense(); return; }
+        if (entityData.get(BATCH)>0) { face();feedPeople();return; }
         if (holding()) {
             struggle=prey instanceof Player && prey.isShiftKeyDown()?struggle+1:0;
             if (struggle>=12) { release(REST);return; }
         }
-        if (mode()==INSIDE) { face();contain();return; }
         if (mode()==GULP) { face();swallow();return; }
         if (prey==null || !edible(prey) || distanceToSqr(prey)>36 || !visible(prey)) { release(REST);return; }
         face();

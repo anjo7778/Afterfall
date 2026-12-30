@@ -173,7 +173,8 @@ final class GutmawProbe {
         if (escaped<0) return;
         int n=a-escaped;
         if (n<564) { people(n,p);return; }
-        n-=564;
+        if (n<760) { crowd(n-564,p);return; }
+        n-=760;
         if (n==2) {
             walker=zombie(Strain.WALKER,X,Z-4.22,false);
             walker.setYRot(0);walker.setYBodyRot(0);walker.setYHeadRot(0);
@@ -335,10 +336,8 @@ final class GutmawProbe {
             showHud=true;
         }
         if (t==365) trap.setNoAi(false);
+        if (t>=400 && t<=538 && t%2==0) shot="belly-"+(t-300);
         if (t>=365 && t<540 && trap.mode()==Gutmaw.INSIDE) {
-            if (trap.elapsed()==10) shot="inside-hud";
-            if (trap.elapsed()==30) shot="inside-pulse";
-            if (trap.elapsed()==50) shot="inside-last";
             if (trap.elapsed()%20==19) pulses++;
         }
         if (t==540) {
@@ -349,6 +348,40 @@ final class GutmawProbe {
             showHud=false;
             p.setGameMode(GameType.CREATIVE);
             p.setHealth(p.getMaxHealth());p.getFoodData().setFoodLevel(20);
+            trap.discard();trap=spawnTrap();
+            view(p,5.44,1.62,-3.16,0,1.98,-1.57);
+        }
+    }
+    private static final Survivor[] party=new Survivor[5];
+    private static void crowd(int t,ServerPlayer p) {
+        if (t==1) {
+            view(p,5.59,2.46,-4.64,0,1.92,-1.92);
+            party[0]=npc(Survivor.MEDIC,X,Z-3.55,false);
+            party[1]=npc(Survivor.MEDIC,X-.84,Z-3.84,false);
+            party[2]=npc(Survivor.MEDIC,X+.84,Z-3.84,false);
+            party[3]=npc(Survivor.MEDIC,X,Z-4.51,false);
+            party[4]=npc(Survivor.MEDIC,X+.78,Z-4.84,false);
+            for(var actor:party) { actor.setYRot(0);actor.setYBodyRot(0);actor.setYHeadRot(0); }
+        }
+        if (t==20) trap.setNoAi(false);
+        if (t>=6 && t<=180 && t%2==0) shot="crowd-"+(t+100);
+        if (t==62 || t==97 || t==130 || t==149) {
+            require(trap.load()==4 && trap.seat(party[4].getId())<0,"capacity at "+t+" count="+trap.load()+" mode="+trap.mode());
+            for(int i=0;i<4;i++) require(trap.seat(party[i].getId())>=0,"missing guest "+i);
+            if(t==130) {
+                require(trap.mode()==Gutmaw.INSIDE,"group not swallowed");
+                log("GUTMAW CAPACITY PASS four inside, fifth free");
+            }
+        }
+        if (t==151) {
+            hit(GUT);
+            require(trap.load()==0 && !trap.canBite() && party[4].getHealth()==20,"release group");
+            for(int i=0;i<4;i++) require(party[i].isAlive() && party[i].getHealth()<20
+                    && !party[i].isInvisible() && party[i].distanceTo(trap)>1.2,"group rescue "+i+" hp="+party[i].getHealth());
+            log("GUTMAW BATCH PASS released four, fifth unharmed");
+        }
+        if (t==182) {
+            for(var actor:party) actor.discard();
             trap.discard();trap=spawnTrap();
             view(p,5.44,1.62,-3.16,0,1.98,-1.57);
         }

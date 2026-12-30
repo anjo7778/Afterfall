@@ -118,7 +118,7 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             breath=Mth.sin(age*.116F)*(1-fall);
             open=Mth.lerp(fall,g.openness(partial),1.02F);
             float m=g.elapsed()+partial;
-            feed=g.mode()==Gutmaw.INSIDE?ease((m-6)/11)*(1.5F+.31F*Mth.sin(m*.5F))*(1-fall):
+            feed=g.mode()==Gutmaw.INSIDE?ease((m-6)/11)*(1.5F+.37F*(g.load()-1)+.35F*Mth.cos(m*.31416F))*(1-fall):
                     g.mode()==Gutmaw.DIGEST?Mth.clamp(Math.min(m/12,(Gutmaw.MEAL-m)/18),0,1)*(1-fall):0;
         }
         @Override public void renderToBuffer(PoseStack pose,VertexConsumer out,int light,int overlay,int tint) {
@@ -337,9 +337,16 @@ final class GutmawRenderer extends MobRenderer<Gutmaw,GutmawRenderer.Model> {
             for(int s:new int[]{1,-1}) {
                 d.link(IVORY,prev.add(s*.71,-.47,0),prev.add(s*2.61,-1.49,2.72),.87,.87);
             }
-            if (maw.holding()) {
-                var e=maw.level().getEntity(maw.captive());
-                if (e==null) return;
+            Vec3 fork=prev;
+            for(int slot=0;slot<Gutmaw.CAPACITY;slot++) {
+                if(maw.occupant(slot)==0) continue;
+                var e=maw.level().getEntity(maw.occupant(slot));
+                if (e==null) continue;
+                if (maw.load()>1) {
+                    var delta=e.getPosition(partial).add(0,e.getBbHeight()*.54,0).subtract(maw.position());
+                    prev=px(BloomAnatomy.local(delta,Vec3.directionFromRotation(0,maw.yBodyRot)));
+                    d.link(SCARLET,fork,prev,1.43,1.54);
+                }
                 double r=e.getBbWidth()*8.89+.92;
                 for (int i=0;i<16;i++) {
                     double a=i*Math.PI/6,b=(i+1)*Math.PI/6;

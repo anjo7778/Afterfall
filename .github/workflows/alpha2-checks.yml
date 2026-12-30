@@ -18,15 +18,16 @@ jobs:
       github.ref == 'refs/heads/codex/ci-alpha2-checks' && github.run_attempt == 1 &&
       github.event.repository.visibility == 'public' && github.event.repository.private == false &&
       github.event.created == false && github.event.deleted == false && github.event.forced == false &&
-      github.event.before == '935217aad528e2bf33c7245e6f58a252ae2fc0da' &&
+      github.event.before == 'd810b0a5c2ccd55165cbd9134d1bb5172b60ef59' &&
       github.event.after == github.sha && github.event.head_commit.id == github.sha &&
       github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
-      github.event.head_commit.message == '[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only'
-    permissions: {}
+      github.event.head_commit.message == '[phase2-payloads-git] Verify the exact workflow diff before twelve static body checks'
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Match twelve fixed NeoForged SHA-256 values without unpacking or executing
+      - name: Require the approved public Phase 2 push on hosted Linux
         shell: bash
         working-directory: ${{ runner.temp }}
         env:
@@ -41,11 +42,61 @@ jobs:
             echo AF_NEO_HOLD scope
             exit 1
           fi
+          command -v git >/dev/null
+          command -v cmp >/dev/null
+
+      - name: Select only the public workflow at the pushed SHA
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: anjo7778/Afterfall
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          fetch-tags: false
+          persist-credentials: false
+          submodules: false
+          lfs: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/alpha2-checks.yml
+
+      - name: Require one direct child and one modified workflow across both trees
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          GIT_NO_LAZY_FETCH: '1'
+          GIT_NO_REPLACE_OBJECTS: '1'
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          stage=parent
+          trap 'if (( $? != 0 )); then echo "AF_NEO_HOLD scope $stage"; fi' EXIT
+          parent=d810b0a5c2ccd55165cbd9134d1bb5172b60ef59
+          file=.github/workflows/alpha2-checks.yml
+          [[ "$BEFORE" == "$parent" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git show -s --format=%P HEAD)" == "$parent" && "$(git rev-list --count HEAD)" == 2 ]]
+          [[ "$(git rev-parse "$parent:.github/workflows")" == 426db55b47632a85e581ca19275355eada0edfcd ]]
+          [[ "$(git rev-parse "$parent:$file")" == 08099f4a462cb126fbb31d2cb0a2895e49da4732 ]]
+          stage=message
+          [[ "$(git show -s --format=%B HEAD)" == '[phase2-payloads-git] Verify the exact workflow diff before twelve static body checks' ]]
+          stage=delta
+          # No path filter. A sparse checkout must not hide any other tree edit.
+          git diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --name-status -z "$parent" HEAD -- |
+            cmp -s - <(printf 'M\0%s\0' "$file")
+          stage=file
+          for rev in "$parent" HEAD; do
+            [[ "$(git ls-tree "$rev" -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done
+          [[ -f "$file" && ! -L "$file" && "$(git hash-object --no-filters "$file")" == "$(git rev-parse "HEAD:$file")" ]]
+
+      - name: Match twelve fixed NeoForged SHA-256 values without unpacking or executing
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
           status=0
-          /usr/bin/env -i LC_ALL=C.UTF-8 /usr/bin/timeout --kill-after=5s 360s /usr/bin/python3 -I -B -S - "$GITHUB_SHA" 2>/dev/null <<'PY' || status=$?
+          /usr/bin/env -i LC_ALL=C.UTF-8 /usr/bin/timeout --kill-after=5s 360s /usr/bin/python3 -I -B -S - 2>/dev/null <<'PY' || status=$?
           import hashlib
           import http.client
-          import json
           import re
           import ssl
           import sys
@@ -123,18 +174,6 @@ jobs:
 
           def verify():
               global stage, reason
-              sha = sys.argv[1]
-              require(re.fullmatch("[0-9a-f]{40}", sha))
-              _, raw = read("api.github.com", "/repos/anjo7778/Afterfall/commits/" + sha, 1 << 20)
-              reason = "delta"
-              commit = json.loads(raw)
-              require(commit["sha"] == sha and [p["sha"] for p in commit["parents"]] ==
-                      ["935217aad528e2bf33c7245e6f58a252ae2fc0da"])
-              require(commit["commit"]["message"] == "[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only")
-              change, = commit["files"]
-              require(change["status"] == "modified" and change["filename"] == ".github/workflows/alpha2-checks.yml")
-              del raw, commit, change
-
               stage, reason = "inventory", "pins"
               require(len(PINS) == len({p[0] for p in PINS}) == len({p[1] for p in PINS}) == 12)
               require(sum(cap == DOC for _, _, _, cap in PINS) == 6)
@@ -172,8 +211,10 @@ jobs:
 
   conservation:
     if: >-
-      github.event.before != '935217aad528e2bf33c7245e6f58a252ae2fc0da' ||
-      github.event.head_commit.message != '[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only'
+      (github.event.before != '935217aad528e2bf33c7245e6f58a252ae2fc0da' ||
+       github.event.head_commit.message != '[phase2-payloads] Compare twelve NeoForged bodies with published sidecars only') &&
+      (github.event.before != 'd810b0a5c2ccd55165cbd9134d1bb5172b60ef59' ||
+       github.event.head_commit.message != '[phase2-payloads-git] Verify the exact workflow diff before twelve static body checks')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

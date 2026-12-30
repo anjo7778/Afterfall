@@ -106,7 +106,8 @@ public final class LiveFoodTransfer {
         var before = FridgeAging.sensor(source);
         var old = FridgeAging.read(source.getItem(FOOD));
         long now = l.getGameTime();
-        check(now > before.tick() && old.history().throughTick() == before.tick(), "clock");
+        check(old.history().throughTick() == before.tick(), "clock-history");
+        check(now > before.tick(), "clock-current");
         var port = l.getCapability(Capabilities.EnergyStorage.BLOCK,A,Direction.NORTH);
         int cost = FridgeEnergy.COST;
         check(port != null && port.getEnergyStored() == 0 && port.receiveEnergy(cost,true) == cost
@@ -182,6 +183,7 @@ public final class LiveFoodTransfer {
         var expected = image(l,d,from,to);
         l.getServer().saveEverything(false,true,true);
         check(!d.isDirty() && expected.equals(image(l,d,from,to)), "save");
+        expected.putLong("SampleTick",FridgeAging.sensor(from).tick());
         // Independent comparison only. No path can reconstruct either cabinet from this file.
         NbtIo.writeCompressed(expected,root.resolve(phase+".dat"));
     }
@@ -240,6 +242,8 @@ public final class LiveFoodTransfer {
             var observed = image(l,d,from,to);
             for (String part : new String[]{"Source","Target","Ledger"})
                 check(expected.getCompound(part).equals(observed.getCompound(part)), "reopen-"+part);
+            check(expected.contains("SampleTick",net.minecraft.nbt.Tag.TAG_LONG)
+                    && expected.getLong("SampleTick") == FridgeAging.sensor(from).tick(), "sample-witness");
             counts(from,to,!"deliver".equals(phase));
         }
         if ("reserve".equals(phase)) {
@@ -282,9 +286,21 @@ public final class LiveFoodTransfer {
     }
 
     @PrefixGameTestTemplate(false)
-    @GameTest(template="empty",timeoutTicks=400)
-    public static void liveTransfer(GameTestHelper h) {
-        h.runAfterDelay("reserve".equals(System.getenv("FOOD_STAGE")) ? 12 : 45, () -> {
+    @GameTest(template="empty",timeoutTicks=3800)
+    public static void liveTransfer(GameTestHelper h) throws IOException {
+        String phase = System.getenv("FOOD_STAGE");
+        int delay = "reserve".equals(phase) ? 12 : 45;
+        if ("deliver".equals(phase)) {
+            // Different GameTest JVMs may start at different ticks. Wait before opening the chunk.
+            var previous = NbtIo.readCompressed(Path.of(System.getenv("FOOD_DIR"),"reserve.dat"),
+                    NbtAccounter.create(1048576));
+            check(previous.contains("SampleTick",net.minecraft.nbt.Tag.TAG_LONG), "missing-tick");
+            long last = previous.getLong("SampleTick");
+            long now = h.getLevel().getGameTime();
+            check(last >= 0 && last <= now + 3600, "clock-bound");
+            delay = Math.toIntExact(Math.max(1L,last - now + 2L));
+        }
+        h.runAfterDelay(delay, () -> {
             try { run(h.getLevel()); }
             catch (IOException error) { throw new IllegalStateException("AF_TRANSFER_FAIL io",error); }
             h.succeed();

@@ -1,0 +1,200 @@
+diff --git base/tools/alpha03-survival-watch/controls.py review/tools/alpha03-survival-watch/controls.py
+index 442154da860f0d93d99bf2dff996a36cbabdc35f..86cddff7fb62f23ca63dc11001ccc673d8276d02 100644
+--- base/tools/alpha03-survival-watch/controls.py
++++ review/tools/alpha03-survival-watch/controls.py
+@@ -45,7 +45,7 @@ def read(log, reason):
+ 
+ 
+ def screened(raw, process_status, exit_cause, expected):
+-    # Only SystemExit is expected. Any Python error aborts the suite.
++    # Only a requested exit or explicit schema rejection is expected. Unexpected errors abort the suite.
+     output = io.StringIO()
+     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as folder:
+         candidate = Path(folder) / "synthetic.txt"
+@@ -55,6 +55,8 @@ def screened(raw, process_status, exit_cause, expected):
+                 screen()
+             except SystemExit as error:
+                 check(exit_cause is not None and error.code == exit_cause)
++            except EvidenceError:
++                check(exit_cause is EvidenceError)
+             else:
+                 check(exit_cause is None)
+     rows = output.getvalue().splitlines()
+@@ -99,6 +101,8 @@ def interrupted(rows, status, admitted):
+     check(a["locked"] == a["closing"] == a["reasons"]["CLOSED"] == a["closing_visible_in_range"] == admitted)
+     check(a["observed"] == a["visible"] == 4 * admitted and a["ranged"] == a["opportunity"] == 3 * admitted)
+     check(a["same_body_sun"] == 0)
++    if status != "HURT":
++        check("hurt_signal" not in a and "damage_window" not in a)
+ 
+ 
+ def change(row, updates):
+@@ -108,13 +112,104 @@ def change(row, updates):
+     return " ".join(words)
+ 
+ 
++def hurt_controls(slots, tracks, closed, success, positive):
++    # Only the log contract is simulated. These records cannot determine the origin of a real hit.
++    base = slots[:2] + [tracks[0].replace("210", "40"), "LIGHT 0 40 1 1 40 0 0 0 0 0 0", tracks[2]]
++    unlocked = "TRACK 0 UNLOCKED 5 0 0 0 0 " + " ".join(["0"] * 11)
++    hidden = change(closed, {4: 3, 6: 2, 9: 2})
++    empty = ["READY 1"]
++    tail = [SAVE, "CLOSED"]
++    categories = ("NO_POST", "MULTIPLE", "EXPLOSION", "PROJECTILE", "THORNS", "CLOSER",
++                  "COHORT", "OTHER_ZOMBIE", "OTHER_MOB", "FALL", "FIRE", "OTHER")
++
++    def valid(rows, signal, window):
++        raw = read(frame(rows + tail), INTERRUPTED)
++        lines = raw.splitlines()
++        check(len(lines) == 2 and lines[1] == INTERRUPTED and all(m not in raw for m in PASSES))
++        result = counts(screened(raw, 1, 1, lines[:1])[0])
++        check(result["status"] == "HURT" and result["hurt_signal"] == signal and result["damage_window"] == window)
++        check(result["saved"] == result["clean_exit"] == 1)
++        check(result["offers"] == result["live"] == result["shared"] == int(len(rows) > 2))
++        check(result["closing_visible_in_range"] == int(window == "CLOSER"))
++        return result
++
++    accepted = 0
++    for signal in ("TIMER", "HEALTH", "BOTH"):
++        for window in categories:
++            track = closed if window == "CLOSER" else unlocked
++            valid(base + [track, f"HALT HURT 41 1 {signal} {window}"], signal, window)
++            accepted += 1
++    no_post = valid(empty + ["HALT HURT 0 0 HEALTH NO_POST"], "HEALTH", "NO_POST")
++    obscured = valid(base + [hidden, "HALT HURT 41 1 TIMER COHORT"], "TIMER", "COHORT")
++    check(obscured["closing"] == 1 and obscured["locked_both"] == 0)
++    accepted += 2
++    other_status = ("SESSION", "DEAD", "MOVED", "INVALID_OWNER")
++    for status in other_status:
++        interrupted(empty + [f"HALT {status} 0 0"] + tail, status, 0)
++        accepted += 1
++    check(accepted == 42)
++
++    denied = 0
++    for suffix, why in (("", "Invalid hurt detail"), (" TIMER", "Invalid interruption row"),
++                        (" BAD FALL", "Invalid hurt detail"), (" BOTH UNLISTED", "Invalid hurt detail"),
++                        (" BOTH CLOSER EXTRA", "Invalid interruption row"),
++                        (" TIMER COHORT TIMER COHORT", "Invalid interruption row")):
++        rejected(frame(base + [closed, "HALT HURT 41 1" + suffix] + tail), why)
++        denied += 1
++    for status in other_status:
++        rejected(frame(empty + [f"HALT {status} 0 0 TIMER FIRE"] + tail), "Unexpected hurt detail")
++        denied += 1
++    for track in (unlocked, hidden):
++        rejected(frame(base + [track, "HALT HURT 41 1 BOTH CLOSER"] + tail), "Unobserved closer")
++        denied += 1
++    rejected(frame(empty + ["HALT HURT 0 0 BOTH COHORT"] + tail), "Unobserved cohort")
++    halt = "HALT HURT 41 1 BOTH CLOSER"
++    rejected(frame(base + [closed, halt, halt] + tail), "Invalid interruption row")
++    rejected(frame(base + [closed, halt, "CLOSED"]), MISSING)
++    rejected(frame(base + [closed, halt, SAVE]), MISSING)
++    denied += 4
++    check(denied == 16)
++
++    # Directly challenge the outer screen, independently of the reader.
++    forged = 0
++
++    def refuse(data, trailer=INTERRUPTED, code=1):
++        nonlocal forged
++        line = "AF_ACQUISITION " + json.dumps(data, sort_keys=True, separators=(",", ":"))
++        screened(line + "\n" + trailer + "\n", code, EvidenceError, [])
++        forged += 1
++
++    for key in ("hurt_signal", "damage_window"):
++        refuse({k: v for k, v in no_post.items() if k != key})
++        refuse({**no_post, key: "UNLISTED"})
++    for status in other_status:
++        refuse(dict(no_post, status=status))
++
++    # Keep the valid exit code and every byte after the first line of the accepted 12-offer transcript.
++    check("hurt_signal" not in positive and "damage_window" not in positive)
++    injected = dict(positive, hurt_signal=no_post["hurt_signal"], damage_window=no_post["damage_window"])
++    first = "AF_ACQUISITION " + json.dumps(injected, sort_keys=True, separators=(",", ":"))
++    screened(first + success[success.index("\n"):], 0, EvidenceError, [])
++    forged += 1
++    refuse(dict(no_post, damage_window="COHORT"))
++    refuse(dict(obscured, damage_window="CLOSER"))
++    refuse(dict(no_post, unexpected=1))
++    refuse(no_post, code=0)
++    refuse(no_post, trailer="\n".join(PASSES))
++    refuse(no_post, trailer=INTERRUPTED + "\n" + INTERRUPTED)
++    check(forged == 15)
++    print(f"AF_HURT_CONTROLS interrupted={accepted} rejected={denied} screened_out={forged} launches=0")
++
++
+ if __name__ == "__main__":
+     check(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+           and os.environ.get("GITHUB_REPOSITORY") == "anjo7778/Afterfall"
+           and os.environ.get("GITHUB_REF") == "refs/heads/codex/ci-alpha03-combined"
+           and os.environ.get("GITHUB_RUN_ATTEMPT") == "1" and os.environ.get("GITHUB_EVENT_NAME") == "push")
+     assess = runpy.run_path(sys.argv[1])["assess"]
+-    screen = runpy.run_path(str(Path(__file__).with_name("screen.py")))["main"]
++    module = runpy.run_path(str(Path(__file__).with_name("screen.py")))
++    screen, EvidenceError = module["main"], module["EvidenceError"]
++    check(sys.argv[2:] in ([], ["--hurt-only"]))
+     slots = ["READY 1", "SLOT 0 200 0 0 1 1 LIVE 0 TAKEN"]
+     slots += [f"SLOT {i} {200 + 100*i} 1 1 1 1 NO_FINALIST 0 TAKEN" for i in range(1, 12)]
+     tracks = ["BIRTH 0 1 1 GRASS DRY 0 210 0 0 OTHER_Y", "LIGHT 0 1110 1 1 210 0 0 0 0 0 900",
+@@ -128,6 +223,10 @@ if __name__ == "__main__":
+     check(len(accepted) == 5 and accepted[-2:] == PASSES)
+     positive = counts(screened(success, 0, None, accepted)[0])
+     check(positive["same_body_sun"] == positive["closing_visible_in_range"] == positive["locked_both"] == 1)
++    if sys.argv[2:]:
++        check(positive["status"] == "COMPLETE" and positive["offers"] == 12)
++        hurt_controls(slots, tracks, closed, success, positive)
++        sys.exit(0)
+     checked = 1
+ 
+     for edits, reason in (
+@@ -165,7 +264,7 @@ if __name__ == "__main__":
+     screened(fire, 1, 1, failure[:3] + ["AF_ACQUISITION_FAILURE district"])
+     checked += 1
+     short = slots[:2] + [tracks[0].replace("210", "40"), "LIGHT 0 40 1 1 40 0 0 0 0 0 0",
+-                         tracks[2], closed, "HALT HURT 41 1"] + tail[1:]
++                         tracks[2], closed, "HALT HURT 41 1 BOTH NO_POST"] + tail[1:]
+     interrupted(short, "HURT", 1)
+     checked += 1
+     interrupted(["READY 1", "HALT MOVED 0 0"] + tail[1:], "MOVED", 0)
+diff --git base/tools/alpha03-survival-watch/screen.py review/tools/alpha03-survival-watch/screen.py
+index e19c57da6b86c3a4ee53db1b4ad04c8facc802ca..f28640c46f2cb2f24bc227b6128bffd8954d2662 100644
+--- base/tools/alpha03-survival-watch/screen.py
++++ review/tools/alpha03-survival-watch/screen.py
+@@ -1,9 +1,12 @@
+ import json, re, sys
+ from pathlib import Path
+ 
++class EvidenceError(ValueError):
++    """Explicit schema rejection, distinct from an unexpected exception."""
++
+ def require(ok):
+     if not ok:
+-        raise ValueError()
++        raise EvidenceError()
+ 
+ def aggregate(line, prefix):
+     require(line.startswith(prefix))
+@@ -76,7 +79,9 @@ def screen_acquisition(a):
+              "locked_both locked_unknown closing closing_visible_in_range same_body_sun opportunities_without_lock")
+     samples = "observed visible ranged opportunity sight_unknown"
+     arrays = {"horizontal": 4, "spatial": 4, "elevation": 3}
+-    require(set(a) == set((small + " " + samples + " status reasons").split()) | set(arrays))
++    hurt = a.get("status") == "HURT"
++    fields = {"hurt_signal", "damage_window"} if hurt else set()
++    require(set(a) == set((small + " " + samples + " status reasons").split()) | set(arrays) | fields)
+     counts(a["reasons"], reasons)
+     counts({k: a[k] for k in small.split()}, small)
+     counts({k: a[k] for k in samples.split()}, samples, 12 * 113)
+@@ -107,6 +112,13 @@ def screen_acquisition(a):
+     require(a["opportunities_without_lock"] <= a["reasons"]["UNLOCKED"])
+     require(a["closing_visible_in_range"] <= min(a["closing"], a["locked_both"]))
+     require(a["closing"] - a["closing_visible_in_range"] <= a["locked"] - a["locked_both"])
++    if hurt:
++        require(a["hurt_signal"] in ("TIMER", "HEALTH", "BOTH"))
++        window = a["damage_window"]
++        require(window in ("NO_POST", "MULTIPLE", "EXPLOSION", "PROJECTILE", "THORNS", "CLOSER",
++                           "COHORT", "OTHER_ZOMBIE", "OTHER_MOB", "FALL", "FIRE", "OTHER"))
++        require(window != "CLOSER" or a["closing_visible_in_range"] > 0)
++        require(window != "COHORT" or a["live"] > 0)
+ 
+ def main():
+     path = Path(sys.argv[1])

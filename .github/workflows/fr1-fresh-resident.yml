@@ -17,17 +17,17 @@ jobs:
       github.ref == 'refs/heads/codex/ci-alpha5-logistics' && github.run_attempt == 1 &&
       github.event.repository.visibility == 'public' && github.event.repository.private == false &&
       github.event.created == false && github.event.deleted == false && github.event.forced == false &&
-      github.event.before == '91b0c6bed8b514eb327519c840e7418d803802cd' &&
+      github.event.before == '23f2b7f1142e18fc9bfda9c3b46bb4890e676228' &&
       github.event.after == github.sha && github.event.head_commit.id == github.sha &&
       github.event.commits[0].id == github.sha && github.event.commits[1] == null &&
-      github.event.head_commit.message == '[FR1] Check three fresh resident orders with native TaCZ'
+      github.event.head_commit.message == '[FR1] Distinguish timeout and kill with bounded GameTest progress'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
     env:
-      BASE: 91b0c6bed8b514eb327519c840e7418d803802cd
+      BASE: 23f2b7f1142e18fc9bfda9c3b46bb4890e676228
       JAVA_SHA256: 502d221feed9838ff072a2432d68e239fad7e86ff9acf1fc54829466274f8151
       INIT_SHA256: 3f86783ffc8ef108c87393955acbe08a94a2df101c7e00f248c5facd7bd35fb2
       TACZ_SHA256: b7e1ce718ae38d62fa20d50708038265128350c1f9b363c21ca084613c8d6ce1
@@ -43,7 +43,7 @@ jobs:
           [[ "$HOST" == github-hosted && "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
           [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && "$GITHUB_RUN_ID" =~ ^[0-9]{1,28}$ ]]
           [[ "$GITHUB_REPOSITORY" == anjo7778/Afterfall && "$GITHUB_REF" == refs/heads/codex/ci-alpha5-logistics ]]
-          [[ "$MESSAGE" == '[FR1] Check three fresh resident orders with native TaCZ' ]]
+          [[ "$MESSAGE" == '[FR1] Distinguish timeout and kill with bounded GameTest progress' ]]
           for tool in git curl tar timeout python3 sha256sum sha512sum cmp; do command -v "$tool" >/dev/null; done
           trap 'echo "AF5_FR1 HOLD stage=visibility"' ERR
           curl --fail --silent --proto '=https' --retry 2 --retry-max-time 45 --max-time 15 \
@@ -84,23 +84,22 @@ jobs:
             /src/alpha5/freshresidentcheck/dev/afterfall/FreshResidentCheck.java
             /tools/fresh-resident-check.init.gradle
 
-      - name: Verify the three additions and isolate the Phase 5 inputs
+      - name: Verify the workflow-only change and isolate the frozen Phase 5 inputs
         run: |
           set -euo pipefail
           exec 2>/dev/null
           trap 'echo "AF5_FR1 HOLD stage=delta"' ERR
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git show -s --format=%P HEAD)" == "$BASE" ]]
-          [[ "$(git rev-parse "$BASE:.github/workflows")" == 71f6d3a1fae2e7937b70f5426b59a9d6203ac029 ]]
-          [[ "$(git show -s --format=%B HEAD)" == '[FR1] Check three fresh resident orders with native TaCZ' ]]
+          [[ "$(git rev-parse "$BASE:.github/workflows")" == df788dc691ac61378bec457fa5277d424646cb52 ]]
+          [[ "$(git rev-parse "$BASE:.github/workflows/fr1-fresh-resident.yml")" == 6082b5bf6b0b9a53498044b157add614215cbce1 ]]
+          [[ "$(git show -s --format=%B HEAD)" == '[FR1] Distinguish timeout and kill with bounded GameTest progress' ]]
           stage=$(mktemp -d "$RUNNER_TEMP/fr1-XXXXXXXX")
           git diff --no-renames --name-status "$BASE" HEAD | tr '\t' ' ' > "$stage/delta"
           cmp -s - "$stage/delta" <<'DELTA'
-          A .github/workflows/fr1-fresh-resident.yml
-          A src/alpha5/freshresidentcheck/dev/afterfall/FreshResidentCheck.java
-          A tools/fresh-resident-check.init.gradle
+          M .github/workflows/fr1-fresh-resident.yml
           DELTA
           while read -r status file; do
-            [[ "$status" == A && -f "$file" && ! -L "$file" && "$(git ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+            [[ "$status" == M && -f "$file" && ! -L "$file" && "$(git ls-tree HEAD -- "$file" | cut -d ' ' -f1)" == 100644 ]]
           done < "$stage/delta"
           trap 'echo "AF5_FR1 HOLD stage=source"' ERR
           inputs=()
@@ -135,7 +134,12 @@ jobs:
           git archive "$BASE" -- "${inputs[@]}" | tar -xf - -C "$stage/game"
           java=src/alpha5/freshresidentcheck/dev/afterfall/FreshResidentCheck.java
           init=tools/fresh-resident-check.init.gradle
-          git archive HEAD -- "$java" "$init" | tar -xf - -C "$stage/game"
+          [[ "$(git rev-parse "$BASE:$java")" == dfd223dba9976461bbe97c3ece811d5943d21053 ]]
+          [[ "$(git rev-parse "$BASE:$init")" == fb48d4910759ee4dca7114285d8acb89800c3d9a ]]
+          for file in "$java" "$init"; do
+            [[ -f "$file" && ! -L "$file" && "$(git ls-tree "$BASE" -- "$file" | cut -d ' ' -f1)" == 100644 ]]
+          done
+          git archive "$BASE" -- "$java" "$init" | tar -xf - -C "$stage/game"
           cd "$stage/game"
           echo "$JAVA_SHA256  $java" | sha256sum --check --status
           echo "$INIT_SHA256  $init" | sha256sum --check --status
@@ -175,6 +179,25 @@ jobs:
           id="fr1-$GITHUB_RUN_ID"
           jar="$STAGE/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar"
           echo "$TACZ_SHA256  $jar" | sha256sum --check --status
+          # Read the current cgroup v2 only. Capture the identity and counters inside this shell.
+          fr1_memory_sample() {
+            python3 -I -B - <<'PY'
+          from pathlib import Path
+          try:
+              rows = Path("/proc/self/cgroup").read_text().splitlines()
+              relative, = [row[4:] for row in rows if row.startswith("0::/")]
+              root = Path("/sys/fs/cgroup")
+              group = (root / relative).resolve(strict=True)
+              if not group.is_relative_to(root) or ".." in relative.split("/"):
+                  raise ValueError()
+              identity = group.stat()
+              values = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
+              print(identity.st_dev, identity.st_ino, int(values["oom"]), int(values["oom_kill"]))
+          except Exception:
+              print("unavailable")
+          PY
+          }
+          before=$(fr1_memory_sample) || before=unavailable
           status=0
           env -i HOME="$STAGE/home" LANG=C.UTF-8 PATH="$STAGE/jdk/bin:/usr/bin:/bin" \
             JAVA_HOME="$STAGE/jdk" GRADLE_USER_HOME="$STAGE/gradle" \
@@ -186,6 +209,11 @@ jobs:
             --console=plain -Porg.gradle.java.installations.auto-download=false \
             -Palpha1GameTestCheck "-Palpha5Run=$id" "-PtaczJar=$jar" runGameTestServer > "$STAGE/console" 2>&1 || status=$?
           trap - ERR
+          after=unavailable
+          if [[ "$status" != 0 ]]; then
+            after=$(fr1_memory_sample) || after=unavailable
+          fi
+          FR1_BEFORE="$before" FR1_AFTER="$after" \
           python3 -I -B - "$status" "$STAGE/console" "build/alpha5/guard-tacz-$id" <<'PY'
           import hashlib
           import os
@@ -198,14 +226,84 @@ jobs:
                   print("AF5_FR1 FAIL stage=" + stage)
                   raise SystemExit(1)
 
+          def progress(status, output, root):
+              # Report changes only within the same cgroup. A kill has no process attribution.
+              oom = killed = "unknown"
+              first, last = os.environ["FR1_BEFORE"].split(), os.environ["FR1_AFTER"].split()
+              if len(first) == len(last) == 4 and first[:2] == last[:2]:
+                  a, b = map(int, first[2:])
+                  c, d = map(int, last[2:])
+                  if 0 <= a <= c and 0 <= b <= d:
+                      oom = "increased" if c > a else "unchanged"
+                      killed = "increased" if d > b else "unchanged"
+
+              # At most 1 MiB at each end per file. These signals never count as a pass.
+              def sample(path):
+                  if not path.is_file() or path.is_symlink():
+                      return ""
+                  limit = 1 << 20
+                  with path.open("rb") as stream:
+                      head = stream.read(limit)
+                      end = stream.seek(0, os.SEEK_END)
+                      stream.seek(max(limit, end - limit))
+                      gap = b"\n" if end > 2 * limit else b""
+                      return (head + gap + stream.read(limit)).decode("utf-8", "replace")
+
+              console = sample(Path(output))
+              log = sample(root / "logs/latest.log")
+              evidence = console + "\n" + log
+              compiler = "unseen"
+              if re.search(r"^> Task :compileJava\b", console, re.M):
+                  compiler = "task"
+              if Path("build/classes/java/main/dev/afterfall/FreshResidentCheck.class").is_file():
+                  compiler = "fixture-class"
+              if re.search(r"^> Task :compileJava FAILED|\.java:\d+: error:", console, re.M):
+                  compiler = "error"
+
+              setup = "unseen"
+              if re.search(r"^> Task :", console, re.M):
+                  setup = "gradle-task"
+              if re.search(r"^> Task :processResources\b", console, re.M):
+                  setup = "resources"
+              if re.search(r"^> Task :runGameTestServer\b", console, re.M):
+                  setup = "server-task"
+              if (root / "mods/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar").is_file():
+                  setup = "mod-file"
+              if log:
+                  setup = "server-log"
+              if re.search(r"\b1 GAME TESTS? COMPLETE\b", evidence):
+                  setup = "suite-summary"
+
+              fixture = "unseen"
+              for order, label in (("PUBLISHED", "published"), ("OBSERVER_FIRST", "observer-first"),
+                                   ("LEFT_ALONE", "left-alone")):
+                  if "AF5 fresh resident order=" + order + " clear" in evidence:
+                      fixture = label
+              if "AF5 fresh resident PASS orders=3" in evidence:
+                  fixture = "pass-marker"
+              if "AF5 fresh resident FAILED order=" in evidence:
+                  fixture = "reading-fault"
+              if "AF5 fresh resident FAILED fixture:" in evidence:
+                  fixture = "fixture-fault"
+              jvm = "oom-marker" if "OutOfMemoryError" in evidence else "unseen"
+              code = {"124": "124", "137": "137"}.get(status, "other")
+              print(f"AF5_FR1 PROGRESS status={code} oom={oom} oom_kill={killed} jvm={jvm}"
+                    f" compile={compiler} setup={setup} fixture={fixture}", flush=True)
+
           def verify():
               status, output, root = sys.argv[1:]
               root = Path(root)
+              if status != "0":
+                  try:
+                      progress(status, output, root)
+                  except Exception:
+                      print("AF5_FR1 PROGRESS unavailable", flush=True)
+              require(status != "124", "timeout-124")
+              require(status != "137", "killed-137")
               console = Path(output).read_text(encoding="utf-8", errors="replace")
               path = root / "logs/latest.log"
               log = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
               both = console + "\n" + log
-              require(status not in ("124", "137"), "timeout")
               for stage, pattern in (
                   ("compile", r"^> Task :compileJava FAILED|\.java:\d+: error:"),
                   ("crash", r"\bFATAL\b|crash report (?:saved|written)|OutOfMemoryError|exception in server tick loop|encountered an unexpected exception|mixin apply failed"),

@@ -41,7 +41,7 @@ def judge(rolled, first, second):
         elif save_check.loot(old) or save_check.loot(new):
             failures.append(f"{site} {place}: the container is unopened again")
         elif old != new:
-            failures.append(f"{site} {place}: contents changed, {save_check.differences(old, new)[:3]}")
+            failures.append(f"{site} {place}: contents changed, {list(save_check.differences(old, new))[:3]}")
     for site in SITES:
         places = [place for place, row in rolled.items() if row[0] == site]
         full = [first[place] for place in places if first[place] is not None and first[place].get("Items")]
